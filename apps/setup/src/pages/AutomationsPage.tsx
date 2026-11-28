@@ -27,7 +27,7 @@ interface RowProps {
   readonly onEdit: () => void;
   /** Whether its copy is on its way. */
   readonly copying: boolean;
-  /** Saves a copy of it, turned off, right after it. */
+  /** Saves a copy of it, turned off, after it and its copies. */
   readonly onDuplicate: () => void;
   readonly onDelete: () => Promise<void>;
   /** Opens the draft of changes to it, in Edit's place, or null when it has none. */

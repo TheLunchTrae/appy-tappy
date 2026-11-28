@@ -114,7 +114,7 @@ interface AppRowsProps {
   readonly onDelete: (value: string) => Promise<void>;
   /** Whether the copy of a value is on its way. */
   readonly copying: (value: string) => boolean;
-  /** Saves a copy of the value right after it. */
+  /** Saves a copy of the value after it and its copies. */
   readonly onDuplicate: (value: string) => void;
   readonly onMarkChecked: () => void;
   readonly onFix: (value: ValueDef) => void;
