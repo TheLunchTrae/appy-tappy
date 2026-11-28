@@ -29,7 +29,7 @@ export const ANTI_CHEAT_HINT =
 
 /** The picture-in-picture button. */
 export const PICTURE_IN_PICTURE_HINT =
-  "Show picture in picture shows the application's values as AppyTappy reads them, in a small panel of AppyTappy's own that stays on top of every window, while AppyTappy Setup is open. It never draws over the application's window. Press it again to close the panel.";
+  "Show picture in picture shows the application's values as AppyTappy reads them, in a small panel of AppyTappy's own that stays on top of every window, while AppyTappy Setup is open. It never draws over the application's window. Select it again to close the panel.";
 
 /** The kinds of check a value can make. */
 export const CHECK_HINT =

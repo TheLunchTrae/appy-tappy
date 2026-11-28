@@ -183,8 +183,8 @@ while it runs, stop when you move it away from **None**.
 
 Picture in picture shows an application's values as AppyTappy reads them right
 now, so you can check that they read right while you use the application.
-Select **Show picture in picture** on the application's row on the
-**Applications** page. The values show in a small panel of AppyTappy's own
+Select **Show picture in picture** in the **Live values** column of the
+application's row on the **Applications** page. The values show in a small panel of AppyTappy's own
 that stays on top of every window. Move and resize it as you like; it opens
 where you left it, unless too little of that spot is still on a monitor.
 While the application is minimized, the panel says so instead of showing

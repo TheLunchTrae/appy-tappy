@@ -123,8 +123,8 @@ values: Array<ValueDef>,
  */
 references: Array<ReferenceDef>,
 /**
- * How the setup app shows the values' live readings on top of the
- * application, or `None` when it never has.
+ * Whether the setup app shows the values' live readings in a
+ * picture-in-picture panel, or `None` when it never has.
  */
 overlay?: OverlayDef,
 /**

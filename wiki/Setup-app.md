@@ -1163,11 +1163,11 @@ are saved again.
 An application's `overlay` is its picture-in-picture setting, left out until
 the user first turns the panel on. `enabled` says whether the panel shows,
 and once the panel has been moved its `panel` holds its place and size in
-screen pixels, as `x`, `y`, `width`, and `height`. A `mode` key is read and
-forgotten, so the next save leaves it out (`OverlayKeys` in
-`appytappy-config`); it said whether the readings showed over the
-application's window. The exception is for the owner's saved files, and the
-key goes from `OverlayKeys` once they are saved again.
+screen pixels, as `x`, `y`, `width`, and `height`. It takes no other key but
+one: a `mode` key, which no setting has, is read and forgotten, so the next
+save leaves it out (`OverlayKeys` in `appytappy-config`). The exception is
+for the owner's saved files, and the key goes from `OverlayKeys` once they are
+saved again.
 
 A yes-or-no condition has `"is": "equals"` or `"notEquals"` and a `true` or
 `false` target. A state condition has the same comparisons and a state's name,

@@ -58,8 +58,8 @@ pub struct AppFile {
     /// even when empty, since the setup app reads the file's JSON as is.
     #[serde(default)]
     pub references: Vec<ReferenceDef>,
-    /// How the setup app shows the values' live readings on top of the
-    /// application, or `None` when it never has.
+    /// Whether the setup app shows the values' live readings in a
+    /// picture-in-picture panel, or `None` when it never has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub overlay: Option<OverlayDef>,
@@ -151,10 +151,9 @@ pub struct OverlayDef {
     pub panel: Option<PanelDef>,
 }
 
-/// An [`OverlayDef`] as a file holds it: its keys, and `mode`, which said
-/// whether the readings showed over the application's window or in the
-/// panel. `mode` is read and forgotten, so the next save leaves it out; any
-/// other key is refused, as in every other part of the file.
+/// An [`OverlayDef`] as a file holds it: its keys, and `mode`, a key no
+/// setting has. `mode` is read and forgotten, so the next save leaves it
+/// out; any other key is refused, as in every other part of the file.
 #[derive(Deserialize)]
 #[serde(rename = "OverlayDef", deny_unknown_fields)]
 struct OverlayKeys {

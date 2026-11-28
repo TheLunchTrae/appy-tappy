@@ -1068,7 +1068,7 @@ div.match-answer {
 }
 
 .colorpick .btn[aria-pressed='true'],
-.btn.toggle[aria-pressed='true'] {
+.btn.pressable[aria-pressed='true'] {
   border-color: var(--capture);
   color: var(--capture);
 }

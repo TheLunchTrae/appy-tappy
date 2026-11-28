@@ -957,7 +957,7 @@ and `AGENTS.md` asks every addition to state what complexity it removes.
   which the setup app uses for its screenshot shortcut.
 - **[`tauri-plugin-single-instance`](https://v2.tauri.app/plugin/single-instance/).**
   Tauri's plugin that keeps one copy of the setup app running, so two copies
-  never save over each other or open the same overlays. A second copy tells
+  never save over each other or open the same picture-in-picture panels. A second copy tells
   the first to bring its window forward and exits before it opens a window. A
   named mutex like the runtime's would find the running copy too, but bringing
   its window forward would also need a message between the two processes.

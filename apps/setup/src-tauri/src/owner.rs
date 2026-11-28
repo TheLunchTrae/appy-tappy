@@ -383,7 +383,8 @@ pub(super) enum Write<'a> {
 pub(super) struct Saved<T> {
     /// What the change answered.
     pub(super) answer: T,
-    /// Why an overlay window could not open or close, if one could not.
+    /// Why a picture-in-picture panel could not open or close, if one could
+    /// not.
     pub(super) windows: Option<String>,
 }
 

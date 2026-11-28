@@ -409,9 +409,9 @@ export async function saveApp(existing: string | null, spec: AppSpec): Promise<s
 }
 
 /**
- * Removes an application with its values, unless an automation uses one of them, and closes its overlay.
- * The removal worked when this resolves; the answer is why an overlay window could not open or close, or
- * null.
+ * Removes an application with its values, unless an automation uses one of them, and closes its
+ * picture-in-picture panel. The removal worked when this resolves; the answer is why a panel could not open
+ * or close, or null.
  */
 export async function removeApp(application: string): Promise<string | null> {
   return invoke<string | null>('remove_app', { application });
@@ -419,7 +419,7 @@ export async function removeApp(application: string): Promise<string | null> {
 
 /**
  * The saved application `application` as the bytes of a zip file to share: its file and the pictures it
- * names, without its overlay. Rejects when a picture is missing or a value cannot be read.
+ * names, without its picture-in-picture setting. Rejects when a picture is missing or a value cannot be read.
  */
 export async function exportApp(application: string): Promise<Blob> {
   return new Blob([await invoke<ArrayBuffer>('export_app', { application })]);

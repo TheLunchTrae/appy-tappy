@@ -325,7 +325,7 @@ export function ApplicationsPage({
                     {/* A toggle: pressed while the panel shows, so the label stays the same either way. */}
                     <button
                       type="button"
-                      className="btn small toggle"
+                      className="btn small pressable"
                       aria-pressed={file.overlay?.enabled === true}
                       aria-busy={settingPanel === app.id}
                       aria-label={`Show picture in picture for ${file.name}`}

@@ -14,7 +14,8 @@
 //! uses, and the panel is a window of the setup app's own (see [`window`]).
 //!
 //! The Values page reads an application's values the same way, with a
-//! second set of these captures that opens whether the panel is on or not (see [`Purpose`]).
+//! second set of these captures that opens whether the panel is on or not
+//! (see [`Purpose`]).
 
 pub(crate) mod window;
 
@@ -233,7 +234,7 @@ impl<S: CaptureSession> Overlays<S> {
         let overlay = self
             .open
             .get_mut(app)
-            .ok_or_else(|| "The overlay closed.".to_owned())?;
+            .ok_or_else(|| "The panel closed.".to_owned())?;
         settled(overlay, host.now());
         if overlay.capture.is_none() {
             if overlay.wait == 0 {

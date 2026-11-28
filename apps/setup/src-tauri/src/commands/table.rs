@@ -157,12 +157,12 @@ macro_rules! with_commands {
             commands::list_app_windows() -> AppWindows;
             /// Saves `spec` over the application `existing`, or as a new one; returns its ID.
             commands::save_app(existing: Option<String>, spec: AppSpec) -> String;
-            /// Removes an application with its values, unless an automation uses one of them, and closes its overlay.
-            /// The removal worked when this resolves; the answer is why an overlay window could not open or close, or
-            /// null.
+            /// Removes an application with its values, unless an automation uses one of them, and closes its
+            /// picture-in-picture panel. The removal worked when this resolves; the answer is why a panel could not open
+            /// or close, or null.
             commands::remove_app(application: String) -> Option<String>;
             /// The saved application `application` as the bytes of a zip file to share: its file and the pictures it
-            /// names, without its overlay. Rejects when a picture is missing or a value cannot be read.
+            /// names, without its picture-in-picture setting. Rejects when a picture is missing or a value cannot be read.
             commands::export_app(application: String) -> Bytes;
             /// What the shared file `file` holds, and a name for it that no saved application has. `about` is the
             /// file's name. Nothing is saved. Rejects with why the file cannot be imported.

@@ -459,9 +459,9 @@ pub(crate) async fn save_app(
 }
 
 /// Removes an application with its values, unless an automation watches one
-/// of them, then closes its overlay's window. The removal is done once it
-/// answers `Ok`, which holds why an overlay window could not open or close,
-/// if one could not.
+/// of them, then closes its picture-in-picture panel. The removal is done
+/// once it answers `Ok`, which holds why a panel could not open or close, if
+/// one could not.
 #[tauri::command]
 pub(crate) async fn remove_app(
     app: AppHandle,
