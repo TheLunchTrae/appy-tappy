@@ -15,15 +15,22 @@ pub(crate) fn sentence(text: &str) -> String {
 }
 
 /// The name of a copy of what is named `name`, as Windows names a copied
-/// file: `Pause music - Copy`, then `Pause music - Copy (2)` and on when
-/// `taken` says a name is in use.
-pub(crate) fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+/// file: `Pause music - Copy`, then `Pause music - Copy (2)` and on, the
+/// first that none of `names` has. Names compare as the pages compare them:
+/// without spaces at either end, ignoring the capitals of ASCII letters.
+pub(crate) fn copy_name(name: &str, names: &[&str]) -> String {
+    let taken = |candidate: &str| {
+        names
+            .iter()
+            .any(|each| each.trim().eq_ignore_ascii_case(candidate))
+    };
     let first = format!("{} - Copy", name.trim());
     if !taken(&first) {
         return first;
     }
-    // Only as many names can be taken as there are items, so one is free.
-    (2..=u32::MAX)
+    // One more number is tried than there are names, so one is free.
+    let last = names.len().saturating_add(2);
+    (2..=last)
         .map(|number| format!("{first} ({number})"))
         .find(|candidate| !taken(candidate))
         .unwrap_or(first)
@@ -59,20 +66,13 @@ mod tests {
 
     #[test]
     fn a_copy_is_named_as_windows_names_a_copied_file() {
-        let taken = ["Pause music - Copy", "pause music - copy (2)"];
-        let free = |candidate: &str| {
-            !taken
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(candidate))
-        };
-        assert_eq!(
-            copy_name(" Lower volume ", |_| false),
-            "Lower volume - Copy"
-        );
-        assert_eq!(
-            copy_name("Pause music", |candidate| !free(candidate)),
-            "Pause music - Copy (3)"
-        );
+        let names = [
+            "Pause music",
+            "Pause music - Copy",
+            " pause music - copy (2)",
+        ];
+        assert_eq!(copy_name(" Lower volume ", &names), "Lower volume - Copy");
+        assert_eq!(copy_name("Pause music", &names), "Pause music - Copy (3)");
     }
 
     #[test]

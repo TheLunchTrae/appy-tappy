@@ -244,11 +244,13 @@ pub(crate) fn duplicate(stores: &Stores, id: &str) -> Result<String, String> {
         .get(position)
         .cloned()
         .ok_or_else(|| "That automation is no longer saved.".to_owned())?;
-    copy.name = copy_name(&copy.name, |name| {
-        file.automations
-            .iter()
-            .any(|automation| automation.name.trim().eq_ignore_ascii_case(name))
-    });
+    let names: Vec<&str> = file
+        .automations
+        .iter()
+        .map(|automation| automation.name.as_str())
+        .collect();
+    copy.name = copy_name(&copy.name, &names);
+    let place = after_copies(&names, position);
     let taken: Vec<&str> = file
         .automations
         .iter()
@@ -257,12 +259,6 @@ pub(crate) fn duplicate(stores: &Stores, id: &str) -> Result<String, String> {
     copy.id = new_automation_id(&copy.name, &taken);
     copy.enabled = false;
     let copied = copy.id.clone();
-    let names: Vec<&str> = file
-        .automations
-        .iter()
-        .map(|automation| automation.name.as_str())
-        .collect();
-    let place = after_copies(&names, position);
     file.automations.insert(place, copy);
     write(stores, &file)?;
     Ok(copied)

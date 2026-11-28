@@ -155,19 +155,19 @@ impl<H: Host> Owner<H> {
                 .get(position)
                 .cloned()
                 .ok_or_else(|| "That value is no longer saved.".to_owned())?;
-            copy.name = copy_name(&copy.name, |name| named_apart(file, None, name).is_err());
+            let names: Vec<&str> = file
+                .values
+                .iter()
+                .map(|saved| saved.name.as_str())
+                .collect();
+            copy.name = copy_name(&copy.name, &names);
+            let place = after_copies(&names, position);
             let taken: Vec<&str> = file.values.iter().map(|saved| saved.id.as_str()).collect();
             copy.id = new_value_id(&copy.name, &taken);
             let saved = SavedValue {
                 app: app.to_owned(),
                 value: copy.id.clone(),
             };
-            let names: Vec<&str> = file
-                .values
-                .iter()
-                .map(|saved| saved.name.as_str())
-                .collect();
-            let place = after_copies(&names, position);
             file.values.insert(place, copy);
             Ok(Edit::Save(saved, Vec::new()))
         })
