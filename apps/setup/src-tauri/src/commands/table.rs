@@ -236,16 +236,13 @@ macro_rules! with_commands {
             /// condition had just become true. Resolves once the background part heard the request, which says nothing
             /// of whether the actions ran: its log does. Rejects with why nothing was asked.
             commands::run_automation_once(id: String) -> ();
-            /// Opens a window for each overlay that is on, and closes the rest.
+            /// Opens a picture-in-picture panel for each application whose panel is on, and closes the rest.
             commands::sync_overlays() -> ();
-            /// Turns an application's overlay on or off and sets where it shows. The setting is saved when this
-            /// resolves; the answer is why an overlay window could not open or close, or null.
-            commands::set_overlay(application: String, enabled: bool, mode: OverlayModeDef) -> Option<String>;
-            /// What an application's overlay shows now.
+            /// Turns an application's picture-in-picture panel on or off. The setting is saved when this resolves; the
+            /// answer is why a panel could not open or close, or null.
+            commands::set_overlay(application: String, enabled: bool) -> Option<String>;
+            /// What an application's picture-in-picture panel shows now.
             commands::overlay_state(application: String) -> OverlayView;
-            /// Tells the setup app the size of an overlay's card in CSS pixels, which its window over the application
-            /// takes.
-            commands::overlay_card(application: String, width: f64, height: f64) -> ();
             /// The saved settings, or the defaults and why the file cannot be read.
             commands::load_settings() -> SettingsView;
             /// Saves every setting; rejects with what to fix.

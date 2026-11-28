@@ -1,8 +1,7 @@
 //! The Windows host services that the runtime and the setup app use: the
 //! window events that drive app detection, the tray icon and its menu, the
 //! single-instance guard, the reload requests the setup app sends, autostart
-//! at sign-in, the local clock, a background thread's priority, and showing
-//! the setup app's overlay windows without the focus.
+//! at sign-in, the local clock, and a background thread's priority.
 //!
 //! Each service turns Windows API calls into a typed value or an error and
 //! makes no decisions of its own. The Windows adapter lives in `win`; other
@@ -34,7 +33,7 @@ pub use autostart::{autostart_enabled, disable_autostart, enable_autostart};
 pub use clock::LocalTime;
 pub use host::{
     InstanceGuard, ReloadWatch, Tray, WindowWatch, lower_thread_priority, process_runs_in_session,
-    request_reload, show_without_focus,
+    request_reload,
 };
 pub use log::{LOG_LIMIT, Log};
 pub use tray::{MenuItem, TrayEvent, TrayMenu};
@@ -71,11 +70,6 @@ pub(crate) fn panic_reason(payload: &(dyn Any + Send)) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn showing_a_window_that_does_not_exist_fails() {
-        assert!(show_without_focus(0).is_err());
-    }
 
     #[test]
     fn a_panic_reason_is_its_message() {

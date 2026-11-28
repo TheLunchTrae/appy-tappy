@@ -39,7 +39,7 @@ export function ExportApp({ app, name, onClose }: Props) {
         Saves one zip file with how AppyTappy finds {name}, its values and references, and the pictures they use, for
         someone else to import. Nothing is sent anywhere.
       </p>
-      <p className="note">Your automations and the overlay setting stay out of the file.</p>
+      <p className="note">Your automations and the picture-in-picture setting stay out of the file.</p>
       <p className="warn">
         The pictures show parts of {name}&apos;s window, and the file holds the window title AppyTappy looks for.
       </p>

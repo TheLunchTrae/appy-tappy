@@ -27,9 +27,9 @@ export const NEEDS_RUNNING_HINT =
 export const ANTI_CHEAT_HINT =
   'Anti-cheat can treat keys another program presses and clicks it makes as cheating, so AppyTappy presses keys only into an application set to None, and clicks only while the watched application and the one it clicks in are both set to None. Reading the screen, media, volume, opening, and sounds work whatever this says.';
 
-/** The overlay menu. */
-export const OVERLAY_HINT =
-  "Shows the application's values as AppyTappy reads them, while AppyTappy Setup is open. Over the window sits in the window's top-left corner. Picture in picture is a small panel that stays on top of every window.";
+/** The picture-in-picture button. */
+export const PICTURE_IN_PICTURE_HINT =
+  "Show picture in picture shows the application's values as AppyTappy reads them, in a small panel of AppyTappy's own that stays on top of every window, while AppyTappy Setup is open. It never draws over the application's window. Press it again to close the panel.";
 
 /** The kinds of check a value can make. */
 export const CHECK_HINT =

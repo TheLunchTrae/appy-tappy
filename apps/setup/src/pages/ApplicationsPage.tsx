@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
 
-import type { AntiCheatClass, AppSummary, DraftSummary, OverlayModeDef } from '../lib/bindings.ts';
+import type { AntiCheatClass, AppSummary, DraftSummary } from '../lib/bindings.ts';
 import { AntiCheatMenu } from '../components/AntiCheatMenu.tsx';
 import { Question, useQuestion } from '../components/Question.tsx';
 import { errorText, removeApp, setAntiCheat, setOverlay } from '../lib/api.ts';
 import { Hint } from '../components/Hint.tsx';
-import { ANTI_CHEAT_HINT, OVERLAY_HINT } from '../lib/hints.ts';
+import { ANTI_CHEAT_HINT, PICTURE_IN_PICTURE_HINT } from '../lib/hints.ts';
 import { type AppKept, matchSummary } from '../lib/matching.ts';
 import { background } from '../lib/repeat.ts';
 import { ExportApp } from '../components/ExportApp.tsx';
@@ -20,24 +20,6 @@ import {
   removalLoses,
 } from '../lib/drafts.ts';
 import { DraftActions, DraftNote, DraftPill } from '../components/Drafts.tsx';
-
-/** The overlay menu's choices: off, or one of the two places the readings show. */
-type OverlayChoice = 'off' | OverlayModeDef;
-
-const OVERLAY_NAMES: Readonly<Record<OverlayChoice, string>> = {
-  off: 'Off',
-  overlay: 'Over the window',
-  pictureInPicture: 'Picture in picture',
-};
-
-const OVERLAY_CHOICES: readonly OverlayChoice[] = ['off', 'overlay', 'pictureInPicture'];
-
-/** The overlay menu's choice for a saved overlay setting. */
-function overlayChoice(
-  overlay: { readonly enabled: boolean; readonly mode: OverlayModeDef } | undefined,
-): OverlayChoice {
-  return overlay?.enabled === true ? overlay.mode : 'off';
-}
 
 interface RemoveCellProps {
   readonly name: string;
@@ -157,6 +139,8 @@ export function ApplicationsPage({
   const [setError, setSetError] = useState<string | null>(null);
   // The application whose anti-cheat is saving.
   const [settingAntiCheat, setSettingAntiCheat] = useState<string | null>(null);
+  // The application whose picture-in-picture setting is saving.
+  const [settingPanel, setSettingPanel] = useState<string | null>(null);
   // The application whose export dialog is open.
   const [exporting, setExporting] = useState<{ readonly id: string; readonly name: string } | null>(null);
 
@@ -188,13 +172,15 @@ export function ApplicationsPage({
     }
   };
 
-  const changeOverlay = async (app: string, choice: OverlayChoice, kept: OverlayModeDef): Promise<void> => {
+  const showPanel = async (app: string, shown: boolean): Promise<void> => {
+    setSettingPanel(app);
     try {
-      // Turning it off keeps the mode, so turning it on again shows it where it was.
-      setSetError(await (choice === 'off' ? setOverlay(app, false, kept) : setOverlay(app, true, choice)));
+      setSetError(await setOverlay(app, shown));
       await onChanged();
     } catch (error: unknown) {
       setSetError(errorText(error));
+    } finally {
+      setSettingPanel(null);
     }
   };
 
@@ -238,7 +224,7 @@ export function ApplicationsPage({
         </h1>
         <span className="lead">
           How AppyTappy finds each application&apos;s window, whether automations may press keys into it or click while
-          it runs, and whether its live values show on top of it while this app is open.
+          it runs, and whether its live values show in a picture-in-picture panel while this app is open.
         </span>
         <div className="end">
           <ImportApp onImported={onChanged} />
@@ -274,10 +260,10 @@ export function ApplicationsPage({
                   <Hint topic="Anti-cheat">{ANTI_CHEAT_HINT}</Hint>
                 </span>
               </th>
-              <th scope="col" aria-label="Overlay">
+              <th scope="col" aria-label="Live values">
                 <span className="with-hint">
-                  Overlay
-                  <Hint topic="Overlay">{OVERLAY_HINT}</Hint>
+                  Live values
+                  <Hint topic="Live values">{PICTURE_IN_PICTURE_HINT}</Hint>
                 </span>
               </th>
               <th scope="col">Running</th>
@@ -336,23 +322,20 @@ export function ApplicationsPage({
                     />
                   </td>
                   <td>
-                    <select
-                      className="input"
-                      aria-label={`${file.name}: overlay`}
-                      value={overlayChoice(file.overlay)}
-                      onChange={(event) => {
-                        const picked = OVERLAY_CHOICES.find((choice) => choice === event.target.value);
-                        if (picked !== undefined) {
-                          background(changeOverlay(app.id, picked, file.overlay?.mode ?? 'overlay'));
-                        }
+                    {/* A toggle: pressed while the panel shows, so the label stays the same either way. */}
+                    <button
+                      type="button"
+                      className="btn small toggle"
+                      aria-pressed={file.overlay?.enabled === true}
+                      aria-busy={settingPanel === app.id}
+                      aria-label={`Show picture in picture for ${file.name}`}
+                      disabled={settingPanel === app.id}
+                      onClick={() => {
+                        background(showPanel(app.id, file.overlay?.enabled !== true));
                       }}
                     >
-                      {OVERLAY_CHOICES.map((choice) => (
-                        <option key={choice} value={choice}>
-                          {OVERLAY_NAMES[choice]}
-                        </option>
-                      ))}
-                    </select>
+                      Show picture in picture
+                    </button>
                   </td>
                   <td>
                     {app.windows.length > 0 ? (

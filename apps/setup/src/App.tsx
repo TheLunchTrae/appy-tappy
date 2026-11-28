@@ -218,7 +218,7 @@ export function App() {
     }
     setRuntime(runtimeAfter(runtimeRead));
   }, []);
-  // The overlays that are on open with the app.
+  // The picture-in-picture panels that are on open with the app.
   useEffect(() => {
     background(syncOverlays());
   }, []);

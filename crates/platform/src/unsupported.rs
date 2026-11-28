@@ -163,15 +163,6 @@ pub(crate) fn autostart_enabled(_value: &str) -> io::Result<bool> {
     unsupported()
 }
 
-/// Fails, since there are no windows to show here.
-///
-/// # Errors
-///
-/// Always returns [`io::ErrorKind::Unsupported`].
-pub fn show_without_focus(_window: usize) -> io::Result<()> {
-    unsupported()
-}
-
 /// Fails, since the runtime does not run here.
 ///
 /// # Errors

@@ -157,7 +157,6 @@ fn file_label(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use appytappy_config::app_file::OverlayModeDef;
     use appytappy_sources::screen::Image;
 
     use crate::owner::ReferenceSaveSpec;
@@ -181,7 +180,7 @@ mod tests {
             .ask(|owner| owner.set_anti_cheat("example", AntiCheatClass::None))
             .expect("sets the class");
         harness
-            .ask(|owner| owner.set_overlay("example", true, OverlayModeDef::PictureInPicture))
+            .ask(|owner| owner.set_overlay("example", true))
             .expect("turns the overlay on");
         (harness, root)
     }

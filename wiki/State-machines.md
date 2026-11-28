@@ -67,7 +67,7 @@ it was about has gone. These guards reject stale state and messages:
   that ticket still. A frame-ready notification reads the matching preview
   or watch stream. Other events belong to the recording of
   readings for text or a look, the search for its text, and the named
-  application's overlay capture for an overlay's reading. So what a stopped
+  application's picture-in-picture or Values page capture for its reading. So what a stopped
   or replaced capture still sends is dropped, and so is text for a recording
   or a search that was discarded or replaced. A ticket's number names its
   work to the UI: a stop that carries the number of another capture than
@@ -3559,29 +3559,28 @@ A request whose inputs changed before it answered is ignored.
 
 ### Overlays
 
-Each application whose overlay is on has an entry on the owner thread
-(`apps/setup/src-tauri/src/overlay.rs`) and a window of the setup app's own
-(`apps/setup/src-tauri/src/overlay/window.rs`). The window shows as an overlay
-over the application or as a panel.
+Each application whose picture in picture is on has an entry on the owner
+thread (`apps/setup/src-tauri/src/overlay.rs`) and a panel, a window of the
+setup app's own (`apps/setup/src-tauri/src/overlay/window.rs`).
 
 ```mermaid
 stateDiagram-v2
     [*] --> Off
-    Off --> Opening: the overlay is turned on
+    Off --> Opening: picture in picture is turned on
     Opening --> Reading: the file and the window are found
     Opening --> Retrying: no window fits, or the file cannot be read
     Retrying --> Opening: 5 polls pass (RETRY_POLLS)
     Reading --> Retrying: the capture reports an error, such as a closed window
     Reading --> Reading: the window settles at another size
-    Reading --> Opening: a save that works changes its values, references, application, or overlay
-    Retrying --> Opening: a save that works changes its values, references, application, or overlay
-    Reading --> Off: the overlay is turned off, or its application is removed
-    Retrying --> Off: the overlay is turned off, or its application is removed
+    Reading --> Opening: a save that works changes its values, references, application, or picture in picture
+    Retrying --> Opening: a save that works changes its values, references, application, or picture in picture
+    Reading --> Off: picture in picture is turned off, or its application is removed
+    Retrying --> Off: picture in picture is turned off, or its application is removed
 ```
 
 The Values page keeps a second set of entries, `live`, for the running
-applications it shows. They move through the same states and have no overlay
-window. The page sends one poll with the application IDs it wants to read.
+applications it shows. They move through the same states and have no
+panel. The page sends one poll with the application IDs it wants to read.
 The owner stops the captures and clears the retry state for IDs the poll
 leaves out. An empty poll, when the last window closes or the page goes away,
 stops all Values page captures. Each value's reading carries its ID, so the
@@ -3607,15 +3606,15 @@ that its region is too small, as `NotRead`.
 A save that works for one application closes that application's entry in
 both sets (`Overlays::reopen`, from `Owner::tell`), so its next poll opens
 it from the saved file again. The other applications' entries and captures
-go on as they were. An overlay window that closes drops its entry and the
-size of its card (`Overlays::window_closed`). App shutdown closes both
-sets (`Overlays::close_all`).
+go on as they were. A panel that closes saves its place and drops its entry
+(`Owner::close_overlay`). App shutdown closes both sets
+(`Overlays::close_all`).
 
-`overlay::window::sync` opens a window for each overlay that is on and closes
-each that is not. The owner thread runs it through its host: when the main
-window mounts, and from `Owner::write_app` after each overlay change and after
-an application is removed, so a removed application's overlay or panel
-closes. It tries every window, and a window that cannot open or close does not
+`overlay::window::sync` opens a panel for each application whose picture in
+picture is on and closes each that is not. The owner thread runs it through
+its host: when the main window mounts, and from `Owner::write_app` after each
+picture-in-picture change and after an application is removed, so a removed
+application's panel closes. It tries every window, and a window that cannot open or close does not
 stop the others. `set_overlay` and `remove_app` then answer with a message
 that names each such window, and the change they saved stays saved.
 
@@ -3629,7 +3628,8 @@ Every write in `crates/config/src/store.rs` goes to a temporary file, is synced,
 and is renamed over the saved file, so a reader sees the old file or the new
 one. Each save reads the file, changes it, and writes it back. A save of an
 existing application's file goes to `Owner::write_app`: an edit of one of
-its values, references, overlay, anti-cheat class or checked build, goes through
+its values, references, picture-in-picture setting, anti-cheat class or
+checked build, goes through
 `Owner::update_app`, which loads the file and changes it first, and a save
 from the application editor hands its file straight over. A new application,
 saved in the editor or imported, goes through `AppStore::create`, which removes the
@@ -3638,16 +3638,15 @@ leaves nothing behind. A save of the automations
 or the settings goes through `Owner::update_runtime`. After a save that works,
 they tell who reads what it changed, as its `Changed` kind says:
 
-- **The runtime and the overlays:** an application, its values, or the
+- **The runtime and the panels:** an application, its values, or the
   references they read with, and an imported application.
 - **The runtime only:** the automations, the settings, an application's
   anti-cheat class, and the build its values were checked against.
-- **The overlays and their windows:** turning an overlay on or off and
-  changing its mode.
-- **The runtime, the overlays and their windows:** removing an application.
+- **The panels and their windows:** turning picture in picture on or off.
+- **The runtime, the panels and their windows:** removing an application.
 
-A save that failed changed nothing anyone reads, so it tells neither, and an
-overlay that was reading goes on reading. A delete tells them once it has
+A save that failed changed nothing anyone reads, so it tells neither, and a
+panel that was reading goes on reading. A delete tells them once it has
 written the application's file, and removing an application tells them even
 when the removal fails partway. Each save of an application's file that
 starts writing, whether it works or fails, ends with `AppStore::save`
