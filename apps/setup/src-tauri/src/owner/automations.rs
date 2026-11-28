@@ -38,6 +38,11 @@ impl<H: Host> Owner<H> {
         self.update_runtime(|stores| automations::set_enabled(stores, id, enabled))
     }
 
+    /// Saves a copy of the automation `id`, turned off, and answers its ID.
+    pub(crate) fn duplicate_automation(&self, id: &str) -> Result<String, String> {
+        self.update_runtime(|stores| automations::duplicate(stores, id))
+    }
+
     /// Deletes the automation `id`.
     pub(crate) fn delete_automation(&self, id: &str) -> Result<(), String> {
         self.update_runtime(|stores| automations::delete(stores, id))

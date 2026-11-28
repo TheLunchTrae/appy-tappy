@@ -6,8 +6,8 @@ watch values and act on them.
 
 The **Values** page lists each saved value under its application, with how
 it reads and the automations that use it. A green dot marks an application
-whose window is open now. **Edit** and **Delete** sit at the end of each
-value's row.
+whose window is open now. **Edit**, **Duplicate**, and **Delete** sit at the
+end of each value's row.
 
 ## Make a value
 
@@ -865,6 +865,14 @@ it by hand on screenshots you took:
 
 A value you edit keeps what it says while its region stays where it is.
 Draw the region again and the value says how you make it now.
+
+## Duplicate a value
+
+To start from a value you have, select **Duplicate** next to it. The copy
+shows right after it, named as Windows names a copied file: `Progress - Copy`,
+then `Progress - Copy (2)` and so on. It reads the same region in the same
+way, with its fixes, and a number reads with the same reference. No automation watches the copy until you pick it in one.
+Select **Edit** on the copy to change it.
 
 ## Delete a value
 

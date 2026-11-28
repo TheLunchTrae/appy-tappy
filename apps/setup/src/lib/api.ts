@@ -497,6 +497,14 @@ export async function liveValues(applications: ReadonlyArray<string>): Promise<R
   return invoke<ReadonlyArray<[string, { Ok : OverlayView } | { Err : string }]>>('live_values', { applications });
 }
 
+/**
+ * Saves a copy of the saved value `value` right after it, with a name of its own, reading with the
+ * same reference.
+ */
+export async function duplicateValue(application: string, value: string): Promise<SavedValue> {
+  return invoke<SavedValue>('duplicate_value', { application, value });
+}
+
 export async function deleteValue(application: string, value: string): Promise<void> {
   await invoke('delete_value', { application, value });
 }
@@ -588,6 +596,14 @@ export async function saveAutomation(existing: string | null, automation: Automa
 
 export async function setAutomationEnabled(id: string, enabled: boolean): Promise<void> {
   await invoke('set_automation_enabled', { id, enabled });
+}
+
+/**
+ * Saves a copy of the automation `id` right after it, turned off and with a name of its own; returns
+ * the copy's ID.
+ */
+export async function duplicateAutomation(id: string): Promise<string> {
+  return invoke<string>('duplicate_automation', { id });
 }
 
 export async function deleteAutomation(id: string): Promise<void> {

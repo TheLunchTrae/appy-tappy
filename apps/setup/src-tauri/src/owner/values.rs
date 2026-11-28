@@ -10,6 +10,7 @@ use crate::automations;
 use crate::check_spec::{self, CheckSpec, Pictures, SpecError};
 use crate::drafts::DraftKind;
 use crate::stores::SavedApp;
+use crate::words::copy_name;
 
 use super::apps::checked_now;
 use super::fixes::free_picture_number;
@@ -137,6 +138,36 @@ impl<H: Host> Owner<H> {
         .map(|saved| saved.answer)
     }
 
+    /// Saves a copy of the value `value` of the application `app` right
+    /// after it, under a new ID and a name of its own, and answers where.
+    /// The copy reads as the original does: with the same reference, and
+    /// from the same pictures, which stay until no value names them.
+    pub(crate) fn duplicate(&mut self, app: &str, value: &str) -> Result<SavedValue, String> {
+        self.update_app(app, Changed::Values, |_, found| {
+            let file = &mut found.file;
+            let position = file
+                .values
+                .iter()
+                .position(|saved| saved.id == value)
+                .ok_or_else(|| "That value is no longer saved.".to_owned())?;
+            let mut copy = file
+                .values
+                .get(position)
+                .cloned()
+                .ok_or_else(|| "That value is no longer saved.".to_owned())?;
+            copy.name = copy_name(&copy.name, |name| named_apart(file, None, name).is_err());
+            let taken: Vec<&str> = file.values.iter().map(|saved| saved.id.as_str()).collect();
+            copy.id = new_value_id(&copy.name, &taken);
+            let saved = SavedValue {
+                app: app.to_owned(),
+                value: copy.id.clone(),
+            };
+            file.values.insert(position.saturating_add(1), copy);
+            Ok(Edit::Save(saved, Vec::new()))
+        })
+        .map(|saved| saved.answer)
+    }
+
     /// Deletes the value `value` of the application `app`, unless an
     /// automation uses it.
     pub(crate) fn delete(&mut self, app: &str, value: &str) -> Result<(), String> {
@@ -243,8 +274,8 @@ mod tests {
 
     use crate::drafts::DraftDef;
     use crate::owner::test_support::{
-        BAR, Harness, NO_STORE, add_example_app, capturing, frame_image, harness, harness_with,
-        scratch_store, spec,
+        BAR, Harness, NO_STORE, STATE, add_example_app, capturing, frame_image, harness,
+        harness_with, scratch_store, spec,
     };
 
     use super::*;
@@ -386,6 +417,60 @@ mod tests {
             "every draft of the application goes, and its draft of changes"
         );
         drop((other_fix, value, changes));
+        std::fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
+    fn a_copy_follows_its_value_and_reads_from_the_same_pictures() {
+        let (mut harness, _handler, root) = capturing("value-copy");
+        let stores = harness
+            .ask(|owner| owner.stores().cloned())
+            .expect("stores");
+        harness
+            .ask(|owner| owner.save(&spec("example", "Icon", STATE)))
+            .expect("saves");
+        harness
+            .ask(|owner| owner.save(&spec("example", "Progress bar", BAR)))
+            .expect("saves");
+        let copy = |harness: &mut Harness, value: &'static str| {
+            harness
+                .ask(move |owner| owner.duplicate("example", value))
+                .map(|saved| saved.value)
+        };
+        assert_eq!(copy(&mut harness, "icon"), Ok("icon_copy".to_owned()));
+        assert_eq!(copy(&mut harness, "icon"), Ok("icon_copy_2".to_owned()));
+        assert_eq!(
+            copy(&mut harness, "gone"),
+            Err("That value is no longer saved.".to_owned())
+        );
+        let file = stores.app("example").expect("saved").file;
+        let listed: Vec<(&str, &str)> = file
+            .values
+            .iter()
+            .map(|value| (value.id.as_str(), value.name.as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("icon", "Icon"),
+                ("icon_copy_2", "Icon - Copy (2)"),
+                ("icon_copy", "Icon - Copy"),
+                ("progress_bar", "Progress bar"),
+            ]
+        );
+        let [original, _, copied, _] = file.values.as_slice() else {
+            panic!("four values");
+        };
+        assert_eq!(copied.screen, original.screen, "the copy reads as it does");
+        assert_eq!(copied.origin, original.origin);
+
+        harness
+            .ask(|owner| owner.delete("example", "icon"))
+            .expect("deletes the original");
+        let app = stores.app("example").expect("saved");
+        for image in app.file.images() {
+            assert!(app.picture(image).is_ok(), "{image} stays for the copies");
+        }
         std::fs::remove_dir_all(root).expect("clean up");
     }
 

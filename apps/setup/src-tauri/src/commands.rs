@@ -651,6 +651,19 @@ pub(crate) async fn delete_reference(
     .await
 }
 
+/// Saves a copy of a saved value right after it.
+#[tauri::command]
+pub(crate) async fn duplicate_value(
+    app: AppHandle,
+    application: String,
+    value: String,
+) -> Result<SavedValue, String> {
+    try_ask(&app, "duplicate_value", move |owner| {
+        owner.duplicate(&application, &value)
+    })
+    .await
+}
+
 /// Removes a saved value.
 #[tauri::command]
 pub(crate) async fn delete_value(
@@ -721,6 +734,15 @@ pub(crate) async fn set_automation_enabled(
 ) -> Result<(), String> {
     try_ask(&app, "set_automation_enabled", move |owner| {
         owner.set_automation_enabled(&id, enabled)
+    })
+    .await
+}
+
+/// Saves a copy of an automation, turned off; returns the copy's ID.
+#[tauri::command]
+pub(crate) async fn duplicate_automation(app: AppHandle, id: String) -> Result<String, String> {
+    try_ask(&app, "duplicate_automation", move |owner| {
+        owner.duplicate_automation(&id)
     })
     .await
 }

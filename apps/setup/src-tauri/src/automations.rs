@@ -23,7 +23,7 @@ use appytappy_sources::automation::AppReaders;
 use serde::Serialize;
 
 use crate::stores::Stores;
-use crate::words::sentence;
+use crate::words::{copy_name, sentence};
 
 pub(crate) use self::problem::watched_values;
 use self::problem::{apps, problem};
@@ -225,6 +225,41 @@ pub(crate) fn runs(stores: &Stores, id: &str) -> Result<(), String> {
         Some(problem) => Err(format!("{name} cannot run until it is fixed. {problem}")),
         None => Ok(()),
     }
+}
+
+/// Saves a copy of the automation `id` right after it, under a new ID and a
+/// name of its own, and answers the copy's ID. The copy keeps all the rest,
+/// even a problem the original has, but starts turned off, so the two never
+/// both act on one change. Click pictures stay shared, since a picture goes
+/// only once nothing names it.
+pub(crate) fn duplicate(stores: &Stores, id: &str) -> Result<String, String> {
+    let mut file = load(stores)?;
+    let position = file
+        .automations
+        .iter()
+        .position(|automation| automation.id == id)
+        .ok_or_else(|| "That automation is no longer saved.".to_owned())?;
+    let mut copy = file
+        .automations
+        .get(position)
+        .cloned()
+        .ok_or_else(|| "That automation is no longer saved.".to_owned())?;
+    copy.name = copy_name(&copy.name, |name| {
+        file.automations
+            .iter()
+            .any(|automation| automation.name.trim().eq_ignore_ascii_case(name))
+    });
+    let taken: Vec<&str> = file
+        .automations
+        .iter()
+        .map(|automation| automation.id.as_str())
+        .collect();
+    copy.id = new_automation_id(&copy.name, &taken);
+    copy.enabled = false;
+    let copied = copy.id.clone();
+    file.automations.insert(position.saturating_add(1), copy);
+    write(stores, &file)?;
+    Ok(copied)
 }
 
 /// Removes the automation `id`. One that is already gone is fine.
@@ -472,6 +507,66 @@ mod tests {
         delete(&stores, "pause_music").expect("removes");
         delete(&stores, "pause_music").expect("already gone");
         assert_eq!(ids(&stores), ["lower_volume"]);
+        fs::remove_dir_all(folder).expect("clean up");
+    }
+
+    #[test]
+    fn a_copy_follows_its_original_turned_off_with_a_name_and_id_of_its_own() {
+        let (stores, folder) = stores("duplicate");
+        save(&stores, None, draft("Pause music")).expect("saves");
+        save(&stores, None, draft("Lower volume")).expect("saves");
+        let kept = stores.automations.add_picture(&png(1)).expect("adds");
+        let clicks = save(&stores, None, clicking(&stores, "Click", &kept)).expect("saves");
+        let mut original = list(&stores).expect("lists")[0].automation.clone();
+        original.undo = false;
+        original.cooldown_ms = 5000;
+        save(&stores, Some("pause_music"), original.clone()).expect("saves");
+
+        assert_eq!(
+            duplicate(&stores, "pause_music"),
+            Ok("pause_music_copy".to_owned())
+        );
+        assert_eq!(
+            duplicate(&stores, "pause_music"),
+            Ok("pause_music_copy_2".to_owned())
+        );
+        assert_eq!(
+            ids(&stores),
+            [
+                "pause_music",
+                "pause_music_copy_2",
+                "pause_music_copy",
+                "lower_volume",
+                "click"
+            ]
+        );
+        let listed = list(&stores).expect("lists");
+        let copy = &listed[2].automation;
+        assert_eq!(copy.name, "Pause music - Copy");
+        assert_eq!(listed[1].automation.name, "Pause music - Copy (2)");
+        assert!(!copy.enabled, "a copy starts off");
+        assert!(listed[0].automation.enabled, "the original stays on");
+        assert_eq!(
+            AutomationDef {
+                id: original.id.clone(),
+                name: original.name.clone(),
+                enabled: original.enabled,
+                ..copy.clone()
+            },
+            original,
+            "the copy keeps the rest"
+        );
+
+        duplicate(&stores, &clicks).expect("copies");
+        delete(&stores, &clicks).expect("deletes the original");
+        assert!(
+            stores.automations.picture(&kept).is_ok(),
+            "the copy still names its picture"
+        );
+        assert_eq!(
+            duplicate(&stores, "gone"),
+            Err("That automation is no longer saved.".to_owned())
+        );
         fs::remove_dir_all(folder).expect("clean up");
     }
 
