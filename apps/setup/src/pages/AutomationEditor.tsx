@@ -15,10 +15,13 @@ import {
   ACTION_CHOICES,
   type ActionDraft,
   type ActionKind,
+  PUT_BACK,
   UNDO_PUTS_BACK,
+  type UndoDraft,
   inputBlocked,
   isPicked,
   newAction,
+  newUndo,
   undoText,
   unusedKey,
 } from '../lib/actions.ts';
@@ -31,6 +34,7 @@ import {
   buildWhen,
   readsState,
   readsText,
+  undoActions,
   unfinished,
   valueChoices,
   withSource,
@@ -275,17 +279,40 @@ function ClickFields({ action, label, apps, onChange, onTarget }: ClickFieldsPro
 
 interface ActionRowProps {
   readonly action: ActionDraft;
+  /** What the list calls a row, such as `Action` or `Undo step`. */
+  readonly name: string;
   readonly position: number;
   readonly count: number;
   readonly apps: readonly AppSummary[];
+  /** Whether the row puts back what the actions changed, or null where putting back is not offered. */
+  readonly putBack: boolean | null;
   readonly onTarget: () => void;
+  /** Hears the row's action, which it runs rather than putting back. */
   readonly onChange: (action: ActionDraft) => void;
+  /** Hears that the row puts back. */
+  readonly onPutBack: () => void;
   readonly onMove: (by: -1 | 1) => void;
   readonly onRemove: () => void;
 }
 
-function ActionRow({ action, position, count, apps, onTarget, onChange, onMove, onRemove }: ActionRowProps) {
-  const label = `Action ${position}`;
+/** The menu value of the choice that puts back, apart from the actions' indexes. */
+const PUT_BACK_CHOICE = 'put-back';
+
+function ActionRow({
+  action,
+  name,
+  position,
+  count,
+  apps,
+  putBack,
+  onTarget,
+  onChange,
+  onPutBack,
+  onMove,
+  onRemove,
+}: ActionRowProps) {
+  const label = `${name} ${position}`;
+  const lower = label.toLowerCase();
   const path = (field: 'opens' | 'sound', name: string, placeholder: string): ReactNode => (
     <input
       className="input path-field"
@@ -320,28 +347,33 @@ function ActionRow({ action, position, count, apps, onTarget, onChange, onMove, 
     <li className="action-row">
       <span className="step-number">{position}</span>
       <select
-        className="input"
+        className={putBack === true ? 'input put-back-choice' : 'input'}
         aria-label={`${label}: what to do`}
-        value={ACTION_CHOICES.findIndex((choice) => isPicked(choice, action))}
+        value={putBack === true ? PUT_BACK_CHOICE : ACTION_CHOICES.findIndex((choice) => isPicked(choice, action))}
         onChange={(event) => {
+          if (event.target.value === PUT_BACK_CHOICE) {
+            onPutBack();
+            return;
+          }
           const picked = ACTION_CHOICES[Number(event.target.value)];
           if (picked !== undefined) {
             onChange({ ...action, ...picked.picks });
           }
         }}
       >
+        {putBack === null ? null : <option value={PUT_BACK_CHOICE}>{PUT_BACK}</option>}
         {ACTION_CHOICES.map((choice, index) => (
           <option key={choice.label} value={index}>
             {choice.label}
           </option>
         ))}
       </select>
-      {fields[action.kind]()}
+      {putBack === true ? <span className="put-back-row" /> : fields[action.kind]()}
       <span className="row-tools">
         <button
           type="button"
           className="btn small"
-          aria-label={`Move action ${position} up`}
+          aria-label={`Move ${lower} up`}
           disabled={position === 1}
           onClick={() => {
             onMove(-1);
@@ -352,7 +384,7 @@ function ActionRow({ action, position, count, apps, onTarget, onChange, onMove, 
         <button
           type="button"
           className="btn small"
-          aria-label={`Move action ${position} down`}
+          aria-label={`Move ${lower} down`}
           disabled={position === count}
           onClick={() => {
             onMove(1);
@@ -360,7 +392,7 @@ function ActionRow({ action, position, count, apps, onTarget, onChange, onMove, 
         >
           ↓
         </button>
-        <button type="button" className="btn small" aria-label={`Remove action ${position}`} onClick={onRemove}>
+        <button type="button" className="btn small" aria-label={`Remove ${lower}`} onClick={onRemove}>
           Remove
         </button>
       </span>
@@ -511,6 +543,7 @@ export function AutomationEditor({
   const [justPicked, setJustPicked] = useState<string | null>(null);
   const card = useRef<HTMLElement>(null);
   const [nextKey, setNextKey] = useState(() => unusedKey(draft.actions));
+  const [nextUndoKey, setNextUndoKey] = useState(() => unusedKey(draft.undo));
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // A draft keeps what the flow holds of its automation, as it would wait under a flow the editor opens.
@@ -525,8 +558,8 @@ export function AutomationEditor({
   const holds = held(busy, start, draft);
   useReportHeld(onHeld, holds);
   const [executables, setExecutables] = useState<readonly string[]>([]);
-  // The click action whose target is being set up, by its key, or null while the editor shows.
-  const [targeting, setTargeting] = useState<number | null>(null);
+  // The click whose target is being set up, by its list and its key, or null while the editor shows.
+  const [targeting, setTargeting] = useState<{ readonly list: 'actions' | 'undo'; readonly key: number } | null>(null);
   // The newest ask to run the saved automation's actions once.
   const [runAsk, setRunAsk] = useState<RunAsk>(NOT_ASKED);
 
@@ -567,15 +600,18 @@ export function AutomationEditor({
   const typedWhen = choice === null ? null : buildWhen(draft, choice);
   const liveWhen = typeof typedWhen === 'string' ? null : typedWhen;
   const undoWords = built.ok ? undoText(built.automation.actions) : null;
-  const pressesKeys = draft.actions.some((action) => action.kind === 'keys');
-  const usesPaths = draft.actions.some((action) => action.kind === 'open' || action.kind === 'sound');
-  const opens = draft.actions.some((action) => action.kind === 'open');
+  const putsBack = draft.undo.some((row) => row.putBack);
+  // Every row that runs an action, the undo's too, since each note is true of both.
+  const rows = [...draft.actions, ...undoActions(draft)];
+  const pressesKeys = rows.some((action) => action.kind === 'keys');
+  const usesPaths = rows.some((action) => action.kind === 'open' || action.kind === 'sound');
+  const opens = rows.some((action) => action.kind === 'open');
   const blocked =
-    choice === null ? [] : inputBlocked(draft.actions, { name: choice.appName, antiCheat: choice.antiCheat }, apps);
+    choice === null ? [] : inputBlocked(rows, { name: choice.appName, antiCheat: choice.antiCheat }, apps);
   // The applications clicked in with the cursor, and those a click is sent to, since each note says what its way does.
   const clickedBy = (delivery: ActionDraft['delivery']): readonly string[] => [
     ...new Set(
-      draft.actions.flatMap((action) =>
+      rows.flatMap((action) =>
         action.kind === 'click' && action.clickApp !== '' && action.delivery === delivery
           ? [apps.find((app) => app.id === action.clickApp)?.file?.name ?? action.clickApp]
           : [],
@@ -608,6 +644,18 @@ export function AutomationEditor({
     setDraft((current) => ({ ...current, actions: change(current.actions) }));
     setSaveError(null);
   };
+  const setUndo = (change: (undo: readonly UndoDraft[]) => readonly UndoDraft[]): void => {
+    setDraft((current) => ({ ...current, undo: change(current.undo) }));
+    setSaveError(null);
+  };
+  // Changes the row `key` of the list `list` with `change`, which keeps the rest of the row as it is.
+  const changeRow = (list: 'actions' | 'undo', key: number, change: Partial<UndoDraft>): void => {
+    if (list === 'actions') {
+      setActions((actions) => actions.map((old) => (old.key === key ? { ...old, ...change } : old)));
+    } else {
+      setUndo((undo) => undo.map((old) => (old.key === key ? { ...old, ...change } : old)));
+    }
+  };
 
   const save = async (): Promise<void> => {
     if (!built.ok || !ready.ready) {
@@ -635,7 +683,10 @@ export function AutomationEditor({
     }
   };
 
-  const targeted = targeting === null ? undefined : draft.actions.find((action) => action.key === targeting);
+  const targeted =
+    targeting === null
+      ? undefined
+      : (targeting.list === 'actions' ? draft.actions : draft.undo).find((action) => action.key === targeting.key);
   if (targeted !== undefined) {
     return (
       <ClickTarget
@@ -653,20 +704,15 @@ export function AutomationEditor({
           setTargeting(null);
         }}
         onUse={(target) => {
-          setActions((actions) =>
-            actions.map((old) =>
-              old.key === targeted.key
-                ? {
-                    ...old,
-                    clickApp: target.app,
-                    button: target.button,
-                    delivery: target.delivery,
-                    at: target.at,
-                    returnFocus: returnsFocus(target.button, old),
-                  }
-                : old,
-            ),
-          );
+          if (targeting !== null) {
+            changeRow(targeting.list, targeted.key, {
+              clickApp: target.app,
+              button: target.button,
+              delivery: target.delivery,
+              at: target.at,
+              returnFocus: returnsFocus(target.button, targeted),
+            });
+          }
           setTargeting(null);
         }}
       />
@@ -885,14 +931,19 @@ export function AutomationEditor({
               <ActionRow
                 key={action.key}
                 action={action}
+                name="Action"
                 position={index + 1}
                 count={draft.actions.length}
                 apps={apps}
+                putBack={null}
                 onTarget={() => {
-                  setTargeting(action.key);
+                  setTargeting({ list: 'actions', key: action.key });
                 }}
                 onChange={(changed) => {
                   setActions((actions) => actions.map((old) => (old.key === action.key ? changed : old)));
+                }}
+                onPutBack={() => {
+                  // Putting back is not offered among the actions.
                 }}
                 onMove={(by) => {
                   setActions((actions) => {
@@ -985,27 +1036,65 @@ export function AutomationEditor({
         <section className="card" aria-labelledby="after-heading">
           <h2 id="after-heading">Afterwards</h2>
           <div className="with-hint">
-            <label className="toggle">
-              <input
-                type="checkbox"
-                role="switch"
-                className="switch"
-                aria-checked={draft.undo}
-                checked={draft.undo}
-                aria-describedby="hint-undo"
-                onChange={(event) => {
-                  update({ undo: event.target.checked });
-                }}
-              />
-              Undo these when the condition stops being true
-            </label>
+            <h3 id="undo-heading">Undo, in order</h3>
             <Hint topic="Undo" id="hint-undo">
               {UNDO_HINT}
             </Hint>
           </div>
+          {draft.undo.length === 0 ? (
+            <p className="note">Nothing is undone. The changes stay until something else changes them.</p>
+          ) : null}
+          <ol className="action-list" aria-labelledby="undo-heading">
+            {draft.undo.map((row, index) => (
+              <ActionRow
+                key={row.key}
+                action={row}
+                name="Undo step"
+                position={index + 1}
+                count={draft.undo.length}
+                apps={apps}
+                putBack={row.putBack}
+                onTarget={() => {
+                  setTargeting({ list: 'undo', key: row.key });
+                }}
+                onChange={(changed) => {
+                  setUndo((undo) => undo.map((old) => (old.key === row.key ? { ...changed, putBack: false } : old)));
+                }}
+                onPutBack={() => {
+                  changeRow('undo', row.key, { putBack: true });
+                }}
+                onMove={(by) => {
+                  setUndo((undo) => {
+                    const moved = [...undo];
+                    const [taken] = moved.splice(index, 1);
+                    if (taken !== undefined) {
+                      moved.splice(index + by, 0, taken);
+                    }
+                    return moved;
+                  });
+                }}
+                onRemove={() => {
+                  setUndo((undo) => undo.filter((old) => old.key !== row.key));
+                }}
+              />
+            ))}
+          </ol>
+          <button
+            type="button"
+            className="btn add"
+            onClick={() => {
+              setUndo((undo) => [...undo, newUndo(nextUndoKey, !undo.some((old) => old.putBack))]);
+              setNextUndoKey((key) => key + 1);
+            }}
+          >
+            Add an undo step
+          </button>
           <p className="note">
-            {draft.undo ? (undoWords ?? UNDO_PUTS_BACK) : 'The changes stay until something else changes them.'} It can
-            run again once the condition has stopped being true.
+            {draft.undo.length === 0
+              ? ''
+              : 'The undo runs once the condition has stopped being true for a second, and when the application closes, automations are turned off, or AppyTappy quits. '}
+            {putsBack ? `${undoWords ?? UNDO_PUTS_BACK} ` : ''}
+            It can run again once the condition has stopped being true.
           </p>
           <div className="field narrow">
             <span className="name">

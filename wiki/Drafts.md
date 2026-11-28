@@ -29,7 +29,7 @@ automation and pick the value in it.
 
 - **An automation** keeps everything in its editor: its name, the application
   and the value it watches, the comparison, each action with how and where it
-  clicks, whether it undoes its actions, and the wait before it can run again.
+  clicks, its undo steps, and the wait before it can run again.
   It keeps the pictures its clicks look for.
 - **An application** keeps its name, how its window is found, and how often
   the window changes size.

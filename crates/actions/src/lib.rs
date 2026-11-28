@@ -1,7 +1,7 @@
 //! Windows actions the runtime performs when a rule fires.
 //!
 //! [`Actions`] runs each action through [`Controls`] and keeps a journal of
-//! what the restoring rules changed, so releasing a rule puts back the right
+//! what the rules whose undo puts back changed, so releasing one puts back the right
 //! state even when several rules changed the same thing. [`click`] clicks
 //! where its caller placed a click, through [`Input`] alone, so the setup
 //! app can send a click without the media and audio controls. [`Controls`]

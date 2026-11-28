@@ -256,7 +256,7 @@ mod tests {
             Order::Run {
                 owner,
                 automation: "Mute".to_owned(),
-                watched,
+                watched: watched.clone(),
                 actions: Box::new([]),
                 clicks: Arc::default(),
                 keeps: appytappy_actions::Keeps::ForRelease,
@@ -265,6 +265,9 @@ mod tests {
             Order::Undo {
                 owner,
                 automation: "Mute".to_owned(),
+                watched,
+                steps: Box::new([appytappy_config::rule::UndoStep::PutBack]),
+                clicks: Arc::default(),
                 cause: None,
             },
             Order::Held(owner, None),

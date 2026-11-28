@@ -375,12 +375,12 @@ stateDiagram-v2
 ```
 
 - **Running to Attached or Detached.** The engine session is stopped,
-  which releases every rule that restores. Restores are queued before stopping
+  which releases every rule with an undo. Undos are queued before stopping
   the reader, so a slow capture close does not delay their dispatch.
 - **A reload that changes what it runs.** `replan` compares each plan's
   `Runs`: its window match, its values' checks and its rules, but not the
   automations' names or click targets' display names. When they differ, the
-  application stops, which undoes what its automations changed, and starts
+  application stops, which runs its automations' undos, and starts
   again in a new session. A changed executable pattern instead drops its
   attachment and waits for detection, including while automations are disabled.
 - **A reload that changes only names.** When only display names change, including a click target's, or
@@ -828,7 +828,7 @@ ends the number at its point, so `87.5%` reads as 87. A region with more than
 ### Rule state
 
 Each rule in an engine session (`crates/engine/src/lib.rs`) has a `RuleState`
-of three fields: `armed`, `active`, and `last_fired`.
+of four fields: `armed`, `active`, `last_fired`, and `false_since`.
 
 ```mermaid
 stateDiagram-v2
@@ -837,24 +837,34 @@ stateDiagram-v2
     Armed --> Held: the condition holds during the cooldown
     Held --> Fired: the cooldown ends while the condition still holds, sample or not
     Held --> Armed: the condition is false or unknown
-    Fired --> Armed: the condition is false, and a restoring rule is released
+    Fired --> Releasing: the condition is false
+    Releasing --> Fired: the condition holds or is unknown, or the values are forgotten
+    Releasing --> Armed: the condition stayed false for the hold, and a rule with an undo is released
     Fired --> Fired: the condition is unknown after a value or window stops reading
 ```
 
-- **Fired** means `armed` is false. A rule that restores is also `active` until
+- **Fired** means `armed` is false. A rule with an undo is also `active` until
   it is released.
+- **Releasing** is a fired rule whose `false_since` is set: its condition has
+  been known to be false since then. Once it has been false for `RELEASE_HOLD`
+  (1 second), the rule re-arms and, if `active`, emits `Release`. A frame or a
+  recheck where the condition holds or is unknown clears `false_since`, and so
+  does `Session::forget_values`, so a value that flickers neither releases
+  nor fires the rule again.
 - **Held** is not a field: it is a rule that is `armed`, whose condition holds
   on the values the session has, and whose cooldown from `last_fired` has not
   passed.
-- In one frame, releases run before fires, so a restore never undoes a change
+- In one frame, releases run before fires, so an undo never undoes a change
   another rule makes on the same value.
 - A session that stops, because the application exited or its automations
-  stop running, releases every active rule.
-- The engine runs once after applying all changes in a frame, and at the end
-  of a held rule's cooldown. A steady frame sends no changes, so
-  `Session::next_due` gives the earliest time a held rule's cooldown ends.
-  The owner's `Due` event rechecks after earlier events, and
-  `Session::recheck` fires each held rule whose condition still holds.
+  stop running, releases every active rule at once, whether it is
+  **Fired** or **Releasing**.
+- The engine runs once after applying all changes in a frame, at the end
+  of a held rule's cooldown, and at the end of a releasing rule's hold. A
+  steady frame sends no changes, so `Session::next_due` gives the earliest
+  of those times. The owner's `Due` event rechecks after earlier events, and
+  `Session::recheck` releases each rule whose hold is over and fires each held
+  rule whose condition still holds.
 
 ### Action thread and restore journal
 
@@ -879,7 +889,8 @@ stateDiagram-v2
 ```
 
 - **Missing.** A `Run` job logs that its actions did not run, and an `Undo` job
-  has nothing to undo. When the wait ends, or the first job after it comes,
+  has nothing to put back; if its undo has actions, it logs that they did
+  not run. When the wait ends, or the first job after it comes,
   the worker makes the controls again. The wait starts at 1 second and doubles
   after each failure, up to a minute. The log says when actions can run again.
 - **Telling the owner.** `act::run` sends `ActionReport::CanRun` once when it
@@ -888,7 +899,10 @@ stateDiagram-v2
   after a panic thereby replaces what the old one said. The owner takes it
   that actions can run until the first report, keeps the last report in the
   model's `actions_can_run`, and the tray shows it.
-- **Ready.** After each job, the worker retries the pending restores: every
+- **Ready.** An `Undo` job runs its steps in order: putting back releases the
+  rule's journal entries, and an action runs as a permanent change. A step
+  that fails is logged with its number, and the next step still runs. After
+  each job, the worker retries the pending restores: every
   volume restore, and each media restore whose wait is over. While any
   restore is pending, it waits for the next job only until
   `Actions::next_retry`, when the journal says the next one is due.
@@ -896,15 +910,16 @@ stateDiagram-v2
   forgets them.
 
 The journal in `crates/actions/src/journal.rs` holds one entry per change that
-a restoring rule made, in the order they were made. For each target, such as
+a rule whose undo puts back made, in the order they were made. For each target, such as
 one audio session's volume, the entries form a stack:
 
-- **Perform, restoring.** A pause holds every target media session, even
+- **Perform, kept for release.** A pause holds every target media session, even
   one that another rule already paused while other sessions still play.
   The change is pushed with the state before it. If a
   restore of that target is pending, the change takes it over, so its own
   release puts back the state from before the first change.
-- **Perform, not restoring.** Every entry for that target is removed, so no
+- **Perform, permanent.** A rule whose undo does not put back, and each
+  action of an undo, removes every entry for that target, so no
   release undoes the permanent change. A pending restore of that target is
   dropped too.
 - **Perform, leaving the journal untouched.** A [run once](#run-once) records

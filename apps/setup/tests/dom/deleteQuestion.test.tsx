@@ -50,7 +50,7 @@ const automation: AutomationSummary = {
     enabled: true,
     when: { app: 'player', value: 'icon', is: 'equals', target: true },
     actions: [],
-    undo: false,
+    undo: [],
     cooldownMs: 0,
   },
   problem: null,

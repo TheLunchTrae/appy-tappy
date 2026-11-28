@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(ids(&stores), ["pause_music", "pause_music_2"]);
 
         let mut edited = draft("Pause music");
-        edited.undo = false;
+        edited.undo.clear();
         edited.id = "ignored".to_owned();
         assert_eq!(
             save(&stores, Some("pause_music"), edited),
@@ -320,7 +320,7 @@ mod tests {
         );
         let listed = list(&stores).expect("lists");
         assert_eq!(listed[0].automation.name, "Pause music");
-        assert!(!listed[0].automation.undo);
+        assert_eq!(listed[0].automation.undo, Vec::new());
         assert_eq!(listed[0].problem, None);
         assert_eq!(
             save(&stores, Some("gone"), draft("Gone")),

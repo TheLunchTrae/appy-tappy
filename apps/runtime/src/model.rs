@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use appytappy_actions::{Keeps, Watched};
 use appytappy_config::action::Action;
+use appytappy_config::rule::UndoStep;
 use appytappy_config::settings_file::ReadInterval;
 use appytappy_config::signal::Value;
 use appytappy_engine::{Effect, RuleIndex, Session};
@@ -110,12 +111,18 @@ pub(crate) enum Order {
         /// When the frame arrived whose reading fired it, for the trace.
         cause: Option<Instant>,
     },
-    /// Undo what an automation changed.
+    /// Run an automation's undo in order.
     Undo {
         /// The released automation.
         owner: Owner,
         /// Its name, for the log.
         automation: String,
+        /// The process its session follows, as for [`Order::Run`].
+        watched: Watched,
+        /// Its undo.
+        steps: Box<[UndoStep]>,
+        /// What placing its undo's clicks needs.
+        clicks: Arc<ClickTargets>,
         /// When the frame arrived whose reading released it, for the trace.
         cause: Option<Instant>,
     },
@@ -665,12 +672,21 @@ fn acts(
                     watched: watched.clone(),
                     actions: rule.actions().into(),
                     clicks: Arc::clone(&plan.runs.clicks),
-                    keeps: kept.unwrap_or_else(|| rule.restore().into()),
+                    keeps: kept.unwrap_or_else(|| {
+                        if rule.puts_back() {
+                            Keeps::ForRelease
+                        } else {
+                            Keeps::Permanent
+                        }
+                    }),
                     cause,
                 },
                 Effect::Release(_) => Order::Undo {
                     owner,
                     automation: automation.clone(),
+                    watched: watched.clone(),
+                    steps: rule.undo().into(),
+                    clicks: Arc::clone(&plan.runs.clicks),
                     cause,
                 },
                 Effect::Held(_) => Order::Held(owner, cause),
@@ -685,7 +701,7 @@ mod tests {
 
     use appytappy_config::app_file::BuildDef;
     use appytappy_config::process::ProcessId;
-    use appytappy_config::rule::{Comparison, Condition, Restore, Rule};
+    use appytappy_config::rule::{Comparison, Condition, Rule, UndoStep};
     use appytappy_engine::RuleIndex;
 
     use appytappy_config::signal::SignalName;
@@ -733,6 +749,12 @@ mod tests {
                 Order::Held((id, rule), _) => format!("held {} {}", id.0, rule.0),
             })
             .collect()
+    }
+
+    /// `at`, once the release hold has passed.
+    fn held(at: Instant) -> Instant {
+        at.checked_add(appytappy_engine::RELEASE_HOLD)
+            .expect("a test time fits in an Instant")
     }
 
     impl Model {
@@ -798,8 +820,10 @@ mod tests {
         assert_eq!(kinds(&fired), ["run 0 Pause A"]);
         let again = model.sample(SessionId(0), ReaderNumber(0), 0, number(96.0), now);
         assert_eq!(again, [], "it fires once until it rearms");
-        let released = model.sample(SessionId(0), ReaderNumber(0), 0, number(10.0), now);
-        assert_eq!(kinds(&released), ["undo 0 Pause A"]);
+        let dropped = model.sample(SessionId(0), ReaderNumber(0), 0, number(10.0), now);
+        assert_eq!(dropped, [], "it waits out the release hold");
+        assert_eq!(model.next_due(), Some(held(now)));
+        assert_eq!(kinds(&model.recheck(held(now))), ["undo 0 Pause A"]);
         let other = model.sample(SessionId(5), ReaderNumber(0), 0, number(95.0), now);
         assert_eq!(other, [], "a reading of another session is dropped");
         let nowhere = model.sample(SessionId(0), ReaderNumber(0), 1, number(95.0), now);
@@ -819,7 +843,13 @@ mod tests {
             Condition::compare(flag.clone(), Comparison::Equals, Value::Flag(true)).expect("valid"),
         ])
         .expect("valid");
-        let rule = Rule::new(either, pause(), Duration::ZERO, Restore::OnRelease).expect("valid");
+        let rule = Rule::new(
+            either,
+            pause(),
+            Duration::ZERO,
+            Box::new([UndoStep::PutBack]),
+        )
+        .expect("valid");
         let base = plan("A", 90.0);
         let a = Arc::new(AppPlan {
             labels: Labels {
@@ -850,23 +880,31 @@ mod tests {
         let fired = model.sample(SessionId(0), ReaderNumber(0), progress, number(95.0), now);
         assert_eq!(kinds(&fired), ["run 0 Pause A"]);
         model.forget(SessionId(9), ReaderNumber(0));
-        let other = model.sample(SessionId(0), ReaderNumber(0), progress, number(10.0), now);
+        model.sample(SessionId(0), ReaderNumber(0), progress, number(10.0), now);
         assert_eq!(
-            kinds(&other),
+            kinds(&model.recheck(held(now))),
             ["undo 0 Pause A"],
             "another session's forget"
         );
-        let again = model.sample(SessionId(0), ReaderNumber(0), progress, number(95.0), now);
+        let later = held(now);
+        let again = model.sample(SessionId(0), ReaderNumber(0), progress, number(95.0), later);
         assert_eq!(kinds(&again), ["run 0 Pause A"]);
         model.forget(SessionId(0), ReaderNumber(0));
-        let low = model.sample(SessionId(0), ReaderNumber(0), progress, number(10.0), now);
+        model.sample(SessionId(0), ReaderNumber(0), progress, number(10.0), later);
         assert_eq!(
-            low,
+            model.recheck(held(later)),
             [],
             "the forgotten flag might be set, so the pause is not undone yet"
         );
-        let released = model.sample(SessionId(0), ReaderNumber(0), flag, Value::Flag(false), now);
-        assert_eq!(kinds(&released), ["undo 0 Pause A"]);
+        let known = held(later);
+        model.sample(
+            SessionId(0),
+            ReaderNumber(0),
+            flag,
+            Value::Flag(false),
+            known,
+        );
+        assert_eq!(kinds(&model.recheck(held(known))), ["undo 0 Pause A"]);
     }
 
     #[test]
@@ -874,7 +912,7 @@ mod tests {
         let condition =
             Condition::compare(signal(), Comparison::AtLeast, number(90.0)).expect("valid");
         let rule =
-            Rule::new(condition, pause(), Duration::from_secs(10), Restore::Never).expect("valid");
+            Rule::new(condition, pause(), Duration::from_secs(10), Box::new([])).expect("valid");
         let base = plan("A", 90.0);
         let a = Arc::new(AppPlan {
             labels: base.labels.clone(),
@@ -901,9 +939,10 @@ mod tests {
         assert_eq!(model.next_due(), None);
         model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), now);
         model.sample(SessionId(0), ReaderNumber(0), 0, number(10.0), later(1));
+        model.recheck(later(2));
         assert_eq!(
-            model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), later(2)),
-            [Order::Held((SessionId(0), RuleIndex(0)), Some(later(2)))],
+            model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), later(3)),
+            [Order::Held((SessionId(0), RuleIndex(0)), Some(later(3)))],
             "held, for the trace"
         );
         assert_eq!(model.next_due(), Some(later(10)));
@@ -944,6 +983,53 @@ mod tests {
     }
 
     #[test]
+    fn the_undo_order_carries_the_rules_undo_and_only_putting_back_keeps_changes() {
+        let play = Action::Media {
+            target: appytappy_config::action::MediaTarget::Current,
+            command: appytappy_config::action::MediaCommand::Play,
+        };
+        let condition =
+            Condition::compare(signal(), Comparison::AtLeast, number(90.0)).expect("valid");
+        let steps: Box<[UndoStep]> = Box::new([UndoStep::Run(play)]);
+        let rule = Rule::new(condition, pause(), Duration::ZERO, steps.clone()).expect("valid");
+        let base = plan("A", 90.0);
+        let a = Arc::new(AppPlan {
+            labels: base.labels.clone(),
+            runs: Runs {
+                window: base.runs.window.clone(),
+                values: vec![value(signal())],
+                rules: vec![RulePlan {
+                    id: "pause_a".to_owned(),
+                    automation: "Pause A".to_owned(),
+                    rule,
+                }],
+                clicks: Arc::default(),
+            },
+        });
+        let mut model = Model::default();
+        let now = Instant::now();
+        model.replan(plans(&[("a", &a)]));
+        model.apply(started("a", 7));
+        let fired = model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), now);
+        assert!(
+            matches!(
+                fired.as_slice(),
+                [Order::Run {
+                    keeps: Keeps::Permanent,
+                    ..
+                }]
+            ),
+            "{fired:?}"
+        );
+        model.sample(SessionId(0), ReaderNumber(0), 0, number(10.0), now);
+        let released = model.recheck(held(now));
+        assert!(
+            matches!(released.as_slice(), [Order::Undo { steps: undo, .. }] if *undo == steps),
+            "{released:?}"
+        );
+    }
+
+    #[test]
     fn a_rule_its_cooldown_holds_back_is_an_order_for_the_trace_only() {
         let mut model = Model::default();
         let now = Instant::now();
@@ -957,7 +1043,8 @@ mod tests {
             ["run 0 Pause A"]
         );
         model.sample(SessionId(0), ReaderNumber(0), 0, number(10.0), now);
-        let later = now + Duration::from_secs(1);
+        model.recheck(held(now));
+        let later = held(now);
         assert_eq!(
             model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), later),
             [Order::Held((SessionId(0), RuleIndex(0)), Some(later))]
@@ -1038,10 +1125,8 @@ mod tests {
             model.replan(plans(&[("a", &make("Renamed", "Target.exe"))])),
             []
         );
-        assert_eq!(
-            kinds(&model.sample(SessionId(0), ReaderNumber(0), 0, number(10.0), now)),
-            ["undo 0 Pause A"]
-        );
+        model.sample(SessionId(0), ReaderNumber(0), 0, number(10.0), now);
+        assert_eq!(kinds(&model.recheck(held(now))), ["undo 0 Pause A"]);
         assert_eq!(
             kinds(&model.replan(plans(&[("a", &make("Renamed", "Other.exe"))]))),
             ["stop 0 A", "read 1 A"],
@@ -1097,7 +1182,8 @@ mod tests {
         model.apply(started("a", 7));
         model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), now);
         model.sample(SessionId(0), ReaderNumber(0), 0, number(10.0), now);
-        model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), now);
+        model.recheck(held(now));
+        model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), held(now));
         assert!(model.next_due().is_some(), "held back by its cooldown");
         let slower = ReadInterval::new(Duration::from_millis(100), Duration::from_secs(1))
             .expect("in order");
@@ -1161,7 +1247,7 @@ mod tests {
         let now = Instant::now();
         model.replan(plans(&[(
             "a",
-            &plan_with_cooldown("A", Duration::from_millis(500)),
+            &plan_with_cooldown("A", Duration::from_secs(5)),
         )]));
         let read = model.apply(started("a", 7));
         assert_eq!(
@@ -1170,8 +1256,9 @@ mod tests {
         );
         model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), now);
         model.sample(SessionId(0), ReaderNumber(0), 0, number(10.0), now);
-        model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), now);
-        assert_eq!(model.next_due(), Some(after(now, 500)), "held back");
+        model.recheck(held(now));
+        model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), held(now));
+        assert_eq!(model.next_due(), Some(after(now, 5000)), "held back");
 
         let ended = model.reader_ended(SessionId(0), ReaderNumber(0), now);
         assert_eq!(
@@ -1209,6 +1296,8 @@ mod tests {
         let (session, first, second) = (SessionId(0), ReaderNumber(0), ReaderNumber(1));
         model.sample(session, first, 0, number(95.0), now);
         model.sample(session, first, 0, number(10.0), now);
+        model.recheck(held(now));
+        let now = held(now);
         model.reader_ended(session, first, now);
         // The capture of the reader that ended can still send what it read.
         assert_eq!(model.sample(session, first, 0, number(95.0), now), []);
@@ -1378,10 +1467,8 @@ mod tests {
             [(SessionId(0), "Renamed")],
             "the trace's names too"
         );
-        assert_eq!(
-            kinds(&model.sample(SessionId(0), ReaderNumber(0), 0, number(50.0), now)),
-            ["undo 0 Pause renamed"]
-        );
+        model.sample(SessionId(0), ReaderNumber(0), 0, number(50.0), now);
+        assert_eq!(kinds(&model.recheck(held(now))), ["undo 0 Pause renamed"]);
     }
 
     #[test]

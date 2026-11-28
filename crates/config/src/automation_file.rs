@@ -30,7 +30,7 @@ use crate::app_file::{AppFile, RegionDef, SizeDef, ValueDef, ValueKind};
 use crate::click::{
     Click, ClickAt, ClickButton, ClickDelivery, ClickPicture, Corner, InvalidClick, Spot,
 };
-use crate::rule::{Comparison, Condition, Restore, Rule, RuleError};
+use crate::rule::{Comparison, Condition, Rule, RuleError, UndoStep};
 use crate::signal::{Number, SignalName, StateName, Value};
 
 /// The format version this build writes and reads.
@@ -79,12 +79,12 @@ pub struct Compiled<'apps> {
     /// The value the rule reads.
     pub value: &'apps ValueDef,
     /// The application each of the rule's clicks clicks in, by ID, in the
-    /// order of its clicks.
+    /// order of its clicks, its undo's last.
     pub targets: Vec<(&'apps str, &'apps AppFile)>,
 }
 
 /// One automation: a condition on a value, the actions to run in order when
-/// it becomes true, and whether to undo them when it stops being true.
+/// it becomes true, and the undo to run in order when it stops being true.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -99,8 +99,9 @@ pub struct AutomationDef {
     pub when: WhenDef,
     /// The actions, run in order.
     pub actions: Vec<ActionDef>,
-    /// Whether to undo the actions when the condition stops being true.
-    pub undo: bool,
+    /// What to do, in order, when the condition stops being true; empty for
+    /// nothing.
+    pub undo: Vec<UndoDef>,
     /// How long after running it cannot run again, in milliseconds.
     #[serde(default)]
     pub cooldown_ms: u32,
@@ -194,6 +195,18 @@ impl TargetDef {
             )),
         }
     }
+}
+
+/// One step of an automation's undo, as the file spells it: `"putBack"`,
+/// or `{"action": ...}` with an action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum UndoDef {
+    /// Put back what the automation's actions changed that can be put back.
+    PutBack,
+    /// Run an action.
+    Action(ActionDef),
 }
 
 /// One action, as the file spells it.
@@ -517,7 +530,7 @@ impl AutomationDef {
         };
         // Read from the rule's actions, so a new kind of action that sends
         // input is covered as soon as `Action::input_sent` names it.
-        if let Some(what) = rule.actions().iter().find_map(Action::input_sent)
+        if let Some(what) = rule.every_action().find_map(Action::input_sent)
             && !allows_input(app.anti_cheat)
         {
             return Err(format!(
@@ -529,7 +542,7 @@ impl AutomationDef {
         // A click also needs the application it clicks in saved with the
         // class none, since its anti-cheat sees the click too.
         let mut targets = Vec::new();
-        for action in rule.actions() {
+        for action in rule.every_action() {
             let Action::Click(click) = action else {
                 continue;
             };
@@ -561,8 +574,8 @@ impl AutomationDef {
 
     /// The rule for this automation, reading the watched value as the signal
     /// `signal`. It runs its actions when the condition becomes true, and may
-    /// run again once the condition stopped being true. With `undo`, it
-    /// undoes what it changed at that point.
+    /// run again once the condition stopped being true, when it runs its
+    /// undo.
     fn to_rule(&self, signal: SignalName) -> Result<Rule, String> {
         if self.cooldown_ms > MAX_COOLDOWN_MS {
             return Err("the wait before it can run again is longer than a day".to_owned());
@@ -576,24 +589,37 @@ impl AutomationDef {
             .iter()
             .map(ActionDef::to_action)
             .collect::<Result<Box<[Action]>, String>>()?;
-        let restore = if self.undo {
-            Restore::OnRelease
-        } else {
-            Restore::Never
-        };
+        let undo = self
+            .undo
+            .iter()
+            .map(|step| match step {
+                UndoDef::PutBack => Ok(UndoStep::PutBack),
+                UndoDef::Action(action) => action.to_action().map(UndoStep::Run),
+            })
+            .collect::<Result<Box<[UndoStep]>, String>>()?;
         Rule::new(
             condition,
             actions,
             Duration::from_millis(self.cooldown_ms.into()),
-            restore,
+            undo,
         )
         .map_err(|error| match error {
-            RuleError::NothingToRestore => "none of these actions can be undone, because only \
-                                             pausing, playing, and setting a volume can be; turn \
-                                             off undo or add one of those"
+            RuleError::NothingToPutBack => "none of its actions can be put back, because only \
+                                            pausing, playing, and setting a volume can be; take \
+                                            putting back out of its undo or add one of those"
                 .to_owned(),
             other => other.to_string(),
         })
+    }
+
+    /// Every action the automation names: its actions, then its undo's.
+    pub fn every_action(&self) -> impl Iterator<Item = &ActionDef> {
+        self.actions
+            .iter()
+            .chain(self.undo.iter().filter_map(|step| match step {
+                UndoDef::PutBack => None,
+                UndoDef::Action(action) => Some(action),
+            }))
     }
 
     /// Whether the automation watches the value `value` of the application
@@ -652,7 +678,7 @@ impl AutomationsFile {
     pub fn images(&self) -> Vec<&str> {
         self.automations
             .iter()
-            .flat_map(|automation| &automation.actions)
+            .flat_map(AutomationDef::every_action)
             .filter_map(|action| match action {
                 ActionDef::Click { at, .. } => at.image(),
                 _ => None,
@@ -850,7 +876,7 @@ mod tests {
                     app: None,
                 },
             ],
-            undo: true,
+            undo: vec![UndoDef::PutBack],
             cooldown_ms: 0,
         }
     }
@@ -894,6 +920,7 @@ mod tests {
         assert!(json.contains("\"target\": \"Paused\""));
         assert!(json.contains("\"cooldownMs\": 1500"));
         assert!(json.contains("\"kind\": \"volume\""));
+        assert!(json.contains("\"putBack\""));
         assert_eq!(AutomationsFile::parse(&json), Ok(written));
         assert_eq!(AutomationsFile::default(), file(Vec::new()));
     }
@@ -932,7 +959,7 @@ mod tests {
     fn short_spellings_fill_in_their_defaults() {
         let json = r#"{"format":1,"automations":[{"id":"skip","name":"Skip","enabled":true,
             "when":{"app":"example","value":"progress","is":"below","target":5},
-            "actions":[{"kind":"media","command":"next"}],"undo":false}]}"#;
+            "actions":[{"kind":"media","command":"next"}],"undo":[]}]}"#;
         let parsed = AutomationsFile::parse(json).expect("valid");
         let [automation] = parsed.automations.as_slice() else {
             panic!("one automation");
@@ -975,18 +1002,27 @@ mod tests {
                 },
             ]
         );
-        assert_eq!(rule.restore(), Restore::OnRelease);
+        assert_eq!(rule.undo(), [UndoStep::PutBack]);
         assert_eq!(rule.cooldown(), Duration::ZERO);
 
         let mut kept = pause_music();
-        kept.undo = false;
+        kept.undo = vec![UndoDef::Action(ActionDef::Media {
+            command: MediaCommand::Pause,
+            app: None,
+        })];
         kept.cooldown_ms = 2500;
         kept.actions = vec![ActionDef::Media {
             command: MediaCommand::Play,
             app: None,
         }];
         let rule = kept.to_rule(progress()).expect("valid");
-        assert_eq!(rule.restore(), Restore::Never);
+        assert_eq!(
+            rule.undo(),
+            [UndoStep::Run(Action::Media {
+                target: MediaTarget::Current,
+                command: MediaCommand::Pause,
+            })]
+        );
         assert_eq!(rule.cooldown(), Duration::from_millis(2500));
         assert_eq!(
             rule.actions(),
@@ -1092,13 +1128,13 @@ mod tests {
             command: MediaCommand::Next,
             app: None,
         }];
-        assert!(problem(skip_only).contains("none of these actions can be undone"));
+        assert!(problem(skip_only).contains("none of its actions can be put back"));
 
         let mut keys_only = pause_music();
         keys_only.actions = vec![ActionDef::Keys {
             keys: "F9".to_owned(),
         }];
-        assert!(problem(keys_only).contains("none of these actions can be undone"));
+        assert!(problem(keys_only).contains("none of its actions can be put back"));
 
         for (kind, action) in [
             (
@@ -1117,31 +1153,87 @@ mod tests {
             let mut only = pause_music();
             only.actions = vec![action];
             assert!(
-                problem(only).contains("none of these actions can be undone"),
+                problem(only).contains("none of its actions can be put back"),
                 "{kind}"
             );
         }
 
         let mut bad_open = pause_music();
-        bad_open.undo = false;
+        bad_open.undo.clear();
         bad_open.actions = vec![ActionDef::Open {
             target: "Timer.exe".to_owned(),
         }];
         assert!(problem(bad_open).contains("full path"));
 
         let mut bad_sound = pause_music();
-        bad_sound.undo = false;
+        bad_sound.undo.clear();
         bad_sound.actions = vec![ActionDef::Sound {
             file: r"C:\Ding.mp3".to_owned(),
         }];
         assert!(problem(bad_sound).contains("WAV"));
 
         let mut bad_keys = pause_music();
-        bad_keys.undo = false;
+        bad_keys.undo.clear();
         bad_keys.actions = vec![ActionDef::Keys {
             keys: "Ctrl+".to_owned(),
         }];
         assert!(problem(bad_keys).contains("Ctrl+Shift+M"));
+
+        let mut bad_undo = pause_music();
+        bad_undo.undo.push(UndoDef::Action(ActionDef::Volume {
+            percent: 101,
+            app: None,
+        }));
+        assert!(problem(bad_undo).contains("0 to 100"));
+    }
+
+    #[test]
+    fn the_pictures_include_those_the_undo_clicks_on() {
+        let picture = |image: &str| ActionDef::Click {
+            app: "streaming_app".to_owned(),
+            button: ClickButtonDef::Left,
+            delivery: ClickDeliveryDef::Cursor,
+            return_focus: true,
+            at: ClickAtDef::Picture {
+                image: image.to_owned(),
+                window_size: SizeDef {
+                    width: 100,
+                    height: 100,
+                },
+                search: RegionDef {
+                    x: 0,
+                    y: 0,
+                    width: 10,
+                    height: 10,
+                },
+                press: PointDef { x: 1, y: 1 },
+                tolerance: 20,
+            },
+        };
+        let mut clicking = pause_music();
+        clicking.actions = vec![picture("click-1.png")];
+        clicking.undo = vec![UndoDef::PutBack, UndoDef::Action(picture("click-2.png"))];
+        assert_eq!(
+            file(vec![clicking]).images(),
+            ["click-1.png", "click-2.png"]
+        );
+    }
+
+    #[test]
+    fn undo_is_spelled_as_put_back_or_an_action() {
+        let json = r#"["putBack",{"action":{"kind":"media","command":"play","app":null}}]"#;
+        let undo: Vec<UndoDef> = serde_json::from_str(json).expect("valid");
+        assert_eq!(
+            undo,
+            [
+                UndoDef::PutBack,
+                UndoDef::Action(ActionDef::Media {
+                    command: MediaCommand::Play,
+                    app: None,
+                }),
+            ]
+        );
+        assert_eq!(serde_json::to_string(&undo).expect("writes"), json);
     }
 
     #[test]
@@ -1397,7 +1489,7 @@ mod tests {
             *delivery = ClickDeliveryDef::Message;
         }
         click.actions = vec![action];
-        click.undo = false;
+        click.undo.clear();
         assert_eq!(
             check_classes(&click, AntiCheatClass::None, Some(AntiCheatClass::None)),
             Ok(())
@@ -1421,10 +1513,40 @@ mod tests {
     }
 
     #[test]
+    fn the_undo_s_clicks_need_both_applications_without_anti_cheat_too() {
+        let mut click = pause_music();
+        click.undo = vec![UndoDef::Action(click_on("streaming_app"))];
+        assert_eq!(
+            check_classes(&click, AntiCheatClass::None, Some(AntiCheatClass::None)),
+            Ok(())
+        );
+        assert!(
+            check_classes(&click, AntiCheatClass::UserMode, Some(AntiCheatClass::None))
+                .is_err_and(|problem| problem.starts_with("it clicks, which anti-cheat"))
+        );
+        assert!(
+            check_classes(&click, AntiCheatClass::None, Some(AntiCheatClass::UserMode))
+                .is_err_and(|problem| problem.starts_with("it clicks in Streaming App"))
+        );
+        let mut example = app();
+        example.anti_cheat = AntiCheatClass::None;
+        let apps = [("example", &example), ("streaming_app", &example)];
+        let compiled = click.compile(&apps).expect("runs");
+        assert_eq!(
+            compiled
+                .targets
+                .iter()
+                .map(|(id, _)| *id)
+                .collect::<Vec<_>>(),
+            ["streaming_app"]
+        );
+    }
+
+    #[test]
     fn a_click_needs_both_applications_without_anti_cheat() {
         let mut click = pause_music();
         click.actions = vec![click_on("streaming_app")];
-        click.undo = false;
+        click.undo.clear();
         let check = check_classes;
         assert_eq!(
             check(&click, AntiCheatClass::None, Some(AntiCheatClass::None)),
@@ -1572,7 +1694,7 @@ mod tests {
             Err(AutomationsError::Json(_))
         ));
         let mut broken_json = file(vec![pause_music()]).to_json();
-        broken_json = broken_json.replace("\"undo\": true", "\"undo\": true, \"when2\": 1");
+        broken_json = broken_json.replace("\"cooldownMs\": 0", "\"cooldownMs\": 0, \"when2\": 1");
         assert!(AutomationsFile::parse(&broken_json).is_err());
         assert_eq!(
             AutomationsFile::parse(r#"{"format":2,"automations":[]}"#),

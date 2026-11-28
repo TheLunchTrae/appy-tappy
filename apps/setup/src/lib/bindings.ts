@@ -215,7 +215,7 @@ apps: Array<AppFits>, }>;
 
 /**
  * One automation: a condition on a value, the actions to run in order when
- * it becomes true, and whether to undo them when it stops being true.
+ * it becomes true, and the undo to run in order when it stops being true.
  */
 export type AutomationDef = DeepReadonly<{
 /**
@@ -239,9 +239,10 @@ when: WhenDef,
  */
 actions: Array<ActionDef>,
 /**
- * Whether to undo the actions when the condition stops being true.
+ * What to do, in order, when the condition stops being true; empty for
+ * nothing.
  */
-undo: boolean,
+undo: Array<UndoDef>,
 /**
  * How long after running it cannot run again, in milliseconds.
  */
@@ -2328,6 +2329,12 @@ screenshot: number,
  * size, or `None` before one is picked, for the side it is nearest.
  */
 pin: PinDef | null, }>;
+
+/**
+ * One step of an automation's undo, as the file spells it: `"putBack"`,
+ * or `{"action": ...}` with an action.
+ */
+export type UndoDef = DeepReadonly<"putBack" | { "action": ActionDef }>;
 
 /**
  * A saved sample a reference cannot learn.

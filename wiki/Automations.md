@@ -42,9 +42,9 @@ On the Automations page, select **New automation**. To change one, select
 
 3. **Do, in order.** Add any number of [actions](#actions), and move them up
    or down.
-4. **Afterwards.** Choose whether AppyTappy undoes the actions when the
-   condition stops being true, and how long to wait before the automation can
-   run again. See [Undo and running again](#undo-and-running-again).
+4. **Afterwards.** List what AppyTappy does when the condition stops being
+   true, under **Undo, in order**, and choose how long to wait before the
+   automation can run again. See [Undo and running again](#undo-and-running-again).
 5. **Save automation.** Until the automation is complete, the editor says
    what is still missing. To finish it later, select **Save as draft**
    ([Drafts](Drafts.md)).
@@ -53,7 +53,7 @@ Saving, deleting, or switching an automation takes effect at once, and so
 does any other change that affects an application's automations, such as
 changing its anti-cheat setting. A change to what runs, such as an
 automation's condition or actions, or a value's region, starts all of that
-application's automations over: they undo what they changed first, and one
+application's automations over: they run their undo first, and one
 whose condition still holds runs again. Renaming an application, a value or an
 automation starts nothing over.
 
@@ -267,7 +267,8 @@ Clicks work only when both the watched application and the one clicked in
 have anti-cheat set to **None**, on the Applications page or when you add or
 edit them ([Anti-cheat](Applications.md#anti-cheat)), because anti-cheat can
 see clicks that AppyTappy makes, whichever way they are sent. A click
-cannot be undone, so an automation that only clicks needs undo turned off.
+cannot be put back, so an automation that only clicks cannot have
+**Put back what it changed** in its undo.
 
 Windows does not let AppyTappy click in a program that runs as administrator.
 With **Move the cursor**, it gives no sign that it dropped the click. With
@@ -275,27 +276,37 @@ With **Move the cursor**, it gives no sign that it dropped the click. With
 
 ## Undo and running again
 
-With **Undo these when the condition stops being true** on, AppyTappy puts
-things back when the condition stops being true:
+**Undo, in order** lists the steps AppyTappy runs, one after another, once the
+condition has stopped being true for a second. The second keeps a value that
+flickers from undoing and redoing the actions. Select **Add an undo step** to
+add one, and move steps up or down like actions. Each step is either
+**Put back what it changed** or any [action](#actions), such as a key press
+that turns something off again. A new automation starts with
+**Put back what it changed**. With no steps, nothing is undone, and the
+changes stay until something else changes them.
+
+**Put back what it changed** undoes the automation's actions:
 
 - Paused media plays again, and started media pauses again.
 - Each volume goes back to what it was.
 
 A skipped track cannot be unskipped, pressed keys cannot be unpressed, what
 opened stays open, a played sound cannot be unplayed, and a click cannot be
-undone, so an automation needs a pause, a play, or a volume action to undo. With undo on,
-AppyTappy also puts things back when the application closes, when you turn
+undone, so this step needs a pause, a play, or a volume action among the
+automation's actions. What an undo step's action changes stays changed.
+
+The undo also runs at once when the application closes, when you turn
 automations off from the [tray icon](The-tray-icon.md), and when AppyTappy
 quits. It quits when you sign out or shut down too, and asks Windows to wait
 while it puts things back. If that takes more than a few seconds, Windows may
 list AppyTappy as **Restoring what automations changed** among the apps holding
 up the sign-out or shutdown, and you can go on anyway.
 
-When several automations change the same thing, such as the volume of one
-player, the original comes back only once all of them have undone their
+When several automations put back the same thing, such as the volume of one
+player, the original comes back only once all of them have put back their
 changes.
 
-Whether undo is on or not, an automation runs once each time its condition
+Whatever its undo, an automation runs once each time its condition
 becomes true. It runs again only after the condition has stopped being true
 and then becomes true again. **Wait before it can run again, in seconds**
 also keeps it from running again until that many seconds after it last ran.
@@ -330,10 +341,10 @@ The actions run under the same rules as when the condition becomes true:
   window run. When every action presses keys or clicks with the cursor,
   nothing would run, so the button is unavailable and the note says why.
 
-What the run changes stays changed: AppyTappy does not undo it, even with
-**Undo these when the condition stops being true** on. An automation that ran
-because its condition became true still undoes its own changes afterwards, and
-puts back what it found before it ran. The run doesn't start the wait before
+What the run changes stays changed: AppyTappy never runs the automation's undo
+for it. An automation that ran
+because its condition became true still runs its undo afterwards, and
+**Put back what it changed** puts back what it found before it ran. The run doesn't start the wait before
 the automation can run again, and the automation still runs when its condition
 becomes true.
 

@@ -5,7 +5,8 @@ Domain vocabulary for AppyTappy. Use these terms in code, docs, and issues.
 parts fit.
 
 - **Action.** A side effect from the runtime's fixed set, such as pausing media
-  or setting an app's volume. A paired action restores the state it changed.
+  or setting an app's volume. A rule runs its actions when it fires, and its
+  undo can run more.
 - **Anti-cheat class.** How an application protects itself from other
   programs: `none`, `user-mode`, `kernel-level`, or `unknown`. A protected
   application is one whose class is not `none`, such as one with anti-cheat.
@@ -56,6 +57,9 @@ parts fit.
 - **Pin.** The side of the window, a corner, an edge's middle, or the center,
   that a region keeps its scaled distance from as the window changes size.
   The UI calls it **Stays at**.
+- **Put back.** An undo step that restores what the rule's paired actions,
+  such as a pause or a volume change, changed. The UI calls it
+  **Put back what it changed**.
 - **Read interval.** The minimum and maximum time between a source's reads.
   The source reads at the minimum while its value moves and backs off toward
   the maximum while it holds still.
@@ -66,8 +70,8 @@ parts fit.
   for the setup app: it reads the same either way.
 - **Re-arm.** Let a rule that fired fire again, once its condition stops
   holding.
-- **Release.** End a fired rule's effect: it re-armed, or the session ended. A
-  rule that restores undoes its paired actions then.
+- **Release.** End a fired rule's effect: its condition stayed false for the
+  release hold, or the session ended. The rule's undo runs then.
 - **Recording.** A setup-app capture of one region over time, while the user
   uses the application. A recording of readings keeps a reading for each
   different character shape a number region shows, for the user to review
@@ -93,7 +97,7 @@ parts fit.
   reader agrees with every such character.
   A guessed shape is not saved.
 - **Rule.** A condition on signals, the actions to run when it starts to hold,
-  a cooldown, and whether those actions restore.
+  a cooldown, and its undo.
 - **Runtime.** The always-on background program.
 - **Sample.** One value a source read for a signal.
 - **Saved files.** The files the setup app saves: each application's
@@ -120,6 +124,8 @@ parts fit.
   the sizes it was drawn at.
 - **Source primitive.** One kind of state reader the runtime ships: screen
   region, log file, local API, or process and window events.
+- **Undo.** The steps a rule runs, in order, when it is released: put back, or
+  an action whose change stays. An empty undo leaves the changes in place.
 - **Window content.** The part of a window's frame its client area covers:
   what the application draws, without the title bar and borders Windows
   draws around it. Captures, screenshots, window sizes, regions, and click

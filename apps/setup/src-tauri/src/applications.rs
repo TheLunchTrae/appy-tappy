@@ -395,7 +395,7 @@ mod tests {
                 command: MediaCommand::Pause,
                 app: None,
             }],
-            undo: false,
+            undo: Vec::new(),
             cooldown_ms: 0,
         });
         stores.automations.save(&file).expect("saves automations");

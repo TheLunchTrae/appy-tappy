@@ -91,7 +91,7 @@ pub(crate) fn check_app_unused(stores: &Stores, app: &str, name: &str) -> Result
     )?;
     unused(
         file.automations.iter().filter(|automation| {
-            automation.actions.iter().any(
+            automation.every_action().any(
                 |action| matches!(action, ActionDef::Click { app: target, .. } if target == app),
             )
         }),

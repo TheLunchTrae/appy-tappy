@@ -37,10 +37,10 @@ These pages explain how AppyTappy works and why it is built this way.
   from source.
 - [Screen regions](Screen-regions.md): the checks, read intervals, capture, and
   where AppyTappy uses a text reader and where it does not.
-- [Rules](Rules.md): conditions, firing and re-arming, cooldowns, restoring,
+- [Rules](Rules.md): conditions, firing and re-arming, cooldowns, undo,
   and how the engine evaluates them.
 - [Actions](Actions.md): media, volume, key press, open, and sound actions,
-  and how restoring works.
+  and how putting back works.
 - [Trace](Trace.md): the runtime trace, its file format, and what recording
   costs.
 - [Installer](Installer.md): what the installer does, builds, the release

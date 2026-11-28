@@ -201,10 +201,11 @@ Each thread below is a plain `std::thread`, and each channel is a
   `apps/runtime/src/workers/reader.rs`.
   Other kinds of source, such as a log tail, join them later
   ([#3](https://github.com/TheLunchTrae/appy-tappy/issues/3)).
-- **Action worker.** Runs action requests and releases in order and sends
-  back what failed. It makes the media and audio controls on its own thread,
+- **Action worker.** Runs action requests and undos in order and sends
+  back what failed. An undo runs its steps in order: putting back, or an
+  action whose change stays. It makes the media and audio controls on its own thread,
   because Windows ties them to the thread that made them. It keeps the restore
-  journal: the state each restoring rule
+  journal: the state each rule whose undo puts back
   changed, such as the volume before a change, so a release can put it back
   even when several rules changed the same thing. A restore that fails is
   tried again, and controls that cannot be made are made again when a later
@@ -605,7 +606,8 @@ changing.
   the setup app tell which build of an application runs, as [Build
   detection](#build-detection) describes.
 - A **rule** says when to act: a condition on signals that fires it when it
-  starts to hold, actions, a cooldown, and whether to restore. The engine
+  starts to hold, actions, a cooldown, and an undo that runs once the condition
+  has stopped holding. The engine
   evaluates rules as a pure function with no I/O, so its tests need no
   application and no Windows.
   [Rules](Rules.md) describes the model.
@@ -744,8 +746,8 @@ performs one, apart from [trying a click](Actions.md#trying-a-click).
   so every guard on the action thread applies: keys and cursor clicks only
   while the watched application is in front, and the anti-cheat classes, which
   already kept a blocked automation out of the plan.
-- **No restore, no rule state.** No release follows a run that no condition
-  started, so nothing would undo what it changes. The run therefore leaves the
+- **No undo, no rule state.** No release follows a run that no condition
+  started, so its undo never runs. The run therefore leaves the
   restore journal as it is (`Keeps::Untouched` in
   `crates/actions/src/journal.rs`): it records no change, and it forgets
   none, so a rule that fired earlier still puts back what it found when it is

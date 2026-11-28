@@ -11,7 +11,11 @@ import {
   inputBlocked,
   isPicked,
   newAction,
+  buildUndo,
+  draftedUndo,
+  newUndo,
   undoRefused,
+  undoStepText,
   undoText,
   unusedKey,
 } from '../src/lib/actions.ts';
@@ -83,7 +87,7 @@ describe('a saved action', () => {
 
   test('round-trips through its row', () => {
     for (const [action] of saved) {
-      expect(buildAction(draftedAction(action, 3), 1)).toEqual(action);
+      expect(buildAction(draftedAction(action, 3), 'action 1')).toEqual(action);
     }
   });
 
@@ -127,7 +131,7 @@ describe('the action menu', () => {
 });
 
 describe('a row says what to fill in next', () => {
-  const next = (row: Partial<ActionDraft>): ActionDef | string => buildAction({ ...newAction(1), ...row }, 2);
+  const next = (row: Partial<ActionDraft>): ActionDef | string => buildAction({ ...newAction(1), ...row }, 'action 2');
 
   test('for the application a media or volume action names', () => {
     expect(next({ target: 'app', app: '  ' })).toBe('Name the application for action 2, such as Player.exe.');
@@ -282,21 +286,33 @@ describe('undo', () => {
     );
     expect(undoText([skip, keys])).toBeNull();
     expect(UNDO_PUTS_BACK).toBe(
-      'Undo puts back what it can: paused media plays again, started media pauses again and each volume goes back to where it was.',
+      'Putting back puts back what it can: paused media plays again, started media pauses again and each volume goes back to where it was.',
     );
+  });
+
+  test('names each step: putting back, or an action whose problems name its undo step', () => {
+    expect(draftedUndo('putBack', 4)).toEqual(newUndo(4, true));
+    expect(buildUndo(draftedUndo('putBack', 4), 1)).toEqual({ step: 'putBack' });
+    expect(buildUndo(draftedUndo({ action: play }, 2), 1)).toEqual({ step: { action: play } });
+    expect(buildUndo({ ...newUndo(0, false, 'keys') }, 3)).toBe('Choose the keys for undo step 3 to press.');
+    expect(buildUndo({ ...newUndo(0, false, 'open'), opens: 'Timer.exe' }, 2)).toBe(
+      'Undo step 2 opens a program or file by its full path, such as C:\\Tools\\Timer.exe, or a link that starts with http:// or https://.',
+    );
+    expect(undoStepText('putBack', (id) => id)).toBe('Put back what it changed');
+    expect(undoStepText({ action: keys }, (id) => id)).toBe('Press M');
   });
 
   test('is refused when it can put nothing back, saying why', () => {
     expect(undoRefused([skip, pause])).toBeNull();
     expect(undoRefused([keys, volume])).toBeNull();
     expect(undoRefused([skip, { ...skip, command: 'previous' }])).toBe(
-      'Turn off undo: a skipped track cannot be unskipped.',
+      'Take Put back what it changed out of the undo: a skipped track cannot be unskipped.',
     );
     expect(undoRefused([keys, skip])).toBe(
-      'Turn off undo: a skipped track cannot be unskipped, and pressed keys cannot be unpressed.',
+      'Take Put back what it changed out of the undo: a skipped track cannot be unskipped, and pressed keys cannot be unpressed.',
     );
     expect(undoRefused([click, sound, open, keys, skip])).toBe(
-      'Turn off undo: a skipped track cannot be unskipped, pressed keys cannot be unpressed, what opened stays open, a played sound cannot be unplayed, and a click cannot be undone.',
+      'Take Put back what it changed out of the undo: a skipped track cannot be unskipped, pressed keys cannot be unpressed, what opened stays open, a played sound cannot be unplayed, and a click cannot be undone.',
     );
   });
 });

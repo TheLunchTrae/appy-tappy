@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 
 import type { AppSummary, AutomationSummary, DraftSummary } from '../lib/bindings.ts';
 import { deleteAutomation, duplicateAutomation, errorText, setAutomationEnabled } from '../lib/api.ts';
-import { actionText } from '../lib/actions.ts';
+import { actionText, undoStepText } from '../lib/actions.ts';
 import { COMPARISON_NAMES, type ValueChoice, findValue, targetText, valueChoices } from '../lib/automation.ts';
 import { DeleteActions } from '../components/DeleteActions.tsx';
 import { DuplicateButton, useCopies } from '../components/DuplicateButton.tsx';
@@ -53,6 +53,7 @@ function Row({
   const choice = findValue(choices, when);
   const app = apps.find((candidate) => candidate.id === when.app);
   const running = (app?.windows.length ?? 0) > 0;
+  const named = (id: string): string => apps.find((candidate) => candidate.id === id)?.file?.name ?? id;
   return (
     <tr>
       <td>
@@ -79,7 +80,9 @@ function Row({
         </div>
         {problem === null ? (
           <small className="note">
-            {automation.undo ? 'Undoes its actions when the condition stops being true' : 'Leaves its changes in place'}
+            {automation.undo.length === 0
+              ? 'Leaves its changes in place'
+              : `Afterwards: ${automation.undo.map((step) => undoStepText(step, named)).join(', then ')}`}
           </small>
         ) : (
           <small className="warn">{problem}</small>
@@ -94,7 +97,7 @@ function Row({
           {automation.actions.map((action, index) => (
             // The actions never reorder while listed, so their place names them.
             <li key={index} className="chip">
-              {actionText(action, (id) => apps.find((candidate) => candidate.id === id)?.file?.name ?? id)}
+              {actionText(action, named)}
             </li>
           ))}
         </ol>
