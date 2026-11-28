@@ -29,9 +29,25 @@ pub(crate) fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
         .unwrap_or(first)
 }
 
+/// Where a new copy of the item at `original` in a list named `names` goes:
+/// after the original and the copies of it that follow it, so copies list
+/// in the order they were made.
+pub(crate) fn after_copies(names: &[&str], original: usize) -> usize {
+    let Some(name) = names.get(original) else {
+        return names.len();
+    };
+    let copy = format!("{} - copy", name.trim()).to_ascii_lowercase();
+    let following = names
+        .iter()
+        .skip(original.saturating_add(1))
+        .take_while(|each| each.trim().to_ascii_lowercase().starts_with(&copy))
+        .count();
+    original.saturating_add(1).saturating_add(following)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{copy_name, sentence};
+    use super::{after_copies, copy_name, sentence};
 
     #[test]
     fn a_sentence_starts_with_a_capital_and_ends_with_one_full_stop() {
@@ -57,5 +73,19 @@ mod tests {
             copy_name("Pause music", |candidate| !free(candidate)),
             "Pause music - Copy (3)"
         );
+    }
+
+    #[test]
+    fn a_copy_goes_after_the_copies_that_follow_its_original() {
+        let names = [
+            "Pause music",
+            "Pause music - Copy",
+            "pause music - copy (2)",
+            "Lower volume",
+            "Pause music - Copy (3)",
+        ];
+        assert_eq!(after_copies(&names, 0), 3);
+        assert_eq!(after_copies(&names, 3), 4);
+        assert_eq!(after_copies(&names, 4), 5);
     }
 }

@@ -23,7 +23,7 @@ use appytappy_sources::automation::AppReaders;
 use serde::Serialize;
 
 use crate::stores::Stores;
-use crate::words::{copy_name, sentence};
+use crate::words::{after_copies, copy_name, sentence};
 
 pub(crate) use self::problem::watched_values;
 use self::problem::{apps, problem};
@@ -227,7 +227,7 @@ pub(crate) fn runs(stores: &Stores, id: &str) -> Result<(), String> {
     }
 }
 
-/// Saves a copy of the automation `id` right after it, under a new ID and a
+/// Saves a copy of the automation `id` after it and its copies, under a new ID and a
 /// name of its own, and answers the copy's ID. The copy keeps all the rest,
 /// even a problem the original has, but starts turned off, so the two never
 /// both act on one change. Click pictures stay shared, since a picture goes
@@ -257,7 +257,13 @@ pub(crate) fn duplicate(stores: &Stores, id: &str) -> Result<String, String> {
     copy.id = new_automation_id(&copy.name, &taken);
     copy.enabled = false;
     let copied = copy.id.clone();
-    file.automations.insert(position.saturating_add(1), copy);
+    let names: Vec<&str> = file
+        .automations
+        .iter()
+        .map(|automation| automation.name.as_str())
+        .collect();
+    let place = after_copies(&names, position);
+    file.automations.insert(place, copy);
     write(stores, &file)?;
     Ok(copied)
 }
@@ -534,16 +540,16 @@ mod tests {
             ids(&stores),
             [
                 "pause_music",
-                "pause_music_copy_2",
                 "pause_music_copy",
+                "pause_music_copy_2",
                 "lower_volume",
                 "click"
             ]
         );
         let listed = list(&stores).expect("lists");
-        let copy = &listed[2].automation;
+        let copy = &listed[1].automation;
         assert_eq!(copy.name, "Pause music - Copy");
-        assert_eq!(listed[1].automation.name, "Pause music - Copy (2)");
+        assert_eq!(listed[2].automation.name, "Pause music - Copy (2)");
         assert!(!copy.enabled, "a copy starts off");
         assert!(listed[0].automation.enabled, "the original stays on");
         assert_eq!(

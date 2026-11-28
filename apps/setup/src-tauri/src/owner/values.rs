@@ -10,7 +10,7 @@ use crate::automations;
 use crate::check_spec::{self, CheckSpec, Pictures, SpecError};
 use crate::drafts::DraftKind;
 use crate::stores::SavedApp;
-use crate::words::copy_name;
+use crate::words::{after_copies, copy_name};
 
 use super::apps::checked_now;
 use super::fixes::free_picture_number;
@@ -138,8 +138,8 @@ impl<H: Host> Owner<H> {
         .map(|saved| saved.answer)
     }
 
-    /// Saves a copy of the value `value` of the application `app` right
-    /// after it, under a new ID and a name of its own, and answers where.
+    /// Saves a copy of the value `value` of the application `app` after it
+    /// and its copies, under a new ID and a name of its own, and answers where.
     /// The copy reads as the original does: with the same reference, and
     /// from the same pictures, which stay until no value names them.
     pub(crate) fn duplicate(&mut self, app: &str, value: &str) -> Result<SavedValue, String> {
@@ -162,7 +162,13 @@ impl<H: Host> Owner<H> {
                 app: app.to_owned(),
                 value: copy.id.clone(),
             };
-            file.values.insert(position.saturating_add(1), copy);
+            let names: Vec<&str> = file
+                .values
+                .iter()
+                .map(|saved| saved.name.as_str())
+                .collect();
+            let place = after_copies(&names, position);
+            file.values.insert(place, copy);
             Ok(Edit::Save(saved, Vec::new()))
         })
         .map(|saved| saved.answer)
@@ -453,12 +459,12 @@ mod tests {
             listed,
             [
                 ("icon", "Icon"),
-                ("icon_copy_2", "Icon - Copy (2)"),
                 ("icon_copy", "Icon - Copy"),
+                ("icon_copy_2", "Icon - Copy (2)"),
                 ("progress_bar", "Progress bar"),
             ]
         );
-        let [original, _, copied, _] = file.values.as_slice() else {
+        let [original, copied, _, _] = file.values.as_slice() else {
             panic!("four values");
         };
         assert_eq!(copied.screen, original.screen, "the copy reads as it does");
@@ -468,6 +474,7 @@ mod tests {
             .ask(|owner| owner.delete("example", "icon"))
             .expect("deletes the original");
         let app = stores.app("example").expect("saved");
+        assert!(!app.file.images().is_empty(), "the copies name pictures");
         for image in app.file.images() {
             assert!(app.picture(image).is_ok(), "{image} stays for the copies");
         }

@@ -498,7 +498,7 @@ export async function liveValues(applications: ReadonlyArray<string>): Promise<R
 }
 
 /**
- * Saves a copy of the saved value `value` right after it, with a name of its own, reading with the
+ * Saves a copy of the saved value `value` after it and its copies, with a name of its own, reading with the
  * same reference.
  */
 export async function duplicateValue(application: string, value: string): Promise<SavedValue> {
@@ -599,7 +599,7 @@ export async function setAutomationEnabled(id: string, enabled: boolean): Promis
 }
 
 /**
- * Saves a copy of the automation `id` right after it, turned off and with a name of its own; returns
+ * Saves a copy of the automation `id` after it and its copies, turned off and with a name of its own; returns
  * the copy's ID.
  */
 export async function duplicateAutomation(id: string): Promise<string> {

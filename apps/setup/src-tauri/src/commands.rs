@@ -651,7 +651,7 @@ pub(crate) async fn delete_reference(
     .await
 }
 
-/// Saves a copy of a saved value right after it.
+/// Saves a copy of a saved value after it and its copies.
 #[tauri::command]
 pub(crate) async fn duplicate_value(
     app: AppHandle,

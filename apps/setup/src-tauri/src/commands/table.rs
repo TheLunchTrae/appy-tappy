@@ -196,7 +196,7 @@ macro_rules! with_commands {
             /// What the applications' values read now for the Values page. Stops reading any application not in
             /// `applications`.
             commands::live_values(applications: Vec<String>) -> Vec<(String, Result<OverlayView, String>)>;
-            /// Saves a copy of the saved value `value` right after it, with a name of its own, reading with the
+            /// Saves a copy of the saved value `value` after it and its copies, with a name of its own, reading with the
             /// same reference.
             commands::duplicate_value(application: String, value: String) -> SavedValue;
             commands::delete_value(application: String, value: String) -> ();
@@ -234,7 +234,7 @@ macro_rules! with_commands {
             /// Saves `automation` over the automation `existing`, or as a new one; returns its ID.
             commands::save_automation(existing: Option<String>, automation: AutomationDef) -> String;
             commands::set_automation_enabled(id: String, enabled: bool) -> ();
-            /// Saves a copy of the automation `id` right after it, turned off and with a name of its own; returns
+            /// Saves a copy of the automation `id` after it and its copies, turned off and with a name of its own; returns
             /// the copy's ID.
             commands::duplicate_automation(id: String) -> String;
             commands::delete_automation(id: String) -> ();

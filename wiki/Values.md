@@ -869,10 +869,12 @@ Draw the region again and the value says how you make it now.
 ## Duplicate a value
 
 To start from a value you have, select **Duplicate** next to it. The copy
-shows right after it, named as Windows names a copied file: `Progress - Copy`,
-then `Progress - Copy (2)` and so on. It reads the same region in the same
-way, with its fixes, and a number reads with the same reference. No automation watches the copy until you pick it in one.
-Select **Edit** on the copy to change it.
+shows after it and its other copies, named as Windows names a copied file:
+`Progress - Copy`, then `Progress - Copy (2)` and so on. It reads the same
+region in the same way, with its fixes, and a number reads with the same
+reference. No automation watches the copy until you pick it in one. Select
+**Edit** on the copy to change it. The copy is of the saved value, without the
+changes in a draft of it.
 
 ## Delete a value
 

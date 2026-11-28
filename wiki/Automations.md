@@ -345,11 +345,12 @@ log says why, such as that the application isn't open:
 ## Duplicate an automation
 
 To start from an automation you have, select **Duplicate** next to it. The
-copy shows right after it, named as Windows names a copied file:
-`Pause music - Copy`, then `Pause music - Copy (2)` and so on. It has
+copy shows after it and its other copies, named as Windows names a copied
+file: `Pause music - Copy`, then `Pause music - Copy (2)` and so on. It has
 everything the original has, but starts turned off, so the two don't both act
 when the value changes. Select **Edit** on the copy to change it, and turn it
-on with its switch.
+on with its switch. The copy is of the saved automation, without the changes
+in a draft of it.
 
 ## Delete an automation
 

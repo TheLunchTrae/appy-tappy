@@ -129,6 +129,34 @@ test.each(PAGES)('a saved %s is copied once while its copy is on its way', async
   expect(sent).toHaveLength(2);
 });
 
+test.each(PAGES)(
+  'a %s is copied once while the delete question comes and goes',
+  async (_kind, command, _args, page) => {
+    const pending = Promise.withResolvers<undefined>();
+    let copies = 0;
+    mockIPC((called) => {
+      if (called === command) {
+        copies += 1;
+        return pending.promise;
+      }
+      return undefined;
+    });
+    render(page(async () => {}));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Duplicate/u }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    const duplicate = screen.getByRole('button', { name: /^Duplicate/u });
+    expect(duplicate.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(duplicate);
+    expect(copies).toBe(1);
+    await act(async () => {
+      pending.resolve(undefined);
+      await pending.promise;
+    });
+  },
+);
+
 test.each(PAGES)('a %s that cannot be copied says why', async (_kind, command, _args, page) => {
   mockIPC((called) => {
     if (called === command) {
