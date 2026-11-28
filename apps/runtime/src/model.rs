@@ -492,7 +492,8 @@ impl Model {
     }
 
     /// When [`Model::recheck`] next has something to do, across every app:
-    /// a running automation that its cooldown held back is due, or a
+    /// a running automation that its cooldown held back is due, one whose
+    /// condition stayed false reaches the end of its release hold, or a
     /// session whose reader ended starts one again.
     pub(crate) fn next_due(&self) -> Option<Instant> {
         self.running
@@ -503,9 +504,10 @@ impl Model {
     }
 
     /// Does what is due at `at`: starts a reader again for each session
-    /// whose reader ended and whose wait has passed, and fires the
-    /// automations whose cooldown held them back while their condition
-    /// held, and whose cooldown has passed.
+    /// whose reader ended and whose wait has passed, releases the
+    /// automations whose condition stayed false for the release hold, and
+    /// fires the automations whose cooldown held them back while their
+    /// condition held, and whose cooldown has passed.
     pub(crate) fn recheck(&mut self, at: Instant) -> Vec<Order> {
         self.running
             .iter_mut()

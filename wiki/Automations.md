@@ -308,7 +308,7 @@ changes.
 
 Whatever its undo, an automation runs once each time its condition
 becomes true. It runs again only after the condition has stopped being true
-and then becomes true again. **Wait before it can run again, in seconds**
+for a second and then becomes true again. **Wait before it can run again, in seconds**
 also keeps it from running again until that many seconds after it last ran.
 If its condition became true during the wait and is still true when the wait
 ends, it runs then.

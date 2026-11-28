@@ -1338,7 +1338,6 @@ div.match-answer {
   background: var(--base);
 }
 
-/* A row that puts back has no fields, so it leaves their three columns empty. */
 /* A row that puts back has no fields, so its menu takes the first field's column too and its name fits. */
 .put-back-choice {
   grid-column: span 2;

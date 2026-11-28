@@ -1094,7 +1094,7 @@ export function AutomationEditor({
               ? ''
               : 'The undo runs once the condition has stopped being true for a second, and when the application closes, automations are turned off, or AppyTappy quits. '}
             {putsBack ? `${undoWords ?? UNDO_PUTS_BACK} ` : ''}
-            It can run again once the condition has stopped being true.
+            It can run again once the condition has stopped being true for a second.
           </p>
           <div className="field narrow">
             <span className="name">

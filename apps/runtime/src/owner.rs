@@ -620,9 +620,9 @@ impl OwnerTimer {
 }
 
 /// When the owner wakes with no event, which a [`Step::Due`] then handles:
-/// the first of `next_due`, when a held rule is due, `retry`, when it reads
-/// the saved files again, and `trace_ends`, when the trace's time is up,
-/// which the owner checks after every event.
+/// the first of `next_due`, when a held rule or a release is due, `retry`,
+/// when it reads the saved files again, and `trace_ends`, when the trace's
+/// time is up, which the owner checks after every event.
 fn wake(
     next_due: Option<Instant>,
     retry: Option<Instant>,

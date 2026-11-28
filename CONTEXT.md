@@ -68,8 +68,7 @@ parts fit.
   or bar fill check reads its content wherever it is in the area; nothing
   follows the content. A value saves that its region is one, as guidance
   for the setup app: it reads the same either way.
-- **Re-arm.** Let a rule that fired fire again, once its condition stops
-  holding.
+- **Re-arm.** Let a rule that fired fire again, once it is released.
 - **Release.** End a fired rule's effect: its condition stayed false for the
   release hold, or the session ended. The rule's undo runs then.
 - **Recording.** A setup-app capture of one region over time, while the user
