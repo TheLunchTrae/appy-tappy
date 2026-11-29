@@ -342,6 +342,16 @@ asked. Its answer doesn't come back to the editor. If nothing happens, the
 log says why, such as that the application isn't open:
 [AppyTappy's log](Troubleshooting.md#appytappys-log) describes where it is.
 
+## Duplicate an automation
+
+To start from an automation you have, select **Duplicate** next to it. The
+copy shows after it and its other copies, named as Windows names a copied
+file: `Pause music - Copy`, then `Pause music - Copy (2)` and so on. It has
+everything the original has, but starts turned off, so the two don't both act
+when the value changes. Select **Edit** on the copy to change it, and turn it
+on with its switch. The copy is of the saved automation, without the changes
+in a draft of it.
+
 ## Delete an automation
 
 Select **Delete**, then **Delete automation** to confirm.

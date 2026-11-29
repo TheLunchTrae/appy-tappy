@@ -9,11 +9,12 @@ import {
   type ValueDef,
   type ValueView,
 } from '../lib/bindings.ts';
-import { deleteValue, errorText, markChecked, removeFix } from '../lib/api.ts';
+import { deleteValue, duplicateValue, errorText, markChecked, removeFix } from '../lib/api.ts';
 import { keptByAutomations, usedBy } from '../lib/automation.ts';
 import { readingText } from '../lib/reading.ts';
 import { buildState, checkedText } from '../lib/build.ts';
 import { DeleteActions } from '../components/DeleteActions.tsx';
+import { DuplicateButton, useCopies } from '../components/DuplicateButton.tsx';
 import { Hint } from '../components/Hint.tsx';
 import { Question, useQuestion } from '../components/Question.tsx';
 import { MARK_CHECKED_HINT } from '../lib/hints.ts';
@@ -111,6 +112,10 @@ interface AppRowsProps {
   readonly confirming: string | null;
   readonly onConfirm: (key: string | null) => void;
   readonly onDelete: (value: string) => Promise<void>;
+  /** Whether the copy of a value is on its way. */
+  readonly copying: (value: string) => boolean;
+  /** Saves a copy of the value after it and its copies. */
+  readonly onDuplicate: (value: string) => void;
   readonly onMarkChecked: () => void;
   readonly onFix: (value: ValueDef) => void;
   readonly onEdit: (value: ValueDef) => void;
@@ -242,6 +247,8 @@ function AppRows({
   confirming,
   onConfirm,
   onDelete,
+  copying,
+  onDuplicate,
   onMarkChecked,
   onFix,
   onEdit,
@@ -364,6 +371,13 @@ function AppRows({
                 >
                   Edit<span className="visually-hidden"> {value.name}</span>
                 </button>
+                <DuplicateButton
+                  name={value.name}
+                  busy={copying(value.id)}
+                  onDuplicate={() => {
+                    onDuplicate(value.id);
+                  }}
+                />
               </DeleteActions>
             </td>
           </tr>
@@ -438,6 +452,19 @@ export function ValuesPage({
     await onChanged();
     setConfirming((current) => (current === `${app}/${value}` ? null : current));
     rowGone();
+  };
+
+  const copies = useCopies();
+  const duplicate = (app: string, value: string): void => {
+    copies.duplicate(`${app}/${value}`, async () => {
+      try {
+        await duplicateValue(app, value);
+        setActionError(null);
+        await onChanged();
+      } catch (error: unknown) {
+        setActionError(errorText(error));
+      }
+    });
   };
 
   const markAsChecked = async (app: string): Promise<void> => {
@@ -531,6 +558,10 @@ export function ValuesPage({
               confirming={confirming}
               onConfirm={setConfirming}
               onDelete={(value) => remove(app.id, value)}
+              copying={(value) => copies.copying(`${app.id}/${value}`)}
+              onDuplicate={(value) => {
+                duplicate(app.id, value);
+              }}
               onMarkChecked={() => {
                 background(markAsChecked(app.id));
               }}

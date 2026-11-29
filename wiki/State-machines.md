@@ -3046,6 +3046,23 @@ stateDiagram-v2
   clears what the page said about an earlier failure, such as a draft that
   could not be deleted.
 
+### Duplicate button
+
+A saved value's or automation's **Duplicate**
+(`apps/setup/src/components/DuplicateButton.tsx`) is `Idle` or `Copying`. The
+page holds the items whose copy is on its way (`useCopies`: `copying`, with
+`inFlight` read when a press arrives, since a second press can come before the
+first one's render), because the delete question takes a row's buttons away
+and gives them back.
+
+- `Idle` goes to `Copying` on a press, which asks the owner for the copy.
+- `Copying` takes no press: the button stays focusable, with `aria-busy` and
+  `aria-disabled`, and keeps its label. It goes back to `Idle` once the copy
+  is saved and the page has read its files again, or once the copy fails, when
+  the page says why above the list.
+- A copy on its way carries on while the delete question shows, and
+  **Duplicate** comes back `Copying` until it settles.
+
 ### Remove fix question
 
 A value's cell for the window's size now (`NowCellView` in

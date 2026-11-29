@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 
 import type { AppSummary, AutomationSummary, DraftSummary } from '../lib/bindings.ts';
-import { deleteAutomation, errorText, setAutomationEnabled } from '../lib/api.ts';
+import { deleteAutomation, duplicateAutomation, errorText, setAutomationEnabled } from '../lib/api.ts';
 import { actionText } from '../lib/actions.ts';
 import { COMPARISON_NAMES, type ValueChoice, findValue, targetText, valueChoices } from '../lib/automation.ts';
 import { DeleteActions } from '../components/DeleteActions.tsx';
+import { DuplicateButton, useCopies } from '../components/DuplicateButton.tsx';
 import { Hint } from '../components/Hint.tsx';
 import { RuntimeWarning } from '../components/RuntimeWarning.tsx';
 import { NEEDS_RUNNING_HINT } from '../lib/hints.ts';
@@ -24,6 +25,10 @@ interface RowProps {
   readonly onConfirm: (confirming: boolean) => void;
   readonly onToggle: () => void;
   readonly onEdit: () => void;
+  /** Whether its copy is on its way. */
+  readonly copying: boolean;
+  /** Saves a copy of it, turned off, after it and its copies. */
+  readonly onDuplicate: () => void;
   readonly onDelete: () => Promise<void>;
   /** Opens the draft of changes to it, in Edit's place, or null when it has none. */
   readonly onFinishDraft: (() => void) | null;
@@ -38,6 +43,8 @@ function Row({
   onConfirm,
   onToggle,
   onEdit,
+  copying,
+  onDuplicate,
   onDelete,
   onFinishDraft,
 }: RowProps) {
@@ -116,6 +123,7 @@ function Row({
               Finish draft<span className="visually-hidden"> of {automation.name}</span>
             </button>
           )}
+          <DuplicateButton name={automation.name} busy={copying} onDuplicate={onDuplicate} />
         </DeleteActions>
       </td>
     </tr>
@@ -235,6 +243,15 @@ export function AutomationsPage({
     });
   };
 
+  const copies = useCopies();
+  const duplicate = (id: string): void => {
+    copies.duplicate(id, async () => {
+      await run(async () => {
+        await duplicateAutomation(id);
+      });
+    });
+  };
+
   // The row says why when this fails.
   const remove = async (id: string): Promise<void> => {
     await deleteAutomation(id);
@@ -320,7 +337,7 @@ export function AutomationsPage({
               </span>
             </th>
             <th scope="col">
-              <span className="visually-hidden">Edit or delete</span>
+              <span className="visually-hidden">Edit, duplicate, or delete</span>
             </th>
           </tr>
         </thead>
@@ -343,6 +360,10 @@ export function AutomationsPage({
                 }}
                 onEdit={() => {
                   onEdit(summary);
+                }}
+                copying={copies.copying(id)}
+                onDuplicate={() => {
+                  duplicate(id);
                 }}
                 onDelete={() => remove(id)}
                 onFinishDraft={(() => {

@@ -38,6 +38,11 @@ impl<H: Host> Owner<H> {
         self.update_runtime(|stores| automations::set_enabled(stores, id, enabled))
     }
 
+    /// Saves a copy of the automation `id`, turned off, and answers its ID.
+    pub(crate) fn duplicate_automation(&self, id: &str) -> Result<String, String> {
+        self.update_runtime(|stores| automations::duplicate(stores, id))
+    }
+
     /// Deletes the automation `id`.
     pub(crate) fn delete_automation(&self, id: &str) -> Result<(), String> {
         self.update_runtime(|stores| automations::delete(stores, id))
@@ -277,11 +282,27 @@ mod tests {
             .expect("lists");
         assert_eq!(listed.len(), 1);
         assert!(!listed[0].automation.enabled);
+        let original = id.clone();
+        let copy = harness
+            .ask(move |owner| owner.duplicate_automation(&original))
+            .expect("copies");
+        assert_eq!(copy, "pause_copy");
+        assert_eq!(harness.reloads(), 1, "copied");
+        assert!(
+            harness
+                .ask(|owner| owner.duplicate_automation("missing"))
+                .is_err()
+        );
+        assert_eq!(harness.reloads(), 0, "nothing to copy");
+        assert_eq!(
+            harness.ask(move |owner| owner.delete_automation(&copy)),
+            Ok(())
+        );
         assert_eq!(
             harness.ask(move |owner| owner.delete_automation(&id)),
             Ok(())
         );
-        assert_eq!(harness.reloads(), 1, "deleted");
+        assert_eq!(harness.reloads(), 2, "deleted");
         assert_eq!(
             harness.ask(|owner| owner.list_automations()),
             Ok(Vec::new())
