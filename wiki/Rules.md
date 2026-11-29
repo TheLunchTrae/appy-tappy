@@ -47,7 +47,7 @@ A rule that fired may fire again once it is released: when a progress bar
 empties and starts over, the drop re-arms the rule for the next time it
 fills. A rule is released once its condition has been known to be false
 without a break for its release hold (`Rule::release`), which each automation
-sets from 0.1 to 3 seconds and which is 1 second unless it says otherwise
+sets from 0.1 to 3 seconds and which is 1 second for a new automation
 (`MIN_RELEASE`, `MAX_RELEASE`, and `DEFAULT_RELEASE` in
 `crates/config/src/rule.rs`). A reading that holds again, or that cannot be read,
 during the hold starts it over, so a value that flickers across its target

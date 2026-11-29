@@ -217,8 +217,8 @@ pub const MIN_RELEASE: Duration = Duration::from_millis(100);
 /// the rule is released.
 pub const MAX_RELEASE: Duration = Duration::from_secs(3);
 
-/// How long a fired rule's condition stays false, unless the rule says
-/// otherwise, before the rule is released.
+/// How long a new automation's condition must stay false before it is
+/// released.
 pub const DEFAULT_RELEASE: Duration = Duration::from_secs(1);
 
 /// When to act and what to do: a condition, the actions to run in order, a

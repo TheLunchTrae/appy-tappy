@@ -847,7 +847,7 @@ stateDiagram-v2
   it is released.
 - **Releasing** is a fired rule whose `false_since` is set: its condition has
   been known to be false since then. Once it has been false for the rule's
-  `release` (0.1 to 3 seconds, 1 by default), the rule re-arms and, if `active`, emits `Release`. A frame or a
+  `release` (0.1 to 3 seconds, 1 for a new automation), the rule re-arms and, if `active`, emits `Release`. A frame or a
   recheck where the condition holds or is unknown clears `false_since`, and so
   does `Session::forget_values`, so a value that flickers neither releases
   nor fires the rule again.

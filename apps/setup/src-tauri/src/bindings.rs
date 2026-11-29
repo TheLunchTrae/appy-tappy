@@ -1019,7 +1019,7 @@ fn constants() -> String {
     });
     [
         format!(
-            "/**\n * The longest app name a media or volume action names and the longest path or link, the longest cooldown, the\n * most states and the longest state name in characters, the most characters a value needs, the settings'\n * ranges, the highest tolerance, and the most pixels a click's search area holds, as the saved files take them.\n */\nexport const LIMITS = {} as const;\n",
+            "/**\n * The longest app name a media or volume action names and the longest path or link, the longest cooldown, the\n * shortest, longest and starting wait after a condition stops being true, the most states and the longest\n * state name in characters, the most characters a value needs, the settings' ranges, the highest\n * tolerance, and the most pixels a click's search area holds, as the saved files take them.\n */\nexport const LIMITS = {} as const;\n",
             literal(&limits)
         ),
         format!(

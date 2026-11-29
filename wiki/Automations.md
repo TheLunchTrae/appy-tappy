@@ -43,7 +43,7 @@ On the Automations page, select **New automation**. To change one, select
 3. **Do, in order.** Add any number of [actions](#actions), and move them up
    or down.
 4. **Afterwards.** List what AppyTappy does when the condition stops being
-   true, under **Undo, in order**, how long the condition must stay not true
+   true, under **Undo, in order**, how long the condition must stay false
    first, and how long to wait before the automation can run again. See [Undo and running again](#undo-and-running-again).
 5. **Save automation.** Until the automation is complete, the editor says
    what is still missing. To finish it later, select **Save as draft**
