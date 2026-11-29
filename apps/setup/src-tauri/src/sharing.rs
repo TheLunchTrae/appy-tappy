@@ -306,7 +306,8 @@ pub(crate) fn free_name(taken: &[&str], name: &str) -> String {
 /// `target` names. The values read with the references that came with
 /// them, and at `target`'s [size changes](AppFile::size_changes).
 /// `target`'s window, anti-cheat class, and overlay stay as they are, and so
-/// does its checked build, unless it has no value: then it takes `added`'s.
+/// does its checked build, unless it has no value and `added` has: then it
+/// takes `added`'s.
 ///
 /// # Errors
 ///
@@ -378,7 +379,7 @@ pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Picture
     // One build is checked for all of an application's values, so a target
     // with values keeps its own, and one without takes the build the added
     // values were checked against.
-    if target.values.is_empty() {
+    if target.values.is_empty() && !adding.values.is_empty() {
         target.checked = adding.checked;
     }
     target.references.extend(adding.references);

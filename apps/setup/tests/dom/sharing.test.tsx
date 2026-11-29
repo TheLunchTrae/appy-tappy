@@ -42,7 +42,7 @@ afterEach(async () => {
   clearMocks();
 });
 
-test("a value's Export opens the dialog for that value", () => {
+test("a value's Export opens the dialog for that value", async () => {
   mockIPC(() => undefined);
   render(
     <ValuesPage
@@ -58,7 +58,7 @@ test("a value's Export opens the dialog for that value", () => {
     />,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Export Playback icon' }));
-  expect(screen.getByRole('heading', { name: 'Export Playback icon' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Export Playback icon' })).toBeTruthy();
 });
 
 test('an import starts on the saved application for the same program, and a new one asks for a name', async () => {

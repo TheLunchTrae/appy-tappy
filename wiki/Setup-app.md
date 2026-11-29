@@ -1341,7 +1341,8 @@ characters long. Then, for each application:
   names is taken too, and no added picture writes over one. The saved
   application keeps its window match, size changes, anti-cheat class, and
   `overlay`. One `checked` covers all of an application's values, so one with
-  values keeps its own, and one without takes the file's.
+  values keeps its own, and one without takes the file's when the file adds
+  values.
 
 Nothing is saved until every application of the file is ready, and then the
 new applications are saved before those added to. When a save fails, the
