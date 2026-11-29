@@ -1,17 +1,17 @@
-//! The overlays: which windows show one, turning one on or off, what each
-//! shows, and where the user put its panels.
+//! The picture-in-picture panels: which applications show one, turning one
+//! on or off, what each shows, and where the user put it.
 
 use std::collections::BTreeSet;
 
-use appytappy_config::app_file::{OverlayDef, OverlayModeDef, PanelDef};
+use appytappy_config::app_file::{OverlayDef, PanelDef};
 
-use crate::overlay::{self, Card, OverlayView, OverlayWindow, Place, Places};
+use crate::overlay::{self, OverlayView, OverlayWindow, Places};
 
 use super::host::Host;
 use super::{Changed, Edit, Owner, known};
 
 impl<H: Host> Owner<H> {
-    /// The overlays that are on, for their windows to open.
+    /// The panels that are on, for their windows to open.
     fn overlay_windows(&self) -> Result<Vec<OverlayWindow>, String> {
         let loaded = self
             .stores()?
@@ -23,7 +23,7 @@ impl<H: Host> Owner<H> {
         })))
     }
 
-    /// Opens a window for each overlay that is on, and closes the rest.
+    /// Opens a window for each panel that is on, and closes the rest.
     ///
     /// # Errors
     ///
@@ -34,67 +34,47 @@ impl<H: Host> Owner<H> {
         self.host.sync_overlay_windows(&wanted)
     }
 
-    /// Turns the overlay of the application `app` on or off, shown as
-    /// `mode`, and opens or closes its window to match. The setting is saved
-    /// once it answers `Ok`, which holds why an overlay window could not
-    /// open or close, if one could not.
+    /// Turns the picture-in-picture panel of the application `app` on or
+    /// off, and opens or closes its window to match. The setting is saved
+    /// once it answers `Ok`, which holds why a panel could not open or
+    /// close, if one could not.
     pub(crate) fn set_overlay(
         &mut self,
         app: &str,
         enabled: bool,
-        mode: OverlayModeDef,
     ) -> Result<Option<String>, String> {
         self.update_app(app, Changed::Overlay, |_owner, found| {
             let file = &mut found.file;
             let panel = file.overlay.and_then(|overlay| overlay.panel);
-            file.overlay = Some(OverlayDef {
-                enabled,
-                mode,
-                panel,
-            });
+            file.overlay = Some(OverlayDef { enabled, panel });
             Ok(Edit::Save((), Vec::new()))
         })
         .map(|saved| saved.windows)
     }
 
-    /// What the overlay of the application `app` shows now, keeping where
-    /// the user put its panels once they settled.
+    /// What the panel of the application `app` shows now, keeping where
+    /// the user put the panels once they settled.
     pub(crate) fn overlay_state(&mut self, app: &str) -> Result<OverlayView, String> {
         let view = self.overlay_view(app);
         self.save_panels(Places::Settled);
         view
     }
 
-    /// Where the overlay window of the application `app` goes, or `None`
-    /// while its window is not showing.
-    pub(crate) fn overlay_place(&self, app: &str) -> Option<Place> {
-        self.overlays.place(&self.host, app)
-    }
-
-    /// Notes where the user put the panel of the application `app`'s
-    /// overlay, which a poll saves once it settles.
+    /// Notes where the user put the panel of the application `app`, which a
+    /// poll saves once it settles.
     pub(crate) fn panel_placed(&mut self, app: &str, panel: PanelDef) {
         self.overlays.placed(app, panel);
     }
 
-    /// Keeps the size the page measured for the card of the application
-    /// `app`'s overlay, which placing its window uses.
-    pub(crate) fn overlay_card(&mut self, app: &str, card: Card) {
-        self.overlays.card(app, card);
-    }
-
-    /// Closes the overlay of the application `app` that shows as `mode`,
-    /// keeping where the user put its panels. An overlay shown another way
-    /// since stays open.
-    pub(crate) fn close_overlay(&mut self, app: &str, mode: OverlayModeDef) {
-        if self.overlays.mode(app) == Some(mode) {
-            self.save_panels(Places::Of(app));
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the overlay's window closed, so nothing shows the capture's error"
-            )]
-            let _ = self.overlays.window_closed(app);
-        }
+    /// Closes the panel of the application `app`, whose window closed,
+    /// keeping where the user put it.
+    pub(crate) fn close_overlay(&mut self, app: &str) {
+        self.save_panels(Places::Of(app));
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the panel's window closed, so nothing shows the capture's error"
+        )]
+        let _ = self.overlays.reopen(app);
     }
 
     /// Reads the Values page's applications and closes captures for any
@@ -145,7 +125,7 @@ impl<H: Host> Owner<H> {
     }
 
     /// Saves `panel` as where the user put the panel of the application
-    /// `app`'s overlay, unless it has none.
+    /// `app`, unless it has no panel setting.
     fn save_panel(&mut self, app: &str, panel: PanelDef) -> Result<(), String> {
         self.update_app(app, Changed::Panel, |_owner, found| {
             let Some(overlay) = &mut found.file.overlay else {
@@ -167,7 +147,7 @@ mod tests {
     use appytappy_sources::screen::{Crop, FrameHandler, Image, OutsideWindow, Region, Size};
 
     use crate::overlay::{
-        Card, FrameRead, OVERLAY_INTERVAL, Place, RETRY_POLLS, SETTLE_POLLS, ValueRead, ValueView,
+        FrameRead, OVERLAY_INTERVAL, RETRY_POLLS, SETTLE_POLLS, ValueRead, ValueView,
     };
     use crate::owner::messages::{Event, Message, Run};
     use crate::reading::Reading;
@@ -183,33 +163,23 @@ mod tests {
         owner.overlay_state("example")
     }
 
-    fn overlay_place(owner: &mut Owner<FakeHost>) -> Option<Place> {
-        owner.overlay_place("example")
-    }
-
     fn set_overlay(
         enabled: bool,
-        mode: OverlayModeDef,
     ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<Option<String>, String> {
-        move |owner: &mut Owner<FakeHost>| owner.set_overlay("example", enabled, mode)
+        move |owner: &mut Owner<FakeHost>| owner.set_overlay("example", enabled)
     }
 
-    fn close_overlay(mode: OverlayModeDef) -> impl FnOnce(&mut Owner<FakeHost>) {
-        move |owner: &mut Owner<FakeHost>| owner.close_overlay("example", mode)
+    fn close_overlay(owner: &mut Owner<FakeHost>) {
+        owner.close_overlay("example");
     }
 
     /// The overlay's view of `Progress bar` reading `reading` or failing
     /// with `problem`.
-    fn bar_view(
-        mode: OverlayModeDef,
-        reading: Option<Reading>,
-        problem: Option<&str>,
-    ) -> OverlayView {
+    fn bar_view(reading: Option<Reading>, problem: Option<&str>) -> OverlayView {
         // A reading or a problem comes from a frame of the window.
         let framed = reading.is_some() || problem.is_some();
         OverlayView {
             name: "Example App".to_owned(),
-            mode,
             message: None,
             window_size: framed.then_some(SizeDef {
                 width: WINDOW.width,
@@ -256,62 +226,40 @@ mod tests {
     }
 
     #[test]
-    fn an_overlay_reads_its_applications_values_and_follows_its_window() {
+    fn an_overlay_reads_its_applications_values_and_says_when_its_window_is_minimized() {
         let (mut harness, root) = with_saved_bar("overlay");
         // Read only at the size it was drawn at, the bar reads nothing on a
         // window of another size.
         change_app_file(&harness, |file| file.size_changes = SizeChangesDef::Rarely);
         assert_eq!(
             harness.ask(overlay_state),
-            Err("The overlay for Example App is off.".to_owned())
+            Err("Picture in picture for Example App is off.".to_owned())
         );
         assert_eq!(harness.ask(|owner| owner.overlay_windows()), Ok(Vec::new()));
-        harness
-            .ask(set_overlay(true, OverlayModeDef::Overlay))
-            .expect("saves");
+        harness.ask(set_overlay(true)).expect("saves");
         assert_eq!(
             harness.ask(|owner| owner.overlay_windows()),
             Ok(vec![OverlayWindow {
                 app: "example".to_owned(),
                 name: "Example App".to_owned(),
-                mode: OverlayModeDef::Overlay,
                 panel: None,
             }])
         );
         // The picked window's capture is the capture screen's, not the
         // overlay's.
         assert!(harness.closed.try_recv().is_err());
-        assert_eq!(harness.ask(overlay_place), None, "not open yet");
 
         let mut handler = overlay_capture(&mut harness);
-        let over = OverlayModeDef::Overlay;
-        assert_eq!(harness.ask(overlay_state), Ok(bar_view(over, None, None)));
+        assert_eq!(harness.ask(overlay_state), Ok(bar_view(None, None)));
         harness.deliver_at(&mut handler, Ok((WINDOW, &frame_image())), OVERLAY_INTERVAL);
         assert_eq!(
             harness.ask(overlay_state),
-            Ok(bar_view(over, Some(Reading::Number(50.0)), None))
+            Ok(bar_view(Some(Reading::Number(50.0)), None))
         );
 
-        // It goes over the window once its card is measured, and not while
-        // the window is minimized.
-        assert_eq!(harness.ask(overlay_place), None, "no card yet");
-        let card = Card {
-            width: 180.0,
-            height: 40.0,
-        };
-        harness.ask(|owner| owner.overlay_card("example", card));
-        assert_eq!(
-            harness.ask(overlay_place),
-            Some(Place {
-                x: 0,
-                y: 0,
-                width: 4,
-                height: 2,
-                card,
-            })
-        );
+        // While the window is minimized, it says so in place of the
+        // readings.
         harness.owner.host.minimized = true;
-        assert_eq!(harness.ask(overlay_place), None);
         let minimized = harness.ask(overlay_state).expect("shows");
         assert_eq!(
             minimized.message.as_deref(),
@@ -326,7 +274,7 @@ mod tests {
             height: 2,
         };
         harness.deliver_at(&mut handler, Ok((wider, &frame_image())), OVERLAY_INTERVAL);
-        let mut settling = bar_view(over, None, None);
+        let mut settling = bar_view(None, None);
         settling.window_size = Some(SizeDef {
             width: 6,
             height: 2,
@@ -339,7 +287,6 @@ mod tests {
         harness.wait(SETTLE);
         let resized = |width| {
             let mut view = bar_view(
-                over,
                 None,
                 Some(&format!(
                     "Can't read at {width} × 2, the window's size now: it is read only at the window \
@@ -417,24 +364,15 @@ mod tests {
             },
         };
         assert!(harness.owner.handle(message).is_continue());
-        assert_eq!(harness.ask(overlay_state), Ok(bar_view(over, None, None)));
+        assert_eq!(harness.ask(overlay_state), Ok(bar_view(None, None)));
         harness.deliver_at(&mut handler, Ok((WINDOW, &frame_image())), OVERLAY_INTERVAL);
 
-        // Reading the saved file again keeps the card's size, which the page
-        // sends only when it changes.
-        harness.ask(set_overlay(true, over)).expect("saves");
-        assert_eq!(harness.closed.try_recv(), Ok(7));
-        drop(overlay_capture(&mut harness));
-        assert!(harness.ask(overlay_place).is_some());
-
-        // Changing the overlay reads the saved file again.
-        harness
-            .ask(set_overlay(false, OverlayModeDef::Overlay))
-            .expect("saves");
+        // Changing the setting reads the saved file again.
+        harness.ask(set_overlay(false)).expect("saves");
         assert_eq!(harness.closed.try_recv(), Ok(7));
         assert_eq!(
             harness.ask(overlay_state),
-            Err("The overlay for Example App is off.".to_owned())
+            Err("Picture in picture for Example App is off.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
     }
@@ -445,9 +383,7 @@ mod tests {
         // Another copy's window fits as well and is listed first, but it is
         // minimized, so the runtime reads window 7.
         harness.owner.host.twin = Some(40);
-        harness
-            .ask(set_overlay(true, OverlayModeDef::Overlay))
-            .expect("saves");
+        harness.ask(set_overlay(true)).expect("saves");
         let _handler = overlay_capture(&mut harness);
         std::fs::remove_dir_all(root).expect("clean up");
     }
@@ -455,9 +391,7 @@ mod tests {
     #[test]
     fn removing_an_application_stops_its_overlay_and_leaves_no_window_wanted() {
         let (mut harness, root) = with_saved_bar("overlay-removed");
-        harness
-            .ask(set_overlay(true, OverlayModeDef::PictureInPicture))
-            .expect("saves");
+        harness.ask(set_overlay(true)).expect("saves");
         drop(overlay_capture(&mut harness));
         harness.forget_reloads();
         harness
@@ -496,7 +430,6 @@ mod tests {
             file.size_changes = SizeChangesDef::Rarely;
             file.overlay = Some(OverlayDef {
                 enabled: true,
-                mode: OverlayModeDef::PictureInPicture,
                 panel: None,
             });
         });
@@ -557,8 +490,6 @@ mod tests {
             )
         );
         assert_eq!(view.values[1].reading, Some(Reading::Number(50.0)));
-        // A panel does not go over the window.
-        assert_eq!(harness.ask(overlay_place), None);
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -621,7 +552,7 @@ mod tests {
         // The overlay's own captures are apart from the page's.
         assert_eq!(
             harness.ask(overlay_state),
-            Err("The overlay for Example App is off.".to_owned())
+            Err("Picture in picture for Example App is off.".to_owned())
         );
         assert_eq!(harness.ask(|owner| owner.live_values(Vec::new())), []);
         assert_eq!(harness.closed.try_recv(), Ok(7), "the page stopped reading");
@@ -631,13 +562,10 @@ mod tests {
     #[test]
     fn an_overlay_without_its_window_or_file_says_why_and_tries_again_about_once_a_second() {
         let (mut harness, root) = with_saved_bar("overlay-retry");
-        harness
-            .ask(set_overlay(true, OverlayModeDef::Overlay))
-            .expect("saves");
+        harness.ask(set_overlay(true)).expect("saves");
         harness.owner.host.unlisted = true;
         let gone = OverlayView {
             name: "Example App".to_owned(),
-            mode: OverlayModeDef::Overlay,
             message: Some("no windows here".to_owned()),
             window_size: None,
             values: vec![ValueView {
@@ -657,16 +585,13 @@ mod tests {
 
         // An overlay that cannot open reads its file again only after a
         // while, rather than on every poll.
-        harness
-            .ask(set_overlay(false, OverlayModeDef::Overlay))
-            .expect("saves");
+        harness.ask(set_overlay(false)).expect("saves");
         assert_eq!(harness.closed.try_recv(), Ok(7));
-        let off = Err("The overlay for Example App is off.".to_owned());
+        let off = Err("Picture in picture for Example App is off.".to_owned());
         assert_eq!(harness.ask(overlay_state), off);
         change_app_file(&harness, |file| {
             file.overlay = Some(OverlayDef {
                 enabled: true,
-                mode: OverlayModeDef::Overlay,
                 panel: None,
             });
         });
@@ -680,13 +605,9 @@ mod tests {
     #[test]
     fn a_panel_keeps_where_the_user_put_it_once_it_settles() {
         let (mut harness, root) = with_saved_bar("overlay-panel");
-        let panel_mode = OverlayModeDef::PictureInPicture;
-        harness.ask(set_overlay(true, panel_mode)).expect("saves");
+        harness.ask(set_overlay(true)).expect("saves");
         drop(overlay_capture(&mut harness));
-        assert_eq!(
-            harness.ask(overlay_state),
-            Ok(bar_view(panel_mode, None, None))
-        );
+        assert_eq!(harness.ask(overlay_state), Ok(bar_view(None, None)));
         let panel = |x| PanelDef {
             x,
             y: 20,
@@ -720,17 +641,14 @@ mod tests {
 
         // Saving the overlay right after a move keeps both.
         assert!(harness.owner.handle(placed(-700)).is_continue());
-        harness.ask(set_overlay(true, panel_mode)).expect("saves");
+        harness.ask(set_overlay(true)).expect("saves");
         assert_eq!(saved(&mut harness), Some(panel(-700)));
         assert_eq!(harness.closed.try_recv(), Ok(7));
         drop(overlay_capture(&mut harness));
 
-        // The overlay window of the mode it left closing later leaves it.
-        harness.ask(close_overlay(OverlayModeDef::Overlay));
-        assert!(harness.closed.try_recv().is_err());
-        // Its own window closing saves its place at once.
+        // Its window closing saves its place at once.
         assert!(harness.owner.handle(placed(10)).is_continue());
-        harness.ask(close_overlay(panel_mode));
+        harness.ask(close_overlay);
         assert_eq!(harness.closed.try_recv(), Ok(7));
         assert_eq!(saved(&mut harness), Some(panel(10)));
         // So does the app ending.
@@ -749,7 +667,6 @@ mod tests {
     fn an_overlay_that_reads_its_file_again_keeps_only_its_own_panels_place() {
         let (mut harness, root) = with_saved_bar("overlay-own-panel");
         add_other_bar(&mut harness);
-        let panel_mode = OverlayModeDef::PictureInPicture;
         let panel = PanelDef {
             x: 10,
             y: 20,
@@ -766,7 +683,7 @@ mod tests {
         };
         for app in ["example", "example-2"] {
             harness
-                .ask(|owner| owner.set_overlay(app, true, panel_mode))
+                .ask(|owner| owner.set_overlay(app, true))
                 .expect("saves");
             harness
                 .ask(|owner| owner.overlay_state(app))
@@ -786,7 +703,7 @@ mod tests {
             .ask(|owner| owner.overlay_state("example"))
             .expect("shows");
         harness.ask(|owner| owner.panel_placed("example", PanelDef { x: 30, ..panel }));
-        harness.ask(|owner| owner.close_overlay("example", panel_mode));
+        harness.ask(|owner| owner.close_overlay("example"));
         assert_eq!(
             saved(&mut harness, "example"),
             Some(PanelDef { x: 30, ..panel })
@@ -813,9 +730,7 @@ mod tests {
             2,
             "the application and its value were saved"
         );
-        harness
-            .ask(set_overlay(true, OverlayModeDef::Overlay))
-            .expect("saves");
+        harness.ask(set_overlay(true)).expect("saves");
         assert_eq!(harness.reloads(), 0, "the runtime shows no overlay");
         drop(overlay_capture(&mut harness));
 

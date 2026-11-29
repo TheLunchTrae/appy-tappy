@@ -20,7 +20,7 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowInfo, GetWindowRect, GetWindowTextW,
+    EnumWindows, GetClassNameW, GetWindowInfo, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WINDOWINFO,
 };
 use windows::core::BOOL;
@@ -250,13 +250,12 @@ impl System for WindowsSystem {
         // SAFETY: each call only reads the state of the window `handle` names,
         // and fails without harm when no such window exists; `rect` is a live
         // local the call writes.
-        let (exists, visible, minimized, rect_read, front) = unsafe {
+        let (exists, visible, minimized, rect_read) = unsafe {
             (
                 IsWindow(Some(handle)).as_bool(),
                 IsWindowVisible(handle).as_bool(),
                 IsIconic(handle).as_bool(),
                 GetWindowRect(handle, &raw mut rect).is_ok(),
-                GetForegroundWindow() == handle,
             )
         };
         if !exists || !rect_read {
@@ -265,7 +264,6 @@ impl System for WindowsSystem {
         Ok(Some(WindowPlace {
             bounds: bounds_of(rect),
             shown: visible && !minimized,
-            front,
         }))
     }
 

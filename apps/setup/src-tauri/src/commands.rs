@@ -17,7 +17,7 @@ pub(crate) use upload::Upload;
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
-use appytappy_config::app_file::{AppFile, OverlayModeDef, SizeDef, WindowDef};
+use appytappy_config::app_file::{AppFile, SizeDef, WindowDef};
 
 use appytappy_config::anti_cheat::AntiCheatClass;
 use appytappy_config::automation_file::{AutomationDef, ClickAtDef, WhenDef};
@@ -38,7 +38,7 @@ use crate::debug::workings::ReadingDetails;
 use crate::debug::{DebugOverview, LogName};
 use crate::drafts::{DraftDef, DraftShot, DraftSummary};
 use crate::match_preview::{MatchRule, MatchView};
-use crate::overlay::{Card, OverlayView};
+use crate::overlay::OverlayView;
 use crate::owner::{
     AppSummary, AppWindows, ClickPictureView, ClickSent, ClickSpec, Desktop, EditPreview, EditSpec,
     FixSpec, FoundClick, FoundView, ImportSpec, Live, Message, Owner, ReadingRisks, RecordSpec,
@@ -459,9 +459,9 @@ pub(crate) async fn save_app(
 }
 
 /// Removes an application with its values, unless an automation watches one
-/// of them, then closes its overlay's window. The removal is done once it
-/// answers `Ok`, which holds why an overlay window could not open or close,
-/// if one could not.
+/// of them, then closes its picture-in-picture panel. The removal is done
+/// once it answers `Ok`, which holds why a panel could not open or close, if
+/// one could not.
 #[tauri::command]
 pub(crate) async fn remove_app(
     app: AppHandle,
@@ -765,30 +765,29 @@ pub(crate) async fn run_automation_once(app: AppHandle, id: String) -> Result<()
     .await
 }
 
-/// Opens a window for each overlay that is on, and closes the rest.
+/// Opens a picture-in-picture panel for each application whose panel is
+/// on, and closes the rest.
 #[tauri::command]
 pub(crate) async fn sync_overlays(app: AppHandle) -> Result<(), String> {
     try_ask(&app, "sync_overlays", |owner| owner.sync_overlay_windows()).await
 }
 
-/// Turns `application`'s overlay on or off and sets where it shows, then
-/// opens or closes its window to match. The setting is saved once it
-/// answers `Ok`, which holds why an overlay window could not open or close,
-/// if one could not.
+/// Turns `application`'s picture-in-picture panel on or off, then opens or
+/// closes it to match. The setting is saved once it answers `Ok`, which
+/// holds why a panel could not open or close, if one could not.
 #[tauri::command]
 pub(crate) async fn set_overlay(
     app: AppHandle,
     application: String,
     enabled: bool,
-    mode: OverlayModeDef,
 ) -> Result<Option<String>, String> {
     try_ask(&app, "set_overlay", move |owner| {
-        owner.set_overlay(&application, enabled, mode)
+        owner.set_overlay(&application, enabled)
     })
     .await
 }
 
-/// What `application`'s overlay shows now.
+/// What `application`'s picture-in-picture panel shows now.
 #[tauri::command]
 pub(crate) async fn overlay_state(
     app: AppHandle,
@@ -822,21 +821,6 @@ pub(crate) async fn live_values(
             owner.record_command("live_values", took, Some(error));
         }
         views
-    })
-    .await
-}
-
-/// Keeps the size of `application`'s overlay card in logical pixels, which
-/// its window over the application takes.
-#[tauri::command]
-pub(crate) async fn overlay_card(
-    app: AppHandle,
-    application: String,
-    width: f64,
-    height: f64,
-) -> Result<(), String> {
-    ask(&app, "overlay_card", move |owner| {
-        owner.overlay_card(&application, Card { width, height });
     })
     .await
 }

@@ -52,8 +52,6 @@ pub struct WindowPlace {
     pub bounds: Bounds,
     /// Whether it is visible and not minimized.
     pub shown: bool,
-    /// Whether it is the window in front, the one with the keyboard focus.
-    pub front: bool,
 }
 
 /// A rectangle in screen pixels; `right` and `bottom` are exclusive.
@@ -488,7 +486,6 @@ mod tests {
                     bottom: 2,
                 },
                 shown,
-                front: false,
             }))
         };
         assert!(shows(place(true)));
@@ -537,7 +534,6 @@ mod tests {
                         bottom: 40,
                     },
                     shown: true,
-                    front: false,
                 }))
             }
             fn executable_build(&self, _process: ProcessId) -> io::Result<BuildDef> {

@@ -1058,7 +1058,6 @@ mod tests {
                     bottom: 600,
                 },
                 shown,
-                front: false,
             }))
         }
 
@@ -1668,7 +1667,6 @@ mod tests {
                     bottom: 600,
                 },
                 shown: !self.minimized.contains(&window),
-                front: false,
             }))
         }
 

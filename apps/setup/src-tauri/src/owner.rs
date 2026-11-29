@@ -383,7 +383,8 @@ pub(super) enum Write<'a> {
 pub(super) struct Saved<T> {
     /// What the change answered.
     pub(super) answer: T,
-    /// Why an overlay window could not open or close, if one could not.
+    /// Why a picture-in-picture panel could not open or close, if one could
+    /// not.
     pub(super) windows: Option<String>,
 }
 
@@ -448,7 +449,6 @@ pub(crate) fn run<H: Host>(mut owner: Owner<H>, messages: &Receiver<Message<H>>)
 #[cfg(test)]
 mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
-    use appytappy_config::app_file::OverlayModeDef;
 
     use crate::overlay::OverlayWindow;
 
@@ -546,7 +546,7 @@ mod tests {
     fn each_change_reaches_who_reads_it_once_it_is_saved() {
         let (mut harness, root) = with_saved_bar("changed");
         harness
-            .ask(|owner| owner.set_overlay("example", true, OverlayModeDef::Overlay))
+            .ask(|owner| owner.set_overlay("example", true))
             .expect("saves");
         for (number, (changed, runtime, overlays, windows)) in [
             (Changed::Runtime, true, false, false),
@@ -716,7 +716,7 @@ mod tests {
     fn a_removal_that_fails_still_tells_the_runtime_and_leaves_other_overlays() {
         let (mut harness, root) = with_saved_bar("changed-removal");
         harness
-            .ask(|owner| owner.set_overlay("example", true, OverlayModeDef::Overlay))
+            .ask(|owner| owner.set_overlay("example", true))
             .expect("saves");
         harness
             .ask(|owner| owner.overlay_state("example"))
@@ -746,10 +746,10 @@ mod tests {
     #[test]
     fn a_window_that_cannot_open_or_close_leaves_the_change_saved_and_says_why() {
         let (mut harness, root) = with_saved_bar("changed-windows");
-        let problem = Some("The overlay of example could not close.".to_owned());
+        let problem = Some("The panel of example could not close.".to_owned());
         harness.owner.host.unsynced.clone_from(&problem);
         assert_eq!(
-            harness.ask(|owner| owner.set_overlay("example", true, OverlayModeDef::Overlay)),
+            harness.ask(|owner| owner.set_overlay("example", true)),
             Ok(problem.clone())
         );
         assert_eq!(
@@ -757,7 +757,6 @@ mod tests {
             Ok(vec![OverlayWindow {
                 app: "example".to_owned(),
                 name: "Example App".to_owned(),
-                mode: OverlayModeDef::Overlay,
                 panel: None,
             }]),
             "the overlay that is on now"

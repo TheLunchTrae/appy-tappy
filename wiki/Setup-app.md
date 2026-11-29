@@ -9,7 +9,8 @@ way.
 
 The user guide owns the pages and flows as the user sees them:
 [Applications](Applications.md), [Values](Values.md),
-[Automations](Automations.md), and [Overlay](Applications.md#overlay).
+[Automations](Automations.md), and
+[Picture in picture](Applications.md#picture-in-picture).
 This page covers what the user guide leaves out.
 
 ## Behavior the guide leaves out
@@ -256,8 +257,8 @@ This page covers what the user guide leaves out.
   such a value asks for a reading area at its size too, and has no flag of
   its own.
   The Values page reads each running application's values about
-  once a second at the window's size now, with a capture of its own like an
-  overlay's. Each `live_values` poll lists the applications whose captures
+  once a second at the window's size now, with a capture of its own like a
+  picture-in-picture panel's. Each `live_values` poll lists the applications whose captures
   it needs. The page sends an empty list when it closes. The automation editor's
   reading follows its window to each size the same way and keeps its watch's
   number, so the editor's poll goes on. **Fix at this size** opens the
@@ -412,8 +413,8 @@ This page covers what the user guide leaves out.
 - **Reload.** Saving or removing an application, saving, editing or deleting
   a value, saving or deleting a reference or an automation, switching an automation on or off, changing
   an anti-cheat class, and changing a setting set the reload event, so the
-  runtime reads the files again at once. Overlay changes do not, since
-  the runtime does not read them. [The runtime](Architecture.md#the-runtime)
+  runtime reads the files again at once. Turning picture in picture on or
+  off does not, since the runtime does not read it. [The runtime](Architecture.md#the-runtime)
   describes how it reads them.
 - **Run actions now.** The automation editor's button calls
   `run_automation_once` with the saved automation's ID. The owner thread
@@ -965,8 +966,9 @@ the process its session already follows, and the window it reads while that
 shows, and otherwise takes the first that Windows lists, usually the
 front-most, that is not minimized
 ([Lifecycle](Architecture.md#lifecycle)). The setup app marks as the best
-match the window a new session would read, and watches a value, shows an
-overlay, and finds a click's target in that window.
+match the window a new session would read, and watches a value, shows a
+picture-in-picture panel's readings, and finds a click's target in that
+window.
 The setup app uses the match to show which applications are running, and the
 runtime finds each application's window with the same rules. A value's region
 is drawn at one window size, and the runtime reads it at another by
@@ -1012,7 +1014,7 @@ saved file still names.
   },
   "sizeChanges": "often",
   "antiCheat": "none",
-  "overlay": { "enabled": true, "mode": "pictureInPicture" },
+  "overlay": { "enabled": true },
   "checked": {
     "build": { "version": "1.4.2.0", "size": 48234496, "modified": 1762500000 },
     "at": 1762600000
@@ -1155,10 +1157,14 @@ keys out (`ReferenceKeys` in `appytappy-config`). The exception is for the
 owner's saved files, and the three keys go from `ReferenceKeys` once they
 are saved again.
 
-An application's `overlay` is left out until the user first picks one. Its
-`mode` is `overlay` or `pictureInPicture`, and once the panel has been moved
-its `panel` holds its place and size in screen pixels, as `x`, `y`, `width`,
-and `height`.
+An application's `overlay` is its picture-in-picture setting, left out until
+the user first turns the panel on. `enabled` says whether the panel shows,
+and once the panel has been moved its `panel` holds its place and size in
+screen pixels, as `x`, `y`, `width`, and `height`. It takes no other key but
+one: a `mode` key, which no setting has, is read and forgotten, so the next
+save leaves it out (`OverlayKeys` in `appytappy-config`). The exception is
+for the owner's saved files, and the key goes from `OverlayKeys` once they are
+saved again.
 
 A yes-or-no condition has `"is": "equals"` or `"notEquals"` and a `true` or
 `false` target. A state condition has the same comparisons and a state's name,
@@ -1226,7 +1232,7 @@ commands: `export_app`, `read_shared_app`, and `import_app`.
 
 A shared file is a zip file with the application's folder in it, flat:
 `app.json` and each picture that file names. `Shared` is an application in
-that form. It has no overlay, which holds where a panel is on one machine's
+that form. It has no `overlay`, which holds where a panel is on one machine's
 screens, and it keeps `checked` and each `origin`, with an empty `file` for a value
 or a reference that was itself imported, since that names a file on its
 maker's machine. `ZipPack` in `zip_pack.rs` packs it, as it packs the
@@ -1439,9 +1445,9 @@ closes and each time it looks for the window again. A recording's readings
 or looks also go when it is discarded or another replaces it; the screenshots
 a recording of looks kept stay with the capture's others.
 
-The automation editor's live reading, the overlays, and the Values page
-capture only the regions of the values they read, as the runtime does. The
-overlays and the Values page keep the readings alone, and the live reading
+The automation editor's live reading, the picture-in-picture panels, and the
+Values page capture only the regions of the values they read, as the runtime
+does. The panels and the Values page keep the readings alone, and the live reading
 keeps its value's region of the newest frame.
 
 ### On disk
@@ -1651,7 +1657,7 @@ keys a key press action can name; `SHORTCUT_KEYS`, the keys the screenshot short
 it back; `TRACE_CATEGORIES`; `NO_STATE`; and `DEFAULT_SETTINGS`. The test
 reads them from `appytappy-config`, so the page and the save agree, and the
 save still checks everything again. The hints that list keys or ranges are
-built from them. `OVERLAY_LABELS` holds how an overlay window's label starts,
+built from them. `PANEL_LABEL` holds how a picture-in-picture panel's label starts,
 and `PICTURES` how a picture a command answers starts, with a sample picture
 that `apps/setup/tests/pixels.test.ts` decodes. The UI's formatting and lint
 checks skip both generated files, and its unused-type check skips

@@ -666,9 +666,9 @@ changing.
   application's file goes through `Owner::update_app` in
   `apps/setup/src-tauri/src/owner.rs`, and a save of the automations or the
   settings through `Owner::update_runtime`, each with what it changed; both
-  set the event only when the save worked. Turning an overlay on or off,
-  changing its mode, and moving its panel also write `app.json`, but they do
-  not set the event, because the runtime does not use the overlay. A runtime
+  set the event only when the save worked. Turning picture in picture on or
+  off and moving its panel also write `app.json`, but they do not set the
+  event, because the runtime does not use the panel. A runtime
   that is not running reads the files when it starts, so the setup app ignores
   a failure to set the event.
 - **Reading.** The runtime reads the files with the same `config` code the setup
@@ -864,33 +864,25 @@ mise tasks, which the gate runs first because the Rust side embeds the built
 UI. The [user guide](Home.md#user-guide) describes the screens, and
 [Setup app](Setup-app.md) how they work.
 
-The overlay ([#36](https://github.com/TheLunchTrae/appy-tappy/issues/36))
-is more windows of the setup app, one for each application whose overlay is
-on, so nothing is hooked or injected into the application. Each window loads
-the same UI, which renders only the readings when its label names an
-application. The owner thread keeps one capture for each overlay, which
-copies the values that read at the window's current size with the same
-`Layout` and the same `SavedValue::at` as a reader, and the capture thread
-reads them from each frame, so only the readings cross to the owner. The
-window over the application is transparent, lets clicks through, and
-cannot take the focus. Tauri's window library activates a window it shows,
-so `platform` shows it once, off the screen, without activating it.
-From then on a thread of its own asks the owner over the channel where it goes
-about twenty times a second: the corner of the application's window while that
-window is in front, at the size its page measured for the card, and off the
-screen otherwise. Moving it never shows it again, so a page that the webview
-throttles cannot hold its place back; the page's own polls still open the
-overlay, start its capture and restart it after a change. `sources` answers where
-one window is with a few calls about that window alone, so following it costs
-no listing of every window. The windows are matched to the overlays that are on
-when the main window opens, after an overlay changes and after an application
-is removed; a window that cannot open or close is reported and does not stop
-the others, and a removal or overlay change that worked is not undone by such
-a report. With no monitors listed, a panel opens where it was left. The
-picture-in-picture panel reports where it was moved, and the owner saves that
-once the panel stops moving, or at once when that application's overlay reads
-its file again or its window closes. Other panels still wait to stop moving,
-and every panel's place is saved when the setup app shuts down.
+Picture in picture ([#36](https://github.com/TheLunchTrae/appy-tappy/issues/36))
+is more windows of the setup app, one panel for each application whose
+picture in picture is on, so nothing is hooked or injected into the
+application and nothing draws over its window. Each window loads the same UI,
+which renders only the readings when its label names an application. The
+owner thread keeps one capture for each panel, which copies the values that
+read at the window's current size with the same `Layout` and the same
+`SavedValue::at` as a reader, and the capture thread reads them from each
+frame, so only the readings cross to the owner. A panel is built without the
+focus and shown as it is built, since Tauri's window library activates a
+window it shows afterwards. The windows are matched to the panels that are on
+when the main window opens, after a panel is turned on or off and after an
+application is removed; a window that cannot open or close is reported and
+does not stop the others, and a removal or change that worked is not undone
+by such a report. With no monitors listed, a panel opens where it was left.
+Each panel reports where it was moved, and the owner saves that once the
+panel stops moving, or at once when that application's panel reads its file
+again or its window closes. Other panels still wait to stop moving, and every
+panel's place is saved when the setup app shuts down.
 
 ## Unsafe code
 
@@ -965,7 +957,7 @@ and `AGENTS.md` asks every addition to state what complexity it removes.
   which the setup app uses for its screenshot shortcut.
 - **[`tauri-plugin-single-instance`](https://v2.tauri.app/plugin/single-instance/).**
   Tauri's plugin that keeps one copy of the setup app running, so two copies
-  never save over each other or open the same overlays. A second copy tells
+  never save over each other or open the same picture-in-picture panels. A second copy tells
   the first to bring its window forward and exits before it opens a window. A
   named mutex like the runtime's would find the running copy too, but bringing
   its window forward would also need a message between the two processes.

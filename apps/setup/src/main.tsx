@@ -3,14 +3,17 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { App } from './App.tsx';
-import { Overlay } from './Overlay.tsx';
-import { overlayOf } from './lib/overlay.ts';
+import { Panel } from './Panel.tsx';
+import { panelOf } from './lib/panel.ts';
 import './styles.css';
 
-/** The overlay this window shows, or null for the main window, such as outside the app while the UI is worked on. */
-function currentOverlay(): ReturnType<typeof overlayOf> {
+/**
+ * The application whose picture-in-picture panel this window shows, or null for the main window, such as outside the
+ * app while the UI is worked on.
+ */
+function currentPanel(): string | null {
   try {
-    return overlayOf(getCurrentWindow().label);
+    return panelOf(getCurrentWindow().label);
   } catch {
     return null;
   }
@@ -18,8 +21,6 @@ function currentOverlay(): ReturnType<typeof overlayOf> {
 
 const root = document.getElementById('root');
 if (root !== null) {
-  const overlay = currentOverlay();
-  createRoot(root).render(
-    <StrictMode>{overlay === null ? <App /> : <Overlay app={overlay.app} mode={overlay.mode} />}</StrictMode>,
-  );
+  const panel = currentPanel();
+  createRoot(root).render(<StrictMode>{panel === null ? <App /> : <Panel app={panel} />}</StrictMode>);
 }

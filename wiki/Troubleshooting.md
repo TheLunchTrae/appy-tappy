@@ -39,8 +39,9 @@ Check these in order:
 4. **Is the application running?** Point at the tray icon: it says
    **AppyTappy: attached** while one of your applications runs. The tray's
    **Active automations** lists the automations that run now.
-5. **Does the value read?** Turn on the [overlay](Applications.md#overlay) to
-   see what AppyTappy reads, or look at the Values page while the application
+5. **Does the value read?** Turn on
+   [picture in picture](Applications.md#picture-in-picture) to see what
+   AppyTappy reads, or look at the Values page while the application
    runs. At a size the value wasn't drawn at, it reads as
    [Window size](Values.md#window-size) describes, and the Values page and
    the log say why a value doesn't read there. A value also reads only while its window shows:
@@ -78,7 +79,7 @@ reference reads, and the automation reads the same way.
 Check these in order:
 
 1. **See what AppyTappy reads while the application runs.** Turn on the
-   application's [overlay](Applications.md#overlay), or look at the Values
+   application's [picture in picture](Applications.md#picture-in-picture), or look at the Values
    page. Each value shows its reading, or why it has none. The
    [log](#appytappys-log) says the same in a line such as
    `Example App: Progress cannot be read: …`, once for each reason until the
@@ -91,8 +92,8 @@ Check these in order:
    number, and a percentage with decimals can pass 50 between two reads. Use
    **is at least** or **is at most** instead.
 
-The reasons a number has no reading follow, each as the overlay and the
-Values page say it. The log names the same reason in fewer words, which each
+The reasons a number has no reading follow, each as the picture-in-picture panel
+and the Values page say it. The log names the same reason in fewer words, which each
 reason gives too:
 
 - **Can't read at the window's size now.** The window isn't the size it
@@ -146,7 +147,7 @@ size the window has then. So try the value in setup with the window at the
 size you play at: the box gives the same reason.
 
 If the reason isn't one of these, or the number reads on the live window in
-setup at the same window size and not in the overlay, that is a fault in
+setup at the same window size and not in the picture-in-picture panel, that is a fault in
 AppyTappy. Report it with the log line, the application's folder in
 `%APPDATA%\AppyTappy\apps`, which holds the reference's pictures, and a
 screenshot of the window at the size you play at.
@@ -197,12 +198,11 @@ says what to do.
 - Windows does not let AppyTappy click in a program that runs as
   administrator.
 
-## The overlay doesn't show over a game
+## The picture-in-picture panel doesn't show over a game
 
 The game probably runs in exclusive fullscreen, which draws over every other
-window. Switch it to borderless or windowed fullscreen, or use
-**Picture in picture** on another monitor. See
-[Fullscreen](Applications.md#fullscreen).
+window. Put the panel on another monitor, or switch the game to borderless or
+windowed fullscreen. See [Picture in picture](Applications.md#picture-in-picture).
 
 ## Media or volume actions do nothing
 

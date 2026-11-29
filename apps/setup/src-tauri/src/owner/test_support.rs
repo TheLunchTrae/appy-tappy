@@ -186,7 +186,6 @@ impl Host for FakeHost {
                 bottom: 2,
             },
             shown,
-            front: true,
         }))
     }
 

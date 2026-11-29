@@ -261,7 +261,6 @@ mod tests {
             Ok(self.bounds.map(|bounds| WindowPlace {
                 bounds,
                 shown: self.shown,
-                front: false,
             }))
         }
 

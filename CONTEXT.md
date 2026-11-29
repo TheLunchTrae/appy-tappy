@@ -49,6 +49,10 @@ parts fit.
 - **Origin.** How a value or a reference was made: by hand, with a
   recording, or imported, and from which file. Each value and reference
   keeps its own. Nothing reads with it.
+- **Picture in picture.** A small panel of the setup app's own that shows one
+  application's live readings, kept on top of every window while the setup
+  app is open. It never draws over the application's window. Code calls its
+  saved setting `overlay` and its window a panel.
 - **Pin.** The side of the window, a corner, an edge's middle, or the center,
   that a region keeps its scaled distance from as the window changes size.
   The UI calls it **Stays at**.
@@ -96,7 +100,7 @@ parts fit.
   `app.json` with its pictures, `automations.json`, and `settings.json`. The
   runtime reads them when it starts and again each time the setup app saves an
   application, a value, a reference, an anti-cheat class, an automation, or the
-  settings; saving only an overlay's settings does not tell it.
+  settings; saving only a picture-in-picture setting does not tell it.
   `appytappy-config` calls each one an authoring file.
 - **Session.** One run of an application's automations: from when they start
   (the application starts, automations are turned on, or a reload changes what

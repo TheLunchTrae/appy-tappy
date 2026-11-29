@@ -37,7 +37,6 @@ import type {
   LookRecordingView,
   MatchRule,
   MatchView,
-  OverlayModeDef,
   OverlayView,
   Reading,
   ReadingDetails,
@@ -410,9 +409,9 @@ export async function saveApp(existing: string | null, spec: AppSpec): Promise<s
 }
 
 /**
- * Removes an application with its values, unless an automation uses one of them, and closes its overlay.
- * The removal worked when this resolves; the answer is why an overlay window could not open or close, or
- * null.
+ * Removes an application with its values, unless an automation uses one of them, and closes its
+ * picture-in-picture panel. The removal worked when this resolves; the answer is why a panel could not open
+ * or close, or null.
  */
 export async function removeApp(application: string): Promise<string | null> {
   return invoke<string | null>('remove_app', { application });
@@ -420,7 +419,7 @@ export async function removeApp(application: string): Promise<string | null> {
 
 /**
  * The saved application `application` as the bytes of a zip file to share: its file and the pictures it
- * names, without its overlay. Rejects when a picture is missing or a value cannot be read.
+ * names, without its picture-in-picture setting. Rejects when a picture is missing or a value cannot be read.
  */
 export async function exportApp(application: string): Promise<Blob> {
   return new Blob([await invoke<ArrayBuffer>('export_app', { application })]);
@@ -619,30 +618,22 @@ export async function runAutomationOnce(id: string): Promise<void> {
   await invoke('run_automation_once', { id });
 }
 
-/** Opens a window for each overlay that is on, and closes the rest. */
+/** Opens a picture-in-picture panel for each application whose panel is on, and closes the rest. */
 export async function syncOverlays(): Promise<void> {
   await invoke('sync_overlays');
 }
 
 /**
- * Turns an application's overlay on or off and sets where it shows. The setting is saved when this
- * resolves; the answer is why an overlay window could not open or close, or null.
+ * Turns an application's picture-in-picture panel on or off. The setting is saved when this resolves; the
+ * answer is why a panel could not open or close, or null.
  */
-export async function setOverlay(application: string, enabled: boolean, mode: OverlayModeDef): Promise<string | null> {
-  return invoke<string | null>('set_overlay', { application, enabled, mode });
+export async function setOverlay(application: string, enabled: boolean): Promise<string | null> {
+  return invoke<string | null>('set_overlay', { application, enabled });
 }
 
-/** What an application's overlay shows now. */
+/** What an application's picture-in-picture panel shows now. */
 export async function overlayState(application: string): Promise<OverlayView> {
   return invoke<OverlayView>('overlay_state', { application });
-}
-
-/**
- * Tells the setup app the size of an overlay's card in CSS pixels, which its window over the application
- * takes.
- */
-export async function overlayCard(application: string, width: number, height: number): Promise<void> {
-  await invoke('overlay_card', { application, width, height });
 }
 
 /** The saved settings, or the defaults and why the file cannot be read. */

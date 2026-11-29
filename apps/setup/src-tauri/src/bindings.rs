@@ -13,8 +13,8 @@
 //! saves: `appytappy-config`'s limits, the keys a key press and the
 //! screenshot shortcut can name, what each kind of action does, the trace
 //! categories, and the default settings. The save still checks everything
-//! again. It holds the overlay windows' labels and how a picture's bytes
-//! start, which the page reads too.
+//! again. It holds how a picture-in-picture panel's label starts and how a
+//! picture's bytes start, which the page reads too.
 //!
 //! The page also reads a typed path, link, key press, shortcut or app name
 //! itself, so the user sees what to fix as they type, and places a click's
@@ -40,9 +40,7 @@ use appytappy_config::action::{
     OpenTarget, SoundFile,
 };
 use appytappy_config::anti_cheat::AntiCheatClass;
-use appytappy_config::app_file::{
-    AppFile, MAX_STATES, OverlayModeDef, SizeDef, WindowDef, is_label_character,
-};
+use appytappy_config::app_file::{AppFile, MAX_STATES, SizeDef, WindowDef, is_label_character};
 use appytappy_config::automation_file::{
     ActionDef, AutomationDef, ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef,
     MAX_COOLDOWN_MS, WhenDef,
@@ -77,7 +75,7 @@ use crate::debug::{DebugOverview, LogName};
 use crate::drafts::{DraftDef, DraftShot, DraftSummary};
 use crate::match_preview::{MatchRule, MatchView};
 use crate::overlay::OverlayView;
-use crate::overlay::window::label;
+use crate::overlay::window::PANEL_PREFIX;
 use crate::owner::{
     AppSummary, AppWindows, ClickPictureView, ClickSent, ClickSpec, EditPreview, EditSpec, FixSpec,
     FoundClick, FoundView, ImportSpec, Live, ReadingRisks, RecordSpec, ReferenceSaveSpec,
@@ -1006,11 +1004,6 @@ fn constants() -> String {
         "alone": SHORTCUT_ALONE_KEYS,
         "maxFunctionKey": MAX_FUNCTION_KEY,
     });
-    let overlay_labels: BTreeMap<String, String> =
-        [OverlayModeDef::Overlay, OverlayModeDef::PictureInPicture]
-            .into_iter()
-            .map(|mode| (spelled(&mode), label("", mode)))
-            .collect();
     let pictures = json!({
         "headerBytes": HEADER_BYTES,
         "sample": picture_sample(),
@@ -1038,8 +1031,8 @@ fn constants() -> String {
             literal(&shortcut)
         ),
         format!(
-            "/** How an overlay window's label starts, before its application's ID, by its mode. */\nexport const OVERLAY_LABELS = {} as const satisfies Record<OverlayModeDef, string>;\n",
-            literal(&overlay_labels)
+            "/** How a picture-in-picture panel's label starts, before its application's ID. */\nexport const PANEL_LABEL = {};\n",
+            literal(&PANEL_PREFIX)
         ),
         format!(
             "/**\n * How a picture a command answers starts: the bytes of its little-endian width and height before the RGBA rows.\n * The sample is a picture as the Rust side encodes it, and what it holds.\n */\nexport const PICTURES = {} as const;\n",

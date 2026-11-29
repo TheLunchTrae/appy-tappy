@@ -1062,7 +1062,8 @@ div.match-answer {
   font-variant-numeric: tabular-nums;
 }
 
-.colorpick .btn[aria-pressed='true'] {
+.colorpick .btn[aria-pressed='true'],
+.btn.pressable[aria-pressed='true'] {
   border-color: var(--capture);
   color: var(--capture);
 }
@@ -1631,76 +1632,7 @@ div.match-answer {
   outline: none;
 }
 
-/* Overlay: the live readings on top of an application, in a window of their own */
-/* The window is only as big as the card, which takes its own size whatever the window's. */
-.overlay-page,
-.overlay-page body {
-  overflow: hidden;
-  background: transparent;
-}
-
-.overlay-card {
-  display: flex;
-  width: max-content;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 150px;
-  max-width: 320px;
-  padding: 8px 12px 10px;
-  border-left: 3px solid var(--capture);
-  border-radius: 4px;
-  background: rgb(20 23 29 / 78%);
-  text-shadow: 0 1px 2px rgb(0 0 0 / 60%);
-}
-
-.overlay-name {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.overlay-values {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 16px;
-  row-gap: 2px;
-}
-
-.overlay-row {
-  display: contents;
-}
-
-.overlay-row dt {
-  overflow: hidden;
-  color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.overlay-row dd {
-  font-size: 15px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-/* A reason it cannot read takes a line of its own under the value's name. */
-.overlay-values .overlay-row dd.overlay-problem {
-  grid-column: 1 / -1;
-  max-width: 280px;
-  margin-bottom: 2px;
-  color: var(--warn);
-  font-size: 11px;
-  font-weight: 400;
-  text-align: left;
-}
-
-.overlay-message {
-  color: var(--muted);
-  font-size: 12px;
-}
-
+/* Picture in picture: an application's live readings in a small panel of their own, kept on top */
 .panel-page #root {
   height: 100vh;
 }
@@ -1714,8 +1646,45 @@ div.match-answer {
   overflow: auto;
 }
 
-.panel-card .overlay-row dd {
+.panel-values {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  row-gap: 2px;
+}
+
+.panel-row {
+  display: contents;
+}
+
+.panel-row dt {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-row dd {
   font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* A reason it cannot read takes a line of its own under the value's name. */
+.panel-values .panel-row dd.panel-problem {
+  grid-column: 1 / -1;
+  max-width: 280px;
+  margin-bottom: 2px;
+  color: var(--warn);
+  font-size: 11px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.panel-message {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* Recording a number's region, and reviewing what it kept. */

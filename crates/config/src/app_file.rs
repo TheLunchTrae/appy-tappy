@@ -58,8 +58,8 @@ pub struct AppFile {
     /// even when empty, since the setup app reads the file's JSON as is.
     #[serde(default)]
     pub references: Vec<ReferenceDef>,
-    /// How the setup app shows the values' live readings on top of the
-    /// application, or `None` when it never has.
+    /// Whether the setup app shows the values' live readings in a
+    /// picture-in-picture panel, or `None` when it never has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub overlay: Option<OverlayDef>,
@@ -137,33 +137,41 @@ pub struct BuildDef {
     pub modified: u64,
 }
 
-/// How the setup app shows an application's live readings on top of it. The
-/// runtime ignores it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Whether the setup app shows an application's live readings in a
+/// picture-in-picture panel, and where. The runtime ignores it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct OverlayDef {
-    /// Whether it shows.
+    /// Whether the panel shows.
     pub enabled: bool,
-    /// Where it shows.
-    pub mode: OverlayModeDef,
-    /// Where the user last put the picture-in-picture panel, or `None`
-    /// before they moved it.
+    /// Where the user last put the panel, or `None` before they moved it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub panel: Option<PanelDef>,
 }
 
-/// Where the live readings show.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum OverlayModeDef {
-    /// Over the application's window, following it and letting clicks
-    /// through.
-    Overlay,
-    /// In a small panel the user moves and resizes, kept on top.
-    PictureInPicture,
+/// An [`OverlayDef`] as a file holds it: its keys, and `mode`, a key no
+/// setting has. `mode` is read and forgotten, so the next save leaves it
+/// out; any other key is refused, as in every other part of the file.
+#[derive(Deserialize)]
+#[serde(rename = "OverlayDef", deny_unknown_fields)]
+struct OverlayKeys {
+    enabled: bool,
+    #[serde(default)]
+    panel: Option<PanelDef>,
+    #[serde(default, rename = "mode")]
+    _mode: IgnoredAny,
+}
+
+impl<'de> Deserialize<'de> for OverlayDef {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let keys = OverlayKeys::deserialize(deserializer)?;
+        Ok(Self {
+            enabled: keys.enabled,
+            panel: keys.panel,
+        })
+    }
 }
 
 /// A picture-in-picture panel's place and size in screen pixels.
@@ -1535,7 +1543,6 @@ mod tests {
         assert!(!file.to_json().contains("overlay"));
         file.overlay = Some(OverlayDef {
             enabled: true,
-            mode: OverlayModeDef::PictureInPicture,
             panel: Some(PanelDef {
                 x: -1200,
                 y: 40,
@@ -1544,8 +1551,18 @@ mod tests {
             }),
         });
         let json = file.to_json();
-        assert!(json.contains("\"mode\": \"pictureInPicture\""));
-        assert_eq!(AppFile::parse(&json), Ok(file));
+        assert_eq!(AppFile::parse(&json), Ok(file.clone()));
+        // A saved file's mode is forgotten, and its next save leaves it out.
+        let moded = json.replace(
+            "\"enabled\": true,",
+            "\"enabled\": true, \"mode\": \"overlay\",",
+        );
+        assert_ne!(moded, json);
+        let parsed = AppFile::parse(&moded).expect("a mode is forgotten");
+        assert_eq!(parsed, file);
+        assert!(!parsed.to_json().contains("mode"));
+        let unknown = json.replace("\"enabled\": true,", "\"enabled\": true, \"place\": 1,");
+        assert!(AppFile::parse(&unknown).is_err());
     }
 
     #[test]

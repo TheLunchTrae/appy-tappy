@@ -1,5 +1,6 @@
 //! The overlay's side of the owner thread: for each application whose
-//! overlay is on, one capture of its window that reads its values.
+//! picture-in-picture panel is on, one capture of its window that reads its
+//! values.
 //!
 //! The capture reads the values on its own thread and sends only their
 //! readings, so no frame is copied here. Like the runtime, it places each
@@ -10,12 +11,11 @@
 //! user drags the window's corner, it reads nothing, so its capture starts
 //! again once rather than for each size the window passes. Nothing is sent
 //! into the application: the capture is the same one the automation editor
-//! uses, and the overlay is a window of the setup app's own (see
-//! [`window`]).
+//! uses, and the panel is a window of the setup app's own (see [`window`]).
 //!
 //! The Values page reads an application's values the same way, with a
-//! second set of these captures that opens whether the overlay is on or
-//! not (see [`Purpose`]).
+//! second set of these captures that opens whether the panel is on or not
+//! (see [`Purpose`]).
 
 pub(crate) mod window;
 
@@ -25,14 +25,13 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use appytappy_config::app_file::{AppFile, OverlayDef, OverlayModeDef, PanelDef, SizeDef};
+use appytappy_config::app_file::{AppFile, PanelDef, SizeDef};
 use appytappy_sources::screen::check::CheckError;
 use appytappy_sources::screen::saved::{self, SavedValue, Unread};
 use appytappy_sources::screen::settle::Settle;
 use appytappy_sources::screen::{
     CaptureSession, Crop, Frame, FrameHandler, FrameMeaning, NextFrame, Placed, Size,
 };
-use appytappy_sources::system::WindowPlace;
 use serde::Serialize;
 
 use crate::owner::{Event, Host, Message};
@@ -55,11 +54,11 @@ pub(crate) const SETTLE_POLLS: u32 = 3;
 /// Who a set of captures reads for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Purpose {
-    /// The overlays, which open only for an application whose overlay is
-    /// on.
+    /// The picture-in-picture panels, which open only for an application
+    /// whose panel is on.
     Overlay,
     /// The Values page, which reads the values of the application it shows
-    /// whether its overlay is on or not.
+    /// whether its panel is on or not.
     ValuesPage,
 }
 
@@ -85,15 +84,14 @@ pub(crate) enum FrameRead {
     Resized(Size),
 }
 
-/// An application's overlay, as its window shows it.
+/// An application's live readings, as its panel or the Values page shows
+/// them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OverlayView {
     /// The application's name.
     pub(crate) name: String,
-    /// Where the readings show.
-    pub(crate) mode: OverlayModeDef,
     /// Why there are no readings, such as that the application is not
     /// running, or `None` while there are.
     pub(crate) message: Option<String>,
@@ -102,32 +100,6 @@ pub(crate) struct OverlayView {
     pub(crate) window_size: Option<SizeDef>,
     /// Each value's name and reading, in the order they were saved.
     pub(crate) values: Vec<ValueView>,
-}
-
-/// Where an overlay over its application's window goes, in screen pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Place {
-    /// The left edge of the application's window.
-    pub(crate) x: i32,
-    /// The top edge of the application's window.
-    pub(crate) y: i32,
-    /// The application window's width.
-    pub(crate) width: u32,
-    /// The application window's height.
-    pub(crate) height: u32,
-    /// The overlay card's size in logical pixels, as its page measured it.
-    pub(crate) card: Card,
-}
-
-/// The size of an overlay's card in logical pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Card {
-    /// Its width.
-    pub(crate) width: f64,
-    /// Its height.
-    pub(crate) height: f64,
 }
 
 /// One value's line in the overlay.
@@ -146,7 +118,7 @@ pub(crate) struct ValueView {
     pub(crate) problem: Option<String>,
 }
 
-/// An overlay the setup app shows, for its windows to open.
+/// A picture-in-picture panel the setup app shows, for its window to open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OverlayWindow {
@@ -154,8 +126,6 @@ pub(crate) struct OverlayWindow {
     pub(crate) app: String,
     /// Its name.
     pub(crate) name: String,
-    /// Where the readings show.
-    pub(crate) mode: OverlayModeDef,
     /// Where the user last put the panel, if they moved it.
     pub(crate) panel: Option<PanelDef>,
 }
@@ -165,8 +135,6 @@ pub(crate) struct OverlayWindow {
 struct Overlay<S> {
     /// The application's name.
     name: String,
-    /// Where the readings show.
-    mode: OverlayModeDef,
     /// Each value's name, and its check or why it cannot be read, in the
     /// order they were saved. A capture's handler reads with them on its
     /// own thread, so they are shared and never change.
@@ -216,10 +184,6 @@ pub(crate) struct Overlays<S> {
     /// Overlays that could not open, why, and the polls left before they
     /// try again.
     failed: BTreeMap<String, (String, u32)>,
-    /// The size of each overlay's card, as its page measured it. It outlasts
-    /// an overlay that closes to read its file again, since its window and
-    /// card stay; the page tells it only when the card changes.
-    cards: BTreeMap<String, Card>,
 }
 
 impl<S: CaptureSession> Overlays<S> {
@@ -229,7 +193,6 @@ impl<S: CaptureSession> Overlays<S> {
             purpose,
             open: BTreeMap::new(),
             failed: BTreeMap::new(),
-            cards: BTreeMap::new(),
         }
     }
 
@@ -271,7 +234,7 @@ impl<S: CaptureSession> Overlays<S> {
         let overlay = self
             .open
             .get_mut(app)
-            .ok_or_else(|| "The overlay closed.".to_owned())?;
+            .ok_or_else(|| "The panel closed.".to_owned())?;
         settled(overlay, host.now());
         if overlay.capture.is_none() {
             if overlay.wait == 0 {
@@ -294,29 +257,6 @@ impl<S: CaptureSession> Overlays<S> {
             .and_then(|window| host.window_place(window).ok().flatten())
             .is_some_and(|place| !place.shown);
         Ok(view(overlay, minimized))
-    }
-
-    /// Where `app`'s overlay goes over its window, or `None` while it
-    /// should not show: the overlay is a panel or not open, its card is not
-    /// measured, or its window is not the one in front.
-    pub(crate) fn place<H: Host<Session = S>>(&self, host: &H, app: &str) -> Option<Place> {
-        let overlay = self
-            .open
-            .get(app)
-            .filter(|overlay| overlay.mode == OverlayModeDef::Overlay)?;
-        let card = *self.cards.get(app)?;
-        let window = host.window_place(overlay.window?).ok()??;
-        place_of(window, card)
-    }
-
-    /// Keeps the size of `app`'s card, which its overlay window takes.
-    pub(crate) fn card(&mut self, app: &str, card: Card) {
-        self.cards.insert(app.to_owned(), card);
-    }
-
-    /// The mode of `app`'s open overlay, if it is open.
-    pub(crate) fn mode(&self, app: &str) -> Option<OverlayModeDef> {
-        self.open.get(app).map(|overlay| overlay.mode)
     }
 
     /// The ticket of `app`'s capture, while it has one.
@@ -375,11 +315,7 @@ impl<S: CaptureSession> Overlays<S> {
     /// panel's overlay opens on its page's first poll, after the window is
     /// placed and shown, so the moves that open it are not kept.
     pub(crate) fn placed(&mut self, app: &str, panel: PanelDef) {
-        if let Some(overlay) = self
-            .open
-            .get_mut(app)
-            .filter(|overlay| overlay.mode == OverlayModeDef::PictureInPicture)
-        {
+        if let Some(overlay) = self.open.get_mut(app) {
             overlay.placed = Some((panel, 0));
         }
     }
@@ -416,17 +352,6 @@ impl<S: CaptureSession> Overlays<S> {
             .remove(app)
             .and_then(|overlay| overlay.capture)
             .map_or(Ok(()), Running::close)
-    }
-
-    /// Closes `app`'s overlay, whose window closed, and forgets the size of
-    /// its card.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error its capture's thread ended with.
-    pub(crate) fn window_closed(&mut self, app: &str) -> io::Result<()> {
-        self.cards.remove(app);
-        self.reopen(app)
     }
 
     /// Closes every overlay, as when the app closes or the Values page is
@@ -474,17 +399,9 @@ fn open<S>(
     purpose: Purpose,
     picture: impl FnMut(&str) -> io::Result<Vec<u8>> + Clone,
 ) -> Result<Overlay<S>, String> {
-    let mode = match purpose {
-        Purpose::Overlay => {
-            file.overlay
-                .filter(|overlay| overlay.enabled)
-                .ok_or_else(|| format!("The overlay for {} is off.", file.name))?
-                .mode
-        },
-        Purpose::ValuesPage => file
-            .overlay
-            .map_or(OverlayModeDef::Overlay, |overlay| overlay.mode),
-    };
+    if purpose == Purpose::Overlay && !file.overlay.is_some_and(|overlay| overlay.enabled) {
+        return Err(format!("Picture in picture for {} is off.", file.name));
+    }
     let mut readers = saved::Readers::new(&file.references);
     let values = file
         .values
@@ -502,7 +419,6 @@ fn open<S>(
         .collect();
     Ok(Overlay {
         name: file.name.clone(),
-        mode,
         values,
         ids: file.values.iter().map(|value| value.id.clone()).collect(),
         references: file
@@ -683,23 +599,6 @@ fn read_all(
     ))
 }
 
-/// Where an overlay with `card` goes over a `window`, or `None` unless the
-/// window shows and is in front.
-fn place_of(window: WindowPlace, card: Card) -> Option<Place> {
-    if !window.shown || !window.front {
-        return None;
-    }
-    let bounds = window.bounds;
-    let Size { width, height } = bounds.size()?;
-    Some(Place {
-        x: bounds.left,
-        y: bounds.top,
-        width,
-        height,
-        card,
-    })
-}
-
 /// What `overlay` shows; with `minimized`, only that its window is.
 fn view<S>(overlay: &Overlay<S>, minimized: bool) -> OverlayView {
     let message = if minimized {
@@ -742,25 +641,23 @@ fn view<S>(overlay: &Overlay<S>, minimized: bool) -> OverlayView {
         .collect();
     OverlayView {
         name: overlay.name.clone(),
-        mode: overlay.mode,
         message,
         window_size: overlay.now.map(SizeDef::from),
         values,
     }
 }
 
-/// The overlays `files` turn on, by application ID.
+/// The picture-in-picture panels `files` turn on, by application ID.
 pub(crate) fn windows<'file>(
     files: impl IntoIterator<Item = (&'file str, &'file AppFile)>,
 ) -> Vec<OverlayWindow> {
     files
         .into_iter()
         .filter_map(|(app, file)| {
-            let overlay: OverlayDef = file.overlay.filter(|overlay| overlay.enabled)?;
+            let overlay = file.overlay.filter(|overlay| overlay.enabled)?;
             Some(OverlayWindow {
                 app: app.to_owned(),
                 name: file.name.clone(),
-                mode: overlay.mode,
                 panel: overlay.panel,
             })
         })
@@ -774,7 +671,6 @@ mod tests {
     use appytappy_sources::screen::mask::Mask;
     use appytappy_sources::screen::settle::SETTLE;
     use appytappy_sources::screen::{Image, NoSession, OutsideWindow, Region};
-    use appytappy_sources::system::Bounds;
 
     use super::*;
 
@@ -826,7 +722,6 @@ mod tests {
         .expect("the file's spelling");
         Overlay {
             name: "Example App".to_owned(),
-            mode: OverlayModeDef::Overlay,
             ids: values.iter().map(|_| "dot".to_owned()).collect(),
             references: values.iter().map(|_| None).collect(),
             values: values.into(),
@@ -912,24 +807,6 @@ mod tests {
         );
     }
 
-    const CARD: Card = Card {
-        width: 180.0,
-        height: 64.0,
-    };
-
-    fn window(shown: bool, front: bool) -> WindowPlace {
-        WindowPlace {
-            bounds: Bounds {
-                left: -8,
-                top: -8,
-                right: 1280,
-                bottom: 712,
-            },
-            shown,
-            front,
-        }
-    }
-
     #[test]
     fn regions_outside_a_window_of_their_own_size_are_unreadable_and_another_size_is_a_resize() {
         let outside = |window_size| Err(OutsideWindow { window_size }.into());
@@ -958,21 +835,5 @@ mod tests {
             read_all(&placed, &values, Err(io::Error::other("the window closed"))),
             Err("the window closed".to_owned())
         );
-    }
-
-    #[test]
-    fn an_overlay_goes_on_its_window_only_while_it_shows_in_front() {
-        assert_eq!(
-            place_of(window(true, true), CARD),
-            Some(Place {
-                x: -8,
-                y: -8,
-                width: 1288,
-                height: 720,
-                card: CARD,
-            })
-        );
-        assert_eq!(place_of(window(false, true), CARD), None);
-        assert_eq!(place_of(window(true, false), CARD), None);
     }
 }

@@ -48,7 +48,6 @@ function appWith(value: ValueDef): AppSummary {
 
 const view: OverlayView = {
   name: 'Player',
-  mode: 'overlay',
   message: null,
   windowSize: now,
   values: [{ id: 'icon', name: 'Playback icon', reading: { kind: 'flag', value: true }, problem: null }],

@@ -123,8 +123,8 @@ values: Array<ValueDef>,
  */
 references: Array<ReferenceDef>,
 /**
- * How the setup app shows the values' live readings on top of the
- * application, or `None` when it never has.
+ * Whether the setup app shows the values' live readings in a
+ * picture-in-picture panel, or `None` when it never has.
  */
 overlay?: OverlayDef,
 /**
@@ -1217,41 +1217,28 @@ region: RegionDef | null,
 problem: string | null, }>;
 
 /**
- * How the setup app shows an application's live readings on top of it. The
- * runtime ignores it.
+ * Whether the setup app shows an application's live readings in a
+ * picture-in-picture panel, and where. The runtime ignores it.
  */
 export type OverlayDef = DeepReadonly<{
 /**
- * Whether it shows.
+ * Whether the panel shows.
  */
 enabled: boolean,
 /**
- * Where it shows.
- */
-mode: OverlayModeDef,
-/**
- * Where the user last put the picture-in-picture panel, or `None`
- * before they moved it.
+ * Where the user last put the panel, or `None` before they moved it.
  */
 panel?: PanelDef, }>;
 
 /**
- * Where the live readings show.
- */
-export type OverlayModeDef = DeepReadonly<"overlay" | "pictureInPicture">;
-
-/**
- * An application's overlay, as its window shows it.
+ * An application's live readings, as its panel or the Values page shows
+ * them.
  */
 export type OverlayView = DeepReadonly<{
 /**
  * The application's name.
  */
 name: string,
-/**
- * Where the readings show.
- */
-mode: OverlayModeDef,
 /**
  * Why there are no readings, such as that the application is not
  * running, or `None` while there are.
@@ -2688,11 +2675,8 @@ export const SHORTCUT_KEYS = {
   ]
 } as const;
 
-/** How an overlay window's label starts, before its application's ID, by its mode. */
-export const OVERLAY_LABELS = {
-  "overlay": "overlay-",
-  "pictureInPicture": "panel-"
-} as const satisfies Record<OverlayModeDef, string>;
+/** How a picture-in-picture panel's label starts, before its application's ID. */
+export const PANEL_LABEL = "panel-";
 
 /**
  * How a picture a command answers starts: the bytes of its little-endian width and height before the RGBA rows.
