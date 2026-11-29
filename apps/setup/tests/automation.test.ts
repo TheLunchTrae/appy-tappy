@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { AntiCheatClass, AppSummary, AutomationDef, CheckDef, ValueDef } from '../src/lib/bindings.ts';
-import { newAction } from '../src/lib/actions.ts';
+import { newAction, newUndo } from '../src/lib/actions.ts';
 import {
   type Draft,
   EMPTY_DRAFT,
@@ -85,8 +85,9 @@ const pauseMusic: AutomationDef = {
     { kind: 'media', command: 'pause', app: 'Player.exe' },
     { kind: 'volume', percent: 20, app: null },
   ],
-  undo: true,
+  undo: ['putBack', { action: { kind: 'volume', percent: 80, app: null } }],
   cooldownMs: 1500,
+  releaseMs: 1000,
 };
 
 describe('values', () => {
@@ -160,8 +161,9 @@ describe('buildAutomation', () => {
       ...pauseMusic,
       enabled: false,
       when: { app: 'example', value: 'icon_visible', is: 'notEquals', target: false },
-      undo: false,
+      undo: [],
       cooldownMs: 0,
+      releaseMs: 1000,
     };
     expect(buildAutomation(toDraft(flag), choices, 'x', apps)).toEqual({ ok: true, automation: { ...flag, id: 'x' } });
   });
@@ -188,13 +190,22 @@ describe('buildAutomation', () => {
       'Name the application for action 2, such as Player.exe.',
     );
     expect(next({ ...complete, actions: [{ ...newAction(1), command: 'next' }] })).toBe(
-      'Turn off undo: a skipped track cannot be unskipped.',
+      'Take Put back what it changed out of the undo: a skipped track cannot be unskipped.',
     );
-    expect(next({ ...complete, undo: false, actions: [{ ...newAction(1), command: 'next' }] })).toBe('ok');
+    expect(next({ ...complete, undo: [], actions: [{ ...newAction(1), command: 'next' }] })).toBe('ok');
+    expect(
+      next({ ...complete, undo: [newUndo(0, false, 'keys')], actions: [{ ...newAction(1), command: 'next' }] }),
+    ).toBe('Choose the keys for undo step 1 to press.');
     for (const cooldown of ['', '-1', '86401', 'soon']) {
       expect(next({ ...complete, cooldown })).toBe('Set the wait before it runs again in seconds, from 0 to 86400.');
     }
     expect(next({ ...complete, cooldown: '86400' })).toBe('ok');
+    for (const release of ['', '0', '0.09', '3.01', 'soon']) {
+      expect(next({ ...complete, release })).toBe('Set the wait after it stops being true in seconds, from 0.1 to 3.');
+    }
+    for (const release of ['0.1', '3']) {
+      expect(next({ ...complete, release })).toBe('ok');
+    }
   });
 
   test('builds what the draft says, trimming and rounding as typed', () => {
@@ -206,6 +217,7 @@ describe('buildAutomation', () => {
       number: '12.5',
       actions: [{ ...newAction(4, 'volume'), percent: ' 30 ', target: 'app' as const, app: ' Player.exe ' }],
       cooldown: '1.2345',
+      release: ' 0.25 ',
     };
     expect(buildAutomation(draft, choices, '', apps)).toEqual({
       ok: true,
@@ -215,8 +227,9 @@ describe('buildAutomation', () => {
         enabled: true,
         when: { app: 'example', value: 'progress', is: 'below', target: 12.5 },
         actions: [{ kind: 'volume', percent: 30, app: 'Player.exe' }],
-        undo: true,
+        undo: ['putBack'],
         cooldownMs: 1235,
+        releaseMs: 250,
       },
     });
   });
@@ -300,7 +313,7 @@ describe('input', () => {
         },
       },
     ],
-    undo: false,
+    undo: [],
   };
   const build = (draft: Draft, summaries: readonly AppSummary[]): ReturnType<typeof buildAutomation> =>
     buildAutomation(draft, valueChoices(summaries), 'pause_music', summaries);
@@ -317,9 +330,35 @@ describe('input', () => {
   });
 
   test('cannot be undone, which is said before anti-cheat', () => {
-    expect(build({ ...toDraft(clicks), undo: true }, withAntiCheat('userMode'))).toEqual({
+    expect(build({ ...toDraft(clicks), undo: [newUndo(0, true)] }, withAntiCheat('userMode'))).toEqual({
       ok: false,
-      next: 'Turn off undo: pressed keys cannot be unpressed, and a click cannot be undone.',
+      next: 'Take Put back what it changed out of the undo: pressed keys cannot be unpressed, and a click cannot be undone.',
+    });
+  });
+
+  test("the undo's actions wait for anti-cheat and a saved application to click in too", () => {
+    const draft = toDraft(clicks);
+    const undone = {
+      ...draft,
+      actions: [newAction(0)],
+      undo: draft.actions.map((row) => ({ ...row, putBack: false })),
+    };
+    expect(build(undone, withAntiCheat('none'))).toEqual({
+      ok: true,
+      automation: {
+        ...clicks,
+        actions: [{ kind: 'media', command: 'pause', app: null }],
+        undo: clicks.actions.map((action) => ({ action })),
+      },
+    });
+    expect(build(undone, withAntiCheat('userMode'))).toEqual({
+      ok: false,
+      next: "Anti-cheat can treat pressed keys as cheating, so keys are pressed only once Example App's anti-cheat is set to None, on the Applications page or when you add or edit it.",
+    });
+    const gone = { ...undone, undo: undone.undo.map((row) => ({ ...row, clickApp: 'gone' })) };
+    expect(build(gone, withAntiCheat('none'))).toEqual({
+      ok: false,
+      next: 'The application undo step 2 clicks in is not saved. Pick another.',
     });
   });
 

@@ -620,9 +620,9 @@ impl OwnerTimer {
 }
 
 /// When the owner wakes with no event, which a [`Step::Due`] then handles:
-/// the first of `next_due`, when a held rule is due, `retry`, when it reads
-/// the saved files again, and `trace_ends`, when the trace's time is up,
-/// which the owner checks after every event.
+/// the first of `next_due`, when a held rule or a release is due, `retry`,
+/// when it reads the saved files again, and `trace_ends`, when the trace's
+/// time is up, which the owner checks after every event.
 fn wake(
     next_due: Option<Instant>,
     retry: Option<Instant>,
@@ -854,11 +854,17 @@ fn carry(orders: Vec<Order>, crew: &mut Crew, log: &mut Log) {
             Order::Undo {
                 owner,
                 automation,
+                watched,
+                steps,
+                clicks,
                 cause,
             } => {
                 let job = act::Job::Undo {
                     owner,
                     automation,
+                    watched,
+                    steps,
+                    clicks,
                     cause,
                 };
                 crew.act(act::Control::Job(job), log);
@@ -1195,19 +1201,25 @@ mod tests {
         let mut model = Model::default();
         model.replan(BTreeMap::from([(
             "a".to_owned(),
-            plan::examples::plan_with_cooldown("Example App", Duration::from_secs(1)),
+            plan::examples::plan_with_cooldown("Example App", Duration::from_secs(3)),
         )]));
         model.apply(Change::Started {
             app: "a".to_owned(),
             process: ProcessId::new(7),
             executable: "Example.exe".to_owned(),
         });
-        for progress in [95.0, 10.0, 95.0] {
+        let released = start
+            .checked_add(appytappy_config::rule::DEFAULT_RELEASE)
+            .expect("a test time fits in an Instant");
+        for (progress, at) in [(95.0, start), (10.0, start), (95.0, released)] {
+            if at == released {
+                model.recheck(released);
+            }
             model.frame(
                 SessionId(0),
                 ReaderNumber(0),
                 [(0, Some(plan::examples::number(progress)))],
-                start,
+                at,
             );
         }
         model
@@ -1217,7 +1229,7 @@ mod tests {
     fn a_queued_unreadable_frame_invalidates_a_held_rule_before_its_timer_runs() {
         let mut scratch = Scratch::new("unreadable-before-due");
         let start = Instant::now()
-            .checked_sub(Duration::from_secs(2))
+            .checked_sub(Duration::from_secs(4))
             .expect("a time before the cooldown");
         let mut model = with_held_rule(start);
         let due = model.next_due().expect("the rule is held");
@@ -1257,7 +1269,7 @@ mod tests {
     fn a_timer_checks_only_deadlines_that_passed_when_it_joined_the_queue() {
         let mut scratch = Scratch::new("later-deadline");
         let start = Instant::now()
-            .checked_sub(Duration::from_secs(2))
+            .checked_sub(Duration::from_secs(4))
             .expect("a time before the cooldown");
         let mut model = with_held_rule(start);
         let due = model.next_due().expect("the rule is held");
@@ -1553,7 +1565,13 @@ mod tests {
             executable: "Example.exe".to_owned(),
         });
         let at = Instant::now();
-        for progress in [95.0, 10.0, 95.0] {
+        let released = at
+            .checked_add(appytappy_config::rule::DEFAULT_RELEASE)
+            .expect("a test time fits in an Instant");
+        for (progress, at) in [(95.0, at), (10.0, at), (95.0, released)] {
+            if at == released {
+                model.recheck(released);
+            }
             model.frame(
                 SessionId(0),
                 ReaderNumber(0),
@@ -1786,7 +1804,7 @@ mod tests {
             Order::Run {
                 owner,
                 automation: "Mute".to_owned(),
-                watched,
+                watched: watched.clone(),
                 actions: Box::new([]),
                 clicks: Arc::default(),
                 keeps: appytappy_actions::Keeps::ForRelease,
@@ -1795,6 +1813,9 @@ mod tests {
             Order::Undo {
                 owner,
                 automation: "Mute".to_owned(),
+                watched,
+                steps: Box::new([appytappy_config::rule::UndoStep::PutBack]),
+                clicks: Arc::default(),
                 cause,
             },
             Order::Held(owner, cause),
@@ -1827,14 +1848,27 @@ mod tests {
         crew.trace = trace;
         let cause = Instant::now();
         let owner = (SessionId(2), appytappy_engine::RuleIndex(4));
+        let watched = appytappy_actions::Watched {
+            process: ProcessId::new(1),
+            executable: "Example.exe".to_owned(),
+        };
+        let steps: Box<[appytappy_config::rule::UndoStep]> =
+            Box::new([appytappy_config::rule::UndoStep::PutBack]);
+        let clicks = Arc::default();
         let job = act::Job::Undo {
             owner,
             automation: "Mute".to_owned(),
+            watched: watched.clone(),
+            steps: steps.clone(),
+            clicks: Arc::clone(&clicks),
             cause: Some(cause),
         };
         let undo = Order::Undo {
             owner,
             automation: "Mute".to_owned(),
+            watched,
+            steps,
+            clicks,
             cause: Some(cause),
         };
         carry(vec![undo], &mut crew, &mut scratch.log);

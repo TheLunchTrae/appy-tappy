@@ -215,7 +215,7 @@ apps: Array<AppFits>, }>;
 
 /**
  * One automation: a condition on a value, the actions to run in order when
- * it becomes true, and whether to undo them when it stops being true.
+ * it becomes true, and the undo to run in order when it stops being true.
  */
 export type AutomationDef = DeepReadonly<{
 /**
@@ -239,13 +239,19 @@ when: WhenDef,
  */
 actions: Array<ActionDef>,
 /**
- * Whether to undo the actions when the condition stops being true.
+ * What to do, in order, when the condition stops being true; empty for
+ * nothing.
  */
-undo: boolean,
+undo: Array<UndoDef>,
 /**
  * How long after running it cannot run again, in milliseconds.
  */
-cooldownMs: number, }>;
+cooldownMs: number,
+/**
+ * How long the condition must stay false, in milliseconds, before the
+ * undo runs and the automation can run again.
+ */
+releaseMs: number, }>;
 
 /**
  * One automation's numbers.
@@ -2330,6 +2336,12 @@ screenshot: number,
 pin: PinDef | null, }>;
 
 /**
+ * One step of an automation's undo, as the file spells it: `"putBack"`,
+ * or `{"action": ...}` with an action.
+ */
+export type UndoDef = DeepReadonly<"putBack" | { "action": ActionDef }>;
+
+/**
  * A saved sample a reference cannot learn.
  */
 export type UnlearnedSample = DeepReadonly<{
@@ -2592,14 +2604,17 @@ states: Array<StateView>, }>;
 
 /**
  * The longest app name a media or volume action names and the longest path or link, the longest cooldown, the
- * most states and the longest state name in characters, the most characters a value needs, the settings'
- * ranges, the highest tolerance, and the most pixels a click's search area holds, as the saved files take them.
+ * shortest, longest and starting wait after a condition stops being true, the most states and the longest
+ * state name in characters, the most characters a value needs, the settings' ranges, the highest
+ * tolerance, and the most pixels a click's search area holds, as the saved files take them.
  */
 export const LIMITS = {
+  "defaultReleaseMs": 1000,
   "fastestReadMs": 1,
   "maxActionAppBytes": 256,
   "maxCooldownMs": 86400000,
   "maxExpectedCharacters": 128,
+  "maxReleaseMs": 3000,
   "maxSearchPixels": 160000,
   "maxSharedBytes": 16777216,
   "maxStateNameChars": 32,
@@ -2608,6 +2623,7 @@ export const LIMITS = {
   "maxTolerance": 255,
   "maxTraceFileMb": 1000,
   "maxTraceFiles": 100,
+  "minReleaseMs": 100,
   "slowestReadMs": 10000
 } as const;
 

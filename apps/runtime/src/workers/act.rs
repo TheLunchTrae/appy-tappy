@@ -1,5 +1,5 @@
 //! The action thread: runs the actions of each automation that fires, and
-//! undoes them when it is released.
+//! its undo when it is released.
 //!
 //! It owns the [`Actions`] journal, so every change and its undo happen on
 //! one thread, in the order the owner sent them. The operating system's
@@ -30,6 +30,7 @@ use appytappy_actions::{
 };
 use appytappy_config::action::Action;
 use appytappy_config::click::{Click, ClickDelivery};
+use appytappy_config::rule::UndoStep;
 use appytappy_sources::screen::Capture;
 use appytappy_sources::system::System;
 
@@ -59,12 +60,18 @@ pub(crate) enum Job {
         /// When the frame arrived whose reading fired it, for the trace.
         cause: Option<Instant>,
     },
-    /// Undo what an automation changed.
+    /// Run an automation's undo in order.
     Undo {
         /// The released automation.
         owner: Owner,
         /// Its name, for the log.
         automation: String,
+        /// The process its session follows, as for [`Job::Run`].
+        watched: Watched,
+        /// Its undo: putting back what its actions changed, and actions.
+        steps: Box<[UndoStep]>,
+        /// What placing its undo's clicks needs.
+        clicks: Arc<ClickTargets>,
         /// When the frame arrived whose reading released it, for the trace.
         cause: Option<Instant>,
     },
@@ -238,14 +245,28 @@ where
             Ok(actions) => actions,
             Err(error) => {
                 // A job that comes while the controls are missing changes
-                // nothing, so an undo has nothing to put back.
-                let failed = matches!(job, Job::Run { .. });
-                if let Job::Run { automation, .. } = job {
-                    notes.push(format!(
-                        "{automation}: its actions did not run, because the controls cannot be made: {error}"
-                    ));
-                }
-                return Done { notes, failed };
+                // nothing, so putting back has nothing to put back.
+                let (automation, what) = match &job {
+                    Job::Run { automation, .. } => (automation, "its actions"),
+                    Job::Undo {
+                        automation, steps, ..
+                    } if steps.iter().any(|step| matches!(step, UndoStep::Run(_))) => {
+                        (automation, "its undo's actions")
+                    },
+                    Job::Undo { .. } => {
+                        return Done {
+                            notes,
+                            failed: false,
+                        };
+                    },
+                };
+                notes.push(format!(
+                    "{automation}: {what} did not run, because the controls cannot be made: {error}"
+                ));
+                return Done {
+                    notes,
+                    failed: true,
+                };
             },
         };
         let failed = match job {
@@ -260,34 +281,41 @@ where
             } => {
                 let mut failed = false;
                 for (step, number) in steps.iter().zip(1_usize..) {
-                    let ran = match Performable::try_from(step) {
-                        Err(wanted) => click_now(actions, screen, wanted, &clicks, &watched),
-                        Ok(step) => actions
-                            .perform(owner, step, keeps, &watched)
-                            .map(|()| None)
-                            .map_err(|error| error.to_string()),
-                    };
-                    match ran {
-                        Ok(Some(did)) => notes.push(format!("{automation}: action {number} {did}")),
-                        Ok(None) => {},
-                        Err(error) => {
-                            failed = true;
-                            notes.push(format!("{automation}: action {number} failed: {error}"));
-                        },
-                    }
+                    let ran = run_action(actions, screen, owner, step, keeps, &clicks, &watched);
+                    failed |= noted(ran, &automation, &format!("action {number}"), &mut notes);
                 }
                 failed
             },
             Job::Undo {
-                owner, automation, ..
-            } => match actions.release(owner, &mut now) {
-                Ok(()) => false,
-                Err(error) => {
-                    notes.push(format!(
-                        "{automation}: undoing failed, so it is tried again: {error}"
-                    ));
-                    true
-                },
+                owner,
+                automation,
+                watched,
+                steps,
+                clicks,
+                ..
+            } => {
+                let mut failed = false;
+                for (step, number) in steps.iter().zip(1_usize..) {
+                    let ran = match step {
+                        UndoStep::PutBack => match actions.release(owner, &mut now) {
+                            Ok(()) => Ok(None),
+                            Err(error) => Err(format!("{error}, so it is tried again")),
+                        },
+                        // What an undo's action changes stays, as a rule's
+                        // without putting back does.
+                        UndoStep::Run(action) => run_action(
+                            actions,
+                            screen,
+                            owner,
+                            action,
+                            Keeps::Permanent,
+                            &clicks,
+                            &watched,
+                        ),
+                    };
+                    failed |= noted(ran, &automation, &format!("undo step {number}"), &mut notes);
+                }
+                failed
             },
         };
         notes.extend(given_up(actions.retry_restores(now())));
@@ -341,6 +369,48 @@ where
         } else {
             Vec::new()
         }
+    }
+}
+
+/// Runs `action` for `owner`, keeping what `keeps` says: a click is placed
+/// on `screen` with `clicks`, and every action runs for `watched`. Answers
+/// what the log says it did, if it says anything, or why it failed.
+fn run_action<C: Controls, S: System + Capture>(
+    actions: &mut Actions<Owner, C>,
+    screen: &S,
+    owner: Owner,
+    action: &Action,
+    keeps: Keeps,
+    clicks: &ClickTargets,
+    watched: &Watched,
+) -> Result<Option<String>, String> {
+    match Performable::try_from(action) {
+        Err(wanted) => click_now(actions, screen, wanted, clicks, watched),
+        Ok(step) => actions
+            .perform(owner, step, keeps, watched)
+            .map(|()| None)
+            .map_err(|error| error.to_string()),
+    }
+}
+
+/// Adds the log line of what `ran` did, at `step` of `automation`, to
+/// `notes`, and answers whether it failed.
+fn noted(
+    ran: Result<Option<String>, String>,
+    automation: &str,
+    step: &str,
+    notes: &mut Vec<String>,
+) -> bool {
+    match ran {
+        Ok(Some(did)) => {
+            notes.push(format!("{automation}: {step} {did}"));
+            false
+        },
+        Ok(None) => false,
+        Err(error) => {
+            notes.push(format!("{automation}: {step} failed: {error}"));
+            true
+        },
     }
 }
 
@@ -635,12 +705,29 @@ mod tests {
         }
     }
 
-    fn release() -> Job {
-        Job::Undo {
-            owner: OWNER,
-            automation: AUTOMATION.to_owned(),
-            cause: None,
+    fn watched() -> Watched {
+        Watched {
+            process: ProcessId::new(7),
+            executable: "Example.exe".to_owned(),
         }
+    }
+
+    /// The undo of `owner`'s automation `automation`: `steps`, released by
+    /// the reading that arrived at `cause`.
+    fn undo(owner: Owner, automation: &str, steps: Box<[UndoStep]>, cause: Option<Instant>) -> Job {
+        Job::Undo {
+            owner,
+            automation: automation.to_owned(),
+            watched: watched(),
+            steps,
+            clicks: Arc::default(),
+            cause,
+        }
+    }
+
+    /// The undo that puts back what [`fire`] changed.
+    fn release() -> Job {
+        undo(OWNER, AUTOMATION, Box::new([UndoStep::PutBack]), None)
     }
 
     /// Makes `player` once; any later call fails.
@@ -698,11 +785,12 @@ mod tests {
             *cause = Some(fired_by);
         }
         jobs.send(Control::Job(run_job)).expect("send");
-        jobs.send(Control::Job(Job::Undo {
-            owner: OWNER,
-            automation: AUTOMATION.to_owned(),
-            cause: Some(released_by),
-        }))
+        jobs.send(Control::Job(undo(
+            OWNER,
+            AUTOMATION,
+            Box::new([UndoStep::PutBack]),
+            Some(released_by),
+        )))
         .expect("send");
         drop(jobs);
         let (reports, _reported) = mpsc::channel::<ActionReport>();
@@ -801,7 +889,16 @@ mod tests {
         assert_eq!(
             worker.job(release(), &Unsupported, || at(6)).notes,
             Vec::<String>::new(),
-            "nothing to undo"
+            "nothing to put back"
+        );
+        let play = Box::new([UndoStep::PutBack, UndoStep::Run(pause()[0].clone())]);
+        assert_eq!(
+            worker
+                .job(undo(OWNER, AUTOMATION, play, None), &Unsupported, || at(6))
+                .notes,
+            [
+                "Pause near the end: its undo's actions did not run, because the controls cannot be made: no audio"
+            ]
         );
         assert_eq!(worker.retry_in(at(6)), Some(Duration::from_secs(1)));
         assert_eq!(worker.retry(at(6)), Vec::<String>::new(), "not due yet");
@@ -880,7 +977,7 @@ mod tests {
                 .job(release(), &Unsupported, || times.next().expect("clock"))
                 .notes,
             [
-                "Pause near the end: undoing failed, so it is tried again: the media session did not take the command"
+                "Pause near the end: undo step 1 failed: the media session did not take the command, so it is tried again"
             ]
         );
         assert_eq!(worker.retry_in(failed_at), Some(MEDIA_RETRY));
@@ -939,11 +1036,7 @@ mod tests {
             "the play is refused"
         );
         let soon = start + Duration::from_millis(10);
-        let undo_other = Job::Undo {
-            owner: other,
-            automation: "Mute".to_owned(),
-            cause: None,
-        };
+        let undo_other = undo(other, "Mute", Box::new([UndoStep::PutBack]), None);
         assert_eq!(
             worker.job(undo_other, &Unsupported, || soon).notes,
             Vec::<String>::new()
@@ -1014,7 +1107,7 @@ mod tests {
             [
                 ActionReport::CanRun(true),
                 ActionReport::Note(
-                    "Pause near the end: undoing failed, so it is tried again: the media session did not take the command".to_owned()
+                    "Pause near the end: undo step 1 failed: the media session did not take the command, so it is tried again".to_owned()
                 ),
                 ActionReport::Note(
                     "a restore failed on its last try, as actions stop: the media session did not take the command".to_owned()
@@ -1088,6 +1181,74 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_undo_runs_its_steps_in_order_and_what_its_actions_change_stays() {
+        let (commands, _sent) = mpsc::channel();
+        let mut player = OnePlayer::new(commands);
+        player.volume = Some(percent(80));
+        let (mut worker, _notes) = Worker::start(once(player), Instant::now());
+        let volume = |level| Action::SetVolume {
+            target: VolumeTarget::System,
+            level: percent(level),
+        };
+        assert_eq!(
+            worker
+                .job(fire(Box::new([volume(0)])), &Unsupported, Instant::now)
+                .notes,
+            Vec::<String>::new()
+        );
+        // Putting back first sets 80 again, then the action sets 50.
+        let steps = Box::new([UndoStep::PutBack, UndoStep::Run(volume(50))]);
+        assert_eq!(
+            worker
+                .job(
+                    undo(OWNER, AUTOMATION, steps, None),
+                    &Unsupported,
+                    Instant::now
+                )
+                .notes,
+            Vec::<String>::new()
+        );
+        assert_eq!(controls(&mut worker).volume, Some(percent(50)));
+        // A later automation that puts back finds the undo's change permanent.
+        let later = (SessionId(1), RuleIndex(1));
+        let job = Job::Run {
+            owner: later,
+            automation: "Later".to_owned(),
+            watched: watched(),
+            actions: Box::new([volume(10)]),
+            clicks: Arc::default(),
+            keeps: Keeps::ForRelease,
+            cause: None,
+        };
+        worker.job(job, &Unsupported, Instant::now);
+        let put_back = Box::new([UndoStep::PutBack]);
+        worker.job(
+            undo(later, "Later", put_back, None),
+            &Unsupported,
+            Instant::now,
+        );
+        assert_eq!(controls(&mut worker).volume, Some(percent(50)));
+        // A failed undo action is logged by its step, and the rest still runs.
+        let steps = Box::new([
+            UndoStep::Run(Action::Click(posted_click())),
+            UndoStep::Run(volume(30)),
+        ]);
+        let done = worker.job(
+            undo(OWNER, AUTOMATION, steps, None),
+            &Unsupported,
+            Instant::now,
+        );
+        assert!(done.failed);
+        assert_eq!(
+            done.notes,
+            [format!(
+                "{AUTOMATION}: undo step 1 failed: the application target it clicks in was not loaded"
+            )]
+        );
+        assert_eq!(controls(&mut worker).volume, Some(percent(30)));
+    }
+
     /// The controls of a worker that made them.
     fn controls<F>(worker: &mut Worker<OnePlayer, F>) -> &mut OnePlayer {
         let Ok(actions) = worker.actions.get_mut() else {
@@ -1127,11 +1288,12 @@ mod tests {
         );
         assert_eq!(controls(&mut worker).volume, Some(percent(0)));
         controls(&mut worker).unplugged = false;
-        let next = Job::Undo {
-            owner: (SessionId(2), RuleIndex(0)),
-            automation: "Another".to_owned(),
-            cause: None,
-        };
+        let next = undo(
+            (SessionId(2), RuleIndex(0)),
+            "Another",
+            Box::new([UndoStep::PutBack]),
+            None,
+        );
         assert_eq!(
             worker.job(next, &Unsupported, Instant::now).notes,
             Vec::<String>::new()
@@ -1166,7 +1328,7 @@ mod tests {
             [
                 ActionReport::CanRun(true),
                 ActionReport::Note(
-                    "Pause near the end: undoing failed, so it is tried again: the media session did not take the command".to_owned()
+                    "Pause near the end: undo step 1 failed: the media session did not take the command, so it is tried again".to_owned()
                 ),
             ],
             "the retry worked, so only the first failure is logged"

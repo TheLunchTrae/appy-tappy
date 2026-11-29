@@ -9,6 +9,7 @@ import {
   type ClickDeliveryDef,
   LIMITS,
   type MediaCommand,
+  type UndoDef,
 } from './bindings.ts';
 import { type Guarded, clickBlocked, keysBlocked } from './antiCheat.ts';
 import { clickApps, clickName } from './click.ts';
@@ -23,6 +24,11 @@ import {
   typedPath,
   utf8Bytes,
 } from './text.ts';
+
+/** `step` with its first letter in capitals, to start a sentence. */
+function capital(step: string): string {
+  return `${step.charAt(0).toUpperCase()}${step.slice(1)}`;
+}
 
 /** The kinds of action, as the saved files name them. */
 export type ActionKind = ActionDef['kind'];
@@ -120,31 +126,29 @@ function draftedApp(app: string | null): Partial<ActionDraft> {
 
 /**
  * The application the media or volume row `draft` names, null for whatever is playing or the whole system, or what
- * to fix in action `position`.
+ * to fix in `step`, such as `action 2`.
  */
-function namedApp(draft: ActionDraft, position: number): { readonly app: string | null } | string {
+function namedApp(draft: ActionDraft, step: string): { readonly app: string | null } | string {
   if (draft.target !== 'app') {
     return { app: null };
   }
   const app = trimmed(draft.app);
   if (app === '') {
-    return `Name the application for action ${position}, such as Player.exe.`;
+    return `Name the application for ${step}, such as Player.exe.`;
   }
   if (hasControl(app)) {
-    return `The application name in action ${position} has a tab or line break in it. Remove it.`;
+    return `The application name in ${step} has a tab or line break in it. Remove it.`;
   }
-  return appName(app) === null
-    ? `The application name in action ${position} is too long to save. Shorten it.`
-    : { app };
+  return appName(app) === null ? `The application name in ${step} is too long to save. Shorten it.` : { app };
 }
 
 /**
- * The path or link the row typed as `text` keeps, as `read` reads it, or what to fix in action `position`: `empty`
+ * The path or link the row typed as `text` keeps, as `read` reads it, or what to fix in `step`: `empty`
  * when nothing is typed, and `refused` when `read` refuses it.
  */
 function typedTarget(
   text: string,
-  position: number,
+  step: string,
   read: (text: string) => string | null,
   words: { readonly empty: string; readonly refused: string },
 ): { readonly kept: string } | string {
@@ -153,10 +157,10 @@ function typedTarget(
     return words.empty;
   }
   if (hasControl(typed)) {
-    return `The path or link in action ${position} has a tab or line break in it. Remove it.`;
+    return `The path or link in ${step} has a tab or line break in it. Remove it.`;
   }
   if (utf8Bytes(typed) > LIMITS.maxTargetBytes) {
-    return `The path or link in action ${position} is too long to save. Shorten it.`;
+    return `The path or link in ${step} is too long to save. Shorten it.`;
   }
   const kept = read(typed);
   return kept === null ? words.refused : { kept };
@@ -168,8 +172,8 @@ interface ActionEntry<Kind extends ActionKind> {
   readonly choices: readonly ActionChoice[];
   /** What a row of the saved `action` holds beyond a new row of its kind. */
   readonly drafted: (action: SavedAction<Kind>) => Partial<ActionDraft>;
-  /** The action the row `draft` describes, the automation's action `position`, or the next thing it needs. */
-  readonly build: (draft: ActionDraft, position: number) => SavedAction<Kind> | string;
+  /** The action the row `draft` describes, the automation's `step`, such as `action 2`, or the next thing it needs. */
+  readonly build: (draft: ActionDraft, step: string) => SavedAction<Kind> | string;
   /** A saved action in a few words; `named` names a saved application by its ID. */
   readonly text: (action: SavedAction<Kind>, named: (id: string) => string) => string;
 }
@@ -191,8 +195,8 @@ const ACTION_KINDS: { readonly [Kind in ActionKind]: ActionEntry<Kind> & InputPo
   media: {
     choices: keysOf(MEDIA_NAMES).map((command) => ({ label: MEDIA_NAMES[command], picks: { kind: 'media', command } })),
     drafted: (action) => ({ command: action.command, ...draftedApp(action.app) }),
-    build: (draft, position) => {
-      const named = namedApp(draft, position);
+    build: (draft, step) => {
+      const named = namedApp(draft, step);
       return typeof named === 'string' ? named : { kind: 'media', command: draft.command, app: named.app };
     },
     text: (action) => `${MEDIA_NAMES[action.command]} · ${action.app ?? 'whatever is playing'}`,
@@ -200,14 +204,14 @@ const ACTION_KINDS: { readonly [Kind in ActionKind]: ActionEntry<Kind> & InputPo
   volume: {
     choices: [{ label: 'Set volume', picks: { kind: 'volume' } }],
     drafted: (action) => ({ percent: String(action.percent), ...draftedApp(action.app) }),
-    build: (draft, position) => {
-      const named = namedApp(draft, position);
+    build: (draft, step) => {
+      const named = namedApp(draft, step);
       if (typeof named === 'string') {
         return named;
       }
       const percent = typedNumber(draft.percent);
       return percent === null || !Number.isInteger(percent) || percent < 0 || percent > 100
-        ? `Set the volume of action ${position} to a whole number from 0 to 100.`
+        ? `Set the volume of ${step} to a whole number from 0 to 100.`
         : { kind: 'volume', percent, app: named.app };
     },
     text: (action) => `Volume · ${action.app ?? 'system'} ${action.percent}%`,
@@ -215,13 +219,13 @@ const ACTION_KINDS: { readonly [Kind in ActionKind]: ActionEntry<Kind> & InputPo
   keys: {
     choices: [{ label: 'Press keys', picks: { kind: 'keys' } }],
     drafted: (action) => ({ keys: action.keys }),
-    build: (draft, position) => {
+    build: (draft, step) => {
       if (trimmed(draft.keys) === '') {
-        return `Choose the keys for action ${position} to press.`;
+        return `Choose the keys for ${step} to press.`;
       }
       const keys = spellKeys(draft.keys);
       return keys === null
-        ? `Spell the keys for action ${position} as any of Ctrl, Alt, Shift and Win, then one key such as M, 5, F9, Space or Enter, joined by +, such as Ctrl+Shift+M.`
+        ? `Spell the keys for ${step} as any of Ctrl, Alt, Shift and Win, then one key such as M, 5, F9, Space or Enter, joined by +, such as Ctrl+Shift+M.`
         : { kind: 'keys', keys };
     },
     text: (action) => `Press ${action.keys}`,
@@ -230,10 +234,10 @@ const ACTION_KINDS: { readonly [Kind in ActionKind]: ActionEntry<Kind> & InputPo
   open: {
     choices: [{ label: 'Open a program, file, or link', picks: { kind: 'open' } }],
     drafted: (action) => ({ opens: action.target }),
-    build: (draft, position) => {
-      const target = typedTarget(draft.opens, position, openTarget, {
-        empty: `Enter what action ${position} opens: a program's full path, such as C:\\Tools\\Timer.exe, or a web link.`,
-        refused: `Action ${position} opens a program or file by its full path, such as C:\\Tools\\Timer.exe, or a link that starts with http:// or https://.`,
+    build: (draft, step) => {
+      const target = typedTarget(draft.opens, step, openTarget, {
+        empty: `Enter what ${step} opens: a program's full path, such as C:\\Tools\\Timer.exe, or a web link.`,
+        refused: `${capital(step)} opens a program or file by its full path, such as C:\\Tools\\Timer.exe, or a link that starts with http:// or https://.`,
       });
       return typeof target === 'string' ? target : { kind: 'open', target: target.kept };
     },
@@ -242,10 +246,10 @@ const ACTION_KINDS: { readonly [Kind in ActionKind]: ActionEntry<Kind> & InputPo
   sound: {
     choices: [{ label: 'Play a sound', picks: { kind: 'sound' } }],
     drafted: (action) => ({ sound: action.file }),
-    build: (draft, position) => {
-      const file = typedTarget(draft.sound, position, soundFile, {
-        empty: `Enter the full path of the WAV file action ${position} plays, such as C:\\Sounds\\Ding.wav.`,
-        refused: `Action ${position} plays a WAV file by its full path, such as C:\\Sounds\\Ding.wav.`,
+    build: (draft, step) => {
+      const file = typedTarget(draft.sound, step, soundFile, {
+        empty: `Enter the full path of the WAV file ${step} plays, such as C:\\Sounds\\Ding.wav.`,
+        refused: `${capital(step)} plays a WAV file by its full path, such as C:\\Sounds\\Ding.wav.`,
       });
       return typeof file === 'string' ? file : { kind: 'sound', file: file.kept };
     },
@@ -254,12 +258,12 @@ const ACTION_KINDS: { readonly [Kind in ActionKind]: ActionEntry<Kind> & InputPo
   click: {
     choices: [{ label: 'Click in another application', picks: { kind: 'click' } }],
     drafted: ({ app, button, delivery, returnFocus, at }) => ({ clickApp: app, button, delivery, returnFocus, at }),
-    build: ({ clickApp, button, delivery, returnFocus, at }, position) => {
+    build: ({ clickApp, button, delivery, returnFocus, at }, step) => {
       if (clickApp === '') {
-        return `Pick the application action ${position} clicks in.`;
+        return `Pick the application ${step} clicks in.`;
       }
       return at === null
-        ? `Set up where action ${position} clicks.`
+        ? `Set up where ${step} clicks.`
         : { kind: 'click', app: clickApp, button, delivery, returnFocus, at };
     },
     text: (action, named) => `${clickName(action.button)} · ${named(action.app)}`,
@@ -315,9 +319,12 @@ export function draftedAction(action: ActionDef, key: number): ActionDraft {
   return described(action, (entry, saved) => ({ ...newAction(key, saved.kind), ...entry.drafted(saved) }));
 }
 
-/** The action the row `draft` describes, the automation's action `position`, or the next thing to fill in. */
-export function buildAction(draft: ActionDraft, position: number): ActionDef | string {
-  return ACTION_KINDS[draft.kind].build(draft, position);
+/**
+ * The action the row `draft` describes, the automation's `step`, such as `action 2` or `undo step 1`, or the next
+ * thing to fill in.
+ */
+export function buildAction(draft: ActionDraft, step: string): ActionDef | string {
+  return ACTION_KINDS[draft.kind].build(draft, step);
 }
 
 /**
@@ -385,10 +392,15 @@ export function undoText(actions: readonly ActionDef[]): string | null {
   return joined === '' ? null : `${joined.charAt(0).toUpperCase()}${joined.slice(1)}.`;
 }
 
-/** Everything undo can put back, as a sentence, for an automation whose actions are not all filled in. */
-export const UNDO_PUTS_BACK = `Undo puts back what it can: ${putBack(undoClauses(keysOf(UNDO_WORDS), true))}.`;
+/** Everything putting back puts back, as a sentence, for an automation whose actions are not all filled in. */
+export const UNDO_PUTS_BACK = `Putting back puts back what it can: ${putBack(undoClauses(keysOf(UNDO_WORDS), true))}.`;
 
-/** Why undo has to be turned off for `actions`, as a sentence, or null when undo can put one of them back. */
+/** The undo step that puts back what the actions changed, as the undo's menu names it. */
+export const PUT_BACK = 'Put back what it changed';
+
+/**
+ * Why the undo cannot put back what `actions` changed, as a sentence, or null when it can put one of them back.
+ */
 export function undoRefused(actions: readonly ActionDef[]): string | null {
   const keys = actions.map(undoKey);
   if (keys.some((key) => ACTIONS.undoable[key])) {
@@ -397,5 +409,37 @@ export function undoRefused(actions: readonly ActionDef[]): string | null {
   const why = [...undoClauses(keys, false)];
   // Each part is a clause, so a comma comes before the last one's `and`.
   const last = why.pop() ?? '';
-  return `Turn off undo: ${[why.join(', '), last].filter((part) => part !== '').join(', and ')}.`;
+  return `Take ${PUT_BACK} out of the undo: ${[why.join(', '), last].filter((part) => part !== '').join(', and ')}.`;
+}
+
+/**
+ * A step of the undo as the editor holds it: a row that puts back what the actions changed, or one that runs the
+ * action its fields describe. A row keeps its fields while it puts back, as a row keeps another kind's.
+ */
+export interface UndoDraft extends ActionDraft {
+  readonly putBack: boolean;
+}
+
+/** A new undo row: one that puts back, or a new action row of `kind`. */
+export function newUndo(key: number, putBack: boolean, kind: ActionKind = 'media'): UndoDraft {
+  return { ...newAction(key, kind), putBack };
+}
+
+/** The editor's row of the saved undo step `step`. */
+export function draftedUndo(step: UndoDef, key: number): UndoDraft {
+  return step === 'putBack' ? newUndo(key, true) : { ...draftedAction(step.action, key), putBack: false };
+}
+
+/** The undo step the row `draft` describes, undo step `position`, or the next thing to fill in. */
+export function buildUndo(draft: UndoDraft, position: number): { readonly step: UndoDef } | string {
+  if (draft.putBack) {
+    return { step: 'putBack' };
+  }
+  const action = buildAction(draft, `undo step ${position}`);
+  return typeof action === 'string' ? action : { step: { action } };
+}
+
+/** The undo step `step` in a few words; `named` names a saved application by its ID. */
+export function undoStepText(step: UndoDef, named: (id: string) => string): string {
+  return step === 'putBack' ? PUT_BACK : actionText(step.action, named);
 }

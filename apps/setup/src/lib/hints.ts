@@ -11,9 +11,12 @@ export const WHEN_HINT =
 export const ACTIONS_HINT =
   "The actions run one after another, from the top. Media and volume actions change whatever is playing or the whole system, unless you pick One application and name its executable, such as Player.exe. For a browser's media, pick Whatever is playing, since a browser can report another name.";
 
-/** What undo can and cannot put back. */
+/** What the undo runs, and what putting back can and cannot put back. */
 export const UNDO_HINT =
-  'Skipped tracks, pressed keys, clicks, opened programs, and played sounds stay as they are. With undo on, AppyTappy also puts things back when the application closes, when automations are turned off from the tray icon, and when AppyTappy quits.';
+  'Steps that run, in order, once the condition has stopped being true for the wait set below, and also when the application closes, when automations are turned off from the tray icon, and when AppyTappy quits. Put back what it changed plays or pauses media again and sets each volume back to what it was; skipped tracks, pressed keys, clicks, opened programs, and played sounds stay as they are. Any other step is an action, such as a key press that turns something off again. Leave the list empty to undo nothing.';
+
+/** The wait after an automation's condition stops being true. */
+export const RELEASE_HINT = `How long the condition must stay false before the undo runs and the automation can run again, from ${LIMITS.minReleaseMs / 1000} to ${LIMITS.maxReleaseMs / 1000} seconds. A longer wait keeps a value that flickers from undoing and running again each time.`;
 
 /** The wait before an automation can run again. */
 export const COOLDOWN_HINT =

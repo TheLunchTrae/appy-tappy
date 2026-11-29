@@ -104,8 +104,9 @@ pub(super) fn draft(name: &str) -> AutomationDef {
             command: MediaCommand::Pause,
             app: Some("Player.exe".to_owned()),
         }],
-        undo: true,
+        undo: vec![appytappy_config::automation_file::UndoDef::PutBack],
         cooldown_ms: 0,
+        release_ms: 1000,
     }
 }
 
@@ -121,7 +122,7 @@ pub(super) fn clicking(stores: &Stores, name: &str, image: &str) -> AutomationDe
     app.anti_cheat = AntiCheatClass::None;
     stores.apps.save("example", &app, &[]).expect("saves");
     let mut clicking = draft(name);
-    clicking.undo = false;
+    clicking.undo.clear();
     clicking.actions = vec![ActionDef::Click {
         app: "example".to_owned(),
         button: ClickButtonDef::Left,

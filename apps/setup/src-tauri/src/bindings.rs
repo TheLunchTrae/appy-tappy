@@ -46,6 +46,7 @@ use appytappy_config::automation_file::{
     MAX_COOLDOWN_MS, WhenDef,
 };
 use appytappy_config::click::{MAX_SEARCH_PIXELS, Spot};
+use appytappy_config::rule::{DEFAULT_RELEASE, MAX_RELEASE, MIN_RELEASE};
 use appytappy_config::settings_file::{
     FASTEST_READ_MS, MAX_TRACE_FILE_MB, MAX_TRACE_FILES, SHORTCUT_ALONE_KEYS, SHORTCUT_MODIFIERS,
     SHORTCUT_NAMED_KEYS, SLOWEST_READ_MS, SettingsFile, TraceCategory,
@@ -986,6 +987,9 @@ fn constants() -> String {
     let limits = json!({
         "maxActionAppBytes": MAX_APP_NAME_LEN,
         "maxCooldownMs": MAX_COOLDOWN_MS,
+        "minReleaseMs": MIN_RELEASE.as_millis(),
+        "maxReleaseMs": MAX_RELEASE.as_millis(),
+        "defaultReleaseMs": DEFAULT_RELEASE.as_millis(),
         "maxStates": MAX_STATES,
         "maxStateNameChars": MAX_STATE_NAME_LEN,
         "maxExpectedCharacters": MAX_EXPECTED_CHARACTERS,
@@ -1015,7 +1019,7 @@ fn constants() -> String {
     });
     [
         format!(
-            "/**\n * The longest app name a media or volume action names and the longest path or link, the longest cooldown, the\n * most states and the longest state name in characters, the most characters a value needs, the settings'\n * ranges, the highest tolerance, and the most pixels a click's search area holds, as the saved files take them.\n */\nexport const LIMITS = {} as const;\n",
+            "/**\n * The longest app name a media or volume action names and the longest path or link, the longest cooldown, the\n * shortest, longest and starting wait after a condition stops being true, the most states and the longest\n * state name in characters, the most characters a value needs, the settings' ranges, the highest\n * tolerance, and the most pixels a click's search area holds, as the saved files take them.\n */\nexport const LIMITS = {} as const;\n",
             literal(&limits)
         ),
         format!(

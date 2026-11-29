@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { AppSummary, AutomationDef, DraftDef, ValueDef } from '../src/lib/bindings.ts';
-import { newAction } from '../src/lib/actions.ts';
+import { newAction, newUndo } from '../src/lib/actions.ts';
 import { EMPTY_DRAFT, toDraft } from '../src/lib/automation.ts';
 import { type Resumed, keep } from '../src/lib/drafts.ts';
 import { keptSetup, storeSetup } from '../src/lib/captureDraft.ts';
@@ -39,8 +39,9 @@ const pauseMusic: AutomationDef = {
   enabled: true,
   when: { app: 'example', value: 'progress', is: 'atLeast', target: 90 },
   actions: [{ kind: 'media', command: 'pause', app: null }],
-  undo: true,
+  undo: ['putBack'],
   cooldownMs: 0,
+  releaseMs: 1000,
 };
 
 const progress: ValueDef = {
@@ -437,8 +438,9 @@ describe('an automation saved as a draft', () => {
       },
       { ...newAction(7, 'keys'), keys: 'Ctrl+Shift+M' },
     ],
-    undo: false,
+    undo: [newUndo(0, true), { ...newUndo(2, false, 'keys'), keys: 'Ctrl+Shift+U' }],
     cooldown: '2.5',
+    release: '0.5',
   };
   const setup = { draft: full, app: 'example' };
   /** A draft as its file gives it back. */

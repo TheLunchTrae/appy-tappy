@@ -33,7 +33,7 @@ export function runStep(ask: RunAsk, event: RunEvent): RunAsk {
 
 /** What Run actions now does, for its ?. */
 export const RUN_NOW_HINT =
-  "Asks AppyTappy's background part to run this automation's actions once, as if the condition had just become true. It runs them as they are saved, only while the application is open and automations are enabled in the tray icon's menu, and never undoes them, whatever Afterwards says. The wait before it can run again does not start.";
+  "Asks AppyTappy's background part to run this automation's actions once, as if the condition had just become true. It runs them as they are saved, only while the application is open and automations are enabled in the tray icon's menu, and never runs its undo. The wait before it can run again does not start.";
 
 /** What the editor says once the background part heard an ask. */
 export const RUN_ASKED =

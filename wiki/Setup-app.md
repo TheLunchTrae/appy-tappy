@@ -1073,8 +1073,9 @@ Each names its value by application ID and value ID:
         { "kind": "volume", "percent": 20, "app": null },
         { "kind": "keys", "keys": "Ctrl+Shift+M" }
       ],
-      "undo": true,
-      "cooldownMs": 0
+      "undo": ["putBack", { "action": { "kind": "keys", "keys": "Ctrl+Shift+U" } }],
+      "cooldownMs": 0,
+      "releaseMs": 1000
     }
   ]
 }
@@ -1653,7 +1654,7 @@ The file also holds what the page checks a draft against before it saves:
 longest path or link, the most states, the longest state name, the highest
 tolerance, and the most pixels a click's search area holds; `KEY_NAMES`, the
 keys a key press action can name; `SHORTCUT_KEYS`, the keys the screenshot shortcut can name;
-`ACTIONS`, whether each kind of action sends input and whether undo can put
+`ACTIONS`, whether each kind of action sends input and whether the undo can put
 it back; `TRACE_CATEGORIES`; `NO_STATE`; and `DEFAULT_SETTINGS`. The test
 reads them from `appytappy-config`, so the page and the save agree, and the
 save still checks everything again. The hints that list keys or ranges are
@@ -1683,7 +1684,7 @@ generated table and does not restate them. A kind that `ACTIONS` says sends
 input must say in its entry what anti-cheat blocks, in the words of
 `lib/antiCheat.ts`, which holds the policy and the menu's names for the
 classes. `UNDO_WORDS` holds a clause for each key of `ACTIONS.undoable`: what
-undo puts back, or why it cannot. A kind the Rust side adds does not compile
+putting back puts back, or why it cannot. A kind the Rust side adds does not compile
 until it has an entry, fields, and a clause, and a row of a saved action is a
 new row of its kind with what the action says, so both start from the same
 defaults.

@@ -18,6 +18,7 @@ use appytappy_config::action::Action;
 use appytappy_config::app_file::AppFile;
 use appytappy_config::automation_file::{AutomationDef, Compiled};
 use appytappy_config::click::{Click, ClickAt, ClickPicture, InvalidClick};
+use appytappy_config::rule::UndoStep;
 
 use crate::screen::click::{ClickPictureError, ClickSearch};
 use crate::screen::saved::{self, Readers, SavedError, SavedValue};
@@ -38,7 +39,7 @@ pub struct Runnable<'apps> {
     /// The check of the value it watches.
     pub check: SavedValue,
     /// The search for each picture its clicks look for, by the picture
-    /// click, in the order of its clicks.
+    /// click, in the order of its clicks, its undo's last.
     pub pictures: Vec<(ClickPicture, ClickSearch)>,
 }
 
@@ -64,22 +65,40 @@ impl<'apps> Runnable<'apps> {
     ) -> Result<Self, Problem> {
         let compiled = automation.compile(apps).map_err(Problem::Rule)?;
         let mut pictures = Vec::new();
-        for (action, number) in compiled.rule.actions().iter().zip(1_usize..) {
-            let Action::Click(Click {
+        let actions = compiled
+            .rule
+            .actions()
+            .iter()
+            .zip(1_usize..)
+            .map(|(action, number)| (Some(action), Step::Action(number)));
+        let undo = compiled
+            .rule
+            .undo()
+            .iter()
+            .zip(1_usize..)
+            .map(|(step, number)| {
+                let action = match step {
+                    UndoStep::PutBack => None,
+                    UndoStep::Run(action) => Some(action),
+                };
+                (action, Step::Undo(number))
+            });
+        for (action, step) in actions.chain(undo) {
+            let Some(Action::Click(Click {
                 at: ClickAt::Picture(wanted),
                 ..
-            }) = action
+            })) = action
             else {
                 continue;
             };
             let image = || wanted.image.clone();
             let bytes = click_picture(&wanted.image).map_err(|error| Problem::UnreadPicture {
-                action: number,
+                step,
                 image: image(),
                 error,
             })?;
             let search = ClickSearch::new(wanted, &bytes).map_err(|error| Problem::Picture {
-                action: number,
+                step,
                 image: image(),
                 error,
             })?;
@@ -107,6 +126,24 @@ impl<'apps> Runnable<'apps> {
     }
 }
 
+/// Where an action is among an automation's steps, each list counted from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// One of the actions it runs when its condition becomes true.
+    Action(usize),
+    /// One of the steps of its undo.
+    Undo(usize),
+}
+
+impl fmt::Display for Step {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Action(number) => write!(formatter, "action {number}"),
+            Self::Undo(number) => write!(formatter, "undo step {number}"),
+        }
+    }
+}
+
 /// Why an automation cannot run. Its [`fmt::Display`] is a clause for the
 /// runtime's log, after "cannot run: ".
 #[derive(Debug)]
@@ -114,21 +151,21 @@ pub enum Problem {
     /// It breaks a rule of the automations file, as
     /// [`AutomationDef::compile`] says in this clause.
     Rule(String),
-    /// The picture that its click action `action`, counted from 1, looks
-    /// for cannot be read from its file.
+    /// The picture that its click at `step` looks for cannot be read from
+    /// its file.
     UnreadPicture {
-        /// The action's place among its actions, counted from 1.
-        action: usize,
+        /// Where the click is among the automation's steps.
+        step: Step,
         /// The picture's file name.
         image: String,
         /// Why.
         error: io::Error,
     },
-    /// The picture that its click action `action`, counted from 1, looks
-    /// for is not a PNG file it can read or does not suit the click.
+    /// The picture that its click at `step` looks for is not a PNG file it
+    /// can read or does not suit the click.
     Picture {
-        /// The action's place among its actions, counted from 1.
-        action: usize,
+        /// Where the click is among the automation's steps.
+        step: Step,
         /// The picture's file name.
         image: String,
         /// Why.
@@ -194,7 +231,7 @@ mod tests {
     };
     use appytappy_config::automation_file::{
         ActionDef, ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef, PointDef, TargetDef,
-        WhenDef,
+        UndoDef, WhenDef,
     };
     use appytappy_config::rule::Comparison;
     use appytappy_config::window_match::MustMatch;
@@ -324,8 +361,9 @@ mod tests {
                 target: TargetDef::Number(90.0),
             },
             actions,
-            undo: false,
+            undo: Vec::new(),
             cooldown_ms: 0,
+            release_ms: 1000,
         }
     }
 
@@ -532,10 +570,10 @@ mod tests {
             no_pictures,
             click_pictures,
         );
-        let Err(Problem::Picture { action, image, .. }) = numbered else {
+        let Err(Problem::Picture { step, image, .. }) = numbered else {
             panic!("an unusable picture: {numbered:?}");
         };
-        assert_eq!((action, image.as_str()), (2, "broken-1.png"));
+        assert_eq!((step, image.as_str()), (Step::Action(2), "broken-1.png"));
         let unread = Runnable::new(
             &automation(vec![spot(), spot(), on_picture("gone-1.png", 10, 0)]),
             &apps,
@@ -543,16 +581,36 @@ mod tests {
             no_pictures,
             click_pictures,
         );
-        let Err(Problem::UnreadPicture { action, .. }) = unread else {
+        let Err(Problem::UnreadPicture { step, .. }) = unread else {
             panic!("a missing picture: {unread:?}");
         };
-        assert_eq!(action, 3);
+        assert_eq!(step, Step::Action(3));
+        let mut undoing = automation(vec![ActionDef::Media {
+            command: MediaCommand::Pause,
+            app: None,
+        }]);
+        undoing.undo = vec![
+            UndoDef::PutBack,
+            UndoDef::Action(on_picture("gone-1.png", 10, 0)),
+        ];
+        let unread = Runnable::new(
+            &undoing,
+            &apps,
+            &mut AppReaders::new(),
+            no_pictures,
+            click_pictures,
+        );
+        let Err(Problem::UnreadPicture { step, .. }) = unread else {
+            panic!("a missing picture: {unread:?}");
+        };
+        assert_eq!(step, Step::Undo(2));
+        assert_eq!(step.to_string(), "undo step 2");
     }
 
     #[test]
     fn a_problem_keeps_its_cause() {
         let misfit = Problem::Picture {
-            action: 1,
+            step: Step::Action(1),
             image: "button-1.png".to_owned(),
             error: ClickPictureError::Misfit(InvalidClick::Area),
         };
@@ -565,7 +623,7 @@ mod tests {
         );
         assert!(misfit.source().is_some());
         let unread = Problem::UnreadPicture {
-            action: 1,
+            step: Step::Action(1),
             image: "gone-1.png".to_owned(),
             error: io::Error::other("gone"),
         };

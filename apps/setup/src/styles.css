@@ -1338,6 +1338,15 @@ div.match-answer {
   background: var(--base);
 }
 
+/* A row that puts back has no fields, so its menu takes the first field's column too and its name fits. */
+.put-back-choice {
+  grid-column: span 2;
+}
+
+.put-back-row {
+  grid-column: span 2;
+}
+
 .step-number {
   color: var(--muted);
   text-align: center;

@@ -198,57 +198,82 @@ fn compares(current: &Value, comparison: Comparison, expected: &Value) -> bool {
     })
 }
 
-/// Whether a rule's paired actions restore what they changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Restore {
-    /// The changes stay.
-    Never,
-    /// The changes are undone when the rule is released: when its
-    /// condition stops holding, or when the session ends.
-    OnRelease,
+/// One step of a rule's undo, which runs when the rule is released: when
+/// its condition stops holding, or when the session ends.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UndoStep {
+    /// Put back what the rule's actions changed that can be put back, such
+    /// as a paused session's playing or a volume's level.
+    PutBack,
+    /// Run an action, as a fired rule runs one. What it changes stays.
+    Run(Action),
 }
 
+/// The shortest time a fired rule's condition can need to stay false before
+/// the rule is released.
+pub const MIN_RELEASE: Duration = Duration::from_millis(100);
+
+/// The longest time a fired rule's condition can need to stay false before
+/// the rule is released.
+pub const MAX_RELEASE: Duration = Duration::from_secs(3);
+
+/// How long a new automation's condition must stay false before it is
+/// released.
+pub const DEFAULT_RELEASE: Duration = Duration::from_secs(1);
+
 /// When to act and what to do: a condition, the actions to run in order, a
-/// cooldown, and whether to restore.
+/// cooldown, how long the condition must stay false before the rule is
+/// released, and the undo to run in order then.
 ///
 /// A rule fires when its condition starts to hold, including on the first
-/// values that make it hold, and may fire again once the condition has
-/// stopped holding, so it fires once for each stretch of holding.
+/// values that make it hold, and may fire again once it is released, so it
+/// fires once for each stretch of holding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rule {
     condition: Condition,
     actions: Box<[Action]>,
     cooldown: Duration,
-    restore: Restore,
+    release: Duration,
+    undo: Box<[UndoStep]>,
 }
 
 impl Rule {
     /// Builds a rule that runs `actions` in order when `condition` starts to
-    /// hold. After it fires, it cannot fire again until `cooldown` has passed.
+    /// hold, and `undo` in order when it is released: once the condition has
+    /// been known to be false for `release`, so a reading that flickers
+    /// across its target neither undoes nor fires again on each flicker.
+    /// After it fires, it cannot fire again until `cooldown` has passed.
     ///
     /// # Errors
     ///
     /// - [`RuleError::NoActions`] when `actions` is empty.
-    /// - [`RuleError::NothingToRestore`] when `restore` is
-    ///   [`Restore::OnRelease`] and no action changes anything that can be put
-    ///   back, such as a rule that only skips tracks.
+    /// - [`RuleError::Release`] when `release` is shorter than
+    ///   [`MIN_RELEASE`] or longer than [`MAX_RELEASE`].
+    /// - [`RuleError::NothingToPutBack`] when `undo` puts back and no action
+    ///   changes anything that can be put back, such as a rule that only
+    ///   skips tracks.
     pub fn new(
         condition: Condition,
         actions: Box<[Action]>,
         cooldown: Duration,
-        restore: Restore,
+        release: Duration,
+        undo: Box<[UndoStep]>,
     ) -> Result<Self, RuleError> {
         if actions.is_empty() {
             return Err(RuleError::NoActions);
         }
-        if restore == Restore::OnRelease && !actions.iter().any(Action::restorable) {
-            return Err(RuleError::NothingToRestore);
+        if !(MIN_RELEASE..=MAX_RELEASE).contains(&release) {
+            return Err(RuleError::Release);
+        }
+        if undo.contains(&UndoStep::PutBack) && !actions.iter().any(Action::restorable) {
+            return Err(RuleError::NothingToPutBack);
         }
         Ok(Self {
             condition,
             actions,
             cooldown,
-            restore,
+            release,
+            undo,
         })
     }
 
@@ -270,10 +295,33 @@ impl Rule {
         self.cooldown
     }
 
-    /// Whether the rule's paired actions restore what they changed.
+    /// How long the condition of a fired rule must stay known to be false
+    /// before the rule is released.
     #[must_use]
-    pub const fn restore(&self) -> Restore {
-        self.restore
+    pub const fn release(&self) -> Duration {
+        self.release
+    }
+
+    /// The steps to run, in order, when the rule is released.
+    #[must_use]
+    pub const fn undo(&self) -> &[UndoStep] {
+        &self.undo
+    }
+
+    /// Whether the undo puts back what the actions changed.
+    #[must_use]
+    pub fn puts_back(&self) -> bool {
+        self.undo.contains(&UndoStep::PutBack)
+    }
+
+    /// Every action the rule can run: its actions, then its undo's.
+    pub fn every_action(&self) -> impl Iterator<Item = &Action> {
+        self.actions
+            .iter()
+            .chain(self.undo.iter().filter_map(|step| match step {
+                UndoStep::PutBack => None,
+                UndoStep::Run(action) => Some(action),
+            }))
     }
 }
 
@@ -289,8 +337,11 @@ pub enum RuleError {
     TooDeep,
     /// The rule had no actions.
     NoActions,
-    /// The rule restores on release, but none of its actions can be undone.
-    NothingToRestore,
+    /// The rule's undo puts back, but none of its actions can be put back.
+    NothingToPutBack,
+    /// The time the condition must stay false before the rule is released
+    /// is outside [`MIN_RELEASE`] to [`MAX_RELEASE`].
+    Release,
 }
 
 impl fmt::Display for RuleError {
@@ -307,8 +358,14 @@ impl fmt::Display for RuleError {
                 "conditions nest more than {MAX_CONDITION_DEPTH} levels deep"
             ),
             Self::NoActions => formatter.write_str("a rule needs an action"),
-            Self::NothingToRestore => formatter.write_str(
-                "none of this rule's actions can be undone, so it cannot restore what it changed",
+            Self::NothingToPutBack => formatter.write_str(
+                "none of this rule's actions can be put back, so its undo cannot put them back",
+            ),
+            Self::Release => write!(
+                formatter,
+                "the condition must stay false for {} to {} seconds before the rule is released",
+                MIN_RELEASE.as_secs_f64(),
+                MAX_RELEASE.as_secs_f64()
             ),
         }
     }
@@ -527,10 +584,17 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_needs_actions_and_something_to_restore() {
+    fn a_rule_needs_actions_and_something_to_put_back() {
         let condition = || progress(Comparison::AtLeast, 90.0);
+        let put_back = || Box::new([UndoStep::PutBack]);
         assert_eq!(
-            Rule::new(condition(), Box::new([]), Duration::ZERO, Restore::Never),
+            Rule::new(
+                condition(),
+                Box::new([]),
+                Duration::ZERO,
+                DEFAULT_RELEASE,
+                Box::new([])
+            ),
             Err(RuleError::NoActions)
         );
         for command in [MediaCommand::Next, MediaCommand::Previous] {
@@ -539,11 +603,25 @@ mod tests {
                     condition(),
                     media(command),
                     Duration::ZERO,
-                    Restore::OnRelease
+                    DEFAULT_RELEASE,
+                    put_back()
                 ),
-                Err(RuleError::NothingToRestore)
+                Err(RuleError::NothingToPutBack)
             );
-            assert!(Rule::new(condition(), media(command), Duration::ZERO, Restore::Never).is_ok());
+            let play = Box::new([UndoStep::Run(Action::Media {
+                target: MediaTarget::Current,
+                command: MediaCommand::Play,
+            })]);
+            assert!(
+                Rule::new(
+                    condition(),
+                    media(command),
+                    Duration::ZERO,
+                    DEFAULT_RELEASE,
+                    play
+                )
+                .is_ok()
+            );
         }
         let mut actions = media(MediaCommand::Next).into_vec();
         actions.extend(pause());
@@ -551,11 +629,44 @@ mod tests {
             condition(),
             actions.clone().into(),
             Duration::ZERO,
-            Restore::OnRelease,
+            DEFAULT_RELEASE,
+            put_back(),
         )
         .expect("valid");
         assert_eq!(rule.actions(), actions.as_slice());
+        assert!(rule.puts_back());
         assert!(RuleError::NoActions.to_string().contains("needs an action"));
-        assert!(RuleError::NothingToRestore.to_string().contains("undone"));
+        assert!(RuleError::NothingToPutBack.to_string().contains("put back"));
+    }
+
+    #[test]
+    fn every_action_lists_the_undo_s_actions_after_the_rule_s() {
+        let next = media(MediaCommand::Next);
+        let play = Action::Media {
+            target: MediaTarget::Current,
+            command: MediaCommand::Play,
+        };
+        let rule = Rule::new(
+            progress(Comparison::AtLeast, 90.0),
+            pause(),
+            Duration::ZERO,
+            DEFAULT_RELEASE,
+            Box::new([UndoStep::PutBack, UndoStep::Run(play.clone())]),
+        )
+        .expect("valid");
+        assert!(rule.puts_back());
+        assert_eq!(
+            rule.every_action().cloned().collect::<Vec<_>>(),
+            [pause().into_vec(), vec![play]].concat()
+        );
+        let rule = Rule::new(
+            progress(Comparison::AtLeast, 90.0),
+            next,
+            Duration::ZERO,
+            DEFAULT_RELEASE,
+            Box::new([]),
+        )
+        .expect("valid");
+        assert!(!rule.puts_back());
     }
 }

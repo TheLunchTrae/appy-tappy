@@ -1,6 +1,7 @@
 # Actions
 
-An action is what a rule does when it fires. The types live in
+An action is what a rule does when it fires, or a step of its undo when it is
+released ([Undo](Rules.md#undo)). The types live in
 `appytappy-config` (`crates/config/src/action.rs`), and the Windows code that
 performs them lives in `appytappy-actions`. The runtime's action worker calls
 that crate, and the engine only says which rule fired. The setup app calls it
@@ -38,7 +39,7 @@ of its own.
 An app can have several sessions at once, such as one per browser tab:
 
 - **Pause** pauses every playing session of the app. It holds all the app's
-  sessions for restoring, including those already paused, so another
+  sessions for putting back, including those already paused, so another
   automation's release cannot resume them while this pause holds (see below).
 - **Play** does nothing while one of its sessions plays, and otherwise starts
   the first.
@@ -51,7 +52,7 @@ come later.
 
 A media request that gets no answer within two seconds fails, so an app
 that hangs cannot hold up the actions behind it. The app may still act on
-a request after it times out; such a late change is not restored.
+a request after it times out; such a late change is not put back.
 
 ## Key presses
 
@@ -361,7 +362,7 @@ What a click sent as messages cannot promise:
 Both applications need the anti-cheat class `none`, the watched one and the
 one it clicks in, because a click is injected input too. Saving an
 automation checks this, and so does the runtime whenever it reads the
-automations. A click cannot be undone, so a rule that restores needs another
+automations. A click cannot be put back, so a rule that puts back needs another
 action that can.
 
 The owner decided that a click sent as messages does not relax this rule. A
@@ -395,11 +396,11 @@ another one, and **Look again** then shows it.
 [Click target tries](State-machines.md#click-target-tries) describes the
 screen's states.
 
-## Restoring
+## Putting back
 
-A rule that restores on release undoes its actions when it is released (see
-[Rules](Rules.md)). Each action records the state of each session or volume
-it touched, just before it acted:
+A rule whose undo puts back restores what its actions changed when it is
+released (see [Rules](Rules.md#undo)). Each of its actions records the state of
+each session or volume it touched, just before it acted:
 
 - **Pause** and **play** put back whether each session was playing. A session
   that was already in the wanted state is left alone, and so is its restore.
@@ -407,9 +408,9 @@ it touched, just before it acted:
   A restore goes to the same device or session the action changed, even if
   the default device has changed since.
 - **Next**, **previous**, **press keys**, **open**, **play a sound**, and
-  **click** cannot be undone. A rule that restores needs at least one action that can.
+  **click** cannot be put back. A rule that puts back needs at least one action that can.
 
-A rule's actions are undone newest first. When several restoring rules change
+A rule's actions are put back newest first. When several rules that put back change
 the same session or volume, the original state comes back only when the last
 of them is released; until then, releasing one leaves the others' changes in
 place. If one rule pauses the music while an icon is visible and another
@@ -417,8 +418,8 @@ lowers its volume while the watched application has the focus, switching to
 another window while the icon shows puts the volume back but keeps the music
 paused.
 
-A rule that does not restore makes a permanent change: no earlier rule's
-release undoes it. If an action fails partway, such as on the second of two
+A rule that does not put back makes a permanent change: no earlier rule's
+release undoes it. So does each action of an undo. If an action fails partway, such as on the second of two
 audio sessions, what it changed before the failure is still restored.
 
 A restore that fails is kept and tried again, and the log says so:
@@ -434,10 +435,10 @@ A restore that fails is kept and tried again, and the log says so:
   long after the release would surprise the user. Other jobs that come
   meanwhile do not shorten the wait.
 
-A restoring rule that changes a target with a pending restore takes the
+A rule that puts back and changes a target with a pending restore takes the
 restore over, so its own release puts back the state from before the first
 change, and the pending restore is not sent just before the rule's action; a
-rule that does not restore drops it. When an earlier rule that changed the
+rule that does not put back, or an undo's action, drops it. When an earlier rule that changed the
 same target is released, its undo takes the pending restore in: it puts back
 the earlier rule's state, from the state the failed restore left, so the
 pending restore is not sent after it. When the runtime stops, each restore
@@ -458,7 +459,8 @@ one after it, up to a minute, or when an automation fires after that wait.
 The worker tells the owner when actions cannot run and when they can again,
 and the [tray](Architecture.md#tray) shows it; the log says so too. An
 automation that fired while the controls were missing changed nothing, so its
-release has nothing to undo.
+release has nothing to put back, and its undo's actions do not run either if
+the controls are still missing then.
 
 ## Not in v1
 

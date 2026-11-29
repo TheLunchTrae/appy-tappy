@@ -17,7 +17,7 @@ mod test_support;
 mod uses;
 
 use appytappy_config::action::KeyChord;
-use appytappy_config::automation_file::{ActionDef, AutomationDef, AutomationsFile};
+use appytappy_config::automation_file::{ActionDef, AutomationDef, AutomationsFile, UndoDef};
 use appytappy_config::names::new_automation_id;
 use appytappy_sources::automation::AppReaders;
 use serde::Serialize;
@@ -77,7 +77,11 @@ pub(crate) fn save(
     if draft.name.is_empty() {
         return Err("Name the automation first.".to_owned());
     }
-    for action in &mut draft.actions {
+    let undo_actions = draft.undo.iter_mut().filter_map(|step| match step {
+        UndoDef::PutBack => None,
+        UndoDef::Action(action) => Some(action),
+    });
+    for action in draft.actions.iter_mut().chain(undo_actions) {
         match action {
             ActionDef::Media { app, .. } | ActionDef::Volume { app, .. } => {
                 if let Some(name) = app {
@@ -312,7 +316,7 @@ mod tests {
         assert_eq!(ids(&stores), ["pause_music", "pause_music_2"]);
 
         let mut edited = draft("Pause music");
-        edited.undo = false;
+        edited.undo.clear();
         edited.id = "ignored".to_owned();
         assert_eq!(
             save(&stores, Some("pause_music"), edited),
@@ -320,11 +324,42 @@ mod tests {
         );
         let listed = list(&stores).expect("lists");
         assert_eq!(listed[0].automation.name, "Pause music");
-        assert!(!listed[0].automation.undo);
+        assert_eq!(listed[0].automation.undo, Vec::new());
         assert_eq!(listed[0].problem, None);
         assert_eq!(
             save(&stores, Some("gone"), draft("Gone")),
             Err("That automation is no longer saved.".to_owned())
+        );
+        fs::remove_dir_all(folder).expect("clean up");
+    }
+
+    #[test]
+    fn saving_keeps_one_spelling_for_the_undo_s_actions_too() {
+        let (stores, folder) = stores("spelling");
+        let mut typed = draft("Mute");
+        typed.undo = vec![
+            UndoDef::PutBack,
+            UndoDef::Action(ActionDef::Volume {
+                percent: 50,
+                app: Some(" Player.exe ".to_owned()),
+            }),
+            UndoDef::Action(ActionDef::Open {
+                target: " https://example.com ".to_owned(),
+            }),
+        ];
+        assert_eq!(save(&stores, None, typed), Ok("mute".to_owned()));
+        let listed = list(&stores).expect("lists");
+        assert_eq!(
+            listed[0].automation.undo[1..],
+            [
+                UndoDef::Action(ActionDef::Volume {
+                    percent: 50,
+                    app: Some("Player.exe".to_owned())
+                }),
+                UndoDef::Action(ActionDef::Open {
+                    target: "https://example.com".to_owned()
+                }),
+            ]
         );
         fs::remove_dir_all(folder).expect("clean up");
     }
@@ -520,8 +555,15 @@ mod tests {
         let kept = stores.automations.add_picture(&png(1)).expect("adds");
         let clicks = save(&stores, None, clicking(&stores, "Click", &kept)).expect("saves");
         let mut original = list(&stores).expect("lists")[0].automation.clone();
-        original.undo = false;
+        original.undo = vec![
+            UndoDef::Action(ActionDef::Volume {
+                percent: 50,
+                app: Some("Player.exe".to_owned()),
+            }),
+            UndoDef::PutBack,
+        ];
         original.cooldown_ms = 5000;
+        original.release_ms = 2500;
         save(&stores, Some("pause_music"), original.clone()).expect("saves");
 
         assert_eq!(

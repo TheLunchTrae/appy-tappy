@@ -1,5 +1,5 @@
 //! Runs each action through [`Controls`] and keeps the journal that lets
-//! releasing a rule put back what its restoring actions changed.
+//! releasing a rule whose undo puts back restore what its actions changed.
 
 use std::time::{Duration, Instant};
 
@@ -8,7 +8,6 @@ use appytappy_config::action::{
 };
 use appytappy_config::click::Click;
 use appytappy_config::process::ProcessId;
-use appytappy_config::rule::Restore;
 
 use crate::{ActionError, Controls, MediaSession, Volume, keys};
 
@@ -81,15 +80,6 @@ pub enum Keeps {
     /// which no release follows. What earlier rules changed is still undone
     /// when they are released, to the state from before they changed it.
     Untouched,
-}
-
-impl From<Restore> for Keeps {
-    fn from(restore: Restore) -> Self {
-        match restore {
-            Restore::OnRelease => Self::ForRelease,
-            Restore::Never => Self::Permanent,
-        }
-    }
 }
 
 /// The application whose automation runs an action: the process its session
@@ -207,10 +197,10 @@ struct Entry<O, M, V> {
     change: Change<M, V>,
 }
 
-/// Performs actions and restores what restoring rules changed.
+/// Performs actions and restores what the rules whose undo puts back changed.
 ///
-/// The journal records, for each action of a restoring rule, the target it
-/// touched, that target's state just before, and the state it set.
+/// The journal records, for each action of a rule whose undo puts back, the
+/// target it touched, that target's state just before, and the state it set.
 /// Releasing a rule undoes its entries newest first. When a later entry by
 /// another rule touched the same target, the release leaves the target alone
 /// and hands its own "before" state to that entry, so the target goes back

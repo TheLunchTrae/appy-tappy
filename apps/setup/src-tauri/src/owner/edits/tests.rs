@@ -173,7 +173,7 @@ fn automation(name: &str, value: &str, is: &str, target: &serde_json::Value) -> 
     serde_json::from_value(serde_json::json!({
         "id": "", "name": name, "enabled": true,
         "when": {"app": "example", "value": value, "is": is, "target": target},
-        "actions": [{"kind": "media", "command": "pause"}], "undo": false
+        "actions": [{"kind": "media", "command": "pause"}], "undo": [], "releaseMs": 1000
     }))
     .expect("the UI's spelling")
 }

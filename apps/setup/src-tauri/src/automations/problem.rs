@@ -44,7 +44,7 @@ pub(super) fn problem<'apps>(
             "Its application's app.json, in the {watched} folder, cannot be read: {error}."
         ));
     }
-    for action in &automation.actions {
+    for action in automation.every_action() {
         if let ActionDef::Click { app, .. } = action
             && let Some(error) = unreadable(app)
         {
@@ -69,17 +69,19 @@ pub(super) fn problem<'apps>(
     let set_up_again = "Set up its target again.";
     Some(match problem {
         Problem::Rule(reason) => sentence(&reason),
-        Problem::UnreadPicture { action, .. }
+        Problem::UnreadPicture { step, .. }
         | Problem::Picture {
-            action,
+            step,
             error: ClickPictureError::Read(_),
             ..
-        } => format!("The picture action {action} clicks on is gone. {set_up_again}"),
+        } => format!("The picture {step} clicks on is gone. {set_up_again}"),
         Problem::Picture {
-            action,
+            step,
             error: ClickPictureError::Misfit(misfit),
             ..
-        } => format!("Action {action}'s target cannot be used: {misfit}. {set_up_again}"),
+        } => sentence(&format!(
+            "{step}'s target cannot be used: {misfit}. {set_up_again}"
+        )),
         Problem::Value { value, error, .. } => format!("{value} cannot be read: {error}."),
     })
 }

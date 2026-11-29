@@ -1,7 +1,18 @@
 // The editor's draft of an automation: the values it can watch, its condition, and what it still needs before it
 // can be saved.
 
-import { type ActionDraft, buildAction, draftedAction, inputBlocked, newAction, undoRefused } from './actions.ts';
+import {
+  type ActionDraft,
+  type UndoDraft,
+  buildAction,
+  buildUndo,
+  draftedAction,
+  draftedUndo,
+  inputBlocked,
+  newAction,
+  newUndo,
+  undoRefused,
+} from './actions.ts';
 import {
   type ActionDef,
   type AntiCheatClass,
@@ -12,6 +23,7 @@ import {
   LIMITS,
   NO_STATE,
   type TargetDef,
+  type UndoDef,
   type ValueDef,
   type WhenDef,
 } from './bindings.ts';
@@ -108,12 +120,15 @@ export interface Draft {
   /** The state to compare with, or empty before one is picked. */
   readonly state: string;
   readonly actions: readonly ActionDraft[];
-  readonly undo: boolean;
+  /** What to do, in order, when the condition stops being true. */
+  readonly undo: readonly UndoDraft[];
   /** The cooldown in seconds, as typed. */
   readonly cooldown: string;
+  /** How long the condition stays false before the undo runs, in seconds, as typed. */
+  readonly release: string;
 }
 
-/** A new automation: pause whatever is playing, and undo it afterwards. */
+/** A new automation: pause whatever is playing, and put it back afterwards. */
 export const EMPTY_DRAFT: Draft = {
   name: '',
   enabled: true,
@@ -123,8 +138,9 @@ export const EMPTY_DRAFT: Draft = {
   flag: true,
   state: '',
   actions: [newAction(0)],
-  undo: true,
+  undo: [newUndo(0, true)],
   cooldown: '0',
+  release: String(LIMITS.defaultReleaseMs / 1000),
 };
 
 /** The editor's draft of a saved automation. */
@@ -139,8 +155,9 @@ export function toDraft(automation: AutomationDef): Draft {
     flag: typeof when.target === 'boolean' ? when.target : true,
     state: typeof when.target === 'string' ? when.target : '',
     actions: automation.actions.map(draftedAction),
-    undo: automation.undo,
+    undo: automation.undo.map(draftedUndo),
     cooldown: String(automation.cooldownMs / 1000),
+    release: String(automation.releaseMs / 1000),
   };
 }
 
@@ -180,6 +197,10 @@ export function readsText(choice: ValueChoice): string {
   }
 }
 
+/** The shortest and longest wait after the condition stops being true, in seconds. */
+const MIN_RELEASE_SECONDS = LIMITS.minReleaseMs / 1000;
+const MAX_RELEASE_SECONDS = LIMITS.maxReleaseMs / 1000;
+
 /** The longest cooldown, in seconds. */
 const MAX_COOLDOWN_SECONDS = LIMITS.maxCooldownMs / 1000;
 
@@ -203,6 +224,11 @@ export function buildWhen(draft: Draft, choice: ValueChoice): WhenDef | string {
     return `Pick how ${choice.value.name} is compared.`;
   }
   return { app: choice.app, value: choice.value.id, is: draft.is, target };
+}
+
+/** The rows of `draft`'s undo that run an action. */
+export function undoActions(draft: Draft): readonly UndoDraft[] {
+  return draft.undo.filter((row) => !row.putBack);
 }
 
 /** The automation a draft describes, or the next thing to fill in. */
@@ -237,28 +263,53 @@ export function buildAutomation(
   }
   const actions: ActionDef[] = [];
   for (const [index, action] of draft.actions.entries()) {
-    const built = buildAction(action, index + 1);
+    const built = buildAction(action, `action ${index + 1}`);
     if (typeof built === 'string') {
       return { ok: false, next: built };
     }
     actions.push(built);
   }
-  const refused = draft.undo ? undoRefused(actions) : null;
+  const undo: UndoDef[] = [];
+  for (const [index, row] of draft.undo.entries()) {
+    const built = buildUndo(row, index + 1);
+    if (typeof built === 'string') {
+      return { ok: false, next: built };
+    }
+    undo.push(built.step);
+  }
+  const refused = undo.includes('putBack') ? undoRefused(actions) : null;
   if (refused !== null) {
     return { ok: false, next: refused };
   }
-  const [blocked] = inputBlocked(draft.actions, { name: choice.appName, antiCheat: choice.antiCheat }, apps);
+  const [blocked] = inputBlocked(
+    [...draft.actions, ...undoActions(draft)],
+    { name: choice.appName, antiCheat: choice.antiCheat },
+    apps,
+  );
   if (blocked !== undefined) {
     return { ok: false, next: blocked };
   }
-  for (const [index, action] of actions.entries()) {
+  const steps = [
+    ...actions.map((action, index) => ({ action, step: `action ${index + 1}` })),
+    ...undo.flatMap((step, index) =>
+      step === 'putBack' ? [] : [{ action: step.action, step: `undo step ${index + 1}` }],
+    ),
+  ];
+  for (const { action, step } of steps) {
     if (action.kind === 'click' && !apps.some((app) => app.id === action.app && app.file !== null)) {
-      return { ok: false, next: `The application action ${index + 1} clicks in is not saved. Pick another.` };
+      return { ok: false, next: `The application ${step} clicks in is not saved. Pick another.` };
     }
   }
   const cooldown = typedNumber(draft.cooldown);
   if (cooldown === null || cooldown < 0 || cooldown > MAX_COOLDOWN_SECONDS) {
     return { ok: false, next: `Set the wait before it runs again in seconds, from 0 to ${MAX_COOLDOWN_SECONDS}.` };
+  }
+  const release = typedNumber(draft.release);
+  if (release === null || release < MIN_RELEASE_SECONDS || release > MAX_RELEASE_SECONDS) {
+    return {
+      ok: false,
+      next: `Set the wait after it stops being true in seconds, from ${MIN_RELEASE_SECONDS} to ${MAX_RELEASE_SECONDS}.`,
+    };
   }
   return {
     ok: true,
@@ -268,8 +319,9 @@ export function buildAutomation(
       enabled: draft.enabled,
       when,
       actions,
-      undo: draft.undo,
+      undo,
       cooldownMs: Math.round(cooldown * 1000),
+      releaseMs: Math.round(release * 1000),
     },
   };
 }
@@ -295,9 +347,9 @@ export function unfinished(
   return built.ok ? [] : [built.next];
 }
 
-/** The click pictures `draft`'s actions click on, which a draft of it keeps. */
+/** The click pictures `draft`'s actions and undo click on, which a draft of it keeps. */
 export function draftPictures(draft: Draft): readonly string[] {
-  return draft.actions.flatMap((action) =>
+  return [...draft.actions, ...undoActions(draft)].flatMap((action) =>
     action.kind === 'click' && action.at?.kind === 'picture' ? [action.at.image] : [],
   );
 }
