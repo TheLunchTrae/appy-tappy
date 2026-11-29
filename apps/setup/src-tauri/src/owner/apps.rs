@@ -440,7 +440,7 @@ mod tests {
                 {"kind": "media", "command": "pause", "app": " Player.exe "},
                 {"kind": "volume", "percent": 20, "app": null}
             ],
-            "undo": ["putBack"],
+            "undo": ["putBack"], "releaseMs": 1000,
             "cooldownMs": 1500
         }))
         .expect("the UI's spelling");
@@ -488,7 +488,7 @@ mod tests {
             "enabled": true,
             "when": {"app": "example", "value": "icon_visible", "is": "equals", "target": "Shown"},
             "actions": [{"kind": "keys", "keys": " shift + ctrl + m "}],
-            "undo": [],
+            "undo": [], "releaseMs": 1000,
             "cooldownMs": 0
         }))
         .expect("the UI's spelling");
@@ -551,7 +551,7 @@ mod tests {
                 {"kind": "open", "target": " https://example.com "},
                 {"kind": "sound", "file": " C:\\Ding.wav "}
             ],
-            "undo": [],
+            "undo": [], "releaseMs": 1000,
             "cooldownMs": 0
         }))
         .expect("the UI's spelling");

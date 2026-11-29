@@ -262,7 +262,7 @@ pub(crate) mod examples {
 
     use appytappy_config::action::{Action, MediaCommand, MediaTarget};
     use appytappy_config::app_file::{PinDef, SizeChangesDef};
-    use appytappy_config::rule::{Comparison, Condition, Rule, UndoStep};
+    use appytappy_config::rule::{Comparison, Condition, DEFAULT_RELEASE, Rule, UndoStep};
     use appytappy_config::signal::{Number, SignalName, Value};
     use appytappy_config::window_match::{MustMatch, Pattern, WindowMatch};
     use appytappy_sources::screen::check::{BarFill, Check};
@@ -332,8 +332,14 @@ pub(crate) mod examples {
         RulePlan {
             id: automation.to_lowercase().replace(' ', "_"),
             automation: automation.to_owned(),
-            rule: Rule::new(condition, pause(), cooldown, Box::new([UndoStep::PutBack]))
-                .expect("valid"),
+            rule: Rule::new(
+                condition,
+                pause(),
+                cooldown,
+                DEFAULT_RELEASE,
+                Box::new([UndoStep::PutBack]),
+            )
+            .expect("valid"),
         }
     }
 
@@ -486,6 +492,7 @@ mod tests {
             }],
             undo: vec![appytappy_config::automation_file::UndoDef::PutBack],
             cooldown_ms: 0,
+            release_ms: 1000,
         }
     }
 

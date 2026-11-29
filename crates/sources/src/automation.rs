@@ -363,6 +363,7 @@ mod tests {
             actions,
             undo: Vec::new(),
             cooldown_ms: 0,
+            release_ms: 1000,
         }
     }
 

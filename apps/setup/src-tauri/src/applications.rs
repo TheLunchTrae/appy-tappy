@@ -397,6 +397,7 @@ mod tests {
             }],
             undo: Vec::new(),
             cooldown_ms: 0,
+            release_ms: 1000,
         });
         stores.automations.save(&file).expect("saves automations");
         assert_eq!(

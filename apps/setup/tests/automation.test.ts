@@ -87,6 +87,7 @@ const pauseMusic: AutomationDef = {
   ],
   undo: ['putBack', { action: { kind: 'volume', percent: 80, app: null } }],
   cooldownMs: 1500,
+  releaseMs: 1000,
 };
 
 describe('values', () => {
@@ -162,6 +163,7 @@ describe('buildAutomation', () => {
       when: { app: 'example', value: 'icon_visible', is: 'notEquals', target: false },
       undo: [],
       cooldownMs: 0,
+      releaseMs: 1000,
     };
     expect(buildAutomation(toDraft(flag), choices, 'x', apps)).toEqual({ ok: true, automation: { ...flag, id: 'x' } });
   });
@@ -198,6 +200,12 @@ describe('buildAutomation', () => {
       expect(next({ ...complete, cooldown })).toBe('Set the wait before it runs again in seconds, from 0 to 86400.');
     }
     expect(next({ ...complete, cooldown: '86400' })).toBe('ok');
+    for (const release of ['', '0', '0.09', '3.01', 'soon']) {
+      expect(next({ ...complete, release })).toBe('Set the wait after it stops being true in seconds, from 0.1 to 3.');
+    }
+    for (const release of ['0.1', '3']) {
+      expect(next({ ...complete, release })).toBe('ok');
+    }
   });
 
   test('builds what the draft says, trimming and rounding as typed', () => {
@@ -209,6 +217,7 @@ describe('buildAutomation', () => {
       number: '12.5',
       actions: [{ ...newAction(4, 'volume'), percent: ' 30 ', target: 'app' as const, app: ' Player.exe ' }],
       cooldown: '1.2345',
+      release: ' 0.25 ',
     };
     expect(buildAutomation(draft, choices, '', apps)).toEqual({
       ok: true,
@@ -220,6 +229,7 @@ describe('buildAutomation', () => {
         actions: [{ kind: 'volume', percent: 30, app: 'Player.exe' }],
         undo: ['putBack'],
         cooldownMs: 1235,
+        releaseMs: 250,
       },
     });
   });

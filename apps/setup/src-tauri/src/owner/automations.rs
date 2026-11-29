@@ -157,7 +157,7 @@ mod tests {
             serde_json::from_value(serde_json::json!({
                 "id": "", "name": name, "enabled": true,
                 "when": {"app": "example", "value": "progress_bar", "is": "below", "target": 50},
-                "actions": [action], "undo": []
+                "actions": [action], "undo": [], "releaseMs": 1000
             }))
             .expect("the UI's spelling")
         };
@@ -251,7 +251,7 @@ mod tests {
             serde_json::from_value(serde_json::json!({
                 "id": "", "name": name, "enabled": true,
                 "when": {"app": "example", "value": "progress_bar", "is": "below", "target": 50},
-                "actions": [{"kind": "media", "command": "pause"}], "undo": []
+                "actions": [{"kind": "media", "command": "pause"}], "undo": [], "releaseMs": 1000
             }))
             .expect("the UI's spelling")
         };

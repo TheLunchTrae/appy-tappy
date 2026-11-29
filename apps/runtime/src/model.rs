@@ -703,7 +703,7 @@ mod tests {
 
     use appytappy_config::app_file::BuildDef;
     use appytappy_config::process::ProcessId;
-    use appytappy_config::rule::{Comparison, Condition, Rule, UndoStep};
+    use appytappy_config::rule::{Comparison, Condition, DEFAULT_RELEASE, Rule, UndoStep};
     use appytappy_engine::RuleIndex;
 
     use appytappy_config::signal::SignalName;
@@ -755,7 +755,7 @@ mod tests {
 
     /// `at`, once the release hold has passed.
     fn held(at: Instant) -> Instant {
-        at.checked_add(appytappy_engine::RELEASE_HOLD)
+        at.checked_add(appytappy_config::rule::DEFAULT_RELEASE)
             .expect("a test time fits in an Instant")
     }
 
@@ -849,6 +849,7 @@ mod tests {
             either,
             pause(),
             Duration::ZERO,
+            DEFAULT_RELEASE,
             Box::new([UndoStep::PutBack]),
         )
         .expect("valid");
@@ -913,8 +914,14 @@ mod tests {
     fn an_automation_held_back_by_its_cooldown_runs_once_it_passes() {
         let condition =
             Condition::compare(signal(), Comparison::AtLeast, number(90.0)).expect("valid");
-        let rule =
-            Rule::new(condition, pause(), Duration::from_secs(10), Box::new([])).expect("valid");
+        let rule = Rule::new(
+            condition,
+            pause(),
+            Duration::from_secs(10),
+            DEFAULT_RELEASE,
+            Box::new([]),
+        )
+        .expect("valid");
         let base = plan("A", 90.0);
         let a = Arc::new(AppPlan {
             labels: base.labels.clone(),
@@ -993,7 +1000,14 @@ mod tests {
         let condition =
             Condition::compare(signal(), Comparison::AtLeast, number(90.0)).expect("valid");
         let steps: Box<[UndoStep]> = Box::new([UndoStep::Run(play)]);
-        let rule = Rule::new(condition, pause(), Duration::ZERO, steps.clone()).expect("valid");
+        let rule = Rule::new(
+            condition,
+            pause(),
+            Duration::ZERO,
+            DEFAULT_RELEASE,
+            steps.clone(),
+        )
+        .expect("valid");
         let base = plan("A", 90.0);
         let a = Arc::new(AppPlan {
             labels: base.labels.clone(),

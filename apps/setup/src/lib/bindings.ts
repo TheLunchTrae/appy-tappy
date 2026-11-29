@@ -246,7 +246,12 @@ undo: Array<UndoDef>,
 /**
  * How long after running it cannot run again, in milliseconds.
  */
-cooldownMs: number, }>;
+cooldownMs: number,
+/**
+ * How long the condition must stay false, in milliseconds, before the
+ * undo runs and the automation can run again.
+ */
+releaseMs: number, }>;
 
 /**
  * One automation's numbers.
@@ -2603,10 +2608,12 @@ states: Array<StateView>, }>;
  * ranges, the highest tolerance, and the most pixels a click's search area holds, as the saved files take them.
  */
 export const LIMITS = {
+  "defaultReleaseMs": 1000,
   "fastestReadMs": 1,
   "maxActionAppBytes": 256,
   "maxCooldownMs": 86400000,
   "maxExpectedCharacters": 128,
+  "maxReleaseMs": 3000,
   "maxSearchPixels": 160000,
   "maxSharedBytes": 16777216,
   "maxStateNameChars": 32,
@@ -2615,6 +2622,7 @@ export const LIMITS = {
   "maxTolerance": 255,
   "maxTraceFileMb": 1000,
   "maxTraceFiles": 100,
+  "minReleaseMs": 100,
   "slowestReadMs": 10000
 } as const;
 

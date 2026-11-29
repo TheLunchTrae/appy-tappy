@@ -195,6 +195,7 @@ describe('the shape a draft keeps', () => {
       'is',
       'name',
       'number',
+      'release',
       'source',
       'state',
       'undo',

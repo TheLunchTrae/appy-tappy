@@ -45,9 +45,11 @@ so attaching after the value got there still fires.
 
 A rule that fired may fire again once it is released: when a progress bar
 empties and starts over, the drop re-arms the rule for the next time it
-fills. A rule is released once its condition has been known to be false for
-one second without a break, the release hold (`RELEASE_HOLD` in
-`appytappy-engine`). A reading that holds again, or that cannot be read,
+fills. A rule is released once its condition has been known to be false
+without a break for its release hold (`Rule::release`), which each automation
+sets from 0.1 to 3 seconds and which is 1 second unless it says otherwise
+(`MIN_RELEASE`, `MAX_RELEASE`, and `DEFAULT_RELEASE` in
+`crates/config/src/rule.rs`). A reading that holds again, or that cannot be read,
 during the hold starts it over, so a value that flickers across its target
 neither runs the undo nor fires again on each flicker. A rule never re-arms
 while its own condition holds, so it fires once for each stretch of holding.
@@ -115,5 +117,6 @@ the window reaches a threshold: pause the music while it is at 90 or more.
 when:     progress at least 90
 actions:  pause Player.exe
 cooldown: none
-undo:     put back (resume once the number stays below 90 for a second, or the session stops)
+release:  1 second
+undo:     put back (resume once the number stays below 90 for the release, or the session stops)
 ```

@@ -41,6 +41,7 @@ const pauseMusic: AutomationDef = {
   actions: [{ kind: 'media', command: 'pause', app: null }],
   undo: ['putBack'],
   cooldownMs: 0,
+  releaseMs: 1000,
 };
 
 const progress: ValueDef = {
@@ -439,6 +440,7 @@ describe('an automation saved as a draft', () => {
     ],
     undo: [newUndo(0, true), { ...newUndo(2, false, 'keys'), keys: 'Ctrl+Shift+U' }],
     cooldown: '2.5',
+    release: '0.5',
   };
   const setup = { draft: full, app: 'example' };
   /** A draft as its file gives it back. */

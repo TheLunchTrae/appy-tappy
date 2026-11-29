@@ -52,6 +52,7 @@ const automation: AutomationSummary = {
     actions: [],
     undo: [],
     cooldownMs: 0,
+    releaseMs: 1000,
   },
   problem: null,
 };

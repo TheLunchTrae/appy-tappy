@@ -555,8 +555,15 @@ mod tests {
         let kept = stores.automations.add_picture(&png(1)).expect("adds");
         let clicks = save(&stores, None, clicking(&stores, "Click", &kept)).expect("saves");
         let mut original = list(&stores).expect("lists")[0].automation.clone();
-        original.undo = false;
+        original.undo = vec![
+            UndoDef::Action(ActionDef::Volume {
+                percent: 50,
+                app: Some("Player.exe".to_owned()),
+            }),
+            UndoDef::PutBack,
+        ];
         original.cooldown_ms = 5000;
+        original.release_ms = 2500;
         save(&stores, Some("pause_music"), original.clone()).expect("saves");
 
         assert_eq!(

@@ -470,7 +470,7 @@ mod tests {
                         "windowSize": { "width": 4, "height": 2 },
                         "search": { "x": 0, "y": 0, "width": 4, "height": 2 },
                         "press": { "x": 0, "y": 0 }, "tolerance": 40 }
-                }], "undo": []
+                }], "undo": [], "releaseMs": 1000
             }]
         }"#,
         )
@@ -556,7 +556,7 @@ mod tests {
         fs::write(app.join("unrelated.png"), [1]).expect("unrelated picture");
         fs::write(app.join("shown-1.png"), [1, 2]).expect("picture");
         fs::write(app.join("notes.txt"), "mine").expect("another file");
-        let automation = r#"{"format":1,"automations":[{"id":"click","name":"Click","enabled":true,"when":{"app":"example","value":"ready","is":"equals","target":true},"actions":[{"kind":"click","app":"example","button":"left","at":{"kind":"picture","image":"saved-click.png","windowSize":{"width":2,"height":2},"search":{"x":0,"y":0,"width":2,"height":2},"press":{"x":0,"y":0},"tolerance":0}}],"undo":[]}]}"#;
+        let automation = r#"{"format":1,"automations":[{"id":"click","name":"Click","enabled":true,"when":{"app":"example","value":"ready","is":"equals","target":true},"actions":[{"kind":"click","app":"example","button":"left","at":{"kind":"picture","image":"saved-click.png","windowSize":{"width":2,"height":2},"search":{"x":0,"y":0,"width":2,"height":2},"press":{"x":0,"y":0},"tolerance":0}}],"undo":[],"releaseMs":1000}]}"#;
         fs::write(locations.automations(), automation).expect("automations");
         let pictures = stores.automations.pictures();
         fs::create_dir_all(&pictures).expect("pictures folder");
@@ -700,6 +700,7 @@ mod tests {
                         }],
                         undo: Vec::new(),
                         cooldown_ms: 0,
+                        release_ms: 1000,
                     },
                 )
             })

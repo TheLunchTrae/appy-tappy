@@ -14,15 +14,10 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use appytappy_config::rule::Rule;
 use appytappy_config::signal::{SignalName, Value};
-
-/// How long a fired rule's condition must stay known to be false before the
-/// rule is released, so a reading that flickers across its target neither
-/// undoes nor fires again on each flicker.
-pub const RELEASE_HOLD: Duration = Duration::from_secs(1);
 
 /// The position of a rule in the list a [`Session`] started with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +46,7 @@ struct RuleState {
     /// When the rule last fired.
     last_fired: Option<Instant>,
     /// Since when the condition of a rule that fired has been known to be
-    /// false, while it waits [`RELEASE_HOLD`] to be released.
+    /// false, while it waits out [`Rule::release`] to be released.
     false_since: Option<Instant>,
 }
 
@@ -85,9 +80,9 @@ impl RuleState {
     }
 
     /// Re-arms a rule that fired and releases it once its condition has
-    /// been known to be false on `values` for [`RELEASE_HOLD`] at `at`. A
-    /// condition that holds again, or that cannot be told, starts the wait
-    /// over.
+    /// been known to be false on `values` for [`Rule::release`] at `at`.
+    /// A condition that holds again, or that cannot be told, starts the
+    /// wait over.
     fn settle(
         &mut self,
         rule: &Rule,
@@ -104,7 +99,7 @@ impl RuleState {
             return;
         }
         let since = *self.false_since.get_or_insert(at);
-        if at.saturating_duration_since(since) >= RELEASE_HOLD {
+        if at.saturating_duration_since(since) >= rule.release() {
             self.armed = true;
             self.false_since = None;
             self.release(index, effects);
@@ -190,7 +185,7 @@ impl Session {
 
     /// When the session next has something to do with no new value: a
     /// rule that its cooldown held back comes due, or a fired rule whose
-    /// condition stays false reaches the end of its [`RELEASE_HOLD`]. The
+    /// condition stays false reaches the end of its [`Rule::release`]. The
     /// runtime calls [`Session::recheck`] then, because a value that holds
     /// still sends no sample.
     #[must_use]
@@ -202,7 +197,7 @@ impl Session {
                 if state.due(rule, &self.values) {
                     state.last_fired?.checked_add(rule.cooldown())
                 } else {
-                    state.false_since?.checked_add(RELEASE_HOLD)
+                    state.false_since?.checked_add(rule.release())
                 }
             })
             .min()
@@ -242,8 +237,10 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use appytappy_config::action::{Action, MediaCommand, MediaTarget};
-    use appytappy_config::rule::{Comparison, Condition, UndoStep};
+    use appytappy_config::rule::{Comparison, Condition, DEFAULT_RELEASE, UndoStep};
     use appytappy_config::signal::{Number, StateName};
+
+    use std::time::Duration;
 
     use super::*;
 
@@ -271,7 +268,7 @@ mod tests {
     }
 
     fn rule(condition: Condition, cooldown: Duration, undo: Box<[UndoStep]>) -> Rule {
-        Rule::new(condition, pause(), cooldown, undo).expect("valid")
+        Rule::new(condition, pause(), cooldown, DEFAULT_RELEASE, undo).expect("valid")
     }
 
     fn at_90(cooldown: Duration, undo: Box<[UndoStep]>) -> Rule {
@@ -293,9 +290,9 @@ mod tests {
         }
     }
 
-    /// [`RELEASE_HOLD`] in milliseconds after `from`.
+    /// [`DEFAULT_RELEASE`] in milliseconds after `from`.
     fn held_from(from: u64) -> u64 {
-        u64::try_from(RELEASE_HOLD.as_millis())
+        u64::try_from(DEFAULT_RELEASE.as_millis())
             .expect("the hold fits")
             .checked_add(from)
             .expect("a test time fits")
@@ -336,6 +333,31 @@ mod tests {
         assert_eq!(
             feed(&mut session, &clock, held_from(8), &[45.0, 91.0]),
             [Effect::Fire(FIRST)]
+        );
+    }
+
+    #[test]
+    fn each_rule_waits_out_its_own_release_time() {
+        let clock = Clock::new();
+        let quick = Rule::new(
+            progress(Comparison::AtLeast, 90.0),
+            pause(),
+            Duration::ZERO,
+            Duration::from_millis(100),
+            put_back(),
+        )
+        .expect("valid");
+        let mut session = Session::new(vec![quick, at_90(Duration::ZERO, put_back())].into());
+        assert_eq!(
+            feed(&mut session, &clock, 0, &[95.0, 10.0]),
+            [Effect::Fire(FIRST), Effect::Fire(SECOND)]
+        );
+        assert_eq!(session.next_due(), Some(clock.at(101)));
+        assert_eq!(session.recheck(clock.at(101)), [Effect::Release(FIRST)]);
+        assert_eq!(session.next_due(), Some(clock.at(held_from(1))));
+        assert_eq!(
+            session.recheck(clock.at(held_from(1))),
+            [Effect::Release(SECOND)]
         );
     }
 

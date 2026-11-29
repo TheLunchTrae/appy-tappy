@@ -41,7 +41,7 @@ import {
 } from '../lib/automation.ts';
 import { clickApps, returnsFocus, targetSummary } from '../lib/click.ts';
 import { type AutomationFlow, automationDraft, startOf } from '../lib/flow.ts';
-import { ACTIONS_HINT, COOLDOWN_HINT, DRAFT_HINT, UNDO_HINT, WHEN_HINT } from '../lib/hints.ts';
+import { ACTIONS_HINT, COOLDOWN_HINT, DRAFT_HINT, RELEASE_HINT, UNDO_HINT, WHEN_HINT } from '../lib/hints.ts';
 import { editorLanding, useLanding } from '../lib/landing.ts';
 import { background, useRepeat } from '../lib/repeat.ts';
 import { ask, useMounted } from '../lib/request.ts';
@@ -1092,10 +1092,28 @@ export function AutomationEditor({
           <p className="note">
             {draft.undo.length === 0
               ? ''
-              : 'The undo runs once the condition has stopped being true for a second, and when the application closes, automations are turned off, or AppyTappy quits. '}
+              : 'The undo runs once the condition has stopped being true for the wait below, and when the application closes, automations are turned off, or AppyTappy quits. '}
             {putsBack ? `${undoWords ?? UNDO_PUTS_BACK} ` : ''}
-            It can run again once the condition has stopped being true for a second.
+            It can run again once the condition has stopped being true for the wait below.
           </p>
+          <div className="field narrow">
+            <span className="name">
+              <label htmlFor="release">Wait after it stops being true, in seconds</label>
+              <Hint topic="Wait after it stops being true" id="hint-release">
+                {RELEASE_HINT}
+              </Hint>
+            </span>
+            <input
+              id="release"
+              className="input"
+              aria-describedby="hint-release"
+              inputMode="decimal"
+              value={draft.release}
+              onChange={(event) => {
+                update({ release: event.target.value });
+              }}
+            />
+          </div>
           <div className="field narrow">
             <span className="name">
               <label htmlFor="cooldown">Wait before it can run again, in seconds</label>

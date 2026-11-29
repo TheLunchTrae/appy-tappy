@@ -124,6 +124,8 @@ export interface Draft {
   readonly undo: readonly UndoDraft[];
   /** The cooldown in seconds, as typed. */
   readonly cooldown: string;
+  /** How long the condition stays false before the undo runs, in seconds, as typed. */
+  readonly release: string;
 }
 
 /** A new automation: pause whatever is playing, and put it back afterwards. */
@@ -138,6 +140,7 @@ export const EMPTY_DRAFT: Draft = {
   actions: [newAction(0)],
   undo: [newUndo(0, true)],
   cooldown: '0',
+  release: String(LIMITS.defaultReleaseMs / 1000),
 };
 
 /** The editor's draft of a saved automation. */
@@ -154,6 +157,7 @@ export function toDraft(automation: AutomationDef): Draft {
     actions: automation.actions.map(draftedAction),
     undo: automation.undo.map(draftedUndo),
     cooldown: String(automation.cooldownMs / 1000),
+    release: String(automation.releaseMs / 1000),
   };
 }
 
@@ -192,6 +196,10 @@ export function readsText(choice: ValueChoice): string {
       return `${name} reads a state: ${OR_LIST.format([...choice.states, NO_STATE])}.`;
   }
 }
+
+/** The shortest and longest wait after the condition stops being true, in seconds. */
+const MIN_RELEASE_SECONDS = LIMITS.minReleaseMs / 1000;
+const MAX_RELEASE_SECONDS = LIMITS.maxReleaseMs / 1000;
 
 /** The longest cooldown, in seconds. */
 const MAX_COOLDOWN_SECONDS = LIMITS.maxCooldownMs / 1000;
@@ -296,6 +304,13 @@ export function buildAutomation(
   if (cooldown === null || cooldown < 0 || cooldown > MAX_COOLDOWN_SECONDS) {
     return { ok: false, next: `Set the wait before it runs again in seconds, from 0 to ${MAX_COOLDOWN_SECONDS}.` };
   }
+  const release = typedNumber(draft.release);
+  if (release === null || release < MIN_RELEASE_SECONDS || release > MAX_RELEASE_SECONDS) {
+    return {
+      ok: false,
+      next: `Set the wait after it stops being true in seconds, from ${MIN_RELEASE_SECONDS} to ${MAX_RELEASE_SECONDS}.`,
+    };
+  }
   return {
     ok: true,
     automation: {
@@ -306,6 +321,7 @@ export function buildAutomation(
       actions,
       undo,
       cooldownMs: Math.round(cooldown * 1000),
+      releaseMs: Math.round(release * 1000),
     },
   };
 }

@@ -1209,7 +1209,7 @@ mod tests {
             executable: "Example.exe".to_owned(),
         });
         let released = start
-            .checked_add(appytappy_engine::RELEASE_HOLD)
+            .checked_add(appytappy_config::rule::DEFAULT_RELEASE)
             .expect("a test time fits in an Instant");
         for (progress, at) in [(95.0, start), (10.0, start), (95.0, released)] {
             if at == released {
@@ -1566,7 +1566,7 @@ mod tests {
         });
         let at = Instant::now();
         let released = at
-            .checked_add(appytappy_engine::RELEASE_HOLD)
+            .checked_add(appytappy_config::rule::DEFAULT_RELEASE)
             .expect("a test time fits in an Instant");
         for (progress, at) in [(95.0, at), (10.0, at), (95.0, released)] {
             if at == released {

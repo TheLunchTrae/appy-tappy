@@ -106,6 +106,7 @@ pub(super) fn draft(name: &str) -> AutomationDef {
         }],
         undo: vec![appytappy_config::automation_file::UndoDef::PutBack],
         cooldown_ms: 0,
+        release_ms: 1000,
     }
 }
 

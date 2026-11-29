@@ -1074,7 +1074,8 @@ Each names its value by application ID and value ID:
         { "kind": "keys", "keys": "Ctrl+Shift+M" }
       ],
       "undo": ["putBack", { "action": { "kind": "keys", "keys": "Ctrl+Shift+U" } }],
-      "cooldownMs": 0
+      "cooldownMs": 0,
+      "releaseMs": 1000
     }
   ]
 }

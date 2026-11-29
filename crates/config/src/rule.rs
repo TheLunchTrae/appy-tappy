@@ -209,8 +209,21 @@ pub enum UndoStep {
     Run(Action),
 }
 
+/// The shortest time a fired rule's condition can need to stay false before
+/// the rule is released.
+pub const MIN_RELEASE: Duration = Duration::from_millis(100);
+
+/// The longest time a fired rule's condition can need to stay false before
+/// the rule is released.
+pub const MAX_RELEASE: Duration = Duration::from_secs(3);
+
+/// How long a fired rule's condition stays false, unless the rule says
+/// otherwise, before the rule is released.
+pub const DEFAULT_RELEASE: Duration = Duration::from_secs(1);
+
 /// When to act and what to do: a condition, the actions to run in order, a
-/// cooldown, and the undo to run in order when it is released.
+/// cooldown, how long the condition must stay false before the rule is
+/// released, and the undo to run in order then.
 ///
 /// A rule fires when its condition starts to hold, including on the first
 /// values that make it hold, and may fire again once it is released, so it
@@ -220,17 +233,22 @@ pub struct Rule {
     condition: Condition,
     actions: Box<[Action]>,
     cooldown: Duration,
+    release: Duration,
     undo: Box<[UndoStep]>,
 }
 
 impl Rule {
     /// Builds a rule that runs `actions` in order when `condition` starts to
-    /// hold, and `undo` in order when it is released. After it fires, it
-    /// cannot fire again until `cooldown` has passed.
+    /// hold, and `undo` in order when it is released: once the condition has
+    /// been known to be false for `release`, so a reading that flickers
+    /// across its target neither undoes nor fires again on each flicker.
+    /// After it fires, it cannot fire again until `cooldown` has passed.
     ///
     /// # Errors
     ///
     /// - [`RuleError::NoActions`] when `actions` is empty.
+    /// - [`RuleError::Release`] when `release` is shorter than
+    ///   [`MIN_RELEASE`] or longer than [`MAX_RELEASE`].
     /// - [`RuleError::NothingToPutBack`] when `undo` puts back and no action
     ///   changes anything that can be put back, such as a rule that only
     ///   skips tracks.
@@ -238,10 +256,14 @@ impl Rule {
         condition: Condition,
         actions: Box<[Action]>,
         cooldown: Duration,
+        release: Duration,
         undo: Box<[UndoStep]>,
     ) -> Result<Self, RuleError> {
         if actions.is_empty() {
             return Err(RuleError::NoActions);
+        }
+        if !(MIN_RELEASE..=MAX_RELEASE).contains(&release) {
+            return Err(RuleError::Release);
         }
         if undo.contains(&UndoStep::PutBack) && !actions.iter().any(Action::restorable) {
             return Err(RuleError::NothingToPutBack);
@@ -250,6 +272,7 @@ impl Rule {
             condition,
             actions,
             cooldown,
+            release,
             undo,
         })
     }
@@ -270,6 +293,13 @@ impl Rule {
     #[must_use]
     pub const fn cooldown(&self) -> Duration {
         self.cooldown
+    }
+
+    /// How long the condition of a fired rule must stay known to be false
+    /// before the rule is released.
+    #[must_use]
+    pub const fn release(&self) -> Duration {
+        self.release
     }
 
     /// The steps to run, in order, when the rule is released.
@@ -309,6 +339,9 @@ pub enum RuleError {
     NoActions,
     /// The rule's undo puts back, but none of its actions can be put back.
     NothingToPutBack,
+    /// The time the condition must stay false before the rule is released
+    /// is outside [`MIN_RELEASE`] to [`MAX_RELEASE`].
+    Release,
 }
 
 impl fmt::Display for RuleError {
@@ -327,6 +360,12 @@ impl fmt::Display for RuleError {
             Self::NoActions => formatter.write_str("a rule needs an action"),
             Self::NothingToPutBack => formatter.write_str(
                 "none of this rule's actions can be put back, so its undo cannot put them back",
+            ),
+            Self::Release => write!(
+                formatter,
+                "the condition must stay false for {} to {} seconds before the rule is released",
+                MIN_RELEASE.as_secs_f64(),
+                MAX_RELEASE.as_secs_f64()
             ),
         }
     }
@@ -549,19 +588,40 @@ mod tests {
         let condition = || progress(Comparison::AtLeast, 90.0);
         let put_back = || Box::new([UndoStep::PutBack]);
         assert_eq!(
-            Rule::new(condition(), Box::new([]), Duration::ZERO, Box::new([])),
+            Rule::new(
+                condition(),
+                Box::new([]),
+                Duration::ZERO,
+                DEFAULT_RELEASE,
+                Box::new([])
+            ),
             Err(RuleError::NoActions)
         );
         for command in [MediaCommand::Next, MediaCommand::Previous] {
             assert_eq!(
-                Rule::new(condition(), media(command), Duration::ZERO, put_back()),
+                Rule::new(
+                    condition(),
+                    media(command),
+                    Duration::ZERO,
+                    DEFAULT_RELEASE,
+                    put_back()
+                ),
                 Err(RuleError::NothingToPutBack)
             );
             let play = Box::new([UndoStep::Run(Action::Media {
                 target: MediaTarget::Current,
                 command: MediaCommand::Play,
             })]);
-            assert!(Rule::new(condition(), media(command), Duration::ZERO, play).is_ok());
+            assert!(
+                Rule::new(
+                    condition(),
+                    media(command),
+                    Duration::ZERO,
+                    DEFAULT_RELEASE,
+                    play
+                )
+                .is_ok()
+            );
         }
         let mut actions = media(MediaCommand::Next).into_vec();
         actions.extend(pause());
@@ -569,6 +629,7 @@ mod tests {
             condition(),
             actions.clone().into(),
             Duration::ZERO,
+            DEFAULT_RELEASE,
             put_back(),
         )
         .expect("valid");
@@ -589,6 +650,7 @@ mod tests {
             progress(Comparison::AtLeast, 90.0),
             pause(),
             Duration::ZERO,
+            DEFAULT_RELEASE,
             Box::new([UndoStep::PutBack, UndoStep::Run(play.clone())]),
         )
         .expect("valid");
@@ -601,6 +663,7 @@ mod tests {
             progress(Comparison::AtLeast, 90.0),
             next,
             Duration::ZERO,
+            DEFAULT_RELEASE,
             Box::new([]),
         )
         .expect("valid");

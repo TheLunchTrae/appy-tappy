@@ -1175,6 +1175,7 @@ mod tests {
                 }],
                 undo: vec![crate::automation_file::UndoDef::PutBack],
                 cooldown_ms: 0,
+                release_ms: 1000,
             }],
         };
         store.save(&file).expect("saves, creating the folder");
@@ -1242,7 +1243,7 @@ mod tests {
         assert_eq!(store.add_picture(b"two").expect("adds"), "click-2.png");
         assert_eq!(store.picture("click-2.png").expect("reads"), b"two");
         fs::write(store.pictures().join("notes.txt"), b"kept").expect("write");
-        let json = r#"{"format":1,"automations":[{"id":"a","name":"A","enabled":true,"when":{"app":"app","value":"v","is":"atLeast","target":1},"actions":[{"kind":"click","app":"other","button":"left","at":{"kind":"picture","image":"click-2.png","windowSize":{"width":100,"height":100},"search":{"x":0,"y":0,"width":10,"height":10},"press":{"x":1,"y":1},"tolerance":20}}],"undo":[],"cooldownMs":0}]}"#;
+        let json = r#"{"format":1,"automations":[{"id":"a","name":"A","enabled":true,"when":{"app":"app","value":"v","is":"atLeast","target":1},"actions":[{"kind":"click","app":"other","button":"left","at":{"kind":"picture","image":"click-2.png","windowSize":{"width":100,"height":100},"search":{"x":0,"y":0,"width":10,"height":10},"press":{"x":1,"y":1},"tolerance":20}}],"undo":[],"releaseMs":1000,"cooldownMs":0}]}"#;
         let file = AutomationsFile::parse(json).expect("valid");
         assert_eq!(file.images(), ["click-2.png"]);
         store

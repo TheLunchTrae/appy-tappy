@@ -43,8 +43,8 @@ On the Automations page, select **New automation**. To change one, select
 3. **Do, in order.** Add any number of [actions](#actions), and move them up
    or down.
 4. **Afterwards.** List what AppyTappy does when the condition stops being
-   true, under **Undo, in order**, and choose how long to wait before the
-   automation can run again. See [Undo and running again](#undo-and-running-again).
+   true, under **Undo, in order**, how long the condition must stay not true
+   first, and how long to wait before the automation can run again. See [Undo and running again](#undo-and-running-again).
 5. **Save automation.** Until the automation is complete, the editor says
    what is still missing. To finish it later, select **Save as draft**
    ([Drafts](Drafts.md)).
@@ -277,8 +277,9 @@ With **Move the cursor**, it gives no sign that it dropped the click. With
 ## Undo and running again
 
 **Undo, in order** lists the steps AppyTappy runs, one after another, once the
-condition has stopped being true for a second. The second keeps a value that
-flickers from undoing and redoing the actions. Select **Add an undo step** to
+condition has stopped being true for **Wait after it stops being true, in
+seconds**: from 0.1 to 3 seconds, and 1 second for a new automation. The wait
+keeps a value that flickers from undoing and redoing the actions. Select **Add an undo step** to
 add one, and move steps up or down like actions. Each step is either
 **Put back what it changed** or any [action](#actions), such as a key press
 that turns something off again. A new automation starts with
@@ -308,7 +309,7 @@ changes.
 
 Whatever its undo, an automation runs once each time its condition
 becomes true. It runs again only after the condition has stopped being true
-for a second and then becomes true again. **Wait before it can run again, in seconds**
+for that wait and then becomes true again. **Wait before it can run again, in seconds**
 also keeps it from running again until that many seconds after it last ran.
 If its condition became true during the wait and is still true when the wait
 ends, it runs then.

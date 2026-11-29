@@ -846,8 +846,8 @@ stateDiagram-v2
 - **Fired** means `armed` is false. A rule with an undo is also `active` until
   it is released.
 - **Releasing** is a fired rule whose `false_since` is set: its condition has
-  been known to be false since then. Once it has been false for `RELEASE_HOLD`
-  (1 second), the rule re-arms and, if `active`, emits `Release`. A frame or a
+  been known to be false since then. Once it has been false for the rule's
+  `release` (0.1 to 3 seconds, 1 by default), the rule re-arms and, if `active`, emits `Release`. A frame or a
   recheck where the condition holds or is unknown clears `false_since`, and so
   does `Session::forget_values`, so a value that flickers neither releases
   nor fires the rule again.

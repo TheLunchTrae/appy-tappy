@@ -562,7 +562,7 @@ mod tests {
         let automation: AutomationDef = serde_json::from_value(serde_json::json!({
             "id": "", "name": "x", "enabled": true,
             "when": {"app": "a", "value": "b", "is": "equals", "target": true},
-            "actions": [{"kind": "media", "command": "pause"}], "undo": []
+            "actions": [{"kind": "media", "command": "pause"}], "undo": [], "releaseMs": 1000
         }))
         .expect("the UI's spelling");
         assert_eq!(

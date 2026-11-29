@@ -30,7 +30,7 @@ use crate::app_file::{AppFile, RegionDef, SizeDef, ValueDef, ValueKind};
 use crate::click::{
     Click, ClickAt, ClickButton, ClickDelivery, ClickPicture, Corner, InvalidClick, Spot,
 };
-use crate::rule::{Comparison, Condition, Rule, RuleError, UndoStep};
+use crate::rule::{Comparison, Condition, MAX_RELEASE, MIN_RELEASE, Rule, RuleError, UndoStep};
 use crate::signal::{Number, SignalName, StateName, Value};
 
 /// The format version this build writes and reads.
@@ -105,6 +105,9 @@ pub struct AutomationDef {
     /// How long after running it cannot run again, in milliseconds.
     #[serde(default)]
     pub cooldown_ms: u32,
+    /// How long the condition must stay false, in milliseconds, before the
+    /// undo runs and the automation can run again.
+    pub release_ms: u32,
 }
 
 /// A comparison of one saved value with a target.
@@ -601,6 +604,7 @@ impl AutomationDef {
             condition,
             actions,
             Duration::from_millis(self.cooldown_ms.into()),
+            Duration::from_millis(self.release_ms.into()),
             undo,
         )
         .map_err(|error| match error {
@@ -608,6 +612,11 @@ impl AutomationDef {
                                             pausing, playing, and setting a volume can be; take \
                                             putting back out of its undo or add one of those"
                 .to_owned(),
+            RuleError::Release => format!(
+                "the wait after it stops being true must be from {} to {} seconds",
+                MIN_RELEASE.as_secs_f64(),
+                MAX_RELEASE.as_secs_f64()
+            ),
             other => other.to_string(),
         })
     }
@@ -878,6 +887,7 @@ mod tests {
             ],
             undo: vec![UndoDef::PutBack],
             cooldown_ms: 0,
+            release_ms: 1000,
         }
     }
 
@@ -959,7 +969,7 @@ mod tests {
     fn short_spellings_fill_in_their_defaults() {
         let json = r#"{"format":1,"automations":[{"id":"skip","name":"Skip","enabled":true,
             "when":{"app":"example","value":"progress","is":"below","target":5},
-            "actions":[{"kind":"media","command":"next"}],"undo":[]}]}"#;
+            "actions":[{"kind":"media","command":"next"}],"undo":[],"releaseMs":1000}]}"#;
         let parsed = AutomationsFile::parse(json).expect("valid");
         let [automation] = parsed.automations.as_slice() else {
             panic!("one automation");
@@ -1682,6 +1692,20 @@ mod tests {
             problem(slow),
             "the wait before it can run again is longer than a day"
         );
+
+        for (release_ms, fits) in [(99, false), (100, true), (3000, true), (3001, false)] {
+            let mut held = pause_music();
+            held.release_ms = release_ms;
+            if fits {
+                assert_eq!(check(&held), Ok(()), "{release_ms}");
+            } else {
+                assert_eq!(
+                    problem(held),
+                    "the wait after it stops being true must be from 0.1 to 3 seconds",
+                    "{release_ms}"
+                );
+            }
+        }
 
         let json = AutomationsFile::parse("{\"format\":1}").expect_err("no list");
         assert!(
