@@ -17,6 +17,8 @@ fills up. New to it? Start with [Getting started](Getting-started.md).
   characters, which its number values read with.
 - [Automations](Automations.md): what to do, and when.
 - [Drafts](Drafts.md): keep something unfinished and finish it later.
+- [Sharing](Sharing.md): export applications, values, and references to a
+  file, and import a file someone shared.
 - [Settings](Settings.md): starting with Windows, the screenshot shortcut, and
   how often values are read.
 - [Debug page](Debug-page.md): what AppyTappy is doing, its logs, and a debug

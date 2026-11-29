@@ -78,7 +78,7 @@ use crate::overlay::OverlayView;
 use crate::overlay::window::PANEL_PREFIX;
 use crate::owner::{
     AppSummary, AppWindows, ClickPictureView, ClickSent, ClickSpec, EditPreview, EditSpec, FixSpec,
-    FoundClick, FoundView, ImportSpec, Live, ReadingRisks, RecordSpec, ReferenceSaveSpec,
+    ExportScope, FoundClick, FoundView, ImportSpec, Live, ReadingRisks, RecordSpec, ReferenceSaveSpec,
     ReferenceSettingsSpec, ReferenceTrial, SaveSpec, SavedReferenceId, SavedValue, SharedView,
     TrialSpec,
 };

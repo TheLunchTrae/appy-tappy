@@ -1,9 +1,16 @@
-// Sharing an application: the name its exported file is offered under, what the import dialog says of a shared
-// file, and the dialog's states. wiki/State-machines.md maps the import.
+// Sharing: the name an exported file is offered under, what the import dialog says of a shared file, and the
+// dialog's states. wiki/State-machines.md maps the import.
 
-import { type AntiCheatClass, LIMITS, type OriginDef, type SharedView } from './bindings.ts';
+import {
+  type AntiCheatClass,
+  type ImportSpec,
+  LIMITS,
+  type OriginDef,
+  type SharedAppView,
+  type SharedView,
+} from './bindings.ts';
 
-/** The name an export of the application named `name` is saved under, such as `appytappy-example-app.zip`. */
+/** The name an export of what is named `name` is saved under, such as `appytappy-example-app.zip`. */
 export function exportName(name: string): string {
   const words = name.toLowerCase().match(/[a-z0-9]+/g) ?? [];
   return `appytappy-${words.length === 0 ? 'application' : words.join('-')}.zip`;
@@ -62,6 +69,24 @@ export function sizeProblem(file: string, bytes: number): string | null {
     : null;
 }
 
+/**
+ * What the import does with one of the file's applications, as the dialog holds it. A new application's name and class
+ * stay while another target is picked, so picking a new application again finds them as they were.
+ */
+export interface AppAnswer {
+  /** The ID of the saved application to add it to, or null to save it as a new application. */
+  readonly into: string | null;
+  /** The new application's name. */
+  readonly name: string;
+  /** The anti-cheat class the user confirms for the new application. */
+  readonly antiCheat: AntiCheatClass;
+}
+
+/** The answer the dialog starts on for `app`: added to the first saved application for its executable, if any. */
+function firstAnswer(app: SharedAppView): AppAnswer {
+  return { into: app.matches[0]?.id ?? null, name: app.name, antiCheat: classToConfirm(app.file.antiCheat) };
+}
+
 /** What the user is asked about a shared file that was read. */
 interface Asked {
   /** The picked file's name. */
@@ -69,10 +94,20 @@ interface Asked {
   /** The file's bytes, which the import sends again. */
   readonly bytes: Uint8Array;
   readonly view: SharedView;
-  /** The name the application is imported under. */
-  readonly name: string;
-  /** The anti-cheat class the user confirms. */
-  readonly antiCheat: AntiCheatClass;
+  /** One for each of the file's applications, in its order. */
+  readonly answers: readonly AppAnswer[];
+}
+
+/** The import the answers of `asked` ask for. */
+export function importSpec(asked: Asked): ImportSpec {
+  return {
+    from: asked.file,
+    apps: asked.answers.map((answer) =>
+      answer.into === null
+        ? { kind: 'new', name: answer.name, antiCheat: answer.antiCheat }
+        : { kind: 'into', app: answer.into },
+    ),
+  };
 }
 
 /** The import dialog's state. */
@@ -92,8 +127,10 @@ export type ImportEvent =
   | { readonly kind: 'read'; readonly bytes: Uint8Array; readonly view: SharedView }
   /** The read or the import failed. */
   | { readonly kind: 'failed'; readonly problem: string }
-  | { readonly kind: 'named'; readonly name: string }
-  | { readonly kind: 'classed'; readonly antiCheat: AntiCheatClass }
+  /** The application at `index` is to be added to `into`, or saved as a new one when it is null. */
+  | { readonly kind: 'target'; readonly index: number; readonly into: string | null }
+  | { readonly kind: 'named'; readonly index: number; readonly name: string }
+  | { readonly kind: 'classed'; readonly index: number; readonly antiCheat: AntiCheatClass }
   | { readonly kind: 'import' }
   | { readonly kind: 'imported' }
   | { readonly kind: 'close' };
@@ -103,6 +140,17 @@ export const NO_IMPORT: ImportState = { kind: 'closed' };
 /** Whether the dialog waits for an answer, so it cannot be closed or changed. */
 export function importBusy(state: ImportState): boolean {
   return state.kind === 'reading' || state.kind === 'importing';
+}
+
+/** `state` with `change` made to the answer at `index`, while the dialog asks. */
+function answered(state: ImportState, index: number, change: Partial<AppAnswer>): ImportState {
+  if (state.kind !== 'asking') {
+    return state;
+  }
+  return {
+    ...state,
+    answers: state.answers.map((answer, at) => (at === index ? { ...answer, ...change } : answer)),
+  };
 }
 
 /** The import dialog's next state. An event that does not fit the state changes nothing. */
@@ -122,8 +170,7 @@ export function nextImport(state: ImportState, event: ImportEvent): ImportState 
             file: state.file,
             bytes: event.bytes,
             view: event.view,
-            name: event.view.name,
-            antiCheat: classToConfirm(event.view.file.antiCheat),
+            answers: event.view.apps.map(firstAnswer),
             problem: null,
           }
         : state;
@@ -132,10 +179,12 @@ export function nextImport(state: ImportState, event: ImportEvent): ImportState 
         return { kind: 'refused', file: state.file, problem: event.problem };
       }
       return state.kind === 'importing' ? { ...state, kind: 'asking', problem: event.problem } : state;
+    case 'target':
+      return answered(state, event.index, { into: event.into });
     case 'named':
-      return state.kind === 'asking' ? { ...state, name: event.name } : state;
+      return answered(state, event.index, { name: event.name });
     case 'classed':
-      return state.kind === 'asking' ? { ...state, antiCheat: event.antiCheat } : state;
+      return answered(state, event.index, { antiCheat: event.antiCheat });
     case 'import': {
       if (state.kind !== 'asking') {
         return state;

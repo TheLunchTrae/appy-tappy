@@ -1761,14 +1761,15 @@ feed this state: the refresh that follows the save checks the processes
 itself, and a runtime that missed the signal reads the saved files
 when it starts.
 
-### Application import
+### Import
 
-**Import** on the Applications page (`apps/setup/src/lib/sharing.ts`, drawn by
-`apps/setup/src/components/ImportApp.tsx`) reads a
-[shared file](Setup-app.md#sharing) and saves it as a new application. Its
-dialog is modal, so the page under it waits. The owner thread keeps nothing
-between the read and the import: the dialog holds the file's bytes and sends
-them with both.
+**Import** on the Applications, Values, References, and Settings pages
+(`apps/setup/src/lib/sharing.ts`, drawn by
+`apps/setup/src/components/ImportShared.tsx`) reads a
+[shared file](Setup-app.md#sharing) and saves each application in it as a new
+application or adds it to a saved one. Its dialog is modal, so the page under
+it waits. The owner thread keeps nothing between the read and the import: the
+dialog holds the file's bytes and sends them with both.
 
 ```mermaid
 stateDiagram-v2
@@ -1777,25 +1778,30 @@ stateDiagram-v2
     Closed --> Refused: the picked file is larger than an import reads
     Reading --> Asking: the file was read, the dialog shows what it holds
     Reading --> Refused: the file cannot be imported, the dialog shows why
-    Asking --> Asking: the name or the anti-cheat class changes
+    Asking --> Asking: an application's target, name, or anti-cheat class changes
     Asking --> Importing: Import
-    Importing --> Closed: the application is saved and listed
+    Importing --> Closed: everything is saved and listed
     Importing --> Asking: the save fails, the dialog shows why
     Asking --> Closed: Cancel or Escape
     Refused --> Closed: Close or Escape
 ```
 
-**Asking** starts on the name the read offers and on the file's anti-cheat
-class, or on not set when the file says none (`classToConfirm`). **Reading**
-and **Importing** are busy: Cancel, Escape, the name, and the class wait
-until the answer comes, so no answer can arrive for a dialog that was closed
-or changed. A failed read ends in **Refused**, which only closes, and picking
-the file again reads it again. A failed save, such as for a name that is
-taken, goes back to **Asking** with what the user entered and the reason, and
-**Import** tries again. An event that does not fit the state, such as a late
-read while the dialog asks, changes nothing.
+**Asking** holds one answer for each application of the file: the saved
+application to add it to, or none for a new one, and a new one's name and
+anti-cheat class. Each starts on the first saved application for the same
+executable, or on a new one when there is none, with the name the read offers
+and the file's anti-cheat class, or not set when the file says none
+(`classToConfirm`). A new one's name and class stay while another target is
+picked. **Reading** and **Importing** are busy: Cancel, Escape, the targets,
+the names, and the classes wait until the answer comes, so no answer can
+arrive for a dialog that was closed or changed. A failed read ends in
+**Refused**, which only closes, and picking the file again reads it again. A
+failed save, such as for a name that is taken, goes back to **Asking** with
+what the user entered and the reason, and **Import** tries again. An event
+that does not fit the state, such as a late read while the dialog asks or an
+answer for an application the file does not hold, changes nothing.
 
-The export dialog (`ExportApp.tsx`) and the debug bundle dialog
+The export dialog (`ExportShared.tsx`) and the debug bundle dialog
 (`ExportBundle.tsx`) have no states beyond busy while the file is made and
 saved. Each asks where to save first, then makes the file and writes it
 (`saveZip`): the click lets the page open the picker for only about 5

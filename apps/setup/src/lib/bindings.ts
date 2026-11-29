@@ -88,6 +88,19 @@ from: AntiCheatClass,
 to: AntiCheatClass, }>;
 
 /**
+ * A saved application an import can add to.
+ */
+export type AppChoice = DeepReadonly<{
+/**
+ * Its ID.
+ */
+id: string,
+/**
+ * Its name.
+ */
+name: string, }>;
+
+/**
  * One application's authoring file.
  */
 export type AppFile = DeepReadonly<{
@@ -146,6 +159,24 @@ app: AppSummary,
  * first; none for a broken file.
  */
 fits: Array<WindowFit>, }>;
+
+/**
+ * What an import does with one application of the file.
+ */
+export type AppImport = DeepReadonly<{ "kind": "new",
+/**
+ * The application's name.
+ */
+name: string,
+/**
+ * The anti-cheat class the user confirmed, which is saved whatever
+ * the file holds.
+ */
+antiCheat: AntiCheatClass, } | { "kind": "into",
+/**
+ * The saved application's ID.
+ */
+app: string, }>;
 
 /**
  * An application's name, how to find its window, how often that window
@@ -889,6 +920,31 @@ region: RegionDef,
 screenshot: number, }>;
 
 /**
+ * What the user exports.
+ */
+export type ExportScope = DeepReadonly<{ "kind": "app",
+/**
+ * The application's ID.
+ */
+app: string, } | { "kind": "value",
+/**
+ * The application's ID.
+ */
+app: string,
+/**
+ * The value's ID.
+ */
+value: string, } | { "kind": "reference",
+/**
+ * The application's ID.
+ */
+app: string,
+/**
+ * The reference's ID.
+ */
+reference: string, } | { "kind": "everything" }>;
+
+/**
  * [`WindowMatch::fallback`] as the file spells it.
  */
 export type FallbackDef = DeepReadonly<"none" | "executable">;
@@ -1032,19 +1088,14 @@ matches: boolean, }>;
  */
 export type ImportSpec = DeepReadonly<{
 /**
- * The application's name.
+ * The name of the file the bytes came from, kept as where the values
+ * and references were imported from.
  */
-name: string,
+from: string,
 /**
- * The anti-cheat class the user confirmed, which is saved whatever the
- * file holds.
+ * What to do with each of the file's applications, in its order.
  */
-antiCheat: AntiCheatClass,
-/**
- * The name of the file the bytes came from, kept as where the
- * application was imported from.
- */
-from: string, }>;
+apps: Array<AppImport>, }>;
 
 /**
  * What one screenshot's region shows, typed by the user so a reference
@@ -1956,19 +2007,34 @@ settings: SettingsFile,
 problem: string | null, }>;
 
 /**
- * A shared file as the import dialog shows it, before anything is saved.
+ * One application of a shared file, as the import dialog shows it.
  */
-export type SharedView = DeepReadonly<{
+export type SharedAppView = DeepReadonly<{
 /**
  * The application's file as the shared file holds it, with the
  * anti-cheat class its maker set.
  */
 file: AppFile,
 /**
- * The name to offer: the file's, or that with a number when a saved
- * application has it already.
+ * The name to offer for a new application: the file's, or that with a
+ * number when a saved application, or one before it in the file, has
+ * it already.
  */
-name: string, }>;
+name: string,
+/**
+ * The saved applications for the same executable, which it can be
+ * added to.
+ */
+matches: Array<AppChoice>, }>;
+
+/**
+ * A shared file as the import dialog shows it, before anything is saved.
+ */
+export type SharedView = DeepReadonly<{
+/**
+ * The file's applications, in its order.
+ */
+apps: Array<SharedAppView>, }>;
 
 /**
  * One character of a picture.

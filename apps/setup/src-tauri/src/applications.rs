@@ -144,20 +144,6 @@ fn named<'saved>(saved: &'saved [StoredApp], own: Option<&str>, name: &str) -> O
         .find(|other| other.trim().eq_ignore_ascii_case(name))
 }
 
-/// `name`, or `name` with ` 2`, ` 3` and so on, whichever comes first that
-/// no saved application is called.
-pub(crate) fn free_name(saved: &[StoredApp], name: &str) -> String {
-    let name = name.trim();
-    if named(saved, None, name).is_none() {
-        return name.to_owned();
-    }
-    // `saved` is finite, so one of its length plus one numbers is free.
-    (2_usize..=saved.len().saturating_add(2))
-        .map(|number| format!("{name} {number}"))
-        .find(|candidate| named(saved, None, candidate).is_none())
-        .unwrap_or_else(|| name.to_owned())
-}
-
 /// Checks that the application `app` is saved and that no automation
 /// watches one of its values, so it can be removed. An application whose
 /// file cannot be read can be removed too, so the user can clear it away.

@@ -1,17 +1,25 @@
-//! Exporting a saved application as one file, and importing such a file as
-//! a new application.
+//! Exporting what the user shares as one file, and importing such a file.
 //!
-//! An import never replaces an application: it takes a new ID and a name no
-//! saved application has. The user picks its anti-cheat class, so the class
-//! in the file sets nothing, and the import brings no automation, so nothing
-//! reads its values for an action until the user makes one.
+//! An import never replaces anything. Each application in the file is saved
+//! as a new application, under a new ID and a name no saved application has,
+//! or its values and references are added to a saved application, under IDs
+//! and names of their own there. The user picks a new application's
+//! anti-cheat class, so the class in the file sets nothing, and an
+//! application that is added to keeps its own. The import brings no
+//! automation, so nothing reads its values for an action until the user
+//! makes one.
 
-use appytappy_config::app_file::{AppFile, OriginDef};
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+use std::io;
 
 use appytappy_config::anti_cheat::AntiCheatClass;
+use appytappy_config::app_file::{AppFile, OriginDef};
+use appytappy_config::store::AppStore;
 use serde::{Deserialize, Serialize};
 
 use crate::applications;
+use crate::check_spec::Pictures;
 use crate::sharing::{self, ShareError, Shared};
 
 use super::host::Host;
@@ -21,16 +29,68 @@ use super::{Changed, Owner};
 /// characters.
 const MAX_FROM_CHARS: usize = 60;
 
+/// What the user exports.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) enum ExportScope {
+    /// A saved application with all its values and references.
+    App {
+        /// The application's ID.
+        app: String,
+    },
+    /// One value of a saved application, with the references it reads with.
+    Value {
+        /// The application's ID.
+        app: String,
+        /// The value's ID.
+        value: String,
+    },
+    /// One reference of a saved application, without a value.
+    Reference {
+        /// The application's ID.
+        app: String,
+        /// The reference's ID.
+        reference: String,
+    },
+    /// Every saved application that can be read.
+    Everything,
+}
+
 /// A shared file as the import dialog shows it, before anything is saved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SharedView {
+    /// The file's applications, in its order.
+    pub(crate) apps: Vec<SharedAppView>,
+}
+
+/// One application of a shared file, as the import dialog shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SharedAppView {
     /// The application's file as the shared file holds it, with the
     /// anti-cheat class its maker set.
     pub(crate) file: AppFile,
-    /// The name to offer: the file's, or that with a number when a saved
-    /// application has it already.
+    /// The name to offer for a new application: the file's, or that with a
+    /// number when a saved application, or one before it in the file, has
+    /// it already.
+    pub(crate) name: String,
+    /// The saved applications for the same executable, which it can be
+    /// added to.
+    pub(crate) matches: Vec<AppChoice>,
+}
+
+/// A saved application an import can add to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AppChoice {
+    /// Its ID.
+    pub(crate) id: String,
+    /// Its name.
     pub(crate) name: String,
 }
 
@@ -39,75 +99,292 @@ pub(crate) struct SharedView {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ImportSpec {
-    /// The application's name.
-    pub(crate) name: String,
-    /// The anti-cheat class the user confirmed, which is saved whatever the
-    /// file holds.
-    pub(crate) anti_cheat: AntiCheatClass,
-    /// The name of the file the bytes came from, kept as where the
-    /// application was imported from.
+    /// The name of the file the bytes came from, kept as where the values
+    /// and references were imported from.
     pub(crate) from: String,
+    /// What to do with each of the file's applications, in its order.
+    pub(crate) apps: Vec<AppImport>,
+}
+
+/// What an import does with one application of the file.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) enum AppImport {
+    /// Saves it as a new application.
+    #[serde(rename_all = "camelCase")]
+    New {
+        /// The application's name.
+        name: String,
+        /// The anti-cheat class the user confirmed, which is saved whatever
+        /// the file holds.
+        anti_cheat: AntiCheatClass,
+    },
+    /// Adds its values and references to a saved application.
+    Into {
+        /// The saved application's ID.
+        app: String,
+    },
+}
+
+/// A saved application an import adds to: its file before the import, its
+/// file with what the import adds, and the pictures that adds.
+struct Adding {
+    before: AppFile,
+    after: AppFile,
+    pictures: Pictures,
 }
 
 impl<H: Host> Owner<H> {
-    /// The saved application `app` as the bytes of a file to share.
-    pub(crate) fn export_app(&self, app: &str) -> Result<Vec<u8>, String> {
-        let saved = self.stores()?.app(app)?;
-        sharing::pack(&saved).map_err(|error| cannot_export(&saved.file.name, &error))
+    /// What `scope` names, as the bytes of a file to share.
+    pub(crate) fn export_shared(&self, scope: &ExportScope) -> Result<Vec<u8>, String> {
+        let stores = self.stores()?;
+        let (what, apps) = match scope {
+            ExportScope::App { app } => {
+                let saved = stores.app(app)?;
+                (saved.file.name.clone(), vec![(saved.file.clone(), saved)])
+            },
+            ExportScope::Value { app, value } => {
+                let saved = stores.app(app)?;
+                let (name, file) = only_value(&saved.file, value)?;
+                (name, vec![(file, saved)])
+            },
+            ExportScope::Reference { app, reference } => {
+                let saved = stores.app(app)?;
+                let (name, file) = only_reference(&saved.file, reference)?;
+                (name, vec![(file, saved)])
+            },
+            ExportScope::Everything => {
+                let listed = stores.apps.load().map_err(|error| error.to_string())?;
+                let apps = listed
+                    .into_iter()
+                    .filter(|app| app.file.is_ok())
+                    .map(|app| stores.app(&app.id).map(|saved| (saved.file.clone(), saved)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if apps.is_empty() {
+                    return Err("There is no application to export yet.".to_owned());
+                }
+                ("your applications".to_owned(), apps)
+            },
+        };
+        sharing::pack(&apps).map_err(|error| cannot_export(&what, &error))
     }
 
     /// What the shared file `bytes`, named `from`, holds, for the user to
     /// look over before it is imported. Nothing is saved.
     pub(crate) fn read_shared(&self, bytes: &[u8], from: &str) -> Result<SharedView, String> {
-        let stores = self.stores()?;
-        let file = unpack(bytes, &file_label(from))?.file().clone();
-        let saved = stores.apps.load().map_err(|error| error.to_string())?;
-        let name = applications::free_name(&saved, &file.name);
-        Ok(SharedView { file, name })
-    }
-
-    /// Saves the shared file `bytes` as a new application, as `spec` names
-    /// and classes it, and answers its ID.
-    pub(crate) fn import_app(&mut self, bytes: &[u8], spec: ImportSpec) -> Result<String, String> {
-        let from = file_label(&spec.from);
-        let (mut file, pictures) = unpack(bytes, &from)?.into_parts();
-        let name = spec.name.trim();
-        if name.is_empty() {
-            return Err("Name the application first.".to_owned());
-        }
+        let shared = unpack(bytes, &file_label(from))?;
         let saved = self
             .stores()?
             .apps
             .load()
             .map_err(|error| error.to_string())?;
-        applications::check_name_free(&saved, None, name)?;
-        name.clone_into(&mut file.name);
-        file.anti_cheat = spec.anti_cheat;
-        for origin in file.origins_mut() {
-            *origin = OriginDef::Imported { file: from.clone() };
+        let readable: Vec<(&str, &AppFile)> = saved
+            .iter()
+            .filter_map(|app| app.file.as_ref().ok().map(|file| (app.id.as_str(), file)))
+            .collect();
+        let mut taken: Vec<String> = readable.iter().map(|(_id, file)| file.name.clone()).collect();
+        let apps = shared
+            .apps()
+            .iter()
+            .map(|app| {
+                let file = app.file().clone();
+                let name = sharing::free_name(
+                    &taken.iter().map(String::as_str).collect::<Vec<_>>(),
+                    &file.name,
+                );
+                taken.push(name.clone());
+                let matches = readable
+                    .iter()
+                    .filter(|(_id, saved)| {
+                        saved
+                            .window
+                            .executable
+                            .eq_ignore_ascii_case(&file.window.executable)
+                    })
+                    .map(|(id, saved)| AppChoice {
+                        id: (*id).to_owned(),
+                        name: saved.name.clone(),
+                    })
+                    .collect();
+                SharedAppView {
+                    file,
+                    name,
+                    matches,
+                }
+            })
+            .collect();
+        Ok(SharedView { apps })
+    }
+
+    /// Imports the shared file `bytes` as `spec` says for each of its
+    /// applications, and answers the IDs of the applications it saved: the
+    /// new ones, then those it added to. Nothing is saved unless all of it
+    /// is.
+    pub(crate) fn import_shared(
+        &mut self,
+        bytes: &[u8],
+        spec: ImportSpec,
+    ) -> Result<Vec<String>, String> {
+        let from = file_label(&spec.from);
+        let apps = unpack(bytes, &from)?.into_apps();
+        if apps.len() != spec.apps.len() {
+            return Err(format!("The import does not match {from}. Pick the file again."));
         }
-        let id = self
-            .stores()?
-            .apps
-            .create(&file, &pictures)
-            .map_err(|error| {
-                format!("AppyTappy cannot import {from}: it could not be saved ({error}).")
-            })?;
-        self.tell(&id, Changed::Values);
-        Ok(id)
+        let stores = self.stores()?;
+        let saved = stores.apps.load().map_err(|error| error.to_string())?;
+        let mut new: Vec<(AppFile, Pictures)> = Vec::new();
+        let mut adding: BTreeMap<String, Adding> = BTreeMap::new();
+        for (mut app, choice) in apps.into_iter().zip(spec.apps) {
+            for origin in app.file_mut().origins_mut() {
+                *origin = OriginDef::Imported { file: from.clone() };
+            }
+            match choice {
+                AppImport::New { name, anti_cheat } => {
+                    let name = name.trim();
+                    if name.is_empty() {
+                        return Err("Name the application first.".to_owned());
+                    }
+                    applications::check_name_free(&saved, None, name)?;
+                    if new
+                        .iter()
+                        .any(|(file, _pictures)| file.name.eq_ignore_ascii_case(name))
+                    {
+                        return Err(format!(
+                            "Two new applications would be called {name}. Pick another name for one of them."
+                        ));
+                    }
+                    let (mut file, pictures) = app.into_parts();
+                    name.clone_into(&mut file.name);
+                    file.anti_cheat = anti_cheat;
+                    new.push((file, pictures));
+                },
+                AppImport::Into { app: id } => {
+                    let into = match adding.entry(id) {
+                        Entry::Occupied(entry) => entry.into_mut(),
+                        Entry::Vacant(entry) => {
+                            let before = stores.app(entry.key())?.file;
+                            entry.insert(Adding {
+                                after: before.clone(),
+                                before,
+                                pictures: Vec::new(),
+                            })
+                        },
+                    };
+                    let pictures = sharing::add_into(&mut into.after, app).map_err(|error| {
+                        format!(
+                            "AppyTappy cannot import {from} into {}: {error}.",
+                            into.before.name
+                        )
+                    })?;
+                    into.pictures.extend(pictures);
+                },
+            }
+        }
+        let ids = save_import(&stores.apps, &new, &adding).map_err(|error| {
+            format!("AppyTappy cannot import {from}: it could not be saved ({error}).")
+        })?;
+        for id in &ids {
+            self.tell(id, Changed::Values);
+        }
+        Ok(ids)
     }
 }
 
-/// Why the application named `name` cannot be exported, as the user reads
-/// it, with what to change when the cause is the user's to change.
-fn cannot_export(name: &str, error: &ShareError) -> String {
+/// Saves the new applications `new` and then the applications `adding`
+/// adds to, and answers their IDs in that order. When a save fails, it
+/// removes the new applications it saved and saves each application it
+/// added to again as it was before, which removes the pictures it added.
+fn save_import(
+    apps: &AppStore,
+    new: &[(AppFile, Pictures)],
+    adding: &BTreeMap<String, Adding>,
+) -> io::Result<Vec<String>> {
+    let mut created = Vec::new();
+    let mut tried = Vec::new();
+    let saved: io::Result<()> = 'save: {
+        for (file, pictures) in new {
+            match apps.create(file, pictures) {
+                Ok(id) => created.push(id),
+                Err(error) => break 'save Err(error),
+            }
+        }
+        for (id, into) in adding {
+            // Tried before it is saved, so a save that wrote some of the
+            // pictures is undone too.
+            tried.push((id, into));
+            if let Err(error) = apps.save(id, &into.after, &into.pictures) {
+                break 'save Err(error);
+            }
+        }
+        Ok(())
+    };
+    if let Err(error) = saved {
+        for id in &created {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the save's own error is the one to report; the removal is only cleanup"
+            )]
+            let _ = apps.remove(id);
+        }
+        for (id, into) in tried {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the save's own error is the one to report; the restore is only cleanup"
+            )]
+            let _ = apps.save(id, &into.before, &[]);
+        }
+        return Err(error);
+    }
+    Ok(created.into_iter().chain(adding.keys().cloned()).collect())
+}
+
+/// The name of the value `id` of `file`, and `file` with only that value
+/// and the references it reads with.
+fn only_value(file: &AppFile, id: &str) -> Result<(String, AppFile), String> {
+    let value = file
+        .values
+        .iter()
+        .find(|value| value.id == id)
+        .ok_or_else(|| "That value is no longer saved.".to_owned())?;
+    let only = AppFile {
+        references: file
+            .references
+            .iter()
+            .filter(|reference| value.screen.reads_with(&reference.id))
+            .cloned()
+            .collect(),
+        values: vec![value.clone()],
+        ..file.clone()
+    };
+    Ok((value.name.clone(), only))
+}
+
+/// The name of the reference `id` of `file`, and `file` with only that
+/// reference and no value.
+fn only_reference(file: &AppFile, id: &str) -> Result<(String, AppFile), String> {
+    let reference = file
+        .reference(id)
+        .ok_or_else(|| "That reference is no longer saved.".to_owned())?;
+    let only = AppFile {
+        references: vec![reference.clone()],
+        values: Vec::new(),
+        ..file.clone()
+    };
+    Ok((reference.name.clone(), only))
+}
+
+/// Why `what` cannot be exported, as the user reads it, with what to change
+/// when the cause is the user's to change.
+fn cannot_export(what: &str, error: &ShareError) -> String {
     let change = match error {
         ShareError::TooManyPixels => {
-            " Draw smaller regions or fewer states or fixes, then export it again."
+            " Draw smaller regions or fewer states or fixes, or export less at once, then export \
+             it again."
         },
         _ => "",
     };
-    format!("AppyTappy cannot export {name}: {error}.{change}")
+    format!("AppyTappy cannot export {what}: {error}.{change}")
 }
 
 /// The shared file `bytes`, or why the file named `from` cannot be
@@ -161,7 +438,8 @@ mod tests {
 
     use crate::owner::ReferenceSaveSpec;
     use crate::owner::test_support::{
-        BAR, FakeHost, Harness, STATE, capturing_text, characters_in, spec, text_frame,
+        BAR, FakeHost, Harness, STATE, add_other_bar, capturing_text, characters_in, spec,
+        text_frame,
     };
     use crate::stores::SavedApp;
 
@@ -192,18 +470,39 @@ mod tests {
             .expect("saved")
     }
 
-    fn import(
-        bytes: &[u8],
-        name: &str,
-        anti_cheat: AntiCheatClass,
-    ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<String, String> {
-        let spec = ImportSpec {
+    /// The import of an application of the file as a new one named `name`.
+    fn as_new(name: &str, anti_cheat: AntiCheatClass) -> AppImport {
+        AppImport::New {
             name: name.to_owned(),
             anti_cheat,
+        }
+    }
+
+    fn import(
+        bytes: &[u8],
+        apps: Vec<AppImport>,
+    ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<Vec<String>, String> {
+        let spec = ImportSpec {
             from: " friend's\u{7}.zip ".to_owned(),
+            apps,
         };
         let bytes = bytes.to_vec();
-        move |owner| owner.import_app(&bytes, spec)
+        move |owner| owner.import_shared(&bytes, spec)
+    }
+
+    fn export(scope: ExportScope) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<Vec<u8>, String> {
+        move |owner| owner.export_shared(&scope)
+    }
+
+    fn whole(app: &str) -> ExportScope {
+        ExportScope::App {
+            app: app.to_owned(),
+        }
+    }
+
+    fn read(bytes: &[u8]) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<SharedView, String> {
+        let bytes = bytes.to_vec();
+        move |owner| owner.read_shared(&bytes, "friend.zip")
     }
 
     #[test]
@@ -214,13 +513,18 @@ mod tests {
             .expect("saves");
         let exported = saved(&mut harness, "example");
         assert!(exported.file.checked.is_some(), "the build is recorded");
-        let bytes = harness
-            .ask(|owner| owner.export_app("example"))
-            .expect("exports");
-        let view = harness
-            .ask(|owner| owner.read_shared(&bytes, "friend.zip"))
-            .expect("reads");
+        let bytes = harness.ask(export(whole("example"))).expect("exports");
+        let view = harness.ask(read(&bytes)).expect("reads");
+        let [view] = <[SharedAppView; 1]>::try_from(view.apps).expect("one application");
         assert_eq!(view.name, "Example App 2", "its own name is taken");
+        assert_eq!(
+            view.matches,
+            [AppChoice {
+                id: "example".to_owned(),
+                name: "Example App".to_owned()
+            }],
+            "it can be added to the saved one for its executable"
+        );
         assert_eq!(
             view.file.anti_cheat,
             AntiCheatClass::None,
@@ -229,8 +533,11 @@ mod tests {
         assert_eq!(view.file.overlay, None);
         harness.forget_reloads();
         assert_eq!(
-            harness.ask(import(&bytes, " Friend's app ", AntiCheatClass::Unknown)),
-            Ok("example-2".to_owned())
+            harness.ask(import(
+                &bytes,
+                vec![as_new(" Friend's app ", AntiCheatClass::Unknown)]
+            )),
+            Ok(vec!["example-2".to_owned()])
         );
         assert_eq!(harness.reloads(), 1, "the runtime reads it");
         assert_eq!(
@@ -260,13 +567,8 @@ mod tests {
                 exported.picture(picture).expect("the picture"),
             );
         }
-        let again = harness
-            .ask(|owner| owner.export_app("example-2"))
-            .expect("exports");
-        let again = harness
-            .ask(|owner| owner.read_shared(&again, "again.zip"))
-            .expect("reads")
-            .file;
+        let again = harness.ask(export(whole("example-2"))).expect("exports");
+        let again = harness.ask(read(&again)).expect("reads").apps[0].file.clone();
         let origins: Vec<&OriginDef> = again
             .values
             .iter()
@@ -284,7 +586,10 @@ mod tests {
             "the name of the user's own file stays with them"
         );
         assert_eq!(
-            harness.ask(import(&bytes, "friend's APP", AntiCheatClass::Unknown)),
+            harness.ask(import(
+                &bytes,
+                vec![as_new("friend's APP", AntiCheatClass::Unknown)]
+            )),
             Err(
                 "Another application is already called friend's APP. Pick another name or edit \
                  Friend's app."
@@ -292,11 +597,11 @@ mod tests {
             )
         );
         assert_eq!(
-            harness.ask(import(&bytes, " ", AntiCheatClass::Unknown)),
+            harness.ask(import(&bytes, vec![as_new(" ", AntiCheatClass::Unknown)])),
             Err("Name the application first.".to_owned())
         );
         assert_eq!(
-            harness.ask(import(b"text", "Other", AntiCheatClass::Unknown)),
+            harness.ask(import(b"text", vec![as_new("Other", AntiCheatClass::Unknown)])),
             Err(
                 "AppyTappy cannot import friend's.zip: it is not a zip file AppyTappy can read."
                     .to_owned()
@@ -308,7 +613,7 @@ mod tests {
             std::fs::write(apps.join(format!("example-{number}")), "").expect("writes");
         }
         assert_eq!(
-            harness.ask(import(&bytes, "Other", AntiCheatClass::Unknown)),
+            harness.ask(import(&bytes, vec![as_new("Other", AntiCheatClass::Unknown)])),
             Err(
                 "AppyTappy cannot import friend's.zip: it could not be saved (the 16 names it \
                  tries for the folder of Example.exe are taken)."
@@ -335,6 +640,187 @@ mod tests {
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
+    /// A number that reads the first stroke of [`text_frame`] with the
+    /// reference `digits`.
+    const COUNT: &str = r#"{"kind":"number","region":{"x":0,"y":0,"width":4,"height":6},
+        "reference":{"app":"example","id":"digits"},"whole":true}"#;
+
+    /// The names of the values and of the references of each application
+    /// the shared file `bytes` holds.
+    fn names(harness: &mut Harness, bytes: &[u8]) -> Vec<(Vec<String>, Vec<String>)> {
+        harness
+            .ask(read(bytes))
+            .expect("reads")
+            .apps
+            .into_iter()
+            .map(|app| {
+                (
+                    app.file.values.into_iter().map(|it| it.name).collect(),
+                    app.file.references.into_iter().map(|it| it.name).collect(),
+                )
+            })
+            .collect()
+    }
+
+    fn owned<const N: usize>(names: [&str; N]) -> Vec<String> {
+        names.map(str::to_owned).to_vec()
+    }
+
+    #[test]
+    fn a_value_is_exported_with_the_references_it_reads_with_and_a_reference_alone() {
+        let (mut harness, root) = with_values("share-parts");
+        for name in ["Digits", "Other"] {
+            harness
+                .ask(|owner| owner.save_reference(&reference(name, None, LABEL, "")))
+                .expect("saves");
+        }
+        harness
+            .ask(|owner| owner.save(&spec("example", "Count", COUNT)))
+            .expect("saves");
+        let value = |value: &str| ExportScope::Value {
+            app: "example".to_owned(),
+            value: value.to_owned(),
+        };
+        let reference = |reference: &str| ExportScope::Reference {
+            app: "example".to_owned(),
+            reference: reference.to_owned(),
+        };
+        for (scope, expected) in [
+            (value("count"), (owned(["Count"]), owned(["Digits"]))),
+            (value("icon_visible"), (owned(["Icon visible"]), owned([]))),
+            (reference("other"), (owned([]), owned(["Other"]))),
+        ] {
+            let bytes = harness.ask(export(scope.clone())).expect("exports");
+            assert_eq!(names(&mut harness, &bytes), [expected], "{scope:?}");
+        }
+        assert_eq!(
+            harness.ask(export(value("gone"))),
+            Err("That value is no longer saved.".to_owned())
+        );
+        assert_eq!(
+            harness.ask(export(reference("gone"))),
+            Err("That reference is no longer saved.".to_owned())
+        );
+        std::fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
+    fn an_import_adds_to_a_saved_application_under_names_of_its_own() {
+        let (mut harness, root) = with_values("share-into");
+        let before = saved(&mut harness, "example");
+        let bytes = harness.ask(export(whole("example"))).expect("exports");
+        harness.forget_reloads();
+        let into = |app: &str| AppImport::Into {
+            app: app.to_owned(),
+        };
+        assert_eq!(
+            harness.ask(import(&bytes, vec![into("example")])),
+            Ok(vec!["example".to_owned()])
+        );
+        assert_eq!(harness.reloads(), 1, "the runtime reads it");
+        let after = saved(&mut harness, "example");
+        let values: Vec<(&str, &str, &OriginDef)> = after
+            .file
+            .values
+            .iter()
+            .map(|it| (it.id.as_str(), it.name.as_str(), &it.origin))
+            .collect();
+        let from = OriginDef::Imported {
+            file: "friend's.zip".to_owned(),
+        };
+        assert_eq!(
+            values,
+            [
+                ("icon_visible", "Icon visible", &OriginDef::ByHand),
+                ("progress_bar", "Progress bar", &OriginDef::ByHand),
+                ("icon_visible_2", "Icon visible 2", &from),
+                ("progress_bar_2", "Progress bar 2", &from),
+            ]
+        );
+        assert_eq!(
+            after.picture("icon_visible_2-1.png").expect("its own picture"),
+            before.picture("icon_visible-1.png").expect("the picture")
+        );
+        assert_eq!(
+            (&after.file.window, after.file.anti_cheat, &after.file.overlay),
+            (&before.file.window, before.file.anti_cheat, &before.file.overlay),
+            "the application keeps its own settings"
+        );
+        assert_eq!(
+            harness.ask(import(&bytes, vec![into("gone")])),
+            Err("That application is no longer saved.".to_owned())
+        );
+        assert_eq!(
+            harness.ask(import(&bytes, Vec::new())),
+            Err("The import does not match friend's.zip. Pick the file again.".to_owned())
+        );
+        std::fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
+    fn everything_exports_and_an_import_saves_all_of_it_or_none() {
+        let (mut harness, root) = with_values("share-everything");
+        add_other_bar(&mut harness);
+        let bytes = harness.ask(export(ExportScope::Everything)).expect("exports");
+        assert_eq!(
+            names(&mut harness, &bytes),
+            [
+                (owned(["Icon visible", "Progress bar"]), owned([])),
+                (owned(["Progress bar"]), owned([])),
+            ]
+        );
+        let offered: Vec<String> = harness
+            .ask(read(&bytes))
+            .expect("reads")
+            .apps
+            .into_iter()
+            .map(|app| app.name)
+            .collect();
+        assert_eq!(offered, ["Example App 2", "Other App 2"]);
+        let both = |first: &str, second: &str| {
+            vec![
+                as_new(first, AntiCheatClass::Unknown),
+                as_new(second, AntiCheatClass::Unknown),
+            ]
+        };
+        assert_eq!(
+            harness.ask(import(&bytes, both("Same", "same"))),
+            Err(
+                "Two new applications would be called same. Pick another name for one of them."
+                    .to_owned()
+            )
+        );
+        // The first new application takes example-3 and nothing is left
+        // for the second, so the first is removed again.
+        let apps = saved(&mut harness, "example").folder.parent().expect("the applications folder").to_owned();
+        for number in 4..=19 {
+            std::fs::write(apps.join(format!("example-{number}")), "").expect("writes");
+        }
+        let listed = |harness: &mut Harness| -> Vec<String> {
+            harness
+                .ask(|owner| owner.stores()?.apps.load().map_err(|error| error.to_string()))
+                .expect("lists")
+                .into_iter()
+                .map(|app| app.id)
+                .collect()
+        };
+        assert!(
+            harness
+                .ask(import(&bytes, both("First", "Second")))
+                .expect_err("the second cannot be saved")
+                .ends_with("(the 16 names it tries for the folder of Example.exe are taken)."),
+        );
+        assert_eq!(listed(&mut harness), ["example", "example-2"], "nothing is saved");
+        for number in 4..=19 {
+            std::fs::remove_file(apps.join(format!("example-{number}"))).expect("removes");
+        }
+        assert_eq!(
+            harness.ask(import(&bytes, both("First", "Second"))),
+            Ok(vec!["example-3".to_owned(), "example-4".to_owned()])
+        );
+        std::fs::remove_dir_all(root).expect("clean up");
+    }
+
     #[test]
     fn an_application_that_could_not_be_imported_is_not_exported() {
         let (mut harness, root) = with_values("share-missing");
@@ -342,7 +828,7 @@ mod tests {
         let kept = app.picture("icon_visible-1.png").expect("its picture");
         std::fs::remove_file(app.folder.join("icon_visible-1.png")).expect("removes the picture");
         assert_eq!(
-            harness.ask(|owner| owner.export_app("example")),
+            harness.ask(export(whole("example"))),
             Err(
                 "AppyTappy cannot export Example App: the picture icon_visible-1.png is missing."
                     .to_owned()
@@ -354,11 +840,11 @@ mod tests {
         large.resize(crate::sharing::MAX_SHARED_BYTES, 0);
         std::fs::write(&other, large).expect("writes the picture");
         assert_eq!(
-            harness.ask(|owner| owner.export_app("example")),
+            harness.ask(export(whole("example"))),
             Err("AppyTappy cannot export Example App: it holds more than 16 MB.".to_owned())
         );
         assert_eq!(
-            harness.ask(|owner| owner.export_app("gone")),
+            harness.ask(export(whole("gone"))),
             Err("That application is no longer saved.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
@@ -369,11 +855,12 @@ mod tests {
         assert_eq!(
             cannot_export("Example App", &ShareError::TooManyPixels),
             "AppyTappy cannot export Example App: its pictures together hold more pixels than \
-             one 7680x4320 picture. Draw smaller regions or fewer states or fixes, then export it again."
+             one 7680x4320 picture. Draw smaller regions or fewer states or fixes, or export less \
+             at once, then export it again."
         );
         assert_eq!(
-            cannot_export("Example App", &ShareError::NoAppFile),
-            "AppyTappy cannot export Example App: it holds no app.json.",
+            cannot_export("Example App", &ShareError::Empty),
+            "AppyTappy cannot export Example App: it holds no application.",
             "nothing to change"
         );
     }

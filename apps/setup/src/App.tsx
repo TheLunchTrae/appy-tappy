@@ -639,11 +639,11 @@ export function App() {
           />
         );
       case 'settings':
-        return <SettingsPage problem={settingsProblem} />;
+        return <SettingsPage problem={settingsProblem} onImported={refresh} />;
       case 'debug':
         // Turning debug details off on the Settings page hides the tab, so this shows only after a change made
         // elsewhere, such as in the file.
-        return settings.showDebug ? <DebugPage /> : <SettingsPage problem={settingsProblem} />;
+        return settings.showDebug ? <DebugPage /> : <SettingsPage problem={settingsProblem} onImported={refresh} />;
     }
   })();
 

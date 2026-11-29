@@ -10,6 +10,7 @@
 - [References](References.md)
 - [Automations](Automations.md)
 - [Drafts](Drafts.md)
+- [Sharing](Sharing.md)
 - [Settings](Settings.md)
 - [Debug page](Debug-page.md)
 - [The tray icon](The-tray-icon.md)

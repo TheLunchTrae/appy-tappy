@@ -7,6 +7,8 @@ import { originText } from '../lib/sharing.ts';
 import { useRowGone } from '../lib/focus.ts';
 import { CharacterChips } from '../components/CharacterChips.tsx';
 import { DeleteActions } from '../components/DeleteActions.tsx';
+import { ExportShared } from '../components/ExportShared.tsx';
+import { ImportShared } from '../components/ImportShared.tsx';
 import { RiskMark } from '../components/RiskMark.tsx';
 import type { SavedRef } from '../lib/flow.ts';
 import { type Resumed, draftOfSaved, draftProblem, draftsOf } from '../lib/drafts.ts';
@@ -30,6 +32,7 @@ interface Props {
 export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, drafts, onFinish, onDeleteDraft }: Props) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<{ readonly ref: SavedRef; readonly app: string } | null>(null);
 
   const { heading, rowGone } = useRowGone<HTMLHeadingElement>();
   // The row says why when this fails.
@@ -97,6 +100,7 @@ export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, draf
           How AppyTappy knows each application&apos;s characters. A number value reads its region with one of these.
         </span>
         <div className="end">
+          <ImportShared onImported={onChanged} />
           <button type="button" className="btn primary" onClick={onNew}>
             New reference
           </button>
@@ -205,6 +209,16 @@ export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, draf
                               Finish draft<span className="visually-hidden"> of {reference.name}</span>
                             </button>
                           )}
+                          <button
+                            type="button"
+                            className="btn small"
+                            aria-label={`Export ${reference.name}`}
+                            onClick={() => {
+                              setExporting({ ref: { app: app.id, reference }, app: file.name });
+                            }}
+                          >
+                            Export
+                          </button>
                         </DeleteActions>
                       </td>
                     </tr>
@@ -226,6 +240,16 @@ export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, draf
             </tbody>
           )}
         </table>
+      )}
+      {exporting === null ? null : (
+        <ExportShared
+          scope={{ kind: 'reference', app: exporting.ref.app, reference: exporting.ref.reference.id }}
+          name={exporting.ref.reference.name}
+          app={exporting.app}
+          onClose={() => {
+            setExporting(null);
+          }}
+        />
       )}
     </main>
   );

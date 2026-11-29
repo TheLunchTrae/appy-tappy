@@ -5,7 +5,9 @@ import { errorText, setStartsWithWindows, startsWithWindows } from '../lib/api.t
 import { READING_HINT, SHORTCUT_HINT } from '../lib/hints.ts';
 import { background } from '../lib/repeat.ts';
 import { ask } from '../lib/request.ts';
+import { ExportShared } from '../components/ExportShared.tsx';
 import { Hint } from '../components/Hint.tsx';
+import { ImportShared } from '../components/ImportShared.tsx';
 import { NumberSetting } from '../components/NumberSetting.tsx';
 import { RuntimeTrace } from '../components/RuntimeTrace.tsx';
 import { useSettings, withWait } from '../lib/settings.ts';
@@ -14,6 +16,8 @@ import { useShortcutChoice } from '../lib/useShortcutChoice.ts';
 interface Props {
   /** Why the saved settings cannot be read, when the page shows the defaults. */
   readonly problem: string | null;
+  /** Called once a shared file was imported, to list what it added. */
+  readonly onImported: () => Promise<void>;
 }
 
 /** Whether the runtime starts at sign-in, as Windows says, with the switch that changes it. */
@@ -243,8 +247,54 @@ function Wait({ which, label, note }: WaitProps) {
   );
 }
 
+interface ShareProps {
+  readonly onImported: () => Promise<void>;
+}
+
+/** Exporting every application in one file to share, and importing a shared file. */
+function Share({ onImported }: ShareProps) {
+  const [exporting, setExporting] = useState(false);
+  return (
+    <section className="card" aria-labelledby="settings-share">
+      <h2 id="settings-share">Share</h2>
+      <div className="set-row">
+        <div className="what">
+          <span>Export everything</span>
+          <span className="note">Saves every application with its values and references in one file to share.</span>
+        </div>
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => {
+            setExporting(true);
+          }}
+        >
+          Export everything
+        </button>
+      </div>
+      <div className="set-row">
+        <div className="what">
+          <span>Import</span>
+          <span className="note">Adds what a file someone shared holds: applications, values or references.</span>
+        </div>
+        <ImportShared onImported={onImported} />
+      </div>
+      {exporting ? (
+        <ExportShared
+          scope={{ kind: 'everything' }}
+          name=""
+          app=""
+          onClose={() => {
+            setExporting(false);
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
 /** The settings that apply to AppyTappy as a whole. Each change is saved as it is made. */
-export function SettingsPage({ problem }: Props) {
+export function SettingsPage({ problem, onImported }: Props) {
   return (
     <main className="page">
       <div className="page-head">
@@ -263,6 +313,7 @@ export function SettingsPage({ problem }: Props) {
           <RememberEnabled />
           <ScreenshotShortcut />
         </section>
+        <Share onImported={onImported} />
         <section className="card" aria-labelledby="settings-reading">
           <div className="with-hint">
             <h2 id="settings-reading">Reading</h2>

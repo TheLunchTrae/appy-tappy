@@ -14,6 +14,8 @@ The **References** page lists each application's references, with the
 characters each knows of those it reads, and the values that read with it. The list of
 references you pick from for a Number value also shows, after **Missing**,
 the characters that value needs and the reference has yet to learn.
+**Export** on a reference's row saves it in a file to [share](Sharing.md),
+and **Import** adds one that someone shared.
 
 A reference knows each character by its shape alone. It keeps no color, so
 a number that turns from white to gold or red still reads, on another
@@ -736,9 +738,9 @@ you made it by hand with boxes on screenshots you took:
 - **Made with a recording.** A [recorded reading](#record-readings), or a
   box on a screenshot that a
   [recording of looks](Values.md#record-screenshots) kept, taught it.
-- **Imported from** a file, with the file's name. The reference came with an
-  application you [imported](Applications.md#share-an-application). It goes
-  on saying so when you teach it more.
+- **Imported from** a file, with the file's name. The reference came in a
+  file you [imported](Sharing.md#import). It goes on saying so when you teach
+  it more.
 
 ## Delete a reference
 
