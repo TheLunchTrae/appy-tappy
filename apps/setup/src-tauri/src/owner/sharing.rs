@@ -183,7 +183,10 @@ impl<H: Host> Owner<H> {
             .iter()
             .filter_map(|app| app.file.as_ref().ok().map(|file| (app.id.as_str(), file)))
             .collect();
-        let mut taken: Vec<String> = readable.iter().map(|(_id, file)| file.name.clone()).collect();
+        let mut taken: Vec<String> = readable
+            .iter()
+            .map(|(_id, file)| file.name.clone())
+            .collect();
         let apps = shared
             .apps()
             .iter()
@@ -229,7 +232,9 @@ impl<H: Host> Owner<H> {
         let from = file_label(&spec.from);
         let apps = unpack(bytes, &from)?.into_apps();
         if apps.len() != spec.apps.len() {
-            return Err(format!("The import does not match {from}. Pick the file again."));
+            return Err(format!(
+                "The import does not match {from}. Pick the file again."
+            ));
         }
         let stores = self.stores()?;
         let saved = stores.apps.load().map_err(|error| error.to_string())?;
@@ -568,7 +573,9 @@ mod tests {
             );
         }
         let again = harness.ask(export(whole("example-2"))).expect("exports");
-        let again = harness.ask(read(&again)).expect("reads").apps[0].file.clone();
+        let again = harness.ask(read(&again)).expect("reads").apps[0]
+            .file
+            .clone();
         let origins: Vec<&OriginDef> = again
             .values
             .iter()
@@ -601,7 +608,10 @@ mod tests {
             Err("Name the application first.".to_owned())
         );
         assert_eq!(
-            harness.ask(import(b"text", vec![as_new("Other", AntiCheatClass::Unknown)])),
+            harness.ask(import(
+                b"text",
+                vec![as_new("Other", AntiCheatClass::Unknown)]
+            )),
             Err(
                 "AppyTappy cannot import friend's.zip: it is not a zip file AppyTappy can read."
                     .to_owned()
@@ -613,7 +623,10 @@ mod tests {
             std::fs::write(apps.join(format!("example-{number}")), "").expect("writes");
         }
         assert_eq!(
-            harness.ask(import(&bytes, vec![as_new("Other", AntiCheatClass::Unknown)])),
+            harness.ask(import(
+                &bytes,
+                vec![as_new("Other", AntiCheatClass::Unknown)]
+            )),
             Err(
                 "AppyTappy cannot import friend's.zip: it could not be saved (the 16 names it \
                  tries for the folder of Example.exe are taken)."
@@ -738,12 +751,22 @@ mod tests {
             ]
         );
         assert_eq!(
-            after.picture("icon_visible_2-1.png").expect("its own picture"),
+            after
+                .picture("icon_visible_2-1.png")
+                .expect("its own picture"),
             before.picture("icon_visible-1.png").expect("the picture")
         );
         assert_eq!(
-            (&after.file.window, after.file.anti_cheat, &after.file.overlay),
-            (&before.file.window, before.file.anti_cheat, &before.file.overlay),
+            (
+                &after.file.window,
+                after.file.anti_cheat,
+                &after.file.overlay
+            ),
+            (
+                &before.file.window,
+                before.file.anti_cheat,
+                &before.file.overlay
+            ),
             "the application keeps its own settings"
         );
         assert_eq!(
@@ -761,7 +784,9 @@ mod tests {
     fn everything_exports_and_an_import_saves_all_of_it_or_none() {
         let (mut harness, root) = with_values("share-everything");
         add_other_bar(&mut harness);
-        let bytes = harness.ask(export(ExportScope::Everything)).expect("exports");
+        let bytes = harness
+            .ask(export(ExportScope::Everything))
+            .expect("exports");
         assert_eq!(
             names(&mut harness, &bytes),
             [
@@ -792,13 +817,23 @@ mod tests {
         );
         // The first new application takes example-3 and nothing is left
         // for the second, so the first is removed again.
-        let apps = saved(&mut harness, "example").folder.parent().expect("the applications folder").to_owned();
+        let apps = saved(&mut harness, "example")
+            .folder
+            .parent()
+            .expect("the applications folder")
+            .to_owned();
         for number in 4..=19 {
             std::fs::write(apps.join(format!("example-{number}")), "").expect("writes");
         }
         let listed = |harness: &mut Harness| -> Vec<String> {
             harness
-                .ask(|owner| owner.stores()?.apps.load().map_err(|error| error.to_string()))
+                .ask(|owner| {
+                    owner
+                        .stores()?
+                        .apps
+                        .load()
+                        .map_err(|error| error.to_string())
+                })
                 .expect("lists")
                 .into_iter()
                 .map(|app| app.id)
@@ -810,7 +845,11 @@ mod tests {
                 .expect_err("the second cannot be saved")
                 .ends_with("(the 16 names it tries for the folder of Example.exe are taken)."),
         );
-        assert_eq!(listed(&mut harness), ["example", "example-2"], "nothing is saved");
+        assert_eq!(
+            listed(&mut harness),
+            ["example", "example-2"],
+            "nothing is saved"
+        );
         for number in 4..=19 {
             std::fs::remove_file(apps.join(format!("example-{number}"))).expect("removes");
         }
@@ -818,6 +857,116 @@ mod tests {
             harness.ask(import(&bytes, both("First", "Second"))),
             Ok(vec!["example-3".to_owned(), "example-4".to_owned()])
         );
+        std::fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
+    fn two_applications_of_a_file_add_to_one_and_a_failed_add_leaves_it_as_it_was() {
+        let (mut harness, root) = with_values("share-into-twice");
+        add_other_bar(&mut harness);
+        let bytes = harness
+            .ask(export(ExportScope::Everything))
+            .expect("exports");
+        let before = saved(&mut harness, "example");
+        let into = || AppImport::Into {
+            app: "example".to_owned(),
+        };
+        // A folder where the first added picture goes fails its save, after
+        // a new application was saved.
+        let blocked = before.folder.join("icon_visible_2-1.png");
+        std::fs::create_dir(&blocked).expect("blocks the picture");
+        assert!(
+            harness
+                .ask(import(
+                    &bytes,
+                    vec![into(), as_new("First", AntiCheatClass::Unknown)]
+                ))
+                .expect_err("the picture cannot be written")
+                .starts_with("AppyTappy cannot import friend's.zip: it could not be saved ("),
+        );
+        let ids: Vec<String> = harness
+            .ask(|owner| {
+                owner
+                    .stores()?
+                    .apps
+                    .load()
+                    .map_err(|error| error.to_string())
+            })
+            .expect("lists")
+            .into_iter()
+            .map(|app| app.id)
+            .collect();
+        assert_eq!(ids, ["example", "example-2"], "the new one is removed");
+        assert_eq!(
+            saved(&mut harness, "example").file,
+            before.file,
+            "the one added to is as it was"
+        );
+        std::fs::remove_dir(&blocked).expect("unblocks");
+        assert_eq!(
+            harness.ask(import(&bytes, vec![into(), into()])),
+            Ok(vec!["example".to_owned()])
+        );
+        let names: Vec<String> = saved(&mut harness, "example")
+            .file
+            .values
+            .into_iter()
+            .map(|value| value.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Icon visible",
+                "Progress bar",
+                "Icon visible 2",
+                "Progress bar 2",
+                "Progress bar 3"
+            ],
+            "the second adds to what the first added"
+        );
+        std::fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
+    fn everything_leaves_out_what_cannot_be_read_and_needs_an_application() {
+        let (mut harness, root) = with_values("share-everything-out");
+        let apps = saved(&mut harness, "example")
+            .folder
+            .parent()
+            .expect("the applications folder")
+            .to_owned();
+        std::fs::create_dir(apps.join("broken")).expect("makes a folder");
+        std::fs::write(apps.join("broken").join("app.json"), "not json").expect("writes");
+        let bytes = harness
+            .ask(export(ExportScope::Everything))
+            .expect("exports");
+        assert_eq!(
+            names(&mut harness, &bytes),
+            [(owned(["Icon visible", "Progress bar"]), owned([]))]
+        );
+        std::fs::remove_dir_all(apps.join("example")).expect("removes the application");
+        assert_eq!(
+            harness.ask(export(ExportScope::Everything)),
+            Err("There is no application to export yet.".to_owned())
+        );
+        std::fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
+    fn each_new_application_of_a_file_is_offered_a_name_of_its_own() {
+        let (mut harness, root) = with_values("share-offered");
+        let app = saved(&mut harness, "example");
+        let bytes =
+            crate::sharing::pack(&[(app.file.clone(), app.clone()), (app.file.clone(), app)])
+                .expect("packs");
+        let offered: Vec<String> = harness
+            .ask(read(&bytes))
+            .expect("reads")
+            .apps
+            .into_iter()
+            .map(|app| app.name)
+            .collect();
+        assert_eq!(offered, ["Example App 2", "Example App 3"]);
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -830,7 +979,8 @@ mod tests {
         assert_eq!(
             harness.ask(export(whole("example"))),
             Err(
-                "AppyTappy cannot export Example App: the picture icon_visible-1.png is missing."
+                "AppyTappy cannot export Example App: the picture icon_visible-1.png of Example \
+                 App is missing."
                     .to_owned()
             )
         );

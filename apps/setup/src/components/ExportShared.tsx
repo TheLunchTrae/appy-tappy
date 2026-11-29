@@ -40,6 +40,7 @@ export function ExportShared({ scope, name, app, onClose }: Props) {
   const everything = scope.kind === 'everything';
   const save = async (): Promise<void> => {
     setBusy(true);
+    setError(null);
     try {
       if (await saveZip(exportName(everything ? 'everything' : name), async () => exportShared(scope))) {
         onClose();

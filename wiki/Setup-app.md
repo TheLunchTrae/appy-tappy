@@ -1335,14 +1335,21 @@ characters long. Then, for each application:
   value's number check and fixes read with the new ID of the reference that
   came with it. The pictures then take their names again under the new IDs,
   and each value is read again at the saved application's size changes, so
-  one that its window cannot read is refused. The saved application keeps its
-  window match, size changes, anti-cheat class, `overlay`, and `checked`.
+  one that its window cannot read is refused. A saved picture can outlive the
+  ID that named it, such as one that a value's duplicate still names after the
+  value is deleted, so an ID that owns the name of a picture the application
+  names is taken too, and no added picture writes over one. The saved
+  application keeps its window match, size changes, anti-cheat class, and
+  `overlay`. One `checked` covers all of an application's values, so one with
+  values keeps its own, and one without takes the file's.
 
 Nothing is saved until every application of the file is ready, and then the
 new applications are saved before those added to. When a save fails, the
 import removes the new applications it saved and saves each application it
 added to again from its file before the import, which removes the pictures it
-added, so a failed import leaves what was there.
+added. Since no added picture takes a name that was there, this leaves what was
+there. The cleanup is best effort: the save's own error is the one reported,
+and a removal or restore that fails too is left as it is.
 
 The page reads the picked file and sends its bytes with both `read_shared`
 and `import_shared`. The owner keeps nothing between the two, so there is no

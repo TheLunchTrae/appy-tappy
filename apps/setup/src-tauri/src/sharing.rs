@@ -105,7 +105,7 @@ pub(crate) fn pack(apps: &[(AppFile, SavedApp)]) -> Result<Vec<u8>, ShareError> 
             .ok_or_else(|| ShareError::NoPicture(name.to_owned()))?;
         saved.picture_within(name, most).map_err(|source| {
             if source.kind() == io::ErrorKind::NotFound {
-                ShareError::NoPicture(name.to_owned())
+                ShareError::NoPicture(format!("{name} of {}", saved.file.name))
             } else {
                 ShareError::Read(source)
             }
@@ -174,10 +174,9 @@ impl Shared {
             return Err(ShareError::SameName);
         }
         let mut budget = MAX_SHARED_BYTES;
-        let about =
-            entry(&mut archive, SHARE_FILE, &mut budget)?.ok_or(ShareError::NotShared)?;
-        let about: ShareFile = serde_json::from_slice(&about)
-            .map_err(|error| ShareError::About(error.to_string()))?;
+        let about = entry(&mut archive, SHARE_FILE, &mut budget)?.ok_or(ShareError::NotShared)?;
+        let about: ShareFile =
+            serde_json::from_slice(&about).map_err(|error| ShareError::About(error.to_string()))?;
         if about.format != SHARE_FORMAT {
             return Err(ShareError::Format(about.format));
         }
@@ -189,8 +188,8 @@ impl Shared {
         let mut files = Vec::new();
         for index in 0..about.apps {
             let name = entry_name(index, APP_FILE);
-            let json = entry(&mut archive, &name, &mut budget)?
-                .ok_or(ShareError::NoAppFile(name))?;
+            let json =
+                entry(&mut archive, &name, &mut budget)?.ok_or(ShareError::NoAppFile(name))?;
             let json = String::from_utf8(json)
                 .map_err(|error| ShareError::File(AppFileError::Json(error.to_string())))?;
             files.push(AppFile::parse(&json).map_err(ShareError::File)?);
@@ -286,8 +285,11 @@ impl SharedApp {
 /// ASCII letters ignored, as [`AppFile::check`] tells names apart.
 pub(crate) fn free_name(taken: &[&str], name: &str) -> String {
     let name = name.trim();
-    let is_taken =
-        |candidate: &str| taken.iter().any(|other| other.trim().eq_ignore_ascii_case(candidate));
+    let is_taken = |candidate: &str| {
+        taken
+            .iter()
+            .any(|other| other.trim().eq_ignore_ascii_case(candidate))
+    };
     if !is_taken(name) {
         return name.to_owned();
     }
@@ -300,10 +302,11 @@ pub(crate) fn free_name(taken: &[&str], name: &str) -> String {
 
 /// Adds the values and references of `added` to `target`, under IDs and
 /// names that `target` has for none of its own, and answers the pictures
-/// they name, to save beside it. The values read with the references that
-/// came with them, and at `target`'s [size changes](AppFile::size_changes);
-/// `target`'s window, anti-cheat class, overlay and checked build stay as
-/// they are.
+/// they name, to save beside it. No new picture takes the name of one that
+/// `target` names. The values read with the references that came with
+/// them, and at `target`'s [size changes](AppFile::size_changes).
+/// `target`'s window, anti-cheat class, and overlay stay as they are, and so
+/// does its checked build, unless it has no value: then it takes `added`'s.
 ///
 /// # Errors
 ///
@@ -314,7 +317,21 @@ pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Picture
         file: mut adding,
         pictures,
     } = added;
+    // A saved picture can outlive the ID that named it, such as one a
+    // value's copy still names after the value is deleted, so an ID that
+    // owns the name of a picture the target names is taken too. No ID has a
+    // hyphen, so a picture's name starts with its owner's ID.
+    let images = target.images();
+    let owners = |prefix: &str| -> Vec<String> {
+        images
+            .iter()
+            .filter_map(|image| image.strip_prefix(prefix)?.split('-').next())
+            .map(str::to_owned)
+            .collect()
+    };
+    let (pictured_references, pictured_values) = (owners("ref-"), owners(""));
     let mut ids: Vec<String> = target.references.iter().map(|it| it.id.clone()).collect();
+    ids.extend(pictured_references);
     let mut names: Vec<String> = target.references.iter().map(|it| it.name.clone()).collect();
     let mut renamed = BTreeMap::new();
     for reference in &mut adding.references {
@@ -330,6 +347,7 @@ pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Picture
         }
     };
     let mut ids: Vec<String> = target.values.iter().map(|it| it.id.clone()).collect();
+    ids.extend(pictured_values);
     let mut names: Vec<String> = target.values.iter().map(|it| it.name.clone()).collect();
     for value in &mut adding.values {
         value.id = new_value_id(&value.name, &as_strs(&ids));
@@ -357,6 +375,12 @@ pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Picture
     })?;
     adding.read()?;
     let (adding, pictures) = adding.into_parts();
+    // One build is checked for all of an application's values, so a target
+    // with values keeps its own, and one without takes the build the added
+    // values were checked against.
+    if target.values.is_empty() {
+        target.checked = adding.checked;
+    }
     target.references.extend(adding.references);
     target.values.extend(adding.values);
     Ok(pictures)
@@ -538,7 +562,8 @@ pub(crate) enum ShareError {
     NoAppFile(String),
     /// `app.json` cannot be used, such as one of another format.
     File(AppFileError),
-    /// A picture an `app.json` names is not with it, by its entry's name.
+    /// A picture an `app.json` names is not with it: by its entry's name in
+    /// a file read, or with its application's name in one made.
     NoPicture(String),
     /// The pictures together hold more pixels than [`LARGEST_PICTURE`].
     TooManyPixels,
@@ -1344,15 +1369,67 @@ mod tests {
         target.anti_cheat = AntiCheatClass::KernelLevel;
         target.references.push(digits(1));
         target.values.push(number_value("score"));
+        // A copy that names the picture of a deleted value, whose ID the
+        // added status value would otherwise take.
+        let (mut copy, _image) = state_value("copy", 2, 2);
+        let CheckDef::State { states, .. } = &mut copy.screen.check else {
+            panic!("a state check");
+        };
+        "value_status-1.png".clone_into(&mut states[0].image);
+        target.values.push(copy);
+        target.checked = Some(CheckedDef {
+            build: BuildDef {
+                version: Some("1".to_owned()),
+                size: 1,
+                modified: 1,
+            },
+            at: 1,
+        });
         let before = target.clone();
+        // Their `x` is named as the target's `digits` is, and their
+        // `digits` takes another ID, so each renamed reference must be
+        // found by its old ID.
         let mut theirs = app("Theirs");
-        theirs.references.push(digits(1));
-        theirs.values.push(number_value("score"));
+        theirs.references.push(ReferenceDef {
+            id: "x".to_owned(),
+            samples: vec![SampleDef {
+                image: sample_name("x", 1),
+                text: "11".to_owned(),
+            }],
+            ..digits(1)
+        });
+        theirs.references.push(ReferenceDef {
+            name: "Other".to_owned(),
+            ..digits(1)
+        });
+        let mut score = number_value("score");
+        score.screen.check = CheckDef::Number {
+            reference: "x".to_owned(),
+            whole: false,
+            characters: None,
+        };
+        score.screen.fixes.push(FixDef {
+            window_size: SizeDef {
+                width: 16,
+                height: 8,
+            },
+            region: RegionDef {
+                x: 0,
+                y: 0,
+                width: 8,
+                height: 4,
+            },
+            images: Vec::new(),
+            reference: Some("digits".to_owned()),
+        });
+        theirs.values.push(score);
         let (status, status_image) = state_value("status", 2, 2);
         theirs.values.push(status);
+        theirs.checked = None;
         let blue = png(2, 2, [255, 0, 0, 255]);
         let held = BTreeMap::from([
-            (sample_name("digits", 1), eleven(2)),
+            (sample_name("x", 1), eleven(2)),
+            (sample_name("digits", 1), eleven(1)),
             (status_image, blue.clone()),
         ]);
         let added = SharedApp::take(theirs, &mut 0, |name| Ok(held[name].clone())).expect("takes");
@@ -1361,7 +1438,11 @@ mod tests {
             file.references
                 .iter()
                 .map(|it| (it.id.clone(), it.name.clone()))
-                .chain(file.values.iter().map(|it| (it.id.clone(), it.name.clone())))
+                .chain(
+                    file.values
+                        .iter()
+                        .map(|it| (it.id.clone(), it.name.clone())),
+                )
                 .collect()
         };
         assert_eq!(
@@ -1369,37 +1450,76 @@ mod tests {
             [
                 ("digits", "Digits"),
                 ("digits_2", "Digits 2"),
+                ("other", "Other"),
                 ("score", "Value score"),
+                ("copy", "Value copy"),
                 ("value_score", "Value score 2"),
-                ("value_status", "Value status"),
+                ("value_status_2", "Value status"),
             ]
             .map(|(id, name)| (id.to_owned(), name.to_owned()))
         );
+        let added = &target.values[2].screen;
         assert_eq!(
-            target.values[1].screen.check,
-            CheckDef::Number {
-                reference: "digits_2".to_owned(),
-                whole: false,
-                characters: None,
-            },
-            "it reads with the reference that came with it"
+            (&added.check, added.fixes[0].reference.as_deref()),
+            (
+                &CheckDef::Number {
+                    reference: "digits_2".to_owned(),
+                    whole: false,
+                    characters: None,
+                },
+                Some("other")
+            ),
+            "it reads with the references that came with it"
         );
         assert_eq!(
             pictures,
             [
                 ("ref-digits_2-1.png".to_owned(), eleven(2)),
-                ("value_status-1.png".to_owned(), blue),
-            ]
+                ("ref-other-1.png".to_owned(), eleven(1)),
+                ("value_status_2-1.png".to_owned(), blue),
+            ],
+            "no picture the target names is written over"
         );
         assert_eq!(
-            target.images(),
-            ["ref-digits-1.png", "ref-digits_2-1.png", "value_status-1.png"]
-        );
-        assert_eq!(
-            (target.window, target.size_changes, target.anti_cheat),
-            (before.window, before.size_changes, before.anti_cheat),
+            (
+                target.window,
+                target.size_changes,
+                target.anti_cheat,
+                target.checked
+            ),
+            (
+                before.window,
+                before.size_changes,
+                before.anti_cheat,
+                before.checked
+            ),
             "the saved application's own settings stay"
         );
+    }
+
+    #[test]
+    fn an_application_without_values_takes_the_build_its_added_values_were_checked_against() {
+        let mut target = app("Mine");
+        let mut theirs = app("Theirs");
+        let (status, status_image) = state_value("status", 2, 2);
+        theirs.values.push(status);
+        let checked = CheckedDef {
+            build: BuildDef {
+                version: Some("2".to_owned()),
+                size: 2,
+                modified: 2,
+            },
+            at: 2,
+        };
+        theirs.checked = Some(checked.clone());
+        let picture = png(2, 2, [255, 0, 0, 255]);
+        let added = SharedApp::take(theirs, &mut 0, |name| {
+            assert_eq!(name, status_image);
+            Ok(picture.clone())
+        })
+        .expect("takes");
+        add_into(&mut target, added).expect("adds");
+        assert_eq!(target.checked, Some(checked));
     }
 
     #[test]

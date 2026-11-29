@@ -157,21 +157,26 @@ function Asking({ app, answer, index, busy, onTarget, onName, onClass }: AskingP
   );
 }
 
+/** `count` of `one`, such as `1 value` or `2 values`. */
+function counted(count: number, one: string): string {
+  return `${count} ${one}${count === 1 ? '' : 's'}`;
+}
+
 /** What the file `file` holds, as the dialog's first sentence says it. */
 function holds(file: string, apps: readonly SharedAppView[]): string {
   const [only] = apps;
-  if (apps.length === 1 && only !== undefined) {
-    const values = only.file.values.length;
-    const references = only.file.references.length;
-    const what =
-      values === 0 && references === 1
-        ? 'one reference'
-        : values === 1 && references <= 1
-          ? 'one value'
-          : 'values and references';
-    return `${file} holds ${what} for ${only.file.name}.`;
+  if (apps.length !== 1 || only === undefined) {
+    return `${file} holds ${apps.length} applications and their values.`;
   }
-  return `${file} holds ${apps.length} applications and their values.`;
+  const values = only.file.values.length;
+  const references = only.file.references.length;
+  const parts = [
+    values === 0 ? null : counted(values, 'value'),
+    references === 0 ? null : counted(references, 'reference'),
+  ].filter((part) => part !== null);
+  return parts.length === 0
+    ? `${file} holds how AppyTappy finds ${only.file.name}.`
+    : `${file} holds ${parts.join(' and ')} for ${only.file.name}.`;
 }
 
 interface Props {

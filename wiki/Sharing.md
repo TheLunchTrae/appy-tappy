@@ -47,7 +47,9 @@ they were made. Then choose what to do with each application, and select
   same program, the file's values and references are added to it at first.
   Its window settings and [anti-cheat](Applications.md#anti-cheat) stay as you
   set them. A value or a reference whose name you use already gets a number
-  after it, such as `Health 2`.
+  after it, such as `Health 2`. The added values count as checked against the
+  build your application's values were checked against, so check that they
+  read right on the Values page.
 - **A new application.** Pick this under **Add to**, or it is the only choice
   when you have no application for the same program. Give the application a
   name and set its anti-cheat.
