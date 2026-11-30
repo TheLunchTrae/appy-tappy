@@ -15,6 +15,8 @@ import { readingText } from '../lib/reading.ts';
 import { buildState, checkedText } from '../lib/build.ts';
 import { DeleteActions } from '../components/DeleteActions.tsx';
 import { DuplicateButton, useCopies } from '../components/DuplicateButton.tsx';
+import { ExportShared } from '../components/ExportShared.tsx';
+import { ImportShared } from '../components/ImportShared.tsx';
 import { Hint } from '../components/Hint.tsx';
 import { Question, useQuestion } from '../components/Question.tsx';
 import { MARK_CHECKED_HINT } from '../lib/hints.ts';
@@ -116,6 +118,8 @@ interface AppRowsProps {
   readonly copying: (value: string) => boolean;
   /** Saves a copy of the value after it and its copies. */
   readonly onDuplicate: (value: string) => void;
+  /** Asks to export the value in a file to share. */
+  readonly onExport: (value: ValueDef) => void;
   readonly onMarkChecked: () => void;
   readonly onFix: (value: ValueDef) => void;
   readonly onEdit: (value: ValueDef) => void;
@@ -249,6 +253,7 @@ function AppRows({
   onDelete,
   copying,
   onDuplicate,
+  onExport,
   onMarkChecked,
   onFix,
   onEdit,
@@ -378,6 +383,16 @@ function AppRows({
                     onDuplicate(value.id);
                   }}
                 />
+                <button
+                  type="button"
+                  className="btn small"
+                  aria-label={`Export ${value.name}`}
+                  onClick={() => {
+                    onExport(value);
+                  }}
+                >
+                  Export
+                </button>
               </DeleteActions>
             </td>
           </tr>
@@ -426,6 +441,7 @@ export function ValuesPage({
   onDeleteDraft,
 }: Props) {
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<{ readonly app: AppSummary; readonly value: ValueDef } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const live = useLiveValues(apps);
 
@@ -504,6 +520,7 @@ export function ValuesPage({
         </h1>
         <span className="lead">What AppyTappy reads from each application&apos;s window.</span>
         <div className="end">
+          <ImportShared onImported={onChanged} />
           <button type="button" className="btn primary" onClick={onNew}>
             New value
           </button>
@@ -562,6 +579,9 @@ export function ValuesPage({
               onDuplicate={(value) => {
                 duplicate(app.id, value);
               }}
+              onExport={(value) => {
+                setExporting({ app, value });
+              }}
               onMarkChecked={() => {
                 background(markAsChecked(app.id));
               }}
@@ -589,6 +609,16 @@ export function ValuesPage({
           )}
         </table>
       ) : null}
+      {exporting === null ? null : (
+        <ExportShared
+          scope={{ kind: 'value', app: exporting.app.id, value: exporting.value.id }}
+          name={exporting.value.name}
+          app={exporting.app.file?.name ?? exporting.app.id}
+          onClose={() => {
+            setExporting(null);
+          }}
+        />
+      )}
     </main>
   );
 }

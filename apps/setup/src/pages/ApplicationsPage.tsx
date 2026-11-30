@@ -8,8 +8,8 @@ import { Hint } from '../components/Hint.tsx';
 import { ANTI_CHEAT_HINT, PICTURE_IN_PICTURE_HINT } from '../lib/hints.ts';
 import { type AppKept, matchSummary } from '../lib/matching.ts';
 import { background } from '../lib/repeat.ts';
-import { ExportApp } from '../components/ExportApp.tsx';
-import { ImportApp } from '../components/ImportApp.tsx';
+import { ExportShared } from '../components/ExportShared.tsx';
+import { ImportShared } from '../components/ImportShared.tsx';
 import {
   type Resumed,
   draftOfSaved,
@@ -227,7 +227,7 @@ export function ApplicationsPage({
           it runs, and whether its live values show in a picture-in-picture panel while this app is open.
         </span>
         <div className="end">
-          <ImportApp onImported={onChanged} />
+          <ImportShared onImported={onChanged} />
           <button ref={add} type="button" className="btn primary" onClick={onAdd}>
             Add application
           </button>
@@ -404,9 +404,10 @@ export function ApplicationsPage({
         </table>
       ) : null}
       {exporting === null ? null : (
-        <ExportApp
-          app={exporting.id}
+        <ExportShared
+          scope={{ kind: 'app', app: exporting.id }}
           name={exporting.name}
+          app={exporting.name}
           onClose={() => {
             setExporting(null);
           }}

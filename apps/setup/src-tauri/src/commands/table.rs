@@ -161,15 +161,20 @@ macro_rules! with_commands {
             /// picture-in-picture panel. The removal worked when this resolves; the answer is why a panel could not open
             /// or close, or null.
             commands::remove_app(application: String) -> Option<String>;
-            /// The saved application `application` as the bytes of a zip file to share: its file and the pictures it
-            /// names, without its picture-in-picture setting. Rejects when a picture is missing or a value cannot be read.
-            commands::export_app(application: String) -> Bytes;
-            /// What the shared file `file` holds, and a name for it that no saved application has. `about` is the
-            /// file's name. Nothing is saved. Rejects with why the file cannot be imported.
-            commands::read_shared_app(upload: Upload<String>) -> SharedView;
-            /// Saves the shared file `file` as a new application with the name and the anti-cheat class `about`
-            /// gives, whatever class the file holds; returns its ID. It never replaces an application.
-            commands::import_app(upload: Upload<ImportSpec>) -> String;
+            /// What `scope` names as the bytes of a zip file to share: one application with its values and references,
+            /// one value with the references it reads with, one reference, or every application, each with the pictures
+            /// it names and without its picture-in-picture setting. Rejects when a picture is missing or a value cannot be
+            /// read.
+            commands::export_shared(scope: ExportScope) -> Bytes;
+            /// What the shared file `file` holds: each application, a name for it that no saved application has, and the
+            /// saved applications for the same executable it can be added to. `about` is the file's name. Nothing is
+            /// saved. Rejects with why the file cannot be imported.
+            commands::read_shared(upload: Upload<String>) -> SharedView;
+            /// Imports the shared file `file` as `about` says for each of its applications: as a new application with
+            /// the name and anti-cheat class it gives, whatever class the file holds, or added to a saved application.
+            /// Returns the IDs of the applications it saved. It never replaces anything, and saves nothing unless it
+            /// saves all of it.
+            commands::import_shared(upload: Upload<ImportSpec>) -> Vec<String>;
             commands::save_value(spec: SaveSpec) -> SavedValue;
             /// Reads the live frame with a saved value as `spec` edits it, as it would be read at the window's size
             /// now, and answers what saving the edit would do. Nothing is saved. Rejects with what to fix first.

@@ -22,6 +22,14 @@ background part picks up a change within a moment.
   shortcut. **Change shortcut** on the screenshot page
   changes the same setting.
 
+## Share
+
+- **Export everything.** Saves each of your applications, with its values and
+  references, in one file to share, as [Sharing](Sharing.md#export)
+  describes.
+- **Import.** Adds what a file someone shared holds, as
+  [Sharing](Sharing.md#import) describes.
+
 ## Reading
 
 AppyTappy reads a value only when its window draws something new. Between

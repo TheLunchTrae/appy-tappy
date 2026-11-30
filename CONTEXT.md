@@ -113,9 +113,11 @@ parts fit.
 - **Shade.** A dark sheet over a part of a number's region that leaves a
   part of each color's light, as a pause menu lays over a window. A read
   makes the shaded part light again before it looks for ink.
-- **Shared file.** One zip file that holds an application's `app.json` and
-  the pictures it names, which **Export** writes and **Import** reads as a
-  new application. It holds no automation.
+- **Shared file.** One zip file that holds one or more applications, each as
+  its `app.json` and the pictures it names, whole or with only the value or
+  the reference the user exports. **Export** and **Export everything** write
+  one, and **Import** saves each application in it as a new application or
+  adds its values and references to a saved one. It holds no automation.
 - **Signal.** A named, typed value an application exposes, such as `progress`
   or `icon_visible`.
 - **Size changes.** How often an application's window changes size: often,

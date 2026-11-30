@@ -27,6 +27,7 @@ import type {
   DraftSummary,
   EditPreview,
   EditSpec,
+  ExportScope,
   FixSpec,
   FoundClick,
   FoundView,
@@ -418,27 +419,32 @@ export async function removeApp(application: string): Promise<string | null> {
 }
 
 /**
- * The saved application `application` as the bytes of a zip file to share: its file and the pictures it
- * names, without its picture-in-picture setting. Rejects when a picture is missing or a value cannot be read.
+ * What `scope` names as the bytes of a zip file to share: one application with its values and references,
+ * one value with the references it reads with, one reference, or every application, each with the pictures
+ * it names and without its picture-in-picture setting. Rejects when a picture is missing or a value cannot be
+ * read.
  */
-export async function exportApp(application: string): Promise<Blob> {
-  return new Blob([await invoke<ArrayBuffer>('export_app', { application })]);
+export async function exportShared(scope: ExportScope): Promise<Blob> {
+  return new Blob([await invoke<ArrayBuffer>('export_shared', { scope })]);
 }
 
 /**
- * What the shared file `file` holds, and a name for it that no saved application has. `about` is the
- * file's name. Nothing is saved. Rejects with why the file cannot be imported.
+ * What the shared file `file` holds: each application, a name for it that no saved application has, and the
+ * saved applications for the same executable it can be added to. `about` is the file's name. Nothing is
+ * saved. Rejects with why the file cannot be imported.
  */
-export async function readSharedApp(file: Uint8Array, about: string): Promise<SharedView> {
-  return invoke<SharedView>('read_shared_app', file, { headers: { about: aboutHeader(about) } });
+export async function readShared(file: Uint8Array, about: string): Promise<SharedView> {
+  return invoke<SharedView>('read_shared', file, { headers: { about: aboutHeader(about) } });
 }
 
 /**
- * Saves the shared file `file` as a new application with the name and the anti-cheat class `about`
- * gives, whatever class the file holds; returns its ID. It never replaces an application.
+ * Imports the shared file `file` as `about` says for each of its applications: as a new application with
+ * the name and anti-cheat class it gives, whatever class the file holds, or added to a saved application.
+ * Returns the IDs of the applications it saved. It never replaces anything, and saves nothing unless it
+ * saves all of it.
  */
-export async function importApp(file: Uint8Array, about: ImportSpec): Promise<string> {
-  return invoke<string>('import_app', file, { headers: { about: aboutHeader(about) } });
+export async function importShared(file: Uint8Array, about: ImportSpec): Promise<ReadonlyArray<string>> {
+  return invoke<ReadonlyArray<string>>('import_shared', file, { headers: { about: aboutHeader(about) } });
 }
 
 export async function saveValue(spec: SaveSpec): Promise<SavedValue> {

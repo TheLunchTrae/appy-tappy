@@ -1225,38 +1225,56 @@ and click actions until the user sets it
 
 ## Sharing
 
-The Applications page exports an application as one file and imports such a
-file as a new application
-([Share an application](Applications.md#share-an-application)).
-`src-tauri/src/sharing.rs` owns the file, and `owner/sharing.rs` the three
-commands: `export_app`, `read_shared_app`, and `import_app`.
+Export on the Applications, Values, and References pages, and **Export
+everything** on the Settings page, write one file; **Import** reads it
+([Sharing](Sharing.md) in the user guide). `src-tauri/src/sharing.rs` owns
+the file, and `owner/sharing.rs` the three commands: `export_shared`,
+`read_shared`, and `import_shared`.
 
-A shared file is a zip file with the application's folder in it, flat:
-`app.json` and each picture that file names. `Shared` is an application in
-that form. It has no `overlay`, which holds where a panel is on one machine's
-screens, and it keeps `checked` and each `origin`, with an empty `file` for a value
-or a reference that was itself imported, since that names a file on its
-maker's machine. `ZipPack` in `zip_pack.rs` packs it, as it packs the
-[debug bundle](#debug-page).
+A shared file is a zip file with `share.json` and a folder for each
+application, numbered from 1. `share.json` holds the layout's `format`, 1,
+and how many `apps` the file holds; a file without it, such as one application's
+folder alone, is not a shared file, and one of another format is refused. Each
+folder holds the application's `app.json` and each picture that file names, flat.
+`Shared` is the file read, and `SharedApp` one application in it. What the
+user exports picks what each `app.json` holds (`ExportScope`):
+
+- `app`: the saved application whole.
+- `value`: the application with only that value and the references it reads
+  with, in its check or in a fix (`ScreenDef::reads_with`).
+- `reference`: the application with only that reference and no value.
+- `everything`: each saved application whole, one folder each, without those
+  whose file cannot be read.
+
+Each keeps the window match, the size changes, the anti-cheat class, `checked`,
+and each `origin`, with an empty `file` for a value or a reference that was
+itself imported, since that names a file on its maker's machine. It has no
+`overlay`, which holds where a panel is on one machine's screens. `ZipPack` in
+`zip_pack.rs` packs it, as it packs the [debug bundle](#debug-page).
 
 An imported file is a trust boundary, so `Shared::unpack` holds it to what a
 saved file is held to and takes nothing else from it:
 
-- It reads only `app.json` and the pictures that file names. Any other entry
-  is ignored, so nothing else in the zip file reaches the disk. A picture's
-  name passed `AppFile::check`, so it has no separator and cannot leave the
-  application's folder.
+- It reads only `share.json`, the `app.json` of each folder it counts, and
+  the pictures each of those names. Any other entry is ignored, so nothing
+  else in the zip file reaches the disk. A picture's name passed
+  `AppFile::check`, so it has no separator and cannot leave the
+  application's folder. It reads each `app.json` before it looks for the
+  next, so a count larger than the file holds stops at the first that is
+  missing.
 - It reads no file larger than `MAX_SHARED_BYTES`, 16 MB, and unpacks no more
   than that in all. Each entry is read only as far as what is left of that
   budget, whatever size the entry claims.
-- `AppFile::parse` checks `app.json` as it checks a saved file, so a file of
-  another format, or one that breaks a rule, is refused with the same reason.
+- `AppFile::parse` checks each `app.json` as it checks a saved file, so a file
+  of another format, or one that breaks a rule, is refused with the same
+  reason.
 - A zip file with two entries of one name is refused, since which one is
   read would be the zip reader's choice.
-- A picture the file names and the zip file lacks is refused by name.
+- A picture an `app.json` names and the zip file lacks is refused by its
+  entry's name.
 - Each picture's size comes from its PNG header as it is read, and nothing
-  is decoded until all of them together hold no more pixels than
-  `LARGEST_PICTURE`, 7680 by 4320, the most one picture may hold
+  is decoded until all of them, in every folder, together hold no more pixels
+  than `LARGEST_PICTURE`, 7680 by 4320, the most one picture may hold
   ([Saved pictures](Screen-regions.md#saved-pictures)). A picture's pixels
   can cost thousands of times its file's bytes, so the 16 MB budget bounds
   none of them. An 8K display's worth is far more than a definition's crops
@@ -1278,55 +1296,90 @@ saved file is held to and takes nothing else from it:
   each reference, as the runtime does and as saving a value does, so a file
   with a value the runtime could not read is refused.
 
-`pack` holds an application to the same rules as it exports it. It packs
-each picture as it reads it and stops at the first that takes what the zip
-file holds past `MAX_SHARED_BYTES`, so it reads no picture after that one,
-and it reads no picture beyond one byte past `MAX_SHARED_BYTES`. It then reads
-back what it packed with `unpack` and refuses what that refuses, such as an
-application whose pictures hold more bytes or pixels than an import reads.
-So an application that AppyTappy exports is one it imports; a property test
-packs and unpacks generated definitions. A refused export says what to
-change when the pixels are the cause.
+`pack` holds what it exports to the same rules. It packs each picture as it
+reads it and stops at the first that takes what the zip file holds past
+`MAX_SHARED_BYTES`, so it reads no picture after that one, and it reads no
+picture beyond one byte past `MAX_SHARED_BYTES`. It then reads back what it
+packed with `unpack` and refuses what that refuses, such as pictures that hold
+more bytes or pixels than an import reads. So what AppyTappy exports is what
+it imports; a property test packs and unpacks generated definitions. A refused
+export says what to change when the pixels are the cause.
 
-`import_app` unpacks the bytes again and saves the application with
-`AppStore::create`, as saving a new application in the application editor
-does. It makes the folder under a new ID from `new_app_id`,
-never writes into one that is there, and removes it again when the save fails.
-When the ID's name is taken by something the store does not list, a file or on
-Windows a folder that differs only in case, it takes the next ID, and gives up
-after `NEW_FOLDER_TRIES` of them. The import refuses a name that a saved
-application has. It saves the anti-cheat class the user picked, never the
-file's, and sets the `origin` of every value and reference to `imported`
-with the picked file's name, without
-control characters and the format characters that reorder or hide text, which
-can turn a name around on screen, and at most 60 characters long. The page
-offers the file's class in the dialog unless it is `none`, which only the
-user's own pick sets (`classToConfirm` in `src/lib/sharing.ts`).
+`read_shared` answers each application of the file with a name for a new
+application that no saved application, and no application before it in the
+file, has, and the saved applications whose window match names the same
+executable, ignoring case (`SharedAppView::matches`). The page starts each
+application on the first of those, or on a new application when there is none.
 
-The page reads the picked file and sends its bytes with both
-`read_shared_app` and `import_app`. The owner keeps nothing between the two,
-so there is no pending import to go stale, and the import checks the same
-bytes it saves. The file is each request's raw body, and the file's name or
-the import's choices are JSON in its `about` header (`Upload` in
-`commands/upload.rs`, `aboutHeader` in `src/lib/upload.ts`). As a JSON
-argument the file would be a list of numbers several times its size, which
-Tauri parses whole before a command can refuse it. The page refuses a file
-over the limit before it sends it, and `Upload` refuses one before it copies
-it for the owner thread.
+`import_shared` unpacks the bytes again and takes one `AppImport` for each
+application, in the file's order; a list of another length is refused. It
+sets the `origin` of every value and reference to `imported` with the picked
+file's name, without control characters and the format characters that
+reorder or hide text, which can turn a name around on screen, and at most 60
+characters long. Then, for each application:
 
-Three choices shape the file:
+- `new` saves it as a new application, with the name and the anti-cheat class
+  the user picked, never the file's class, as saving a new application in the
+  application editor does (`AppStore::create`). It makes the folder under a
+  new ID from `new_app_id`, never writes into one that is there, and removes
+  it again when the save fails. When the ID's name is taken by something the
+  store does not list, a file or on Windows a folder that differs only in
+  case, it takes the next ID, and gives up after `NEW_FOLDER_TRIES` of them.
+  The import refuses a name that a saved application has, or that another new
+  application of the file takes. The page offers the file's class in the
+  dialog unless it is `none`, which only the user's own pick sets
+  (`classToConfirm` in `src/lib/sharing.ts`).
+- `into` adds its values and references to a saved application
+  (`sharing::add_into`). Each takes an ID from `new_value_id` or
+  `new_reference_id` that the application does not use, and its name, or
+  that with a number when the application has it already (`free_name`). A
+  value's number check and fixes read with the new ID of the reference that
+  came with it. The pictures then take their names again under the new IDs,
+  and each value is read again at the saved application's size changes, so
+  one that its window cannot read is refused. A saved picture can outlive the
+  ID that named it, such as one that a value's duplicate still names after the
+  value is deleted, so an ID that owns the name of a picture the application
+  names is taken too, and no added picture writes over one. The saved
+  application keeps its window match, size changes, anti-cheat class, and
+  `overlay`. One `checked` covers all of an application's values, so one with
+  values keeps its own, and one without takes the file's when the file adds
+  values.
+
+Nothing is saved until every application of the file is ready, and then the
+new applications are saved before those added to. When a save fails, the
+import removes the new applications it saved and saves each application it
+added to again from its file before the import, which removes the pictures it
+added. Since no added picture takes a name that was there, this leaves what was
+there. The cleanup is best effort: the save's own error is the one reported,
+and a removal or restore that fails too is left as it is.
+
+The page reads the picked file and sends its bytes with both `read_shared`
+and `import_shared`. The owner keeps nothing between the two, so there is no
+pending import to go stale, and the import checks the same bytes it saves.
+The file is each request's raw body, and the file's name or the import's
+choices are JSON in its `about` header (`Upload` in `commands/upload.rs`,
+`aboutHeader` in `src/lib/upload.ts`). As a JSON argument the file would be a
+list of numbers several times its size, which Tauri parses whole before a
+command can refuse it. The page refuses a file over the limit before it sends
+it, and `Upload` refuses one before it copies it for the owner thread.
+
+Four choices shape the file:
 
 - **No automations in a shared file.** An automation names its value by
   application ID, which an import changes, and its actions act on the
   machine: they press keys, open programs, and play files by path. A file
   that brought one would make an import something that can act. A file of
   values only reads.
-- **A zip file, not one JSON file with the pictures inside.** The zip file
-  is the application's folder as it is on disk, a person can open it and
-  look at `app.json` and the pictures, and the setup app already packs zip
-  files with the `zip` crate, which reads them too. One JSON file would need
-  the pictures as base64 text, a third larger and unreadable, and an encoder
-  the workspace does not have.
+- **One file for every export.** A value or a reference is shared with the
+  application it belongs to, since it reads only in that application's
+  window, so every export is one or more applications, whole or in part, and
+  one import reads them all.
+- **A zip file, not one JSON file with the pictures inside.** Each folder in
+  the zip file is the application's folder as it is on disk, a person can open
+  it and look at `app.json` and the pictures, and the setup app already packs
+  zip files with the `zip` crate, which reads them too. One JSON file would
+  need the pictures as base64 text, a third larger and unreadable, and an
+  encoder the workspace does not have.
 - **No checksum and no signature.** A checksum catches only a damaged file,
   which the checks above catch, and a signature needs keys and a trust model.
 
@@ -1570,7 +1623,7 @@ The [Debug page](Debug-page.md) shows only while `showDebug` in
   builds the zip in memory away from the owner thread, so the page's other
   commands do not wait for a large trace to be packed. The page asks where to
   save with the WebView's save picker first, then saves the returned bytes
-  there, as [Application import](State-machines.md#application-import) says
+  there, as [Import](State-machines.md#import) says
   of the export dialogs. Pictures are stored, everything else is deflated,
   with the `zip` crate and its pure-Rust deflate backend. `setup.log` records
   the whole time, packing included.

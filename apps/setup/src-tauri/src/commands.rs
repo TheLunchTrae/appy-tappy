@@ -41,9 +41,9 @@ use crate::match_preview::{MatchRule, MatchView};
 use crate::overlay::OverlayView;
 use crate::owner::{
     AppSummary, AppWindows, ClickPictureView, ClickSent, ClickSpec, Desktop, EditPreview, EditSpec,
-    FixSpec, FoundClick, FoundView, ImportSpec, Live, Message, Owner, ReadingRisks, RecordSpec,
-    ReferenceSaveSpec, ReferenceSettingsSpec, ReferenceTrial, Run, SaveSpec, SavedReferenceId,
-    SavedValue, SharedView, TrialSpec,
+    ExportScope, FixSpec, FoundClick, FoundView, ImportSpec, Live, Message, Owner, ReadingRisks,
+    RecordSpec, ReferenceSaveSpec, ReferenceSettingsSpec, ReferenceTrial, Run, SaveSpec,
+    SavedReferenceId, SavedValue, SharedView, TrialSpec,
 };
 use crate::reading::Reading;
 use crate::recording::RecordingView;
@@ -473,11 +473,11 @@ pub(crate) async fn remove_app(
     .await
 }
 
-/// The saved application `application` as the bytes of a zip file to share.
+/// What `scope` names as the bytes of a zip file to share.
 #[tauri::command]
-pub(crate) async fn export_app(app: AppHandle, application: String) -> Result<Response, String> {
-    try_ask(&app, "export_app", move |owner| {
-        owner.export_app(&application)
+pub(crate) async fn export_shared(app: AppHandle, scope: ExportScope) -> Result<Response, String> {
+    try_ask(&app, "export_shared", move |owner| {
+        owner.export_shared(&scope)
     })
     .await
     .map(Response::new)
@@ -486,25 +486,26 @@ pub(crate) async fn export_app(app: AppHandle, application: String) -> Result<Re
 /// What the shared file that is `upload`'s body holds; the upload says the
 /// file's name. Nothing is saved.
 #[tauri::command]
-pub(crate) async fn read_shared_app(
+pub(crate) async fn read_shared(
     app: AppHandle,
     upload: Upload<String>,
 ) -> Result<SharedView, String> {
-    try_ask(&app, "read_shared_app", move |owner| {
+    try_ask(&app, "read_shared", move |owner| {
         owner.read_shared(&upload.bytes, &upload.about)
     })
     .await
 }
 
-/// Saves the shared file that is `upload`'s body as a new application, as
-/// the upload's [`ImportSpec`] names and classes it; answers its ID.
+/// Imports the shared file that is `upload`'s body as the upload's
+/// [`ImportSpec`] says for each of its applications; answers the IDs of the
+/// applications it saved.
 #[tauri::command]
-pub(crate) async fn import_app(
+pub(crate) async fn import_shared(
     app: AppHandle,
     upload: Upload<ImportSpec>,
-) -> Result<String, String> {
-    try_ask(&app, "import_app", move |owner| {
-        owner.import_app(&upload.bytes, upload.about)
+) -> Result<Vec<String>, String> {
+    try_ask(&app, "import_shared", move |owner| {
+        owner.import_shared(&upload.bytes, upload.about)
     })
     .await
 }

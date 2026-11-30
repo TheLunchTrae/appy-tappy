@@ -1,27 +1,31 @@
-//! Sharing an application: one zip file that holds its `app.json` and the
-//! pictures that file names, which another user imports.
+//! Sharing: one zip file that holds one or more applications, each as its
+//! `app.json` and the pictures that file names, which another user imports.
 //!
-//! The file is the application's folder, packed: `app.json` and each
-//! picture, with nothing else. It keeps the build the values were checked
-//! against and how the definition was made, and leaves out the overlay and
-//! the name of a file it was imported from, which belong to the machine
-//! they were set on. No automation is in it, so nothing an imported file
-//! holds runs until the user makes an automation of their own.
+//! The file holds [`SHARE_FILE`], which gives the layout's format and how
+//! many applications it holds, and a folder for each application, numbered
+//! from 1: `1/app.json` and the pictures it names, and so on. An
+//! application is shared whole, or with only the values or the reference
+//! the user exports and the references they read with. Each keeps the build
+//! its values were checked against and how they were made, and leaves out
+//! the overlay and the name of a file it was imported from, which belong to
+//! the machine they were set on. No automation is in it, so nothing an
+//! imported file holds runs until the user makes an automation of their own.
 //!
 //! An imported file is a trust boundary. [`Shared::unpack`] takes only what
-//! `app.json` names, reads no more than [`MAX_SHARED_BYTES`], decodes no
-//! picture until every picture's header says that together they hold no
-//! more pixels than [`LARGEST_PICTURE`], decodes each picture once, and
-//! holds the file to the rules a saved file is held to: [`AppFile::parse`],
-//! then `saved::build` for each value with one `saved::Readers` for the
-//! file's references, as the runtime reads them. Each picture takes the
-//! name the setup app gives it, whatever the file calls it, so no two
-//! values or references share a picture and a later save in the setup app
-//! replaces only its own.
-//! [`pack`] holds a saved application to the same rules as it exports it:
-//! it stops at the first picture that takes the zip file past
-//! [`MAX_SHARED_BYTES`], and reads back what it packed, so a file AppyTappy
-//! exports is one it imports.
+//! [`SHARE_FILE`] and each `app.json` name, reads no more than
+//! [`MAX_SHARED_BYTES`] in all, decodes no picture until every picture's
+//! header says that together they hold no more pixels than
+//! [`LARGEST_PICTURE`], decodes each picture once, and holds each
+//! application to the rules a saved file is held to: [`AppFile::parse`],
+//! then `saved::build` for each value with one `saved::Readers` for its
+//! references, as the runtime reads them. Each picture takes the name the
+//! setup app gives it, whatever the file calls it, so no two values or
+//! references share a picture and a later save in the setup app replaces
+//! only its own. [`add_into`] gives what an import adds to a saved
+//! application IDs, names and pictures of its own the same way.
+//! [`pack`] holds what it exports to the same rules: it stops at the first
+//! picture that takes the zip file past [`MAX_SHARED_BYTES`], and reads back
+//! what it packed, so a file AppyTappy exports is one it imports.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -29,10 +33,11 @@ use std::fmt;
 use std::io::{self, Cursor, Read as _};
 
 use appytappy_config::app_file::{AppFile, AppFileError, CheckDef, OriginDef};
-use appytappy_config::names::{sample_name, state_image_name};
+use appytappy_config::names::{new_reference_id, new_value_id, sample_name, state_image_name};
 use appytappy_config::store::APP_FILE;
 use appytappy_sources::screen::saved::{self, SavedError};
 use appytappy_sources::screen::{Image, LARGEST_PICTURE};
+use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 use zip::result::ZipError;
 
@@ -40,34 +45,67 @@ use crate::check_spec::Pictures;
 use crate::stores::SavedApp;
 use crate::zip_pack::ZipPack;
 
-/// The largest file an import reads, and the most its `app.json` and
-/// pictures may unpack to, in bytes. A definition is far smaller: its
-/// pictures are crops of a window.
+/// The largest file an import reads, and the most its entries may unpack to,
+/// in bytes. A definition is far smaller: its pictures are crops of a window.
 pub(crate) const MAX_SHARED_BYTES: usize = 16 * 1024 * 1024;
+
+/// The entry that says what a shared file holds.
+const SHARE_FILE: &str = "share.json";
+
+/// The layout of a shared file that this build makes and reads.
+const SHARE_FORMAT: u32 = 1;
+
+/// [`SHARE_FILE`]'s contents.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShareFile {
+    /// The layout's format, [`SHARE_FORMAT`].
+    format: u32,
+    /// How many applications the file holds, each in its numbered folder.
+    apps: usize,
+}
+
+/// The entry `name` in the folder of the application at `index`, counted
+/// from 0, whose folder is numbered from 1.
+fn entry_name(index: usize, name: &str) -> String {
+    format!("{}/{name}", index.saturating_add(1))
+}
+
+/// What a shared file holds: one application or more, in the order the
+/// file lists them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Shared {
+    apps: Vec<SharedApp>,
+}
 
 /// An application as it is shared: its file, without an overlay, and every
 /// picture the file names, each of which the runtime can read and each
 /// named as a saved file names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Shared {
+pub(crate) struct SharedApp {
     file: AppFile,
     /// The pictures by file name, so they pack in one order.
     pictures: BTreeMap<String, Vec<u8>>,
 }
 
-/// The bytes of the zip file that shares the saved application `app`,
-/// which [`Shared::unpack`] reads back.
+/// The bytes of the zip file that shares each file of `apps` with the
+/// pictures of the saved application beside it, which [`Shared::unpack`]
+/// reads back. Each file is its saved application's, or a part of it.
 ///
 /// # Errors
 ///
-/// Returns a [`ShareError`] when a picture its file names is missing or
+/// Returns a [`ShareError`] when a picture a file names is missing or
 /// cannot be read, when packing fails, or when [`Shared::unpack`] would
 /// refuse the file, such as one that holds more than [`MAX_SHARED_BYTES`].
-pub(crate) fn pack(app: &SavedApp) -> Result<Vec<u8>, ShareError> {
-    pack_with(app.file.clone(), |name, most| {
-        app.picture_within(name, most).map_err(|source| {
+pub(crate) fn pack(apps: &[(AppFile, SavedApp)]) -> Result<Vec<u8>, ShareError> {
+    let files = apps.iter().map(|(file, _saved)| file.clone()).collect();
+    pack_with(files, |index, name, most| {
+        let (_file, saved) = apps
+            .get(index)
+            .ok_or_else(|| ShareError::NoPicture(name.to_owned()))?;
+        saved.picture_within(name, most).map_err(|source| {
             if source.kind() == io::ErrorKind::NotFound {
-                ShareError::NoPicture(name.to_owned())
+                ShareError::NoPicture(format!("{name} of {}", saved.file.name))
             } else {
                 ShareError::Read(source)
             }
@@ -75,14 +113,15 @@ pub(crate) fn pack(app: &SavedApp) -> Result<Vec<u8>, ShareError> {
     })
 }
 
-/// The bytes of the zip file that shares `file` with the pictures `picture`
-/// answers, packed as they are read. `picture` is told the most bytes a
-/// whole export holds, so it reads no picture past one byte more than that.
-/// A file past [`MAX_SHARED_BYTES`] is refused at the picture that takes it
-/// there, so no picture after it is read.
+/// The bytes of the zip file that shares `files` with the pictures
+/// `picture` answers for the file at an index, packed as they are read.
+/// `picture` is told the most bytes a whole export holds, so it reads no
+/// picture past one byte more than that. A file past [`MAX_SHARED_BYTES`]
+/// is refused at the picture that takes it there, so no picture after it is
+/// read.
 fn pack_with(
-    mut file: AppFile,
-    mut picture: impl FnMut(&str, u64) -> Result<Vec<u8>, ShareError>,
+    mut files: Vec<AppFile>,
+    mut picture: impl FnMut(usize, &str, u64) -> Result<Vec<u8>, ShareError>,
 ) -> Result<Vec<u8>, ShareError> {
     let most = u64::try_from(MAX_SHARED_BYTES).unwrap_or(u64::MAX);
     let mut zip = ZipPack::new();
@@ -93,12 +132,23 @@ fn pack_with(
             .ok_or(ShareError::TooLarge)?;
         zip.add(name, bytes).map_err(ShareError::Pack)
     };
-    share(
-        &mut file,
-        |name| picture(name, most),
-        |name, bytes| add(&name, &bytes),
-    )?;
-    add(APP_FILE, file.to_json().as_bytes())?;
+    let about = ShareFile {
+        format: SHARE_FORMAT,
+        apps: files.len(),
+    };
+    let about = serde_json::to_string(&about).map_err(|error| ShareError::Pack(error.into()))?;
+    add(SHARE_FILE, about.as_bytes())?;
+    let mut held = 0;
+    for (index, file) in files.iter_mut().enumerate() {
+        strip(file);
+        share(
+            file,
+            &mut held,
+            |name| picture(index, name, most),
+            |name, bytes| add(&entry_name(index, &name), &bytes),
+        )?;
+        add(&entry_name(index, APP_FILE), file.to_json().as_bytes())?;
+    }
     let packed = zip.finish().map_err(ShareError::Pack)?;
     Shared::unpack(&packed).map(|_read| packed)
 }
@@ -109,9 +159,10 @@ impl Shared {
     /// # Errors
     ///
     /// Returns a [`ShareError`] when the bytes are not a zip file, hold too
-    /// much, hold no `app.json` or one that breaks a rule of
-    /// [`AppFile::parse`], lack a picture it names, or hold a value or a
-    /// reference the runtime could not read.
+    /// much, hold no [`SHARE_FILE`] or one of another format, hold no
+    /// application, lack an `app.json` it lists or hold one that breaks a
+    /// rule of [`AppFile::parse`], lack a picture an `app.json` names, or
+    /// hold a value or a reference the runtime could not read.
     pub(crate) fn unpack(bytes: &[u8]) -> Result<Self, ShareError> {
         if bytes.len() > MAX_SHARED_BYTES {
             return Err(ShareError::TooLarge);
@@ -123,44 +174,104 @@ impl Shared {
             return Err(ShareError::SameName);
         }
         let mut budget = MAX_SHARED_BYTES;
-        let json = entry(&mut archive, APP_FILE, &mut budget)?.ok_or(ShareError::NoAppFile)?;
-        let json = String::from_utf8(json)
-            .map_err(|error| ShareError::File(AppFileError::Json(error.to_string())))?;
-        let file = AppFile::parse(&json).map_err(ShareError::File)?;
-        Self::new(file, |name| {
-            entry(&mut archive, name, &mut budget)?
-                .ok_or_else(|| ShareError::NoPicture(name.to_owned()))
+        let about = entry(&mut archive, SHARE_FILE, &mut budget)?.ok_or(ShareError::NotShared)?;
+        let about: ShareFile =
+            serde_json::from_slice(&about).map_err(|error| ShareError::About(error.to_string()))?;
+        if about.format != SHARE_FORMAT {
+            return Err(ShareError::Format(about.format));
+        }
+        if about.apps == 0 {
+            return Err(ShareError::Empty);
+        }
+        // Each `app.json` is read before the next is looked for, so a count
+        // larger than the file holds stops at the first that is missing.
+        let mut files = Vec::new();
+        for index in 0..about.apps {
+            let name = entry_name(index, APP_FILE);
+            let json =
+                entry(&mut archive, &name, &mut budget)?.ok_or(ShareError::NoAppFile(name))?;
+            let json = String::from_utf8(json)
+                .map_err(|error| ShareError::File(AppFileError::Json(error.to_string())))?;
+            files.push(AppFile::parse(&json).map_err(ShareError::File)?);
+        }
+        Self::new(files, |index, name| {
+            let name = entry_name(index, name);
+            entry(&mut archive, &name, &mut budget)?.ok_or(ShareError::NoPicture(name))
         })
     }
 
+    /// `files`, each of which passed [`AppFile::check`], as they are shared,
+    /// without what [`strip`] leaves out, with the pictures `picture` answers for the names in the file at an
+    /// index, as [`share`] takes them, once every value and reference reads
+    /// from them as the runtime would read it. No picture is decoded until
+    /// every one is taken, and together they hold no more pixels than
+    /// [`LARGEST_PICTURE`].
+    fn new(
+        files: Vec<AppFile>,
+        mut picture: impl FnMut(usize, &str) -> Result<Vec<u8>, ShareError>,
+    ) -> Result<Self, ShareError> {
+        let mut held = 0;
+        let apps: Vec<SharedApp> = files
+            .into_iter()
+            .enumerate()
+            .map(|(index, mut file)| {
+                strip(&mut file);
+                SharedApp::take(file, &mut held, |name| picture(index, name))
+            })
+            .collect::<Result<_, _>>()?;
+        apps.iter().try_for_each(SharedApp::read)?;
+        Ok(Self { apps })
+    }
+
+    /// The applications, in the order the file lists them.
+    pub(crate) fn apps(&self) -> &[SharedApp] {
+        &self.apps
+    }
+
+    /// The applications, to save.
+    pub(crate) fn into_apps(self) -> Vec<SharedApp> {
+        self.apps
+    }
+}
+
+impl SharedApp {
     /// `file`, which passed [`AppFile::check`], as it is shared, with the
     /// pictures `picture` answers for the names in it, as [`share`] takes
-    /// them, once every value and reference reads from them as the runtime
-    /// would read it.
-    ///
-    /// Reading the values decodes each picture once: each has one place
-    /// that names it, and [`read_all`] builds each reference's reader once.
-    fn new(
+    /// them and counts their pixels into `held`. Nothing is decoded yet.
+    fn take(
         mut file: AppFile,
+        held: &mut u64,
         picture: impl FnMut(&str) -> Result<Vec<u8>, ShareError>,
     ) -> Result<Self, ShareError> {
         let mut pictures = BTreeMap::new();
-        share(&mut file, picture, |name, bytes| {
+        share(&mut file, held, picture, |name, bytes| {
             pictures.insert(name, bytes);
             Ok(())
         })?;
-        read_all(&file, |name| {
-            pictures
+        Ok(Self { file, pictures })
+    }
+
+    /// Reads every value and reference as the runtime would read it.
+    ///
+    /// Reading the values decodes each picture once: each has one place
+    /// that names it, and [`read_all`] builds each reference's reader once.
+    fn read(&self) -> Result<(), ShareError> {
+        read_all(&self.file, |name| {
+            self.pictures
                 .get(name)
                 .cloned()
                 .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
-        })?;
-        Ok(Self { file, pictures })
+        })
     }
 
     /// The application's file.
     pub(crate) const fn file(&self) -> &AppFile {
         &self.file
+    }
+
+    /// The application's file, to change before it is saved.
+    pub(crate) const fn file_mut(&mut self) -> &mut AppFile {
+        &mut self.file
     }
 
     /// The application's file and its pictures, to save.
@@ -169,10 +280,134 @@ impl Shared {
     }
 }
 
-/// Readies `file`, which passed [`AppFile::check`], to share: leaves out
-/// the overlay and the names of the files its values and references were
-/// imported from, and hands `keep` each picture `picture` answers for the
-/// names in it.
+/// `name`, or `name` with ` 2`, ` 3` and so on, whichever comes first that
+/// none of `taken` is, with spaces at either end trimmed and the capitals of
+/// ASCII letters ignored, as [`AppFile::check`] tells names apart.
+pub(crate) fn free_name(taken: &[&str], name: &str) -> String {
+    let name = name.trim();
+    let is_taken = |candidate: &str| {
+        taken
+            .iter()
+            .any(|other| other.trim().eq_ignore_ascii_case(candidate))
+    };
+    if !is_taken(name) {
+        return name.to_owned();
+    }
+    // `taken` is finite, so one of its length plus one numbers is free.
+    (2_usize..=taken.len().saturating_add(2))
+        .map(|number| format!("{name} {number}"))
+        .find(|candidate| !is_taken(candidate))
+        .unwrap_or_else(|| name.to_owned())
+}
+
+/// Adds the values and references of `added` to `target`, under IDs and
+/// names that `target` has for none of its own, and answers the pictures
+/// they name, to save beside it. No new picture takes the name of one that
+/// `target` names. The values read with the references that came with
+/// them, and at `target`'s [size changes](AppFile::size_changes).
+/// `target`'s window, anti-cheat class, and overlay stay as they are, and so
+/// does its checked build, unless it has no value and `added` has: then it
+/// takes `added`'s.
+///
+/// # Errors
+///
+/// Returns a [`ShareError`] when a value cannot be read at `target`'s size
+/// changes, as the runtime would read it.
+pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Pictures, ShareError> {
+    let SharedApp {
+        file: mut adding,
+        pictures,
+    } = added;
+    // A saved picture can outlive the ID that named it, such as one a
+    // value's copy still names after the value is deleted, so an ID that
+    // owns the name of a picture the target names is taken too. No ID has a
+    // hyphen, so a picture's name starts with its owner's ID.
+    let images = target.images();
+    let owners = |prefix: &str| -> Vec<String> {
+        images
+            .iter()
+            .filter_map(|image| image.strip_prefix(prefix)?.split('-').next())
+            .map(str::to_owned)
+            .collect()
+    };
+    let (pictured_references, pictured_values) = (owners("ref-"), owners(""));
+    let mut ids: Vec<String> = target.references.iter().map(|it| it.id.clone()).collect();
+    ids.extend(pictured_references);
+    let mut names: Vec<String> = target.references.iter().map(|it| it.name.clone()).collect();
+    let mut renamed = BTreeMap::new();
+    for reference in &mut adding.references {
+        let id = new_reference_id(&reference.name, &as_strs(&ids));
+        reference.name = free_name(&as_strs(&names), &reference.name);
+        names.push(reference.name.clone());
+        ids.push(id.clone());
+        renamed.insert(std::mem::replace(&mut reference.id, id.clone()), id);
+    }
+    let renamed_reference = |reference: &mut String| {
+        if let Some(id) = renamed.get(reference.as_str()) {
+            id.clone_into(reference);
+        }
+    };
+    let mut ids: Vec<String> = target.values.iter().map(|it| it.id.clone()).collect();
+    ids.extend(pictured_values);
+    let mut names: Vec<String> = target.values.iter().map(|it| it.name.clone()).collect();
+    for value in &mut adding.values {
+        value.id = new_value_id(&value.name, &as_strs(&ids));
+        value.name = free_name(&as_strs(&names), &value.name);
+        ids.push(value.id.clone());
+        names.push(value.name.clone());
+        if let CheckDef::Number { reference, .. } = &mut value.screen.check {
+            renamed_reference(reference);
+        }
+        for fix in &mut value.screen.fixes {
+            if let Some(reference) = &mut fix.reference {
+                renamed_reference(reference);
+            }
+        }
+    }
+    adding.size_changes = target.size_changes;
+    // Taken again under the new IDs, so each picture takes its new owner's
+    // name, and read at the target's size changes.
+    let mut held = 0;
+    let adding = SharedApp::take(adding, &mut held, |name| {
+        pictures
+            .get(name)
+            .cloned()
+            .ok_or_else(|| ShareError::NoPicture(name.to_owned()))
+    })?;
+    adding.read()?;
+    let (adding, pictures) = adding.into_parts();
+    // One build is checked for all of an application's values, so a target
+    // with values keeps its own, and one without takes the build the added
+    // values were checked against.
+    if target.values.is_empty() && !adding.values.is_empty() {
+        target.checked = adding.checked;
+    }
+    target.references.extend(adding.references);
+    target.values.extend(adding.values);
+    Ok(pictures)
+}
+
+/// `owned` as string slices.
+fn as_strs(owned: &[String]) -> Vec<&str> {
+    owned.iter().map(String::as_str).collect()
+}
+
+/// Leaves out of `file` what belongs to the machine it was saved on: the
+/// overlay, and the names of the files its values and references were
+/// imported from. A shared file says that its maker imported a value or a
+/// reference, and not from which file of theirs.
+fn strip(file: &mut AppFile) {
+    file.overlay = None;
+    for origin in file.origins_mut() {
+        if let OriginDef::Imported { file: from } = origin {
+            from.clear();
+        }
+    }
+}
+
+/// Hands `keep` each picture `picture` answers for the names in `file`,
+/// which passed [`AppFile::check`], and names it in `file` as `keep` was
+/// told.
 ///
 /// Each picture is asked for once for each place that names it and takes
 /// that place's own name: a sample's as [`sample_name`] numbers them, a
@@ -181,24 +416,16 @@ impl Shared {
 /// anything a folder can hold, such as another value's next picture, which
 /// a later save would overwrite.
 ///
-/// Each picture's size is read from its header as it is taken, and none is
-/// kept once all of them together hold more pixels than
+/// Each picture's size is read from its header as it is taken and added to
+/// `held`, and none is kept once `held` is more pixels than
 /// [`LARGEST_PICTURE`]: a picture's pixels cost many times the bytes of a
 /// file that compresses them, so the file's own limit bounds none.
 fn share(
     file: &mut AppFile,
+    held: &mut u64,
     mut picture: impl FnMut(&str) -> Result<Vec<u8>, ShareError>,
     mut keep: impl FnMut(String, Vec<u8>) -> Result<(), ShareError>,
 ) -> Result<(), ShareError> {
-    file.overlay = None;
-    // A shared file says that its maker imported a value or a
-    // reference, and not from which file of theirs.
-    for origin in file.origins_mut() {
-        if let OriginDef::Imported { file: from } = origin {
-            from.clear();
-        }
-    }
-    let mut held = 0_u64;
     let mut take = |image: &mut String,
                     name: String,
                     owner: &dyn Fn(SavedError) -> ShareError|
@@ -210,8 +437,8 @@ fn share(
                 source,
             })
         })?;
-        held = held.saturating_add(size.pixels());
-        if held > LARGEST_PICTURE.pixels() {
+        *held = held.saturating_add(size.pixels());
+        if *held > LARGEST_PICTURE.pixels() {
             return Err(ShareError::TooManyPixels);
         }
         keep(name.clone(), bytes)?;
@@ -312,9 +539,9 @@ fn entry(
     Ok(Some(bytes))
 }
 
-/// An application cannot be shared, or a shared file cannot be used. Each
-/// reads as the end of a sentence about the file, such as "it holds no
-/// app.json".
+/// What the user exports cannot be shared, or a shared file cannot be used.
+/// Each reads as the end of a sentence about the file, such as "it holds no
+/// application".
 #[derive(Debug)]
 pub(crate) enum ShareError {
     /// The bytes are not a zip file, or not one this build can read.
@@ -324,11 +551,20 @@ pub(crate) enum ShareError {
     TooLarge,
     /// The zip file holds two entries with one name.
     SameName,
-    /// The zip file holds no `app.json`.
-    NoAppFile,
+    /// The zip file holds no [`SHARE_FILE`], so AppyTappy did not make it.
+    NotShared,
+    /// [`SHARE_FILE`] cannot be read.
+    About(String),
+    /// [`SHARE_FILE`] gives another format than [`SHARE_FORMAT`].
+    Format(u32),
+    /// [`SHARE_FILE`] lists no application.
+    Empty,
+    /// The zip file holds no `app.json` at the entry it names.
+    NoAppFile(String),
     /// `app.json` cannot be used, such as one of another format.
     File(AppFileError),
-    /// A picture `app.json` names is not with it.
+    /// A picture an `app.json` names is not with it: by its entry's name in
+    /// a file read, or with its application's name in one made.
     NoPicture(String),
     /// The pictures together hold more pixels than [`LARGEST_PICTURE`].
     TooManyPixels,
@@ -370,7 +606,14 @@ impl fmt::Display for ShareError {
                 MAX_SHARED_BYTES / (1024 * 1024)
             ),
             Self::SameName => formatter.write_str("it holds two files with the same name"),
-            Self::NoAppFile => write!(formatter, "it holds no {APP_FILE}"),
+            Self::NotShared => formatter.write_str("it is not a file AppyTappy shares"),
+            Self::About(error) => write!(formatter, "its {SHARE_FILE} is not valid: {error}"),
+            Self::Format(format) => write!(
+                formatter,
+                "it has format {format}, but this version of AppyTappy reads format {SHARE_FORMAT}"
+            ),
+            Self::Empty => formatter.write_str("it holds no application"),
+            Self::NoAppFile(name) => write!(formatter, "it holds no {name}"),
             Self::File(error) => write!(formatter, "{error}"),
             Self::NoPicture(name) => write!(formatter, "the picture {name} is missing"),
             Self::TooManyPixels => write!(
@@ -398,7 +641,11 @@ impl Error for ShareError {
             Self::Value { source, .. } | Self::Reference { source, .. } => Some(source),
             Self::TooLarge
             | Self::SameName
-            | Self::NoAppFile
+            | Self::NotShared
+            | Self::About(_)
+            | Self::Format(_)
+            | Self::Empty
+            | Self::NoAppFile(_)
             | Self::NoPicture(_)
             | Self::TooManyPixels => None,
         }
@@ -535,7 +782,7 @@ mod tests {
 
     /// A zip file of `entries`, as anyone could make one, each stored as it
     /// is or deflated.
-    fn zip_with(method: CompressionMethod, entries: &[(&str, &[u8])]) -> Vec<u8> {
+    fn raw_zip(method: CompressionMethod, entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         let options = SimpleFileOptions::default().compression_method(method);
         for (name, bytes) in entries {
@@ -543,6 +790,31 @@ mod tests {
             zip.write_all(bytes).expect("packs");
         }
         zip.finish().expect("packs").into_inner()
+    }
+
+    /// The `share.json` of a file of `apps` applications.
+    fn about(apps: usize) -> Vec<u8> {
+        format!(r#"{{"format":1,"apps":{apps}}}"#).into_bytes()
+    }
+
+    /// A shared file of one application, whose folder holds `entries`, as
+    /// anyone could make one, each stored as it is or deflated.
+    fn zip_with(method: CompressionMethod, entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let about = about(1);
+        let named: Vec<(String, &[u8])> = entries
+            .iter()
+            .map(|(name, bytes)| (format!("1/{name}"), *bytes))
+            .collect();
+        let entries: Vec<(&str, &[u8])> = std::iter::once((SHARE_FILE, about.as_slice()))
+            .chain(named.iter().map(|(name, bytes)| (name.as_str(), *bytes)))
+            .collect();
+        raw_zip(method, &entries)
+    }
+
+    /// The one application of `shared`.
+    fn only(shared: Shared) -> SharedApp {
+        let [app] = <[SharedApp; 1]>::try_from(shared.into_apps()).expect("one application");
+        app
     }
 
     fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -572,7 +844,7 @@ mod tests {
         );
         assert_eq!(
             refusal(&zip_of(&[(&image, &picture)])),
-            "it holds no app.json"
+            "it holds no 1/app.json"
         );
         assert_eq!(
             refusal(&zip_of(&[(APP_FILE, &[0xff, 0xfe])])),
@@ -594,7 +866,7 @@ mod tests {
         );
         assert_eq!(
             refusal(&zip_of(&[(APP_FILE, json.as_bytes())])),
-            "the picture status-1.png is missing"
+            "the picture 1/status-1.png is missing"
         );
         // Refused from its header, or once its pixels are found missing,
         // each in the words a saved file's would be.
@@ -807,9 +1079,9 @@ mod tests {
             assert_eq!(name, image);
             Ok(large.clone())
         };
-        Shared::new(file.clone(), held).expect("each value reads");
+        Shared::new(vec![file.clone()], |_index, name| held(name)).expect("each value reads");
         assert_eq!(
-            pack_with(file, |name, _most| held(name))
+            pack_with(vec![file], |_index, name, _most| held(name))
                 .expect_err("too large to import")
                 .to_string(),
             "it holds more than 16 MB"
@@ -830,7 +1102,7 @@ mod tests {
             pictures.insert(image, padded(&png(2, 2, [0, 0, 255, 255]), more));
         }
         let mut asked = Vec::new();
-        let refused = pack_with(file, |name, most| {
+        let refused = pack_with(vec![file], |_index, name, most| {
             assert_eq!(most, 16 * 1024 * 1024, "no picture is read past the most");
             asked.push(name.to_owned());
             Ok(pictures[name].clone())
@@ -971,7 +1243,7 @@ mod tests {
             ("status-1.png", &blue),
             ("status-2.png", &eleven),
         ]);
-        let (unpacked, pictures) = Shared::unpack(&bytes).expect("reads").into_parts();
+        let (unpacked, pictures) = only(Shared::unpack(&bytes).expect("reads")).into_parts();
         assert_eq!(
             unpacked.images(),
             [
@@ -1018,7 +1290,7 @@ mod tests {
             (&image, &picture),
             (&sample, &eleven(1)),
         ]);
-        let (read, pictures) = Shared::unpack(&bytes).expect("reads").into_parts();
+        let (read, pictures) = only(Shared::unpack(&bytes).expect("reads")).into_parts();
         file.overlay = None;
         let imported = OriginDef::Imported {
             file: String::new(),
@@ -1027,6 +1299,234 @@ mod tests {
         file.references[0].origin = imported;
         assert_eq!(read, file, "without what belongs to its maker's machine");
         assert_eq!(pictures, [(sample, eleven(1)), (image, picture)]);
+    }
+
+    #[test]
+    fn a_file_is_refused_unless_it_says_what_it_holds() {
+        let (file, image, picture) = with_status();
+        let json = file.to_json();
+        assert_eq!(
+            refusal(&raw_zip(
+                CompressionMethod::Deflated,
+                &[(APP_FILE, json.as_bytes()), (&image, &picture)]
+            )),
+            "it is not a file AppyTappy shares",
+            "an application's folder alone"
+        );
+        let with = |about: &[u8]| {
+            refusal(&raw_zip(
+                CompressionMethod::Deflated,
+                &[
+                    (SHARE_FILE, about),
+                    ("1/app.json", json.as_bytes()),
+                    (&format!("1/{image}"), &picture),
+                ],
+            ))
+        };
+        assert_eq!(
+            with(br#"{"format":2,"apps":1}"#),
+            "it has format 2, but this version of AppyTappy reads format 1"
+        );
+        assert_eq!(with(&about(0)), "it holds no application");
+        assert_eq!(with(&about(2)), "it holds no 2/app.json");
+        assert_eq!(
+            with(br#"{"format":1,"apps":1,"automations":[]}"#),
+            "its share.json is not valid: unknown field `automations`, expected `format` or \
+             `apps` at line 1 column 34"
+        );
+    }
+
+    #[test]
+    fn the_pictures_of_every_application_count_against_one_budget() {
+        let mut first = app("First");
+        let mut second = app("Second");
+        let (value, image) = state_value("half", 7680, 2160);
+        first.values.push(value.clone());
+        second.values.push(value);
+        let half = header(7680, 2160);
+        let (one, two) = (first.to_json(), second.to_json());
+        let entries = |second_picture: &[u8]| {
+            raw_zip(
+                CompressionMethod::Deflated,
+                &[
+                    (SHARE_FILE, &about(2)),
+                    ("1/app.json", one.as_bytes()),
+                    (&format!("1/{image}"), &half),
+                    ("2/app.json", two.as_bytes()),
+                    (&format!("2/{image}"), second_picture),
+                ],
+            )
+        };
+        // Two halves of the largest picture are read, and found to have no
+        // pixels after their headers.
+        assert!(refusal(&entries(&half)).ends_with("is not a PNG file it can read"));
+        assert_eq!(refusal(&entries(&header(7680, 2161))), TOO_MANY_PIXELS);
+    }
+
+    #[test]
+    fn what_is_added_to_a_saved_application_takes_ids_names_and_pictures_of_its_own() {
+        let mut target = app("Mine");
+        target.size_changes = SizeChangesDef::Rarely;
+        target.anti_cheat = AntiCheatClass::KernelLevel;
+        target.references.push(digits(1));
+        target.values.push(number_value("score"));
+        // A copy that names the picture of a deleted value, whose ID the
+        // added status value would otherwise take.
+        let (mut copy, _image) = state_value("copy", 2, 2);
+        let CheckDef::State { states, .. } = &mut copy.screen.check else {
+            panic!("a state check");
+        };
+        "value_status-1.png".clone_into(&mut states[0].image);
+        target.values.push(copy);
+        target.checked = Some(CheckedDef {
+            build: BuildDef {
+                version: Some("1".to_owned()),
+                size: 1,
+                modified: 1,
+            },
+            at: 1,
+        });
+        let before = target.clone();
+        // Their `x` is named as the target's `digits` is, and their
+        // `digits` takes another ID, so each renamed reference must be
+        // found by its old ID.
+        let mut theirs = app("Theirs");
+        theirs.references.push(ReferenceDef {
+            id: "x".to_owned(),
+            samples: vec![SampleDef {
+                image: sample_name("x", 1),
+                text: "11".to_owned(),
+            }],
+            ..digits(1)
+        });
+        theirs.references.push(ReferenceDef {
+            name: "Other".to_owned(),
+            ..digits(1)
+        });
+        let mut score = number_value("score");
+        score.screen.check = CheckDef::Number {
+            reference: "x".to_owned(),
+            whole: false,
+            characters: None,
+        };
+        score.screen.fixes.push(FixDef {
+            window_size: SizeDef {
+                width: 16,
+                height: 8,
+            },
+            region: RegionDef {
+                x: 0,
+                y: 0,
+                width: 8,
+                height: 4,
+            },
+            images: Vec::new(),
+            reference: Some("digits".to_owned()),
+        });
+        theirs.values.push(score);
+        let (status, status_image) = state_value("status", 2, 2);
+        theirs.values.push(status);
+        theirs.checked = None;
+        let blue = png(2, 2, [255, 0, 0, 255]);
+        let held = BTreeMap::from([
+            (sample_name("x", 1), eleven(2)),
+            (sample_name("digits", 1), eleven(1)),
+            (status_image, blue.clone()),
+        ]);
+        let added = SharedApp::take(theirs, &mut 0, |name| Ok(held[name].clone())).expect("takes");
+        let pictures = add_into(&mut target, added).expect("adds");
+        let ids = |file: &AppFile| -> Vec<(String, String)> {
+            file.references
+                .iter()
+                .map(|it| (it.id.clone(), it.name.clone()))
+                .chain(
+                    file.values
+                        .iter()
+                        .map(|it| (it.id.clone(), it.name.clone())),
+                )
+                .collect()
+        };
+        assert_eq!(
+            ids(&target),
+            [
+                ("digits", "Digits"),
+                ("digits_2", "Digits 2"),
+                ("other", "Other"),
+                ("score", "Value score"),
+                ("copy", "Value copy"),
+                ("value_score", "Value score 2"),
+                ("value_status_2", "Value status"),
+            ]
+            .map(|(id, name)| (id.to_owned(), name.to_owned()))
+        );
+        let added = &target.values[2].screen;
+        assert_eq!(
+            (&added.check, added.fixes[0].reference.as_deref()),
+            (
+                &CheckDef::Number {
+                    reference: "digits_2".to_owned(),
+                    whole: false,
+                    characters: None,
+                },
+                Some("other")
+            ),
+            "it reads with the references that came with it"
+        );
+        assert_eq!(
+            pictures,
+            [
+                ("ref-digits_2-1.png".to_owned(), eleven(2)),
+                ("ref-other-1.png".to_owned(), eleven(1)),
+                ("value_status_2-1.png".to_owned(), blue),
+            ],
+            "no picture the target names is written over"
+        );
+        assert_eq!(
+            (
+                target.window,
+                target.size_changes,
+                target.anti_cheat,
+                target.checked
+            ),
+            (
+                before.window,
+                before.size_changes,
+                before.anti_cheat,
+                before.checked
+            ),
+            "the saved application's own settings stay"
+        );
+    }
+
+    #[test]
+    fn an_application_without_values_takes_the_build_its_added_values_were_checked_against() {
+        let mut target = app("Mine");
+        let mut theirs = app("Theirs");
+        let (status, status_image) = state_value("status", 2, 2);
+        theirs.values.push(status);
+        let checked = CheckedDef {
+            build: BuildDef {
+                version: Some("2".to_owned()),
+                size: 2,
+                modified: 2,
+            },
+            at: 2,
+        };
+        theirs.checked = Some(checked.clone());
+        let picture = png(2, 2, [255, 0, 0, 255]);
+        let added = SharedApp::take(theirs, &mut 0, |name| {
+            assert_eq!(name, status_image);
+            Ok(picture.clone())
+        })
+        .expect("takes");
+        add_into(&mut target, added).expect("adds");
+        assert_eq!(target.checked, Some(checked));
+    }
+
+    #[test]
+    fn a_free_name_takes_the_first_number_no_other_has() {
+        assert_eq!(free_name(&[], " Score "), "Score");
+        assert_eq!(free_name(&["score ", "Score 2"], "Score"), "Score 3");
     }
 
     prop_compose! {
@@ -1077,10 +1577,12 @@ mod tests {
 
     proptest! {
         #[test]
-        fn what_is_packed_unpacks_as_it_is_shared((file, held) in shared()) {
-            let shared = Shared::new(file.clone(), |name| Ok(held[name].clone()))
-                .expect("every value reads");
-            let packed = pack_with(file, |name, _most| Ok(held[name].clone())).expect("packs");
+        fn what_is_packed_unpacks_as_it_is_shared(apps in prop::collection::vec(shared(), 1..4)) {
+            let files: Vec<AppFile> = apps.iter().map(|(file, _held)| file.clone()).collect();
+            let picture = |index: usize, name: &str| Ok(apps[index].1[name].clone());
+            let shared = Shared::new(files.clone(), picture).expect("every value reads");
+            let packed =
+                pack_with(files, |index, name, _most| picture(index, name)).expect("packs");
             prop_assert_eq!(Shared::unpack(&packed).expect("unpacks"), shared);
         }
     }
