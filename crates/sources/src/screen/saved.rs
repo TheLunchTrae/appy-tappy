@@ -128,18 +128,6 @@ impl fmt::Display for Unread {
 }
 
 impl SavedValue {
-    /// The region it reads on a window of `size`, without redrawing its
-    /// pictures, as [`SavedValue::at`] resolves it.
-    ///
-    /// # Errors
-    ///
-    /// Returns why it does not read at that size: [`Unread::NotDrawn`] or
-    /// [`Unread::Outside`]. [`SavedValue::at`] can also find
-    /// [`Unread::TooSmall`].
-    pub fn region_at(&self, size: Size) -> Result<Region, Unread> {
-        self.placed(size).map(|(region, _)| region)
-    }
-
     /// Where it reads on a window of the size it was first drawn at, where
     /// it always reads.
     #[must_use]
@@ -1774,7 +1762,6 @@ mod tests {
             Region::new(20, 40, 8, 4).expect("not empty")
         );
         assert!(!doubled.is_drawn());
-        assert_eq!(value.region_at(size(1600, 1200)), Ok(doubled.region));
         let check = value.check(&doubled);
         assert_eq!(check.read(&filled(size(8, 4), GRAY)), Ok(state("Gray")));
         assert_eq!(check.read(&filled(size(8, 4), RED)), Ok(state("Red")));
@@ -1802,13 +1789,11 @@ mod tests {
         )
         .expect("builds");
         assert_eq!(rarely.at(size(1600, 1200)), Err(Unread::NotDrawn));
-        assert_eq!(rarely.region_at(size(1600, 1200)), Err(Unread::NotDrawn));
         assert!(rarely.at(size(1000, 500)).is_ok(), "a fix still reads");
         assert!(rarely.at(size(800, 600)).is_ok());
         let often = build(&screen, &mut Readers::new(&[]), OFTEN, from(&files)).expect("builds");
         // Too narrow for the region pinned left at 10 to 14.
         assert_eq!(often.at(size(12, 600)), Err(Unread::Outside));
-        assert_eq!(often.region_at(size(12, 600)), Err(Unread::Outside));
         // A quarter as tall scales the 2 rows to 1 but every gray-over-red
         // mask pixel of a sparse picture to nothing.
         let mut sparse = state_check(&[("Dot", "dot.png")]);
@@ -1826,11 +1811,6 @@ mod tests {
         );
         let dot = build(&sparse, &mut Readers::new(&[]), OFTEN, from(&dotted)).expect("builds");
         assert_eq!(dot.at(size(400, 300)), Err(Unread::TooSmall));
-        assert_eq!(
-            dot.region_at(size(400, 300)),
-            Ok(Region::new(5, 10, 2, 1).expect("not empty")),
-            "the region alone still fits"
-        );
         assert_eq!(
             [Unread::NotDrawn, Unread::Outside, Unread::TooSmall].map(|unread| unread.to_string()),
             [

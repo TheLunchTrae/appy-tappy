@@ -1129,12 +1129,6 @@ div.match-answer {
   flex: none;
 }
 
-.shortcut-edit {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .table .group .dot {
   display: inline-block;
   margin-right: 8px;

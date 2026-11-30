@@ -1,30 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { DEFAULT_SETTINGS } from '../src/lib/bindings.ts';
-import {
-  readMs,
-  readWhole,
-  sameSettings,
-  traceEnd,
-  traceRecords,
-  withCategory,
-  withWait,
-} from '../src/lib/settings.ts';
-
-describe('readMs', () => {
-  test('takes a whole number of milliseconds in range', () => {
-    expect(readMs('16')).toBe(16);
-    expect(readMs(' 500 ')).toBe(500);
-    expect(readMs('1')).toBe(1);
-    expect(readMs('10000')).toBe(10_000);
-  });
-
-  test('refuses anything else', () => {
-    for (const text of ['', '0', '10001', '1.5', '-3', '16ms', 'abc']) {
-      expect(readMs(text)).toBeNull();
-    }
-  });
-});
+import { readWhole, sameSettings, traceEnd, traceRecords, withCategory, withWait } from '../src/lib/settings.ts';
 
 describe('withWait', () => {
   const interval = { fastestMs: 16, slowestMs: 500 };
