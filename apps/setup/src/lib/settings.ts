@@ -4,7 +4,6 @@ import { createContext, use } from 'react';
 
 import {
   DEFAULT_SETTINGS,
-  LIMITS,
   type ReadIntervalDef,
   type SettingsFile,
   TRACE_CATEGORIES,
@@ -20,11 +19,6 @@ export function readWhole(text: string, min: number, max: number): number | null
   }
   const value = Number(trimmed);
   return value >= min && value <= max ? value : null;
-}
-
-/** The whole milliseconds `text` names, or null when it is not a whole number in the range the runtime takes. */
-export function readMs(text: string): number | null {
-  return readWhole(text, LIMITS.fastestReadMs, LIMITS.slowestReadMs);
 }
 
 /** How long a trace records once it is turned on: a number of minutes, or until it is turned off. */
