@@ -1,5 +1,6 @@
 //! Sharing: one zip file that holds one or more applications, each as its
-//! `app.json` and the pictures that file names, which another user imports.
+//! `app.json` and the pictures that file names, and the automations that
+//! watch their values, which another user imports.
 //!
 //! The file holds [`SHARE_FILE`], which gives the layout's format and how
 //! many applications it holds, and a folder for each application, numbered
@@ -8,21 +9,28 @@
 //! the user exports and the references they read with. Each keeps the build
 //! its values were checked against and how they were made, and leaves out
 //! the overlay and the name of a file it was imported from, which belong to
-//! the machine they were set on. No automation is in it, so nothing an
-//! imported file holds runs until the user makes an automation of their own.
+//! the machine they were set on. [`AUTOMATIONS_FILE`], when the file holds
+//! any automation, lists them turned off, and names each application by its
+//! folder's number, as [`app_label`] spells it; the pictures their clicks
+//! look for are in [`CLICKS`].
 //!
 //! An imported file is a trust boundary. [`Shared::unpack`] takes only what
-//! [`SHARE_FILE`] and each `app.json` name, reads no more than
-//! [`MAX_SHARED_BYTES`] in all, decodes no picture until every picture's
-//! header says that together they hold no more pixels than
-//! [`LARGEST_PICTURE`], decodes each picture once, and holds each
-//! application to the rules a saved file is held to: [`AppFile::parse`],
-//! then `saved::build` for each value with one `saved::Readers` for its
-//! references, as the runtime reads them. Each picture takes the name the
-//! setup app gives it, whatever the file calls it, so no two values or
-//! references share a picture and a later save in the setup app replaces
-//! only its own. [`add_into`] gives what an import adds to a saved
-//! application IDs, names and pictures of its own the same way.
+//! [`SHARE_FILE`], each `app.json`, and [`AUTOMATIONS_FILE`] name, reads no
+//! more than [`MAX_SHARED_BYTES`] in all, decodes no picture until every
+//! picture's header says that together they hold no more pixels than
+//! [`LARGEST_PICTURE`], and holds each application to the rules a saved
+//! file is held to: [`AppFile::parse`], then `saved::build` for each value
+//! with one `saved::Readers` for its references, as the runtime reads them.
+//! Each automation is held to what the runtime asks of one it runs,
+//! `Runnable::new`, against the file's applications, apart from their
+//! anti-cheat class, which the importer sets, and with each value it watches
+//! read once with the applications rather than once for each automation.
+//! Each picture takes the name the setup app gives it, whatever the file
+//! calls it, so no two values or references share a picture and a later
+//! save in the setup app replaces only its own, and each click picture a
+//! name of its own in [`CLICKS`].
+//! [`add_into`] gives what an import adds to a saved application IDs, names
+//! and pictures of its own the same way.
 //! [`pack`] holds what it exports to the same rules: it stops at the first
 //! picture that takes the zip file past [`MAX_SHARED_BYTES`], and reads back
 //! what it packed, so a file AppyTappy exports is one it imports.
@@ -32,17 +40,25 @@ use std::error::Error;
 use std::fmt;
 use std::io::{self, Cursor, Read as _};
 
+use appytappy_config::anti_cheat::AntiCheatClass;
 use appytappy_config::app_file::{AppFile, AppFileError, CheckDef, OriginDef};
-use appytappy_config::names::{new_reference_id, new_value_id, sample_name, state_image_name};
+use appytappy_config::automation_file::{
+    ActionDef, AutomationDef, AutomationsError, AutomationsFile, FORMAT as AUTOMATIONS_FORMAT,
+};
+use appytappy_config::names::{
+    click_picture_name, new_reference_id, new_value_id, sample_name, state_image_name,
+};
 use appytappy_config::store::APP_FILE;
+use appytappy_sources::automation::{Problem, click_searches};
 use appytappy_sources::screen::saved::{self, SavedError};
-use appytappy_sources::screen::{Image, LARGEST_PICTURE};
+use appytappy_sources::screen::{Image, ImageError, LARGEST_PICTURE};
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 use zip::result::ZipError;
 
 use crate::check_spec::Pictures;
 use crate::stores::SavedApp;
+use crate::words::free_name;
 use crate::zip_pack::ZipPack;
 
 /// The largest file an import reads, and the most its entries may unpack to,
@@ -51,6 +67,13 @@ pub(crate) const MAX_SHARED_BYTES: usize = 16 * 1024 * 1024;
 
 /// The entry that says what a shared file holds.
 const SHARE_FILE: &str = "share.json";
+
+/// The entry that lists the automations a shared file holds, when it holds
+/// any.
+const AUTOMATIONS_FILE: &str = "automations.json";
+
+/// The folder of the pictures the shared automations' clicks look for.
+const CLICKS: &str = "clicks";
 
 /// The layout of a shared file that this build makes and reads.
 const SHARE_FORMAT: u32 = 1;
@@ -65,17 +88,47 @@ struct ShareFile {
     apps: usize,
 }
 
-/// The entry `name` in the folder of the application at `index`, counted
-/// from 0, whose folder is numbered from 1.
+/// How the shared automations name the application at `index`, counted
+/// from 0: its folder's number, counted from 1.
+pub(crate) fn app_label(index: usize) -> String {
+    index.saturating_add(1).to_string()
+}
+
+/// The entry `name` in the folder of the application at `index`.
 fn entry_name(index: usize, name: &str) -> String {
-    format!("{}/{name}", index.saturating_add(1))
+    format!("{}/{name}", app_label(index))
+}
+
+/// The entry of the click picture `name`.
+fn click_entry(name: &str) -> String {
+    format!("{CLICKS}/{name}")
+}
+
+/// Whose picture a shared file holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holder {
+    /// The application at this index, counted from 0.
+    App(usize),
+    /// An automation's click.
+    Click,
 }
 
 /// What a shared file holds: one application or more, in the order the
-/// file lists them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// file lists them, and the automations that watch their values.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Shared {
     apps: Vec<SharedApp>,
+    automations: SharedAutomations,
+}
+
+/// Automations as they are shared: turned off, naming each application by
+/// [`app_label`], with every picture their clicks look for, each named as
+/// [`click_picture_name`] numbers them in the order the clicks come.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct SharedAutomations {
+    automations: Vec<AutomationDef>,
+    /// The click pictures by file name, so they pack in one order.
+    pictures: BTreeMap<String, Vec<u8>>,
 }
 
 /// An application as it is shared: its file, without an overlay, and every
@@ -89,39 +142,58 @@ pub(crate) struct SharedApp {
 }
 
 /// The bytes of the zip file that shares each file of `apps` with the
-/// pictures of the saved application beside it, which [`Shared::unpack`]
-/// reads back. Each file is its saved application's, or a part of it.
+/// pictures of the saved application beside it, and `automations`, which
+/// name the applications by [`app_label`], with the click pictures
+/// `click_picture` answers for, which [`Shared::unpack`] reads back. Each
+/// file is its saved application's, or a part of it.
 ///
 /// # Errors
 ///
-/// Returns a [`ShareError`] when a picture a file names is missing or
-/// cannot be read, when packing fails, or when [`Shared::unpack`] would
-/// refuse the file, such as one that holds more than [`MAX_SHARED_BYTES`].
-pub(crate) fn pack(apps: &[(AppFile, SavedApp)]) -> Result<Vec<u8>, ShareError> {
+/// Returns a [`ShareError`] when a picture a file or an automation names is
+/// missing or cannot be read, when packing fails, or when
+/// [`Shared::unpack`] would refuse the file, such as one that holds more
+/// than [`MAX_SHARED_BYTES`].
+pub(crate) fn pack(
+    apps: &[(AppFile, SavedApp)],
+    automations: Vec<AutomationDef>,
+    mut click_picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
+) -> Result<Vec<u8>, ShareError> {
     let files = apps.iter().map(|(file, _saved)| file.clone()).collect();
-    pack_with(files, |index, name, most| {
-        let (_file, saved) = apps
-            .get(index)
-            .ok_or_else(|| ShareError::NoPicture(name.to_owned()))?;
-        saved.picture_within(name, most).map_err(|source| {
+    pack_with(files, automations, |holder, name, most| {
+        let missing = |source: io::Error, whose: &str| {
             if source.kind() == io::ErrorKind::NotFound {
-                ShareError::NoPicture(format!("{name} of {}", saved.file.name))
+                ShareError::NoPicture(format!("{name} of {whose}"))
             } else {
                 ShareError::Read(source)
             }
-        })
+        };
+        match holder {
+            Holder::App(index) => {
+                let (_file, saved) = apps
+                    .get(index)
+                    .ok_or_else(|| ShareError::NoPicture(name.to_owned()))?;
+                saved
+                    .picture_within(name, most)
+                    .map_err(|source| missing(source, &saved.file.name))
+            },
+            Holder::Click => {
+                click_picture(name).map_err(|source| missing(source, "your automations"))
+            },
+        }
     })
 }
 
-/// The bytes of the zip file that shares `files` with the pictures
-/// `picture` answers for the file at an index, packed as they are read.
-/// `picture` is told the most bytes a whole export holds, so it reads no
-/// picture past one byte more than that. A file past [`MAX_SHARED_BYTES`]
-/// is refused at the picture that takes it there, so no picture after it is
-/// read.
+/// The bytes of the zip file that shares `files` and `automations` with the
+/// pictures `picture` answers for each holder, packed as they are read.
+/// `picture` is told the most bytes a whole export holds, so it can read no
+/// picture past one byte more than that; [`pack`] reads an application's
+/// pictures so, and a click picture, which is small, whole. A file past
+/// [`MAX_SHARED_BYTES`] is refused at the picture that takes it there, so
+/// no picture after it is read.
 fn pack_with(
     mut files: Vec<AppFile>,
-    mut picture: impl FnMut(usize, &str, u64) -> Result<Vec<u8>, ShareError>,
+    mut automations: Vec<AutomationDef>,
+    mut picture: impl FnMut(Holder, &str, u64) -> Result<Vec<u8>, ShareError>,
 ) -> Result<Vec<u8>, ShareError> {
     let most = u64::try_from(MAX_SHARED_BYTES).unwrap_or(u64::MAX);
     let mut zip = ZipPack::new();
@@ -144,10 +216,23 @@ fn pack_with(
         share(
             file,
             &mut held,
-            |name| picture(index, name, most),
+            |name| picture(Holder::App(index), name, most),
             |name, bytes| add(&entry_name(index, &name), &bytes),
         )?;
         add(&entry_name(index, APP_FILE), file.to_json().as_bytes())?;
+    }
+    if !automations.is_empty() {
+        share_clicks(
+            &mut automations,
+            &mut held,
+            |name| picture(Holder::Click, name, most),
+            |name, bytes| add(&click_entry(&name), &bytes),
+        )?;
+        let listed = AutomationsFile {
+            format: AUTOMATIONS_FORMAT,
+            automations,
+        };
+        add(AUTOMATIONS_FILE, listed.to_json().as_bytes())?;
     }
     let packed = zip.finish().map_err(ShareError::Pack)?;
     Shared::unpack(&packed).map(|_read| packed)
@@ -161,8 +246,10 @@ impl Shared {
     /// Returns a [`ShareError`] when the bytes are not a zip file, hold too
     /// much, hold no [`SHARE_FILE`] or one of another format, hold no
     /// application, lack an `app.json` it lists or hold one that breaks a
-    /// rule of [`AppFile::parse`], lack a picture an `app.json` names, or
-    /// hold a value or a reference the runtime could not read.
+    /// rule of [`AppFile::parse`], lack a picture an `app.json` or an
+    /// automation names, hold a value or a reference the runtime could not
+    /// read, or hold an [`AUTOMATIONS_FILE`] that does not read or an
+    /// automation the runtime could not run.
     pub(crate) fn unpack(bytes: &[u8]) -> Result<Self, ShareError> {
         if bytes.len() > MAX_SHARED_BYTES {
             return Err(ShareError::TooLarge);
@@ -194,21 +281,38 @@ impl Shared {
                 .map_err(|error| ShareError::File(AppFileError::Json(error.to_string())))?;
             files.push(AppFile::parse(&json).map_err(ShareError::File)?);
         }
-        Self::new(files, |index, name| {
-            let name = entry_name(index, name);
+        let automations = match entry(&mut archive, AUTOMATIONS_FILE, &mut budget)? {
+            None => Vec::new(),
+            Some(json) => {
+                let json = String::from_utf8(json).map_err(|error| {
+                    ShareError::Automations(AutomationsError::Json(error.to_string()))
+                })?;
+                AutomationsFile::parse(&json)
+                    .map_err(ShareError::Automations)?
+                    .automations
+            },
+        };
+        Self::new(files, automations, |holder, name| {
+            let name = match holder {
+                Holder::App(index) => entry_name(index, name),
+                Holder::Click => click_entry(name),
+            };
             entry(&mut archive, &name, &mut budget)?.ok_or(ShareError::NoPicture(name))
         })
     }
 
-    /// `files`, each of which passed [`AppFile::check`], as they are shared,
-    /// without what [`strip`] leaves out, with the pictures `picture` answers for the names in the file at an
-    /// index, as [`share`] takes them, once every value and reference reads
-    /// from them as the runtime would read it. No picture is decoded until
-    /// every one is taken, and together they hold no more pixels than
-    /// [`LARGEST_PICTURE`].
+    /// `files`, each of which passed [`AppFile::check`], and `automations`,
+    /// as they are shared, without what [`strip`] leaves out, with the
+    /// pictures `picture` answers for each holder, as [`share`] and
+    /// [`share_clicks`] take them, once every value and reference reads from
+    /// them as the runtime would read it and every automation runs with them
+    /// as [`check_automation`] says. No picture is decoded until every one is
+    /// taken, and together they hold no more pixels than [`LARGEST_PICTURE`],
+    /// counting a click picture once for each click.
     fn new(
         files: Vec<AppFile>,
-        mut picture: impl FnMut(usize, &str) -> Result<Vec<u8>, ShareError>,
+        mut automations: Vec<AutomationDef>,
+        mut picture: impl FnMut(Holder, &str) -> Result<Vec<u8>, ShareError>,
     ) -> Result<Self, ShareError> {
         let mut held = 0;
         let apps: Vec<SharedApp> = files
@@ -216,11 +320,41 @@ impl Shared {
             .enumerate()
             .map(|(index, mut file)| {
                 strip(&mut file);
-                SharedApp::take(file, &mut held, |name| picture(index, name))
+                SharedApp::take(file, &mut held, |name| picture(Holder::App(index), name))
             })
             .collect::<Result<_, _>>()?;
+        let mut pictures = BTreeMap::new();
+        share_clicks(
+            &mut automations,
+            &mut held,
+            |name| picture(Holder::Click, name),
+            |name, bytes| {
+                pictures.insert(name, bytes);
+                Ok(())
+            },
+        )?;
         apps.iter().try_for_each(SharedApp::read)?;
-        Ok(Self { apps })
+        let files: Vec<&AppFile> = apps.iter().map(SharedApp::file).collect();
+        let open = OpenApps::new(&files);
+        for automation in &automations {
+            check_automation(automation, &open, |name| {
+                pictures
+                    .get(name)
+                    .cloned()
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+            })
+            .map_err(|problem| ShareError::Automation {
+                name: automation.name.clone(),
+                problem: Box::new(problem),
+            })?;
+        }
+        Ok(Self {
+            apps,
+            automations: SharedAutomations {
+                automations,
+                pictures,
+            },
+        })
     }
 
     /// The applications, in the order the file lists them.
@@ -228,10 +362,118 @@ impl Shared {
         &self.apps
     }
 
-    /// The applications, to save.
-    pub(crate) fn into_apps(self) -> Vec<SharedApp> {
-        self.apps
+    /// The automations, in the order the file lists them.
+    pub(crate) fn automations(&self) -> &[AutomationDef] {
+        &self.automations.automations
     }
+
+    /// The applications and the automations, to save.
+    pub(crate) fn into_parts(self) -> (Vec<SharedApp>, SharedAutomations) {
+        (self.apps, self.automations)
+    }
+}
+
+impl SharedAutomations {
+    /// The automations and their click pictures, to save.
+    pub(crate) fn into_parts(self) -> (Vec<AutomationDef>, BTreeMap<String, Vec<u8>>) {
+        (self.automations, self.pictures)
+    }
+}
+
+/// Applications as [`check_automation`] checks an automation against them:
+/// named by [`app_label`], with the anti-cheat class none, since the
+/// importer sets a new application's class and an application an import
+/// adds to keeps its own. An automation that presses keys or clicks shows
+/// that it cannot run once it is saved for an application whose class is
+/// not none.
+pub(crate) struct OpenApps {
+    labels: Vec<String>,
+    files: Vec<AppFile>,
+}
+
+impl OpenApps {
+    /// `files`, in the order [`app_label`] numbers them.
+    pub(crate) fn new(files: &[&AppFile]) -> Self {
+        Self {
+            labels: (0..files.len()).map(app_label).collect(),
+            files: files
+                .iter()
+                .map(|file| AppFile {
+                    anti_cheat: AntiCheatClass::None,
+                    ..(*file).clone()
+                })
+                .collect(),
+        }
+    }
+
+    /// The applications by label, as `AutomationDef::compile` takes them.
+    fn listed(&self) -> Vec<(&str, &AppFile)> {
+        self.labels
+            .iter()
+            .map(String::as_str)
+            .zip(&self.files)
+            .collect()
+    }
+}
+
+/// Checks that `automation`, which names applications by [`app_label`], runs
+/// with the applications `open` as the runtime would run it, with the click
+/// pictures `click_picture` answers for: what `Runnable::new` checks, apart
+/// from building the watched value's check, which reading the applications
+/// checks once for each value however many automations watch it.
+///
+/// # Errors
+///
+/// Returns what stops it, as `Runnable::new` says it.
+pub(crate) fn check_automation(
+    automation: &AutomationDef,
+    open: &OpenApps,
+    click_picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
+) -> Result<(), Problem> {
+    let compiled = automation.compile(&open.listed()).map_err(Problem::Rule)?;
+    click_searches(&compiled, click_picture).map(|_searches| ())
+}
+
+/// Hands `keep` each picture `picture` answers for the names the clicks of
+/// `automations` look for, turns each automation off, and names each picture
+/// in it as `keep` was told: as [`click_picture_name`] numbers them, in the
+/// order the clicks come, so a file made elsewhere names no picture outside
+/// [`CLICKS`]. Each picture's size is read from its header and added to
+/// `held`, as [`share`] does.
+fn share_clicks(
+    automations: &mut [AutomationDef],
+    held: &mut u64,
+    mut picture: impl FnMut(&str) -> Result<Vec<u8>, ShareError>,
+    mut keep: impl FnMut(String, Vec<u8>) -> Result<(), ShareError>,
+) -> Result<(), ShareError> {
+    let mut number = 0_u32;
+    for automation in automations {
+        automation.enabled = false;
+        let name = automation.name.clone();
+        for action in automation.every_action_mut() {
+            let ActionDef::Click { at, .. } = action else {
+                continue;
+            };
+            let Some(image) = at.image_mut() else {
+                continue;
+            };
+            let bytes = picture(image)?;
+            let size = Image::png_size(&bytes).map_err(|source| ShareError::ClickPicture {
+                automation: name.clone(),
+                image: image.clone(),
+                source,
+            })?;
+            *held = held.saturating_add(size.pixels());
+            if *held > LARGEST_PICTURE.pixels() {
+                return Err(ShareError::TooManyPixels);
+            }
+            number = number.saturating_add(1);
+            let named = click_picture_name(number);
+            keep(named.clone(), bytes)?;
+            *image = named;
+        }
+    }
+    Ok(())
 }
 
 impl SharedApp {
@@ -280,29 +522,18 @@ impl SharedApp {
     }
 }
 
-/// `name`, or `name` with ` 2`, ` 3` and so on, whichever comes first that
-/// none of `taken` is, with spaces at either end trimmed and the capitals of
-/// ASCII letters ignored, as [`AppFile::check`] tells names apart.
-pub(crate) fn free_name(taken: &[&str], name: &str) -> String {
-    let name = name.trim();
-    let is_taken = |candidate: &str| {
-        taken
-            .iter()
-            .any(|other| other.trim().eq_ignore_ascii_case(candidate))
-    };
-    if !is_taken(name) {
-        return name.to_owned();
-    }
-    // `taken` is finite, so one of its length plus one numbers is free.
-    (2_usize..=taken.len().saturating_add(2))
-        .map(|number| format!("{name} {number}"))
-        .find(|candidate| !is_taken(candidate))
-        .unwrap_or_else(|| name.to_owned())
+/// What [`add_into`] adds: the pictures to save beside the application, and
+/// the new ID of each value it added, by its ID in the shared file.
+pub(crate) struct Added {
+    /// The pictures the added values and references name.
+    pub(crate) pictures: Pictures,
+    /// The added values' new IDs, by their IDs in the shared file.
+    pub(crate) values: BTreeMap<String, String>,
 }
 
 /// Adds the values and references of `added` to `target`, under IDs and
 /// names that `target` has for none of its own, and answers the pictures
-/// they name, to save beside it. No new picture takes the name of one that
+/// they name, to save beside it, with the values' new IDs. No new picture takes the name of one that
 /// `target` names. The values read with the references that came with
 /// them, and at `target`'s [size changes](AppFile::size_changes).
 /// `target`'s window, anti-cheat class, and overlay stay as they are, and so
@@ -313,7 +544,7 @@ pub(crate) fn free_name(taken: &[&str], name: &str) -> String {
 ///
 /// Returns a [`ShareError`] when a value cannot be read at `target`'s size
 /// changes, as the runtime would read it.
-pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Pictures, ShareError> {
+pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Added, ShareError> {
     let SharedApp {
         file: mut adding,
         pictures,
@@ -350,8 +581,10 @@ pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Picture
     let mut ids: Vec<String> = target.values.iter().map(|it| it.id.clone()).collect();
     ids.extend(pictured_values);
     let mut names: Vec<String> = target.values.iter().map(|it| it.name.clone()).collect();
+    let mut values = BTreeMap::new();
     for value in &mut adding.values {
-        value.id = new_value_id(&value.name, &as_strs(&ids));
+        let id = new_value_id(&value.name, &as_strs(&ids));
+        values.insert(std::mem::replace(&mut value.id, id.clone()), id);
         value.name = free_name(&as_strs(&names), &value.name);
         ids.push(value.id.clone());
         names.push(value.name.clone());
@@ -384,7 +617,7 @@ pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Picture
     }
     target.references.extend(adding.references);
     target.values.extend(adding.values);
-    Ok(pictures)
+    Ok(Added { pictures, values })
 }
 
 /// `owned` as string slices.
@@ -586,6 +819,25 @@ pub(crate) enum ShareError {
         /// Why.
         source: SavedError,
     },
+    /// [`AUTOMATIONS_FILE`] cannot be used, such as one of another format.
+    Automations(AutomationsError),
+    /// The picture `image` that a click of the automation named `automation`
+    /// looks for is not a PNG file.
+    ClickPicture {
+        /// The automation's name.
+        automation: String,
+        /// The picture's name.
+        image: String,
+        /// Why.
+        source: ImageError,
+    },
+    /// The automation named `name` cannot run with what the file holds.
+    Automation {
+        /// The automation's name.
+        name: String,
+        /// Why.
+        problem: Box<Problem>,
+    },
 }
 
 impl fmt::Display for ShareError {
@@ -628,6 +880,18 @@ impl fmt::Display for ShareError {
             Self::Reference { name, source } => {
                 write!(formatter, "the reference {name} cannot be read: {source}")
             },
+            Self::Automations(error) => write!(formatter, "{error}"),
+            Self::ClickPicture {
+                automation,
+                image,
+                source,
+            } => write!(
+                formatter,
+                "the picture {image} of the automation {automation} cannot be read: {source}"
+            ),
+            Self::Automation { name, problem } => {
+                write!(formatter, "the automation {name} cannot run: {problem}")
+            },
         }
     }
 }
@@ -639,6 +903,9 @@ impl Error for ShareError {
             Self::File(error) => Some(error),
             Self::Read(error) | Self::Pack(error) => Some(error),
             Self::Value { source, .. } | Self::Reference { source, .. } => Some(source),
+            Self::Automations(error) => Some(error),
+            Self::Automation { problem, .. } => Some(&**problem),
+            Self::ClickPicture { source, .. } => Some(source),
             Self::TooLarge
             | Self::SameName
             | Self::NotShared
@@ -813,7 +1080,7 @@ mod tests {
 
     /// The one application of `shared`.
     fn only(shared: Shared) -> SharedApp {
-        let [app] = <[SharedApp; 1]>::try_from(shared.into_apps()).expect("one application");
+        let [app] = <[SharedApp; 1]>::try_from(shared.into_parts().0).expect("one application");
         app
     }
 
@@ -1079,9 +1346,10 @@ mod tests {
             assert_eq!(name, image);
             Ok(large.clone())
         };
-        Shared::new(vec![file.clone()], |_index, name| held(name)).expect("each value reads");
+        Shared::new(vec![file.clone()], Vec::new(), |_holder, name| held(name))
+            .expect("each value reads");
         assert_eq!(
-            pack_with(vec![file], |_index, name, _most| held(name))
+            pack_with(vec![file], Vec::new(), |_holder, name, _most| held(name))
                 .expect_err("too large to import")
                 .to_string(),
             "it holds more than 16 MB"
@@ -1102,7 +1370,7 @@ mod tests {
             pictures.insert(image, padded(&png(2, 2, [0, 0, 255, 255]), more));
         }
         let mut asked = Vec::new();
-        let refused = pack_with(vec![file], |_index, name, most| {
+        let refused = pack_with(vec![file], Vec::new(), |_holder, name, most| {
             assert_eq!(most, 16 * 1024 * 1024, "no picture is read past the most");
             asked.push(name.to_owned());
             Ok(pictures[name].clone())
@@ -1363,6 +1631,172 @@ mod tests {
         assert_eq!(refusal(&entries(&header(7680, 2161))), TOO_MANY_PIXELS);
     }
 
+    /// An automation, turned on, that presses keys and clicks on the picture
+    /// `image` in the application `app` when the value `status` of `app`
+    /// shows `Shown`.
+    fn clicking_automation(app: &str, image: &str) -> AutomationDef {
+        use appytappy_config::automation_file::{
+            ClickAtDef, ClickButtonDef, ClickDeliveryDef, PointDef, TargetDef, WhenDef,
+        };
+        use appytappy_config::rule::Comparison;
+        AutomationDef {
+            id: "press".to_owned(),
+            name: "Press".to_owned(),
+            enabled: true,
+            when: WhenDef {
+                app: app.to_owned(),
+                value: "status".to_owned(),
+                is: Comparison::Equals,
+                target: TargetDef::State("Shown".to_owned()),
+            },
+            actions: vec![
+                ActionDef::Keys {
+                    keys: "Ctrl+M".to_owned(),
+                },
+                ActionDef::Click {
+                    app: app.to_owned(),
+                    button: ClickButtonDef::Left,
+                    delivery: ClickDeliveryDef::Cursor,
+                    return_focus: true,
+                    at: ClickAtDef::Picture {
+                        image: image.to_owned(),
+                        window_size: SizeDef {
+                            width: 100,
+                            height: 50,
+                        },
+                        search: RegionDef {
+                            x: 0,
+                            y: 0,
+                            width: 20,
+                            height: 20,
+                        },
+                        press: PointDef { x: 1, y: 1 },
+                        tolerance: 20,
+                    },
+                },
+            ],
+            undo: Vec::new(),
+            cooldown_ms: 0,
+            release_ms: 1000,
+        }
+    }
+
+    #[test]
+    fn a_shared_automation_is_held_to_what_the_runtime_runs_whatever_class_the_file_gives() {
+        let (mut file, image, picture) = with_status();
+        // The importer sets the class, so one that forbids keys is no
+        // reason to refuse an automation that presses them.
+        file.anti_cheat = AntiCheatClass::KernelLevel;
+        let json = file.to_json();
+        let button = png(4, 4, [9, 9, 9, 255]);
+        let listed = |automation: AutomationDef| {
+            AutomationsFile {
+                format: AUTOMATIONS_FORMAT,
+                automations: vec![automation],
+            }
+            .to_json()
+        };
+        let shared = |automations: &str, click: &[u8]| {
+            raw_zip(
+                CompressionMethod::Deflated,
+                &[
+                    (SHARE_FILE, &about(1)),
+                    ("1/app.json", json.as_bytes()),
+                    (&format!("1/{image}"), &picture),
+                    (AUTOMATIONS_FILE, automations.as_bytes()),
+                    ("clicks/button.png", click),
+                ],
+            )
+        };
+        let read = Shared::unpack(&shared(
+            &listed(clicking_automation("1", "button.png")),
+            &button,
+        ))
+        .expect("unpacks");
+        let mut expected = clicking_automation("1", "click-1.png");
+        expected.enabled = false;
+        assert_eq!(
+            read.automations(),
+            [expected],
+            "turned off, with its picture named as the file names its own"
+        );
+        assert_eq!(
+            read.into_parts().1.into_parts().1,
+            BTreeMap::from([("click-1.png".to_owned(), button.clone())])
+        );
+        assert_eq!(
+            refusal(&shared(
+                &listed(clicking_automation("2", "button.png")),
+                &button
+            )),
+            "the automation Press cannot run: its application 2 is no longer saved or cannot be \
+             read"
+        );
+        let mut elsewhere = clicking_automation("1", "button.png");
+        "missing".clone_into(&mut elsewhere.when.value);
+        assert_eq!(
+            refusal(&shared(&listed(elsewhere), &button)),
+            "the automation Press cannot run: Example App no longer has the value it watches"
+        );
+        assert_eq!(
+            refusal(&shared(
+                &listed(clicking_automation("1", "other.png")),
+                &button
+            )),
+            "the picture clicks/other.png is missing"
+        );
+        assert_eq!(
+            refusal(&shared(
+                &listed(clicking_automation("1", "button.png")),
+                b"not a png"
+            )),
+            "the picture button.png of the automation Press cannot be read: the PNG file could \
+             not be decoded"
+        );
+        assert_eq!(
+            refusal(&shared(
+                &listed(clicking_automation("1", "button.png")),
+                &header(7680, 4320)
+            )),
+            TOO_MANY_PIXELS,
+            "a click's picture counts against the pixels the file may hold"
+        );
+        assert!(
+            refusal(&shared(r#"{"format":99,"automations":[]}"#, &button))
+                .starts_with("the automations file has format 99")
+        );
+    }
+
+    #[test]
+    fn click_pictures_may_fill_the_pixel_budget_but_not_pass_it() {
+        let mut file = app("Example App");
+        let (value, image) = state_value("status", 7680, 2160);
+        file.values.push(value);
+        let json = file.to_json();
+        let automations = AutomationsFile {
+            format: AUTOMATIONS_FORMAT,
+            automations: vec![clicking_automation("1", "button.png")],
+        }
+        .to_json();
+        let half = header(7680, 2160);
+        let shared = |click: &[u8]| {
+            raw_zip(
+                CompressionMethod::Deflated,
+                &[
+                    (SHARE_FILE, &about(1)),
+                    ("1/app.json", json.as_bytes()),
+                    (&format!("1/{image}"), &half),
+                    (AUTOMATIONS_FILE, automations.as_bytes()),
+                    ("clicks/button.png", click),
+                ],
+            )
+        };
+        // Exactly the budget is taken, then found to have no pixels after
+        // the headers.
+        assert!(refusal(&shared(&half)).ends_with("is not a PNG file it can read"));
+        assert_eq!(refusal(&shared(&header(7680, 2161))), TOO_MANY_PIXELS);
+    }
+
     #[test]
     fn what_is_added_to_a_saved_application_takes_ids_names_and_pictures_of_its_own() {
         let mut target = app("Mine");
@@ -1434,7 +1868,7 @@ mod tests {
             (status_image, blue.clone()),
         ]);
         let added = SharedApp::take(theirs, &mut 0, |name| Ok(held[name].clone())).expect("takes");
-        let pictures = add_into(&mut target, added).expect("adds");
+        let Added { pictures, .. } = add_into(&mut target, added).expect("adds");
         let ids = |file: &AppFile| -> Vec<(String, String)> {
             file.references
                 .iter()
@@ -1523,12 +1957,6 @@ mod tests {
         assert_eq!(target.checked, Some(checked));
     }
 
-    #[test]
-    fn a_free_name_takes_the_first_number_no_other_has() {
-        assert_eq!(free_name(&[], " Score "), "Score");
-        assert_eq!(free_name(&["score ", "Score 2"], "Score"), "Score 3");
-    }
-
     prop_compose! {
         /// A definition that can be shared and its pictures by name: a few
         /// state values, each with a picture of its own size and pixels,
@@ -1579,10 +2007,15 @@ mod tests {
         #[test]
         fn what_is_packed_unpacks_as_it_is_shared(apps in prop::collection::vec(shared(), 1..4)) {
             let files: Vec<AppFile> = apps.iter().map(|(file, _held)| file.clone()).collect();
-            let picture = |index: usize, name: &str| Ok(apps[index].1[name].clone());
-            let shared = Shared::new(files.clone(), picture).expect("every value reads");
-            let packed =
-                pack_with(files, |index, name, _most| picture(index, name)).expect("packs");
+            let picture = |holder: Holder, name: &str| {
+                let Holder::App(index) = holder else {
+                    panic!("no automation is shared");
+                };
+                Ok(apps[index].1[name].clone())
+            };
+            let shared = Shared::new(files.clone(), Vec::new(), picture).expect("every value reads");
+            let packed = pack_with(files, Vec::new(), |holder, name, _most| picture(holder, name))
+                .expect("packs");
             prop_assert_eq!(Shared::unpack(&packed).expect("unpacks"), shared);
         }
     }

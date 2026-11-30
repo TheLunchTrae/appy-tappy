@@ -117,7 +117,8 @@ parts fit.
   its `app.json` and the pictures it names, whole or with only the value or
   the reference the user exports. **Export** and **Export everything** write
   one, and **Import** saves each application in it as a new application or
-  adds its values and references to a saved one. It holds no automation.
+  adds its values and references to a saved one. It also holds the
+  automations that watch its values, which an import saves turned off.
 - **Signal.** A named, typed value an application exposes, such as `progress`
   or `icon_visible`.
 - **Size changes.** How often an application's window changes size: often,

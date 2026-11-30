@@ -61,49 +61,10 @@ impl<'apps> Runnable<'apps> {
         apps: &[(&'apps str, &'apps AppFile)],
         readers: &mut AppReaders<'apps>,
         mut picture: impl FnMut(&str, &str) -> io::Result<Vec<u8>>,
-        mut click_picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
+        click_picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
     ) -> Result<Self, Problem> {
         let compiled = automation.compile(apps).map_err(Problem::Rule)?;
-        let mut pictures = Vec::new();
-        let actions = compiled
-            .rule
-            .actions()
-            .iter()
-            .zip(1_usize..)
-            .map(|(action, number)| (Some(action), Step::Action(number)));
-        let undo = compiled
-            .rule
-            .undo()
-            .iter()
-            .zip(1_usize..)
-            .map(|(step, number)| {
-                let action = match step {
-                    UndoStep::PutBack => None,
-                    UndoStep::Run(action) => Some(action),
-                };
-                (action, Step::Undo(number))
-            });
-        for (action, step) in actions.chain(undo) {
-            let Some(Action::Click(Click {
-                at: ClickAt::Picture(wanted),
-                ..
-            })) = action
-            else {
-                continue;
-            };
-            let image = || wanted.image.clone();
-            let bytes = click_picture(&wanted.image).map_err(|error| Problem::UnreadPicture {
-                step,
-                image: image(),
-                error,
-            })?;
-            let search = ClickSearch::new(wanted, &bytes).map_err(|error| Problem::Picture {
-                step,
-                image: image(),
-                error,
-            })?;
-            pictures.push((wanted.clone(), search));
-        }
+        let pictures = click_searches(&compiled, click_picture)?;
         let &Compiled {
             app_id, app, value, ..
         } = &compiled;
@@ -124,6 +85,63 @@ impl<'apps> Runnable<'apps> {
             pictures,
         })
     }
+}
+
+/// The search for each picture the clicks of `compiled` look for.
+///
+/// They come in the order of its clicks, its undo's last, from the bytes
+/// `click_picture` answers for a picture's file name. This is the part of
+/// [`Runnable::new`] that reads the click pictures, for a caller that
+/// checks the watched value's check another way.
+///
+/// # Errors
+///
+/// Returns the first click picture that cannot be read or used.
+pub fn click_searches(
+    compiled: &Compiled<'_>,
+    mut click_picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
+) -> Result<Vec<(ClickPicture, ClickSearch)>, Problem> {
+    let mut pictures = Vec::new();
+    let actions = compiled
+        .rule
+        .actions()
+        .iter()
+        .zip(1_usize..)
+        .map(|(action, number)| (Some(action), Step::Action(number)));
+    let undo = compiled
+        .rule
+        .undo()
+        .iter()
+        .zip(1_usize..)
+        .map(|(step, number)| {
+            let action = match step {
+                UndoStep::PutBack => None,
+                UndoStep::Run(action) => Some(action),
+            };
+            (action, Step::Undo(number))
+        });
+    for (action, step) in actions.chain(undo) {
+        let Some(Action::Click(Click {
+            at: ClickAt::Picture(wanted),
+            ..
+        })) = action
+        else {
+            continue;
+        };
+        let image = || wanted.image.clone();
+        let bytes = click_picture(&wanted.image).map_err(|error| Problem::UnreadPicture {
+            step,
+            image: image(),
+            error,
+        })?;
+        let search = ClickSearch::new(wanted, &bytes).map_err(|error| Problem::Picture {
+            step,
+            image: image(),
+            error,
+        })?;
+        pictures.push((wanted.clone(), search));
+    }
+    Ok(pictures)
 }
 
 /// Where an action is among an automation's steps, each list counted from 1.

@@ -22,8 +22,8 @@ else set up.
 - **Change.** Select **Edit** on its row to change its name, how its window
   is found, how often it changes size, or its anti-cheat. Its values stay as
   they are.
-- **Export.** Select **Export** on its row to save it with its values in a
-  file to [share](Sharing.md).
+- **Export.** Select **Export** on its row to save it with its values and
+  automations in a file to [share](Sharing.md).
 - **Remove.** Select **Remove** on its row and confirm. Its values go with it.
   An application whose values an automation uses can't be removed until that
   automation is changed or deleted.

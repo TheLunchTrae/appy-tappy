@@ -28,6 +28,7 @@ import type {
   EditPreview,
   EditSpec,
   ExportScope,
+  ExportView,
   FixSpec,
   FoundClick,
   FoundView,
@@ -426,6 +427,14 @@ export async function removeApp(application: string): Promise<string | null> {
  */
 export async function exportShared(scope: ExportScope): Promise<Blob> {
   return new Blob([await invoke<ArrayBuffer>('export_shared', { scope })]);
+}
+
+/**
+ * Which automations the export of `scope` holds, and which that watch a value it holds stay out of it, with
+ * why. Nothing is saved.
+ */
+export async function previewExport(scope: ExportScope): Promise<ExportView> {
+  return invoke<ExportView>('preview_export', { scope });
 }
 
 /**

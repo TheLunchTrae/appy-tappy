@@ -7,8 +7,9 @@ watch values and act on them.
 The **Values** page lists each saved value under its application, with how
 it reads and the automations that use it. A green dot marks an application
 whose window is open now. **Edit**, **Duplicate**, **Export**, and **Delete**
-sit at the end of each value's row. **Export** saves the value in a file to
-[share](Sharing.md), and **Import** adds one that someone shared.
+sit at the end of each value's row. **Export** saves the value, with the
+automations that watch it, in a file to [share](Sharing.md), and **Import**
+adds one that someone shared.
 
 ## Make a value
 

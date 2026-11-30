@@ -41,9 +41,9 @@ use crate::match_preview::{MatchRule, MatchView};
 use crate::overlay::OverlayView;
 use crate::owner::{
     AppSummary, AppWindows, ClickPictureView, ClickSent, ClickSpec, Desktop, EditPreview, EditSpec,
-    ExportScope, FixSpec, FoundClick, FoundView, ImportSpec, Live, Message, Owner, ReadingRisks,
-    RecordSpec, ReferenceSaveSpec, ReferenceSettingsSpec, ReferenceTrial, Run, SaveSpec,
-    SavedReferenceId, SavedValue, SharedView, TrialSpec,
+    ExportScope, ExportView, FixSpec, FoundClick, FoundView, ImportSpec, Live, Message, Owner,
+    ReadingRisks, RecordSpec, ReferenceSaveSpec, ReferenceSettingsSpec, ReferenceTrial, Run,
+    SaveSpec, SavedReferenceId, SavedValue, SharedView, TrialSpec,
 };
 use crate::reading::Reading;
 use crate::recording::RecordingView;
@@ -481,6 +481,18 @@ pub(crate) async fn export_shared(app: AppHandle, scope: ExportScope) -> Result<
     })
     .await
     .map(Response::new)
+}
+
+/// Which automations the export of `scope` holds, and which stay out.
+#[tauri::command]
+pub(crate) async fn preview_export(
+    app: AppHandle,
+    scope: ExportScope,
+) -> Result<ExportView, String> {
+    try_ask(&app, "preview_export", move |owner| {
+        owner.preview_export(&scope)
+    })
+    .await
 }
 
 /// What the shared file that is `upload`'s body holds; the upload says the

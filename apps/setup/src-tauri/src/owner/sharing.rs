@@ -5,9 +5,9 @@
 //! or its values and references are added to a saved application, under IDs
 //! and names of their own there. The user picks a new application's
 //! anti-cheat class, so the class in the file sets nothing, and an
-//! application that is added to keeps its own. The import brings no
-//! automation, so nothing reads its values for an action until the user
-//! makes one.
+//! application that is added to keeps its own. The automations the file
+//! holds are saved turned off, under names and IDs no saved automation has,
+//! so none runs until the user turns it on.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -15,12 +15,16 @@ use std::io;
 
 use appytappy_config::anti_cheat::AntiCheatClass;
 use appytappy_config::app_file::{AppFile, OriginDef};
+use appytappy_config::automation_file::{ActionDef, AutomationDef};
 use appytappy_config::store::AppStore;
 use serde::{Deserialize, Serialize};
 
 use crate::applications;
+use crate::automations;
 use crate::check_spec::Pictures;
-use crate::sharing::{self, ShareError, Shared};
+use crate::sharing::{self, OpenApps, ShareError, Shared, app_label, check_automation};
+use crate::stores::{SavedApp, Stores};
+use crate::words::{free_name, sentence};
 
 use super::host::Host;
 use super::{Changed, Owner};
@@ -57,13 +61,39 @@ pub(crate) enum ExportScope {
     Everything,
 }
 
-/// A shared file as the import dialog shows it, before anything is saved.
+/// Which automations an export holds, as the export dialog shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ExportView {
+    /// The names of the automations the file holds.
+    pub(crate) automations: Vec<String>,
+    /// The automations that watch a value the file holds and stay out of
+    /// it.
+    pub(crate) left_out: Vec<LeftOut>,
+}
+
+/// An automation an export leaves out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LeftOut {
+    /// Its name.
+    pub(crate) name: String,
+    /// Why, as a sentence.
+    pub(crate) why: String,
+}
+
+/// A shared file as the import dialog shows it, before anything is saved.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SharedView {
     /// The file's applications, in its order.
     pub(crate) apps: Vec<SharedAppView>,
+    /// The file's automations, turned off, each naming an application by its
+    /// place among `apps`, counted from 1.
+    pub(crate) automations: Vec<AutomationDef>,
 }
 
 /// One application of a shared file, as the import dialog shows it.
@@ -135,39 +165,57 @@ struct Adding {
     pictures: Pictures,
 }
 
+/// Where an import saves one application of the file.
+enum Target {
+    /// As the new application at this place among the new ones.
+    New(usize),
+    /// Into the saved application `app`, with the new ID of each value it
+    /// added, by its ID in the file.
+    Into {
+        app: String,
+        values: BTreeMap<String, String>,
+    },
+}
+
+/// What an export holds: what to call it, the applications with their saved
+/// ones, and the automations, naming the applications by
+/// [`app_label`], with those it leaves out.
+struct Gathered {
+    what: String,
+    apps: Vec<(AppFile, SavedApp)>,
+    automations: Vec<AutomationDef>,
+    left_out: Vec<LeftOut>,
+}
+
 impl<H: Host> Owner<H> {
     /// What `scope` names, as the bytes of a file to share.
     pub(crate) fn export_shared(&self, scope: &ExportScope) -> Result<Vec<u8>, String> {
         let stores = self.stores()?;
-        let (what, apps) = match scope {
-            ExportScope::App { app } => {
-                let saved = stores.app(app)?;
-                (saved.file.name.clone(), vec![(saved.file.clone(), saved)])
-            },
-            ExportScope::Value { app, value } => {
-                let saved = stores.app(app)?;
-                let (name, file) = only_value(&saved.file, value)?;
-                (name, vec![(file, saved)])
-            },
-            ExportScope::Reference { app, reference } => {
-                let saved = stores.app(app)?;
-                let (name, file) = only_reference(&saved.file, reference)?;
-                (name, vec![(file, saved)])
-            },
-            ExportScope::Everything => {
-                let listed = stores.apps.load().map_err(|error| error.to_string())?;
-                let apps = listed
-                    .into_iter()
-                    .filter(|app| app.file.is_ok())
-                    .map(|app| stores.app(&app.id).map(|saved| (saved.file.clone(), saved)))
-                    .collect::<Result<Vec<_>, _>>()?;
-                if apps.is_empty() {
-                    return Err("There is no application to export yet.".to_owned());
-                }
-                ("your applications".to_owned(), apps)
-            },
-        };
-        sharing::pack(&apps).map_err(|error| cannot_export(&what, &error))
+        let Gathered {
+            what,
+            apps,
+            automations,
+            ..
+        } = gather(stores, scope)?;
+        sharing::pack(&apps, automations, |name| stores.automations.picture(name))
+            .map_err(|error| cannot_export(&what, &error))
+    }
+
+    /// Which automations the export of `scope` holds and which it leaves
+    /// out, for the export dialog. Nothing is saved.
+    pub(crate) fn preview_export(&self, scope: &ExportScope) -> Result<ExportView, String> {
+        let Gathered {
+            automations,
+            left_out,
+            ..
+        } = gather(self.stores()?, scope)?;
+        Ok(ExportView {
+            automations: automations
+                .into_iter()
+                .map(|automation| automation.name)
+                .collect(),
+            left_out,
+        })
     }
 
     /// What the shared file `bytes`, named `from`, holds, for the user to
@@ -192,7 +240,7 @@ impl<H: Host> Owner<H> {
             .iter()
             .map(|app| {
                 let file = app.file().clone();
-                let name = sharing::free_name(
+                let name = free_name(
                     &taken.iter().map(String::as_str).collect::<Vec<_>>(),
                     &file.name,
                 );
@@ -217,20 +265,24 @@ impl<H: Host> Owner<H> {
                 }
             })
             .collect();
-        Ok(SharedView { apps })
+        Ok(SharedView {
+            apps,
+            automations: shared.automations().to_vec(),
+        })
     }
 
     /// Imports the shared file `bytes` as `spec` says for each of its
     /// applications, and answers the IDs of the applications it saved: the
-    /// new ones, then those it added to. Nothing is saved unless all of it
-    /// is.
+    /// new ones, then those it added to. Its automations are saved last,
+    /// turned off, naming the applications and values as they were saved.
+    /// Nothing is saved unless all of it is.
     pub(crate) fn import_shared(
         &mut self,
         bytes: &[u8],
         spec: ImportSpec,
     ) -> Result<Vec<String>, String> {
         let from = file_label(&spec.from);
-        let apps = unpack(bytes, &from)?.into_apps();
+        let (apps, shared_automations) = unpack(bytes, &from)?.into_parts();
         if apps.len() != spec.apps.len() {
             return Err(format!(
                 "The import does not match {from}. Pick the file again."
@@ -240,6 +292,7 @@ impl<H: Host> Owner<H> {
         let saved = stores.apps.load().map_err(|error| error.to_string())?;
         let mut new: Vec<(AppFile, Pictures)> = Vec::new();
         let mut adding: BTreeMap<String, Adding> = BTreeMap::new();
+        let mut targets = Vec::new();
         for (mut app, choice) in apps.into_iter().zip(spec.apps) {
             for origin in app.file_mut().origins_mut() {
                 *origin = OriginDef::Imported { file: from.clone() };
@@ -262,10 +315,11 @@ impl<H: Host> Owner<H> {
                     let (mut file, pictures) = app.into_parts();
                     name.clone_into(&mut file.name);
                     file.anti_cheat = anti_cheat;
+                    targets.push(Target::New(new.len()));
                     new.push((file, pictures));
                 },
                 AppImport::Into { app: id } => {
-                    let into = match adding.entry(id) {
+                    let into = match adding.entry(id.clone()) {
                         Entry::Occupied(entry) => entry.into_mut(),
                         Entry::Vacant(entry) => {
                             let before = stores.app(entry.key())?.file;
@@ -276,17 +330,26 @@ impl<H: Host> Owner<H> {
                             })
                         },
                     };
-                    let pictures = sharing::add_into(&mut into.after, app).map_err(|error| {
+                    let added = sharing::add_into(&mut into.after, app).map_err(|error| {
                         format!(
                             "AppyTappy cannot import {from} into {}: {error}.",
                             into.before.name
                         )
                     })?;
-                    into.pictures.extend(pictures);
+                    into.pictures.extend(added.pictures);
+                    targets.push(Target::Into {
+                        app: id,
+                        values: added.values,
+                    });
                 },
             }
         }
-        let ids = save_import(&stores.apps, &new, &adding).map_err(|error| {
+        let (shared_automations, click_pictures) = shared_automations.into_parts();
+        let ids = save_import(&stores.apps, &new, &adding, |created| {
+            let saved = relabel(shared_automations, &targets, created);
+            automations::add_imported(stores, saved, &click_pictures)
+        })
+        .map_err(|error| {
             format!("AppyTappy cannot import {from}: it could not be saved ({error}).")
         })?;
         for id in &ids {
@@ -296,14 +359,17 @@ impl<H: Host> Owner<H> {
     }
 }
 
-/// Saves the new applications `new` and then the applications `adding`
-/// adds to, and answers their IDs in that order. When a save fails, it
-/// removes the new applications it saved and saves each application it
-/// added to again as it was before, which removes the pictures it added.
+/// Saves the new applications `new`, then the applications `adding` adds
+/// to, then what `last` saves once it is told the new applications' IDs, in
+/// `new`'s order, and answers the applications' IDs in that order. When a
+/// save fails, it removes the new applications it saved and saves each
+/// application it added to again as it was before, which removes the
+/// pictures it added.
 fn save_import(
     apps: &AppStore,
     new: &[(AppFile, Pictures)],
     adding: &BTreeMap<String, Adding>,
+    last: impl FnOnce(&[String]) -> io::Result<()>,
 ) -> io::Result<Vec<String>> {
     let mut created = Vec::new();
     let mut tried = Vec::new();
@@ -322,7 +388,7 @@ fn save_import(
                 break 'save Err(error);
             }
         }
-        Ok(())
+        last(&created)
     };
     if let Err(error) = saved {
         for id in &created {
@@ -342,6 +408,165 @@ fn save_import(
         return Err(error);
     }
     Ok(created.into_iter().chain(adding.keys().cloned()).collect())
+}
+
+/// The automations of the shared file, which name each application by
+/// [`app_label`], naming each as `targets` and `created` say it was saved:
+/// a new application by the ID `created` holds at its place, with its
+/// values' IDs as the file has them, and one it was added into by that
+/// application's ID, with the values' new IDs.
+fn relabel(
+    mut shared: Vec<AutomationDef>,
+    targets: &[Target],
+    created: &[String],
+) -> Vec<AutomationDef> {
+    let saved_as = |label: &str| {
+        let target = (0..targets.len())
+            .position(|index| app_label(index) == label)
+            .and_then(|index| targets.get(index))?;
+        Some(match target {
+            Target::New(place) => (created.get(*place)?.clone(), None),
+            Target::Into { app, values } => (app.clone(), Some(values)),
+        })
+    };
+    for automation in &mut shared {
+        // `Shared::unpack` checked that every label names an application of
+        // the file and the watched value is one of its values.
+        if let Some((app, values)) = saved_as(&automation.when.app) {
+            if let Some(id) = values.and_then(|values| values.get(&automation.when.value)) {
+                id.clone_into(&mut automation.when.value);
+            }
+            automation.when.app = app;
+        }
+        for action in automation.every_action_mut() {
+            if let ActionDef::Click { app, .. } = action
+                && let Some((id, _values)) = saved_as(app)
+            {
+                *app = id;
+            }
+        }
+    }
+    shared
+}
+
+/// What the export of `scope` holds. The automations it holds are those that
+/// watch a value it holds and click only in applications it holds, and run
+/// with what it holds as [`check_automation`] says; any other that watches
+/// a value it holds is left out, with why.
+fn gather(stores: &Stores, scope: &ExportScope) -> Result<Gathered, String> {
+    let (what, ids, apps) = match scope {
+        ExportScope::App { app } => {
+            let saved = stores.app(app)?;
+            (
+                saved.file.name.clone(),
+                vec![app.clone()],
+                vec![(saved.file.clone(), saved)],
+            )
+        },
+        ExportScope::Value { app, value } => {
+            let saved = stores.app(app)?;
+            let (name, file) = only_value(&saved.file, value)?;
+            (name, vec![app.clone()], vec![(file, saved)])
+        },
+        ExportScope::Reference { app, reference } => {
+            let saved = stores.app(app)?;
+            let (name, file) = only_reference(&saved.file, reference)?;
+            (name, vec![app.clone()], vec![(file, saved)])
+        },
+        ExportScope::Everything => {
+            let listed = stores.apps.load().map_err(|error| error.to_string())?;
+            let readable: Vec<String> = listed
+                .into_iter()
+                .filter(|app| app.file.is_ok())
+                .map(|app| app.id)
+                .collect();
+            let apps = readable
+                .iter()
+                .map(|id| stores.app(id).map(|saved| (saved.file.clone(), saved)))
+                .collect::<Result<Vec<_>, _>>()?;
+            if apps.is_empty() {
+                return Err("There is no application to export yet.".to_owned());
+            }
+            ("your applications".to_owned(), readable, apps)
+        },
+    };
+    let (automations, left_out) = shared_automations(stores, &ids, &apps)?;
+    Ok(Gathered {
+        what,
+        apps,
+        automations,
+        left_out,
+    })
+}
+
+/// The saved automations that watch a value of `apps`, the files of the
+/// applications `ids` as an export holds them, naming each application by
+/// [`app_label`], and those of them that stay out, with why.
+fn shared_automations(
+    stores: &Stores,
+    ids: &[String],
+    apps: &[(AppFile, SavedApp)],
+) -> Result<(Vec<AutomationDef>, Vec<LeftOut>), String> {
+    let saved = stores
+        .automations
+        .load()
+        .map_err(|error| sentence(&format!("AppyTappy cannot read your automations: {error}")))?;
+    let listed = stores.apps.load().map_err(|error| error.to_string())?;
+    let named = |id: &str| {
+        listed
+            .iter()
+            .find(|app| app.id == id)
+            .and_then(|app| app.file.as_ref().ok())
+            .map_or_else(|| id.to_owned(), |file| file.name.clone())
+    };
+    let files: Vec<&AppFile> = apps.iter().map(|(file, _saved)| file).collect();
+    let open = OpenApps::new(&files);
+    let label = |id: &str| ids.iter().position(|held| held == id).map(app_label);
+    let mut held = Vec::new();
+    let mut left_out = Vec::new();
+    for mut automation in saved.automations {
+        let watched = ids
+            .iter()
+            .position(|id| *id == automation.when.app)
+            .filter(|index| {
+                files.get(*index).is_some_and(|file| {
+                    file.values
+                        .iter()
+                        .any(|value| value.id == automation.when.value)
+                })
+            });
+        let Some(index) = watched else {
+            continue;
+        };
+        automation.when.app = app_label(index);
+        let mut outside = None;
+        for action in automation.every_action_mut() {
+            if let ActionDef::Click { app, .. } = action {
+                match label(app) {
+                    Some(held) => *app = held,
+                    None => {
+                        outside.get_or_insert_with(|| named(app));
+                    },
+                }
+            }
+        }
+        if let Some(app) = outside {
+            left_out.push(LeftOut {
+                name: automation.name,
+                why: format!("It clicks in {app}, which the file does not hold."),
+            });
+            continue;
+        }
+        let checked = check_automation(&automation, &open, |name| stores.automations.picture(name));
+        match checked {
+            Ok(()) => held.push(automation),
+            Err(problem) => left_out.push(LeftOut {
+                name: automation.name,
+                why: sentence(&problem.to_string()),
+            }),
+        }
+    }
+    Ok((held, left_out))
 }
 
 /// The name of the value `id` of `file`, and `file` with only that value
@@ -956,9 +1181,12 @@ mod tests {
     fn each_new_application_of_a_file_is_offered_a_name_of_its_own() {
         let (mut harness, root) = with_values("share-offered");
         let app = saved(&mut harness, "example");
-        let bytes =
-            crate::sharing::pack(&[(app.file.clone(), app.clone()), (app.file.clone(), app)])
-                .expect("packs");
+        let bytes = crate::sharing::pack(
+            &[(app.file.clone(), app.clone()), (app.file.clone(), app)],
+            Vec::new(),
+            |_name| Err(io::Error::from(io::ErrorKind::NotFound)),
+        )
+        .expect("packs");
         let offered: Vec<String> = harness
             .ask(read(&bytes))
             .expect("reads")
@@ -1148,6 +1376,403 @@ mod tests {
         assert_eq!(
             saved(&mut harness, "example").file.references[0].origin,
             OriginDef::Recording
+        );
+        std::fs::remove_dir_all(root).expect("clean up");
+    }
+
+    /// An automation, turned on, named `name`, that watches the value
+    /// `value` of the application `app` and runs `actions`.
+    fn watching(name: &str, app: &str, value: &str, actions: Vec<ActionDef>) -> AutomationDef {
+        use appytappy_config::automation_file::{TargetDef, WhenDef};
+        use appytappy_config::rule::Comparison;
+        AutomationDef {
+            id: String::new(),
+            name: name.to_owned(),
+            enabled: true,
+            when: WhenDef {
+                app: app.to_owned(),
+                value: value.to_owned(),
+                is: Comparison::AtLeast,
+                target: TargetDef::Number(50.0),
+            },
+            actions,
+            undo: Vec::new(),
+            cooldown_ms: 0,
+            release_ms: 1000,
+        }
+    }
+
+    /// A click in the application `app`, on the click picture `image`, or
+    /// on a spot when there is none.
+    fn click(app: &str, image: Option<&str>) -> ActionDef {
+        use appytappy_config::app_file::{RegionDef, SizeDef};
+        use appytappy_config::automation_file::{
+            ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef, PointDef,
+        };
+        let at = image.map_or(
+            ClickAtDef::Spot {
+                corner: CornerDef::TopLeft,
+                x: 1,
+                y: 1,
+            },
+            |image| ClickAtDef::Picture {
+                image: image.to_owned(),
+                window_size: SizeDef {
+                    width: 100,
+                    height: 50,
+                },
+                search: RegionDef {
+                    x: 0,
+                    y: 0,
+                    width: 20,
+                    height: 20,
+                },
+                press: PointDef { x: 1, y: 1 },
+                tolerance: 20,
+            },
+        );
+        ActionDef::Click {
+            app: app.to_owned(),
+            button: ClickButtonDef::Left,
+            delivery: ClickDeliveryDef::Cursor,
+            return_focus: true,
+            at,
+        }
+    }
+
+    fn automations_of(harness: &mut Harness) -> Vec<AutomationDef> {
+        harness
+            .ask(|owner| owner.list_automations())
+            .expect("lists")
+            .into_iter()
+            .map(|summary| summary.automation)
+            .collect()
+    }
+
+    fn preview(harness: &mut Harness, scope: ExportScope) -> ExportView {
+        harness
+            .ask(move |owner| owner.preview_export(&scope))
+            .expect("previews")
+    }
+
+    /// The ID of the value named `name` of the saved application `app`.
+    fn value_id(harness: &mut Harness, app: &str, name: &str) -> String {
+        saved(harness, app)
+            .file
+            .values
+            .into_iter()
+            .find(|value| value.name == name)
+            .expect("saved")
+            .id
+    }
+
+    #[test]
+    fn each_automation_names_the_applications_and_values_as_the_import_saved_them() {
+        let targets = [
+            Target::Into {
+                app: "mine".to_owned(),
+                values: BTreeMap::from([("bar".to_owned(), "bar_2".to_owned())]),
+            },
+            Target::New(0),
+            Target::Into {
+                app: "mine".to_owned(),
+                values: BTreeMap::from([("bar".to_owned(), "bar_3".to_owned())]),
+            },
+        ];
+        let created = ["new-app".to_owned()];
+        let shared = vec![
+            watching("First", "1", "bar", vec![click("2", None)]),
+            watching("Second", "2", "bar", vec![click("1", None)]),
+            watching("Third", "3", "bar", vec![click("3", None)]),
+        ];
+        let saved: Vec<(String, String, Vec<ActionDef>)> = relabel(shared, &targets, &created)
+            .into_iter()
+            .map(|automation| {
+                (
+                    automation.when.app,
+                    automation.when.value,
+                    automation.actions,
+                )
+            })
+            .collect();
+        assert_eq!(
+            saved,
+            [
+                (
+                    "mine".to_owned(),
+                    "bar_2".to_owned(),
+                    vec![click("new-app", None)]
+                ),
+                (
+                    "new-app".to_owned(),
+                    "bar".to_owned(),
+                    vec![click("mine", None)]
+                ),
+                (
+                    "mine".to_owned(),
+                    "bar_3".to_owned(),
+                    vec![click("mine", None)]
+                ),
+            ],
+            "each folder's values take the IDs its own add gave them"
+        );
+    }
+
+    #[test]
+    fn automations_go_with_the_values_they_watch_and_arrive_turned_off() {
+        let (mut harness, root) = with_values("share-automations");
+        add_other_bar(&mut harness);
+        harness
+            .ask(|owner| owner.set_anti_cheat("example-2", AntiCheatClass::None))
+            .expect("sets the class");
+        let bar = value_id(&mut harness, "example", "Progress bar");
+        let button = Image::new(
+            appytappy_sources::screen::Size {
+                width: 4,
+                height: 4,
+            },
+            [9, 9, 9, 255].repeat(16),
+        )
+        .expect("fits")
+        .encode_png()
+        .expect("encodes");
+        let picture = {
+            let button = button.clone();
+            harness
+                .ask(move |owner| {
+                    owner
+                        .stores()?
+                        .automations
+                        .add_picture(&button)
+                        .map_err(|error| error.to_string())
+                })
+                .expect("saves the picture")
+        };
+        let press = watching(
+            "Press",
+            "example",
+            &bar,
+            vec![
+                ActionDef::Keys {
+                    keys: "Ctrl+M".to_owned(),
+                },
+                click("example", Some(&picture)),
+            ],
+        );
+        let elsewhere = watching("Elsewhere", "example", &bar, vec![click("example-2", None)]);
+        let others = watching(
+            "Others",
+            "example-2",
+            &bar,
+            vec![ActionDef::Keys {
+                keys: "Ctrl+N".to_owned(),
+            }],
+        );
+        for automation in [press.clone(), elsewhere, others] {
+            harness
+                .ask(move |owner| owner.save_automation(None, automation))
+                .expect("saves the automation");
+        }
+        // Saved last, since a save removes the click pictures no saved
+        // automation names.
+        let broken = {
+            let button = button.clone();
+            harness
+                .ask(move |owner| {
+                    owner
+                        .stores()?
+                        .automations
+                        .add_picture(&button)
+                        .map_err(|error| error.to_string())
+                })
+                .expect("saves the picture")
+        };
+        let gone = watching(
+            "Gone",
+            "example",
+            &bar,
+            vec![click("example", Some(&broken))],
+        );
+        harness
+            .ask(move |owner| owner.save_automation(None, gone))
+            .expect("saves the automation");
+        let pictures = harness
+            .ask(|owner| Ok::<_, String>(owner.stores()?.automations.pictures()))
+            .expect("the folder");
+        std::fs::remove_file(pictures.join(&broken)).expect("removes the picture");
+        // In the words of the system the test runs on.
+        let missing = std::fs::read(pictures.join(&broken)).expect_err("removed");
+        let gone_why = format!("Its picture {broken} cannot be read: {missing}.");
+        assert_eq!(
+            preview(&mut harness, whole("example")),
+            ExportView {
+                automations: vec!["Press".to_owned()],
+                left_out: vec![
+                    LeftOut {
+                        name: "Elsewhere".to_owned(),
+                        why: "It clicks in Other App, which the file does not hold.".to_owned(),
+                    },
+                    LeftOut {
+                        name: "Gone".to_owned(),
+                        why: gone_why.clone(),
+                    },
+                ],
+            }
+        );
+        let icon = value_id(&mut harness, "example", "Icon visible");
+        assert_eq!(
+            preview(
+                &mut harness,
+                ExportScope::Value {
+                    app: "example".to_owned(),
+                    value: icon,
+                }
+            ),
+            ExportView {
+                automations: Vec::new(),
+                left_out: Vec::new(),
+            },
+            "an automation that watches another value is not the value's"
+        );
+        assert_eq!(
+            preview(&mut harness, ExportScope::Everything),
+            ExportView {
+                automations: vec![
+                    "Press".to_owned(),
+                    "Elsewhere".to_owned(),
+                    "Others".to_owned()
+                ],
+                left_out: vec![LeftOut {
+                    name: "Gone".to_owned(),
+                    why: gone_why,
+                }],
+            }
+        );
+
+        let bytes = harness.ask(export(whole("example"))).expect("exports");
+        let mut shared = press.clone();
+        shared.id = "press".to_owned();
+        shared.enabled = false;
+        "1".clone_into(&mut shared.when.app);
+        shared.actions[1] = click("1", Some("click-1.png"));
+        assert_eq!(
+            harness.ask(read(&bytes)).expect("reads").automations,
+            [shared]
+        );
+
+        let before = automations_of(&mut harness);
+        let ids = harness
+            .ask(import(
+                &bytes,
+                vec![as_new("Friend's app", AntiCheatClass::Unknown)],
+            ))
+            .expect("imports");
+        let mut after = automations_of(&mut harness);
+        let added = after.pop().expect("one more");
+        assert_eq!(after, before, "the saved automations stay as they were");
+        let [new] = <[String; 1]>::try_from(ids).expect("one application");
+        let ActionDef::Click { at, .. } = &added.actions[1] else {
+            panic!("a click");
+        };
+        let image = at.image().expect("a picture").to_owned();
+        assert_ne!(
+            image, picture,
+            "the picture is saved under a name of its own"
+        );
+        let mut expected = press;
+        expected.id = "press_2".to_owned();
+        "Press 2".clone_into(&mut expected.name);
+        expected.enabled = false;
+        expected.when.app.clone_from(&new);
+        expected.actions[1] = click(&new, Some(&image));
+        assert_eq!(added, expected);
+        let saved_picture = {
+            harness
+                .ask(move |owner| {
+                    owner
+                        .stores()?
+                        .automations
+                        .picture(&image)
+                        .map_err(|error| error.to_string())
+                })
+                .expect("saved")
+        };
+        assert_eq!(saved_picture, button);
+        assert!(
+            harness
+                .ask(|owner| owner.list_automations())
+                .expect("lists")
+                .last()
+                .and_then(|summary| summary.problem.clone())
+                .is_some_and(|problem| problem.contains("anti-cheat")),
+            "it shows that it cannot press keys until the class is none"
+        );
+
+        harness
+            .ask(import(
+                &bytes,
+                vec![AppImport::Into {
+                    app: "example".to_owned(),
+                }],
+            ))
+            .expect("imports");
+        let added = automations_of(&mut harness).pop().expect("one more");
+        assert_eq!(added.name, "Press 3");
+        assert_eq!(
+            (added.when.app.as_str(), added.when.value),
+            (
+                "example",
+                value_id(&mut harness, "example", "Progress bar 2")
+            ),
+            "it watches the value as it was added"
+        );
+
+        // An automations file that does not read stops the import, and the
+        // applications it saved go again.
+        let file = harness
+            .ask(|owner| Ok::<_, String>(owner.stores()?.locations.automations()))
+            .expect("the file");
+        std::fs::write(&file, "{").expect("breaks the file");
+        let apps = |harness: &mut Harness| {
+            harness
+                .ask(|owner| {
+                    owner
+                        .stores()?
+                        .apps
+                        .load()
+                        .map_err(|error| error.to_string())
+                })
+                .expect("lists")
+                .into_iter()
+                .map(|app| app.id)
+                .collect::<Vec<_>>()
+        };
+        let listed = apps(&mut harness);
+        assert!(
+            harness
+                .ask(import(
+                    &bytes,
+                    vec![as_new("Another", AntiCheatClass::Unknown)],
+                ))
+                .expect_err("refused")
+                .starts_with("AppyTappy cannot import friend's.zip: it could not be saved (")
+        );
+        assert_eq!(apps(&mut harness), listed);
+        let mine = saved(&mut harness, "example");
+        assert!(
+            harness
+                .ask(import(
+                    &bytes,
+                    vec![AppImport::Into {
+                        app: "example".to_owned(),
+                    }],
+                ))
+                .is_err()
+        );
+        assert_eq!(
+            saved(&mut harness, "example"),
+            mine,
+            "an application it added to is as it was"
         );
         std::fs::remove_dir_all(root).expect("clean up");
     }

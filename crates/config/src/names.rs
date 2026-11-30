@@ -290,7 +290,7 @@ pub(crate) fn is_own_image_name(name: &str) -> bool {
 /// `click-3.png`. Click pictures have a folder of their own, so the name
 /// only has to tell them from files the user put there.
 #[must_use]
-pub(crate) fn click_picture_name(number: u32) -> String {
+pub fn click_picture_name(number: u32) -> String {
     format!("click-{number}.png")
 }
 

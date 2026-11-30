@@ -16,14 +16,17 @@ mod problem;
 mod test_support;
 mod uses;
 
+use std::collections::BTreeMap;
+use std::io;
+
 use appytappy_config::action::KeyChord;
-use appytappy_config::automation_file::{ActionDef, AutomationDef, AutomationsFile, UndoDef};
+use appytappy_config::automation_file::{ActionDef, AutomationDef, AutomationsFile};
 use appytappy_config::names::new_automation_id;
 use appytappy_sources::automation::AppReaders;
 use serde::Serialize;
 
 use crate::stores::Stores;
-use crate::words::{after_copies, copy_name, sentence};
+use crate::words::{after_copies, copy_name, free_name, sentence};
 
 pub(crate) use self::problem::watched_values;
 use self::problem::{apps, problem};
@@ -77,11 +80,7 @@ pub(crate) fn save(
     if draft.name.is_empty() {
         return Err("Name the automation first.".to_owned());
     }
-    let undo_actions = draft.undo.iter_mut().filter_map(|step| match step {
-        UndoDef::PutBack => None,
-        UndoDef::Action(action) => Some(action),
-    });
-    for action in draft.actions.iter_mut().chain(undo_actions) {
+    for action in draft.every_action_mut() {
         match action {
             ActionDef::Media { app, .. } | ActionDef::Volume { app, .. } => {
                 if let Some(name) = app {
@@ -268,6 +267,72 @@ pub(crate) fn duplicate(stores: &Stores, id: &str) -> Result<String, String> {
     Ok(copied)
 }
 
+/// Adds `imported`, automations a shared file held, which name the saved
+/// applications and values they watch and click in, turned off, under
+/// names and IDs no saved automation has, with the click pictures they look
+/// for from `pictures`, each saved under a name of its own. When saving
+/// fails, the pictures it saved go again.
+///
+/// # Errors
+///
+/// Returns the error from reading or saving the automations or saving a
+/// picture.
+pub(crate) fn add_imported(
+    stores: &Stores,
+    imported: Vec<AutomationDef>,
+    pictures: &BTreeMap<String, Vec<u8>>,
+) -> io::Result<()> {
+    if imported.is_empty() {
+        return Ok(());
+    }
+    let mut file = stores.automations.load()?;
+    let added: io::Result<()> = 'add: {
+        for mut automation in imported {
+            // A shared file names a picture for each click, so each is
+            // saved once.
+            for action in automation.every_action_mut() {
+                let ActionDef::Click { at, .. } = action else {
+                    continue;
+                };
+                let Some(image) = at.image_mut() else {
+                    continue;
+                };
+                let bytes = pictures
+                    .get(image.as_str())
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound));
+                match bytes.and_then(|bytes| stores.automations.add_picture(bytes)) {
+                    Ok(name) => *image = name,
+                    Err(error) => break 'add Err(error),
+                }
+            }
+            let names: Vec<&str> = file
+                .automations
+                .iter()
+                .map(|automation| automation.name.as_str())
+                .collect();
+            automation.name = free_name(&names, &automation.name);
+            let taken: Vec<&str> = file
+                .automations
+                .iter()
+                .map(|automation| automation.id.as_str())
+                .collect();
+            automation.id = new_automation_id(&automation.name, &taken);
+            automation.enabled = false;
+            file.automations.push(automation);
+        }
+        stores.automations.save(&file)
+    };
+    if added.is_err() {
+        // The saved automations name none of the pictures this added.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the save's own error is the one to report; the removal is only cleanup"
+        )]
+        let _ = forget_unsaved_pictures(stores);
+    }
+    added
+}
+
 /// Removes the automation `id`. One that is already gone is fine.
 pub(crate) fn delete(stores: &Stores, id: &str) -> Result<(), String> {
     let mut file = load(stores)?;
@@ -280,7 +345,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use appytappy_config::automation_file::FORMAT as AUTOMATIONS_FORMAT;
+    use appytappy_config::automation_file::{FORMAT as AUTOMATIONS_FORMAT, UndoDef};
 
     use super::test_support::{automations_file, clicking, draft, png, stores};
     use super::*;
@@ -717,6 +782,46 @@ mod tests {
         assert!(forget_unsaved_pictures(&stores).is_err());
         save(&stores, None, clicking(&stores, "Another", &kept)).expect("saves");
         assert!(stores.automations.picture(&waiting).is_ok());
+        fs::remove_dir_all(folder).expect("clean up");
+    }
+
+    #[test]
+    fn an_import_that_fails_keeps_no_picture_it_saved() {
+        let (stores, folder) = stores("import-fails");
+        let before = stores.automations.add_picture(&png(1)).expect("saves");
+        save(&stores, None, clicking(&stores, "Saved", &before)).expect("saves");
+        let pictures = BTreeMap::from([("click-1.png".to_owned(), png(2))]);
+        let imported = vec![
+            clicking(&stores, "First", "click-1.png"),
+            clicking(&stores, "Second", "click-2.png"),
+        ];
+        assert_eq!(
+            add_imported(&stores, imported, &pictures)
+                .expect_err("the second picture is missing")
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+        let mut left: Vec<String> = fs::read_dir(stores.automations.pictures())
+            .expect("lists")
+            .map(|entry| {
+                entry
+                    .expect("an entry")
+                    .file_name()
+                    .into_string()
+                    .expect("a name")
+            })
+            .collect();
+        left.sort();
+        assert_eq!(left, [before], "the first one's picture goes again");
+        let names: Vec<String> = stores
+            .automations
+            .load()
+            .expect("loads")
+            .automations
+            .into_iter()
+            .map(|automation| automation.name)
+            .collect();
+        assert_eq!(names, ["Saved"]);
         fs::remove_dir_all(folder).expect("clean up");
     }
 }

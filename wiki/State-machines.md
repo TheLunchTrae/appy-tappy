@@ -1818,7 +1818,10 @@ answer for an application the file does not hold, changes nothing.
 
 The export dialog (`ExportShared.tsx`) and the debug bundle dialog
 (`ExportBundle.tsx`) have no states beyond busy while the file is made and
-saved. Each asks where to save first, then makes the file and writes it
+saved, and the export dialog's answer from `preview_export` about which
+automations go with the file, which it asks for once when it opens. That
+answer only adds text, and one that arrives after the dialog closed is
+dropped (`ask` in `src/lib/request.ts`). Each asks where to save first, then makes the file and writes it
 (`saveZip`): the click lets the page open the picker for only about 5
 seconds, and a slow build would otherwise never reach it. The picker makes
 the file it picks, or empties one that was there, so the old content is gone

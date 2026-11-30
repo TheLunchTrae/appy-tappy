@@ -364,6 +364,12 @@ when the value changes. Select **Edit** on the copy to change it, and turn it
 on with its switch. The copy is of the saved automation, without the changes
 in a draft of it.
 
+## Share an automation
+
+Export the value an automation watches, or its whole application, and the
+automation goes in the file with it. Whoever imports the file gets it turned
+off. [Sharing](Sharing.md) says what an export holds.
+
 ## Delete an automation
 
 Select **Delete**, then **Delete automation** to confirm.
