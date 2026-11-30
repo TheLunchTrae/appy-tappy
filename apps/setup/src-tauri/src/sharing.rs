@@ -1768,6 +1768,36 @@ mod tests {
     }
 
     #[test]
+    fn click_pictures_may_fill_the_pixel_budget_but_not_pass_it() {
+        let mut file = app("Example App");
+        let (value, image) = state_value("status", 7680, 2160);
+        file.values.push(value);
+        let json = file.to_json();
+        let automations = AutomationsFile {
+            format: AUTOMATIONS_FORMAT,
+            automations: vec![clicking_automation("1", "button.png")],
+        }
+        .to_json();
+        let half = header(7680, 2160);
+        let shared = |click: &[u8]| {
+            raw_zip(
+                CompressionMethod::Deflated,
+                &[
+                    (SHARE_FILE, &about(1)),
+                    ("1/app.json", json.as_bytes()),
+                    (&format!("1/{image}"), &half),
+                    (AUTOMATIONS_FILE, automations.as_bytes()),
+                    ("clicks/button.png", click),
+                ],
+            )
+        };
+        // Exactly the budget is taken, then found to have no pixels after
+        // the headers.
+        assert!(refusal(&shared(&half)).ends_with("is not a PNG file it can read"));
+        assert_eq!(refusal(&shared(&header(7680, 2161))), TOO_MANY_PIXELS);
+    }
+
+    #[test]
     fn what_is_added_to_a_saved_application_takes_ids_names_and_pictures_of_its_own() {
         let mut target = app("Mine");
         target.size_changes = SizeChangesDef::Rarely;
