@@ -3,6 +3,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 import type { AppFile, AppSummary, SharedView } from '../../src/lib/bindings.ts';
+import { ExportShared } from '../../src/components/ExportShared.tsx';
 import { ImportShared } from '../../src/components/ImportShared.tsx';
 import { ValuesPage } from '../../src/pages/ValuesPage.tsx';
 
@@ -69,6 +70,18 @@ test("a value's Export opens the dialog for that value, which says which automat
   const dialog = screen.getByRole('dialog');
   expect(await within(dialog).findByText(/It holds the automations Pause when shown,/u)).toBeTruthy();
   expect(within(dialog).getByText(/Click the editor: It clicks in Editor/u)).toBeTruthy();
+});
+
+test('the export dialog says when it cannot tell which automations go with the file', async () => {
+  mockIPC((called) => {
+    if (called === 'preview_export') {
+      throw new Error('the automations file is not valid');
+    }
+    return undefined;
+  });
+  render(<ExportShared scope={{ kind: 'everything' }} name="" app="" onClose={() => undefined} />);
+  expect(await screen.findByText(/AppyTappy can’t tell which automations go with it\./u)).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'Save file' }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 test('an import starts on the saved application for the same program, and a new one asks for a name', async () => {

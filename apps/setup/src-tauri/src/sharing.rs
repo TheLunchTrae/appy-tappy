@@ -23,10 +23,12 @@
 //! with one `saved::Readers` for its references, as the runtime reads them.
 //! Each automation is held to what the runtime asks of one it runs,
 //! `Runnable::new`, against the file's applications, apart from their
-//! anti-cheat class, which the importer sets. Each picture takes the name the
-//! setup app gives it, whatever the file calls it, so no two values or
-//! references share a picture and a later save in the setup app replaces
-//! only its own, and each click picture a name of its own in [`CLICKS`].
+//! anti-cheat class, which the importer sets, and with each value it watches
+//! read once with the applications rather than once for each automation.
+//! Each picture takes the name the setup app gives it, whatever the file
+//! calls it, so no two values or references share a picture and a later
+//! save in the setup app replaces only its own, and each click picture a
+//! name of its own in [`CLICKS`].
 //! [`add_into`] gives what an import adds to a saved application IDs, names
 //! and pictures of its own the same way.
 //! [`pack`] holds what it exports to the same rules: it stops at the first
@@ -47,7 +49,7 @@ use appytappy_config::names::{
     click_picture_name, new_reference_id, new_value_id, sample_name, state_image_name,
 };
 use appytappy_config::store::APP_FILE;
-use appytappy_sources::automation::{AppReaders, Problem, Runnable};
+use appytappy_sources::automation::{Problem, click_searches};
 use appytappy_sources::screen::saved::{self, SavedError};
 use appytappy_sources::screen::{Image, ImageError, LARGEST_PICTURE};
 use serde::{Deserialize, Serialize};
@@ -183,10 +185,11 @@ pub(crate) fn pack(
 
 /// The bytes of the zip file that shares `files` and `automations` with the
 /// pictures `picture` answers for each holder, packed as they are read.
-/// `picture` is told the most bytes a whole export holds, so it reads no
-/// picture past one byte more than that. A file past [`MAX_SHARED_BYTES`]
-/// is refused at the picture that takes it there, so no picture after it is
-/// read.
+/// `picture` is told the most bytes a whole export holds, so it can read no
+/// picture past one byte more than that; [`pack`] reads an application's
+/// pictures so, and a click picture, which is small, whole. A file past
+/// [`MAX_SHARED_BYTES`] is refused at the picture that takes it there, so
+/// no picture after it is read.
 fn pack_with(
     mut files: Vec<AppFile>,
     mut automations: Vec<AutomationDef>,
@@ -304,7 +307,8 @@ impl Shared {
     /// [`share_clicks`] take them, once every value and reference reads from
     /// them as the runtime would read it and every automation runs with them
     /// as [`check_automation`] says. No picture is decoded until every one is
-    /// taken, and together they hold no more pixels than [`LARGEST_PICTURE`].
+    /// taken, and together they hold no more pixels than [`LARGEST_PICTURE`],
+    /// counting a click picture once for each click.
     fn new(
         files: Vec<AppFile>,
         mut automations: Vec<AutomationDef>,
@@ -332,25 +336,13 @@ impl Shared {
         apps.iter().try_for_each(SharedApp::read)?;
         let files: Vec<&AppFile> = apps.iter().map(SharedApp::file).collect();
         let open = OpenApps::new(&files);
-        let mut readers = AppReaders::new();
         for automation in &automations {
-            check_automation(
-                automation,
-                &open,
-                &mut readers,
-                |index, name| {
-                    apps.get(index)
-                        .and_then(|app| app.pictures.get(name))
-                        .cloned()
-                        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
-                },
-                |name| {
-                    pictures
-                        .get(name)
-                        .cloned()
-                        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
-                },
-            )
+            check_automation(automation, &open, |name| {
+                pictures
+                    .get(name)
+                    .cloned()
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+            })
             .map_err(|problem| ShareError::Automation {
                 name: automation.name.clone(),
                 problem: Box::new(problem),
@@ -414,7 +406,7 @@ impl OpenApps {
         }
     }
 
-    /// The applications by label, as [`Runnable::new`] takes them.
+    /// The applications by label, as `AutomationDef::compile` takes them.
     fn listed(&self) -> Vec<(&str, &AppFile)> {
         self.labels
             .iter()
@@ -425,36 +417,21 @@ impl OpenApps {
 }
 
 /// Checks that `automation`, which names applications by [`app_label`], runs
-/// with the applications `open` as the runtime would run it, with the
-/// pictures `picture` answers for an application's index and a name, and
-/// the click pictures `click_picture` answers for. `readers` keeps each
-/// reference's reader from one automation to the next.
+/// with the applications `open` as the runtime would run it, with the click
+/// pictures `click_picture` answers for: what `Runnable::new` checks, apart
+/// from building the watched value's check, which reading the applications
+/// checks once for each value however many automations watch it.
 ///
 /// # Errors
 ///
 /// Returns what stops it, as `Runnable::new` says it.
-pub(crate) fn check_automation<'open>(
+pub(crate) fn check_automation(
     automation: &AutomationDef,
-    open: &'open OpenApps,
-    readers: &mut AppReaders<'open>,
-    mut picture: impl FnMut(usize, &str) -> io::Result<Vec<u8>>,
+    open: &OpenApps,
     click_picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
 ) -> Result<(), Problem> {
-    Runnable::new(
-        automation,
-        &open.listed(),
-        readers,
-        |app, name| {
-            let index = open
-                .labels
-                .iter()
-                .position(|label| label == app)
-                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-            picture(index, name)
-        },
-        click_picture,
-    )
-    .map(|_runnable| ())
+    let compiled = automation.compile(&open.listed()).map_err(Problem::Rule)?;
+    click_searches(&compiled, click_picture).map(|_searches| ())
 }
 
 /// Hands `keep` each picture `picture` answers for the names the clicks of

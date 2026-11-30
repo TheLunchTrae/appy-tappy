@@ -1254,7 +1254,9 @@ each `app.json` holds (`ExportScope`):
 The automations an export holds are those that watch a value it holds
 (`shared_automations`). One that also clicks in an application the file does
 not hold stays out, and so does one that cannot run with what the file holds,
-as `check_automation` says. `preview_export` answers the names of those that
+as `check_automation` says. **Export everything** leaves out the applications
+whose file cannot be read, and with them the automations that watch them.
+`preview_export` answers the names of those that
 go and of those that stay out, with why, so the export dialog can say so
 before anything is made. A reference holds no automation, since only a value
 is watched.
@@ -1294,12 +1296,14 @@ saved file is held to and takes nothing else from it:
   of a window hold. A picture without a PNG header, or larger than AppyTappy
   reads, is refused with the value or reference that names it, in the words
   a saved file's would be.
-- Reading the values decodes each picture once. Each picture has one place
-  that names it, and one `saved::Readers` builds each reference's reader
-  once, however many values and fixes read with it. The automations' check
-  then builds each watched value's check again, and decodes each click
-  picture once, so what an import decodes is bounded by the pixel budget
-  times the automations.
+- Reading the values decodes each picture once, so the pixels the pictures
+  hold are the pixels it decodes. Each picture has one place that names it,
+  and one `saved::Readers` builds each reference's reader once, however many
+  values and fixes read with it. The automations' check builds no value's
+  check again, since reading the values already did, and each click has a
+  picture of its own, counted in the budget, which it decodes once. So
+  however many automations watch one value, the file decodes no more pixels
+  than the budget.
 - Each picture takes the name the setup app gives it: `sample_name` for a
   reference's samples in order, and `state_image_name` for a value's states,
   with each fix's pictures in the set of its place among the fixes. The file's
@@ -1315,9 +1319,10 @@ saved file is held to and takes nothing else from it:
   counted against the same pixel budget, and named `click-1.png`,
   `click-2.png` and on in the order the clicks come, so the file's names only
   find the entries in `clicks/`. Each automation is turned off.
-- Each automation is checked with `Runnable::new`, as the runtime and saving
-  an automation check one, against the file's applications by their labels
-  (`OpenApps`). An automation that watches or clicks in an application the
+- Each automation is checked as `Runnable::new` checks one for the runtime
+  and for saving an automation, against the file's applications by their
+  labels (`OpenApps`): `AutomationDef::compile`, then `click_searches` for its
+  click pictures (`check_automation`). An automation that watches or clicks in an application the
   file does not hold, watches a value it does not hold, or breaks a rule of
   the automations file is refused with its name. The check treats every
   application's anti-cheat class as `none`: the user picks a new

@@ -165,8 +165,9 @@ interface AutomationsProps {
 }
 
 /**
- * Every automation of the file, with when it runs and each of its actions and undo steps, each application named as
- * the import saves it: the application it is added to, or the new one's name.
+ * Every automation of the file, with when it runs and each of its actions and undo steps. Each application is named as
+ * the import saves it: the application it is added to, or the new one's name. Each value is named as the file names it,
+ * which an application it is added to may give a number.
  */
 function SharedAutomations({ view, answers }: AutomationsProps) {
   if (view.automations.length === 0) {

@@ -287,8 +287,9 @@ pub(crate) fn add_imported(
     }
     let mut file = stores.automations.load()?;
     let added: io::Result<()> = 'add: {
-        let mut saved = BTreeMap::new();
         for mut automation in imported {
+            // A shared file names a picture for each click, so each is
+            // saved once.
             for action in automation.every_action_mut() {
                 let ActionDef::Click { at, .. } = action else {
                     continue;
@@ -296,21 +297,13 @@ pub(crate) fn add_imported(
                 let Some(image) = at.image_mut() else {
                     continue;
                 };
-                let name = if let Some(name) = saved.get(image.as_str()) {
-                    String::clone(name)
-                } else {
-                    let bytes = pictures
-                        .get(image.as_str())
-                        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound));
-                    match bytes.and_then(|bytes| stores.automations.add_picture(bytes)) {
-                        Ok(name) => {
-                            saved.insert(image.clone(), name.clone());
-                            name
-                        },
-                        Err(error) => break 'add Err(error),
-                    }
-                };
-                *image = name;
+                let bytes = pictures
+                    .get(image.as_str())
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound));
+                match bytes.and_then(|bytes| stores.automations.add_picture(bytes)) {
+                    Ok(name) => *image = name,
+                    Err(error) => break 'add Err(error),
+                }
             }
             let names: Vec<&str> = file
                 .automations
@@ -789,6 +782,46 @@ mod tests {
         assert!(forget_unsaved_pictures(&stores).is_err());
         save(&stores, None, clicking(&stores, "Another", &kept)).expect("saves");
         assert!(stores.automations.picture(&waiting).is_ok());
+        fs::remove_dir_all(folder).expect("clean up");
+    }
+
+    #[test]
+    fn an_import_that_fails_keeps_no_picture_it_saved() {
+        let (stores, folder) = stores("import-fails");
+        let before = stores.automations.add_picture(&png(1)).expect("saves");
+        save(&stores, None, clicking(&stores, "Saved", &before)).expect("saves");
+        let pictures = BTreeMap::from([("click-1.png".to_owned(), png(2))]);
+        let imported = vec![
+            clicking(&stores, "First", "click-1.png"),
+            clicking(&stores, "Second", "click-2.png"),
+        ];
+        assert_eq!(
+            add_imported(&stores, imported, &pictures)
+                .expect_err("the second picture is missing")
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+        let mut left: Vec<String> = fs::read_dir(stores.automations.pictures())
+            .expect("lists")
+            .map(|entry| {
+                entry
+                    .expect("an entry")
+                    .file_name()
+                    .into_string()
+                    .expect("a name")
+            })
+            .collect();
+        left.sort();
+        assert_eq!(left, [before], "the first one's picture goes again");
+        let names: Vec<String> = stores
+            .automations
+            .load()
+            .expect("loads")
+            .automations
+            .into_iter()
+            .map(|automation| automation.name)
+            .collect();
+        assert_eq!(names, ["Saved"]);
         fs::remove_dir_all(folder).expect("clean up");
     }
 }

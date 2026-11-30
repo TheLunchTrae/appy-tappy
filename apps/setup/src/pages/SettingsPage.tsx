@@ -260,7 +260,9 @@ function Share({ onImported }: ShareProps) {
       <div className="set-row">
         <div className="what">
           <span>Export everything</span>
-          <span className="note">Saves every application with its values and references in one file to share.</span>
+          <span className="note">
+            Saves every application with its values, references, and automations in one file to share.
+          </span>
         </div>
         <button
           type="button"

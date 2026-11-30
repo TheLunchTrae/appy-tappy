@@ -22,7 +22,8 @@ Each export saves one zip file where you pick. Nothing is sent anywhere.
 - **Everything.** Select **Export everything** on the
   [Settings](Settings.md#share) page. The file holds each of your
   applications, with its values and references, and your automations. An
-  application that AppyTappy can't read stays out.
+  application that AppyTappy can't read stays out, with the automations that
+  watch it.
 
 In the dialog, select **Save file** and pick where to save it. If the export
 fails, it leaves no file where you picked, not even one you chose to replace.
@@ -33,8 +34,11 @@ made. Your picture-in-picture settings stay out of it.
 
 The export dialog names the [automations](Automations.md) the file holds. An
 automation stays out when it clicks in an application the file doesn't hold,
-or when it can't run as it is saved, and the dialog lists each one that stays
-out with the reason. A reference's file holds no automation.
+or when it can't run with what the file holds, such as when the picture it
+clicks on is gone. The dialog lists each one that stays out with the reason.
+An automation can go in the file while your own anti-cheat setting stops it
+from running, since whoever imports it sets the anti-cheat for their copy. A
+reference's file holds no automation.
 
 > [!NOTE]
 > The pictures show parts of the application's window, and the file holds the

@@ -45,8 +45,9 @@ function Automations({ view }: { readonly view: ExportView }) {
         <>
           <p className="note">These automations stay out of the file:</p>
           <ul className="note">
-            {view.leftOut.map((left) => (
-              <li key={left.name}>
+            {view.leftOut.map((left, index) => (
+              // The list never reorders while shown, so the place names each.
+              <li key={index}>
                 {left.name}: {left.why}
               </li>
             ))}
@@ -121,8 +122,9 @@ export function ExportShared({ scope, name, app, onClose }: Props) {
         <button
           type="button"
           className="btn primary"
-          aria-busy={busy}
-          disabled={busy}
+          aria-busy={busy || preview === null}
+          // The file is saved only once the dialog says which automations it holds.
+          disabled={busy || preview === null}
           onClick={() => {
             background(save());
           }}
