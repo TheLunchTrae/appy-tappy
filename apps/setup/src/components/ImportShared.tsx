@@ -1,7 +1,9 @@
 import { type ChangeEvent, useReducer, useRef } from 'react';
 
 import { errorText, importShared, readShared } from '../lib/api.ts';
-import type { AntiCheatClass, SharedAppView } from '../lib/bindings.ts';
+import { actionText, undoStepText } from '../lib/actions.ts';
+import { COMPARISON_NAMES, targetText } from '../lib/automation.ts';
+import type { AntiCheatClass, SharedAppView, SharedView } from '../lib/bindings.ts';
 import { checkedText } from '../lib/build.ts';
 import { ANTI_CHEAT_CHOICES, ANTI_CHEAT_NAMES } from '../lib/antiCheat.ts';
 import { IMPORT_ANTI_CHEAT_HINT, ORIGIN_HINT, SHARED_CHECKED_HINT } from '../lib/hints.ts';
@@ -157,6 +159,71 @@ function Asking({ app, answer, index, busy, onTarget, onName, onClass }: AskingP
   );
 }
 
+interface AutomationsProps {
+  readonly view: SharedView;
+  readonly answers: readonly AppAnswer[];
+}
+
+/**
+ * Every automation of the file, with when it runs and each of its actions and undo steps, each application named as
+ * the import saves it: the application it is added to, or the new one's name.
+ */
+function SharedAutomations({ view, answers }: AutomationsProps) {
+  if (view.automations.length === 0) {
+    return null;
+  }
+  // The file names each application by its place among the file's, counted from 1.
+  const place = (label: string): number => Number(label) - 1;
+  const named = (label: string): string => {
+    const app = view.apps[place(label)];
+    const answer = answers[place(label)];
+    if (app === undefined || answer === undefined) {
+      return label;
+    }
+    const into = answer.into === null ? undefined : app.matches.find((match) => match.id === answer.into);
+    return into?.name ?? (answer.name.trim() === '' ? app.file.name : answer.name.trim());
+  };
+  return (
+    <section className="import-automations" aria-labelledby="import-automations-title">
+      <h3 id="import-automations-title">Automations</h3>
+      <p className="note">
+        Each one arrives turned off. Read what it does before you turn it on: it presses, clicks, opens and plays what
+        is listed here.
+      </p>
+      <ul>
+        {view.automations.map((automation, index) => {
+          const { when } = automation;
+          const value =
+            view.apps[place(when.app)]?.file.values.find((candidate) => candidate.id === when.value)?.name ??
+            when.value;
+          return (
+            // The file's automations never reorder, so their place names them.
+            <li key={index}>
+              <div className="strong">{automation.name}</div>
+              <div>
+                When <span className="chip value">{value}</span> of {named(when.app)} {COMPARISON_NAMES[when.is]}{' '}
+                <strong>{targetText(when.target)}</strong>
+              </div>
+              <ol className="steps">
+                {automation.actions.map((action, step) => (
+                  <li key={step} className="chip">
+                    {actionText(action, named)}
+                  </li>
+                ))}
+              </ol>
+              <small className="note">
+                {automation.undo.length === 0
+                  ? 'Leaves its changes in place'
+                  : `Afterwards: ${automation.undo.map((step) => undoStepText(step, named)).join(', then ')}`}
+              </small>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /** `count` of `one`, such as `1 value` or `2 values`. */
 function counted(count: number, one: string): string {
   return `${count} ${one}${count === 1 ? '' : 's'}`;
@@ -264,8 +331,10 @@ export function ImportShared({ onImported }: Props) {
           {state.kind === 'asking' || state.kind === 'importing' ? (
             <>
               <p id="import-what">
-                {holds(state.file, state.view.apps)} An import adds to what you have and replaces nothing, and nothing
-                uses its values until you make an automation with them.
+                {holds(state.file, state.view.apps)}{' '}
+                {state.view.automations.length === 0
+                  ? 'An import adds to what you have and replaces nothing, and nothing uses its values until you make an automation with them.'
+                  : `It holds ${counted(state.view.automations.length, 'automation')} too, turned off. An import adds to what you have and replaces nothing.`}
               </p>
               {state.view.apps.map((app, index) => {
                 const answer = state.answers[index];
@@ -300,6 +369,9 @@ export function ImportShared({ onImported }: Props) {
                 );
               })}
             </>
+          ) : null}
+          {state.kind === 'asking' || state.kind === 'importing' ? (
+            <SharedAutomations view={state.view} answers={state.answers} />
           ) : null}
           {state.kind === 'asking' && state.problem !== null ? (
             <p className="warn" role="alert">

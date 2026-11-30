@@ -42,8 +42,15 @@ afterEach(async () => {
   clearMocks();
 });
 
-test("a value's Export opens the dialog for that value", async () => {
-  mockIPC(() => undefined);
+test("a value's Export opens the dialog for that value, which says which automations go with it", async () => {
+  mockIPC((called) =>
+    called === 'preview_export'
+      ? {
+          automations: ['Pause when shown'],
+          leftOut: [{ name: 'Click the editor', why: 'It clicks in Editor, which the file does not hold.' }],
+        }
+      : undefined,
+  );
   render(
     <ValuesPage
       apps={[app]}
@@ -59,10 +66,37 @@ test("a value's Export opens the dialog for that value", async () => {
   );
   fireEvent.click(screen.getByRole('button', { name: 'Export Playback icon' }));
   expect(await screen.findByRole('heading', { name: 'Export Playback icon' })).toBeTruthy();
+  const dialog = screen.getByRole('dialog');
+  expect(await within(dialog).findByText(/It holds the automations Pause when shown,/u)).toBeTruthy();
+  expect(within(dialog).getByText(/Click the editor: It clicks in Editor/u)).toBeTruthy();
 });
 
 test('an import starts on the saved application for the same program, and a new one asks for a name', async () => {
-  const view: SharedView = { apps: [{ file, name: 'Player 2', matches: [{ id: 'player', name: 'Player' }] }] };
+  const view: SharedView = {
+    apps: [{ file, name: 'Player 2', matches: [{ id: 'player', name: 'Player' }] }],
+    automations: [
+      {
+        id: 'pause',
+        name: 'Pause when shown',
+        enabled: false,
+        when: { app: '1', value: 'icon', is: 'equals', target: true },
+        actions: [
+          { kind: 'open', target: 'C:\\Tools\\notes.exe' },
+          {
+            kind: 'click',
+            app: '1',
+            button: 'left',
+            delivery: 'cursor',
+            returnFocus: true,
+            at: { kind: 'spot', corner: 'topLeft', x: 1, y: 1 },
+          },
+        ],
+        undo: [],
+        cooldownMs: 0,
+        releaseMs: 1000,
+      },
+    ],
+  };
   let imports = 0;
   mockIPC((called) => {
     if (called === 'read_shared') {
@@ -90,8 +124,13 @@ test('an import starts on the saved application for the same program, and a new 
   const into = await screen.findByLabelText('Add to');
   expect((into as HTMLSelectElement).value).toBe('player');
   expect(screen.queryByLabelText('Name')).toBeNull();
+  const automations = within(screen.getByRole('region', { name: 'Automations' }));
+  // Each action is listed, naming the application as the import saves it.
+  expect(automations.getByText('Open C:\\Tools\\notes.exe')).toBeTruthy();
+  expect(automations.getByText('Left click · Player')).toBeTruthy();
   fireEvent.change(into, { target: { value: '' } });
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Player 2');
+  expect(automations.getByText('Left click · Player 2')).toBeTruthy();
   fireEvent.change(into, { target: { value: 'player' } });
   await act(async () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Import' }));

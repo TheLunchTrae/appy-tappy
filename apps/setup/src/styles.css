@@ -3153,6 +3153,24 @@ tr.draft-row > td:not(.end):not(.row-actions) {
   overflow-wrap: anywhere;
 }
 
+/* The automations a shared file holds, each with when it runs and what it does. */
+.import-automations ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.import-automations .steps {
+  margin: 4px 0;
+}
+
+.import-automations .chip {
+  overflow-wrap: anywhere;
+}
+
 /* The one thing a dialog has the user settle, set apart from what it only shows. */
 .dialog .decide {
   padding: 10px 12px;

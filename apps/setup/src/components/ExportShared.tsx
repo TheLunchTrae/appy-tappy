@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import type { ExportScope } from '../lib/bindings.ts';
-import { errorText, exportShared } from '../lib/api.ts';
+import type { ExportScope, ExportView } from '../lib/bindings.ts';
+import { errorText, exportShared, previewExport } from '../lib/api.ts';
 import { background } from '../lib/repeat.ts';
+import { ask } from '../lib/request.ts';
 import { exportName } from '../lib/sharing.ts';
 import { saveZip } from '../lib/zipFile.ts';
 import { Dialog } from './Dialog.tsx';
@@ -30,6 +31,32 @@ function holds(scope: ExportScope, name: string, app: string): string {
   }
 }
 
+/** Which automations go with the file, and which stay out with why, as the dialog says it. */
+function Automations({ view }: { readonly view: ExportView }) {
+  return (
+    <>
+      {view.automations.length === 0 ? null : (
+        <p>
+          It holds the automations {view.automations.join(', ')}, each turned off for whoever imports it. The file holds
+          the full path of each program, file, and sound they open or play.
+        </p>
+      )}
+      {view.leftOut.length === 0 ? null : (
+        <>
+          <p className="note">These automations stay out of the file:</p>
+          <ul className="note">
+            {view.leftOut.map((left) => (
+              <li key={left.name}>
+                {left.name}: {left.why}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
 /**
  * Says what an exported file holds and shows, then makes it and saves it where the user picks. Nothing is sent
  * anywhere.
@@ -37,12 +64,26 @@ function holds(scope: ExportScope, name: string, app: string): string {
 export function ExportShared({ scope, name, app, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const everything = scope.kind === 'everything';
+  // The dialog exports what it opened for, whatever object the page passes on a later render.
+  const [asked] = useState(scope);
+  const [preview, setPreview] = useState<ExportView | string | null>(null);
+  useEffect(
+    () =>
+      ask(
+        async () => previewExport(asked),
+        setPreview,
+        (failure) => {
+          setPreview(`AppyTappy can’t tell which automations go with it. ${errorText(failure)}`);
+        },
+      ),
+    [asked],
+  );
+  const everything = asked.kind === 'everything';
   const save = async (): Promise<void> => {
     setBusy(true);
     setError(null);
     try {
-      if (await saveZip(exportName(everything ? 'everything' : name), async () => exportShared(scope))) {
+      if (await saveZip(exportName(everything ? 'everything' : name), async () => exportShared(asked))) {
         onClose();
       }
     } catch (failure: unknown) {
@@ -55,9 +96,14 @@ export function ExportShared({ scope, name, app, onClose }: Props) {
     <Dialog titleId="export-title" describedBy="export-what" busy={busy} onClose={onClose}>
       <h2 id="export-title">{everything ? 'Export everything' : `Export ${name}`}</h2>
       <p id="export-what">
-        Saves one zip file with {holds(scope, name, app)}, for someone else to import. Nothing is sent anywhere.
+        Saves one zip file with {holds(asked, name, app)}, for someone else to import. Nothing is sent anywhere.
       </p>
-      <p className="note">Your automations and picture-in-picture settings stay out of the file.</p>
+      {preview === null ? null : typeof preview === 'string' ? (
+        <p className="warn">{preview}</p>
+      ) : (
+        <Automations view={preview} />
+      )}
+      <p className="note">Picture-in-picture settings stay out of the file.</p>
       <p className="warn">
         {everything
           ? 'The pictures show parts of your applications’ windows, and the file holds the window titles AppyTappy looks for.'

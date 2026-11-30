@@ -25,6 +25,7 @@ import {
 /** A shared file of one application whose file says `antiCheat`, which the saved applications `matches` can take. */
 function view(antiCheat: AntiCheatClass, matches: SharedAppView['matches'] = []): SharedView {
   return {
+    automations: [],
     apps: [
       {
         name: 'Example App 2',

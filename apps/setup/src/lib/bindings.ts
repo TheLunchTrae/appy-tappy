@@ -951,6 +951,20 @@ app: string,
 reference: string, } | { "kind": "everything" }>;
 
 /**
+ * Which automations an export holds, as the export dialog shows it.
+ */
+export type ExportView = DeepReadonly<{
+/**
+ * The names of the automations the file holds.
+ */
+automations: Array<string>,
+/**
+ * The automations that watch a value the file holds and stay out of
+ * it.
+ */
+leftOut: Array<LeftOut>, }>;
+
+/**
  * [`WindowMatch::fallback`] as the file spells it.
  */
 export type FallbackDef = DeepReadonly<"none" | "executable">;
@@ -1128,6 +1142,19 @@ count: number,
  * selection's are. Missing when there are too many runs to draw.
  */
 spans: Array<[number, number]> | null, }>;
+
+/**
+ * An automation an export leaves out.
+ */
+export type LeftOut = DeepReadonly<{
+/**
+ * Its name.
+ */
+name: string,
+/**
+ * Why, as a sentence.
+ */
+why: string, }>;
 
 /**
  * What a watched value reads on the newest frame, for the automation
@@ -2040,7 +2067,12 @@ export type SharedView = DeepReadonly<{
 /**
  * The file's applications, in its order.
  */
-apps: Array<SharedAppView>, }>;
+apps: Array<SharedAppView>,
+/**
+ * The file's automations, turned off, each naming an application by its
+ * place among `apps`, counted from 1.
+ */
+automations: Array<AutomationDef>, }>;
 
 /**
  * One character of a picture.

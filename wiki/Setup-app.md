@@ -1228,16 +1228,21 @@ and click actions until the user sets it
 Export on the Applications, Values, and References pages, and **Export
 everything** on the Settings page, write one file; **Import** reads it
 ([Sharing](Sharing.md) in the user guide). `src-tauri/src/sharing.rs` owns
-the file, and `owner/sharing.rs` the three commands: `export_shared`,
-`read_shared`, and `import_shared`.
+the file, and `owner/sharing.rs` the four commands: `preview_export`,
+`export_shared`, `read_shared`, and `import_shared`.
 
 A shared file is a zip file with `share.json` and a folder for each
 application, numbered from 1. `share.json` holds the layout's `format`, 1,
 and how many `apps` the file holds; a file without it, such as one application's
 folder alone, is not a shared file, and one of another format is refused. Each
 folder holds the application's `app.json` and each picture that file names, flat.
-`Shared` is the file read, and `SharedApp` one application in it. What the
-user exports picks what each `app.json` holds (`ExportScope`):
+When the file holds automations, `automations.json` lists them in the
+automations file's own format, and `clicks/` holds the pictures their clicks
+look for. Each names an application by its folder's number (`app_label`)
+rather than by ID, since an import gives each application an ID of its own,
+and is turned off. `Shared` is the file read, `SharedApp` one application in
+it, and `SharedAutomations` the automations. What the user exports picks what
+each `app.json` holds (`ExportScope`):
 
 - `app`: the saved application whole.
 - `value`: the application with only that value and the references it reads
@@ -1245,6 +1250,14 @@ user exports picks what each `app.json` holds (`ExportScope`):
 - `reference`: the application with only that reference and no value.
 - `everything`: each saved application whole, one folder each, without those
   whose file cannot be read.
+
+The automations an export holds are those that watch a value it holds
+(`shared_automations`). One that also clicks in an application the file does
+not hold stays out, and so does one that cannot run with what the file holds,
+as `check_automation` says. `preview_export` answers the names of those that
+go and of those that stay out, with why, so the export dialog can say so
+before anything is made. A reference holds no automation, since only a value
+is watched.
 
 Each keeps the window match, the size changes, the anti-cheat class, `checked`,
 and each `origin`, with an empty `file` for a value or a reference that was
@@ -1281,10 +1294,12 @@ saved file is held to and takes nothing else from it:
   of a window hold. A picture without a PNG header, or larger than AppyTappy
   reads, is refused with the value or reference that names it, in the words
   a saved file's would be.
-- Reading the values decodes each picture once, so the pixels the pictures
-  hold are the pixels it decodes. Each picture has one place that names it,
-  and one `saved::Readers` builds each reference's reader once, however many
-  values and fixes read with it.
+- Reading the values decodes each picture once. Each picture has one place
+  that names it, and one `saved::Readers` builds each reference's reader
+  once, however many values and fixes read with it. The automations' check
+  then builds each watched value's check again, and decodes each click
+  picture once, so what an import decodes is bounded by the pixel budget
+  times the automations.
 - Each picture takes the name the setup app gives it: `sample_name` for a
   reference's samples in order, and `state_image_name` for a value's states,
   with each fix's pictures in the set of its place among the fixes. The file's
@@ -1295,6 +1310,21 @@ saved file is held to and takes nothing else from it:
 - `saved::build` reads each value from the pictures, and `saved::Readers`
   each reference, as the runtime does and as saving a value does, so a file
   with a value the runtime could not read is refused.
+- `automations.json` is read with `AutomationsFile::parse`, so one of another
+  format is refused. Each click picture is taken as the values' pictures are,
+  counted against the same pixel budget, and named `click-1.png`,
+  `click-2.png` and on in the order the clicks come, so the file's names only
+  find the entries in `clicks/`. Each automation is turned off.
+- Each automation is checked with `Runnable::new`, as the runtime and saving
+  an automation check one, against the file's applications by their labels
+  (`OpenApps`). An automation that watches or clicks in an application the
+  file does not hold, watches a value it does not hold, or breaks a rule of
+  the automations file is refused with its name. The check treats every
+  application's anti-cheat class as `none`: the user picks a new
+  application's class and an application that is added to keeps its own, so
+  the class in the file decides nothing. An automation that presses keys or
+  clicks in an application whose class is not `none` is saved, and shows on
+  the Automations page that it cannot run until the class is `none`.
 
 `pack` holds what it exports to the same rules. It packs each picture as it
 reads it and stops at the first that takes what the zip file holds past
@@ -1336,7 +1366,8 @@ characters long. Then, for each application:
   value's number check and fixes read with the new ID of the reference that
   came with it. The pictures then take their names again under the new IDs,
   and each value is read again at the saved application's size changes, so
-  one that its window cannot read is refused. A saved picture can outlive the
+  one that its window cannot read is refused. `add_into` answers each added
+  value's new ID, so the automations that watch it watch it under that ID. A saved picture can outlive the
   ID that named it, such as one that a value's duplicate still names after the
   value is deleted, so an ID that owns the name of a picture the application
   names is taken too, and no added picture writes over one. The saved
@@ -1346,10 +1377,16 @@ characters long. Then, for each application:
   values.
 
 Nothing is saved until every application of the file is ready, and then the
-new applications are saved before those added to. When a save fails, the
-import removes the new applications it saved and saves each application it
-added to again from its file before the import, which removes the pictures it
-added. Since no added picture takes a name that was there, this leaves what was
+new applications are saved before those added to, and the automations last
+(`automations::add_imported`). Each automation then names the applications
+and values as they were saved (`relabel`), takes a name that no saved
+automation has, or that with a number (`free_name`), and an ID from
+`new_automation_id`, and is saved turned off, so none runs until the user
+turns it on. Its click pictures are saved under new names from
+`AutomationStore::add_picture`. When a save fails, the import removes the
+click pictures it saved and the new applications, and saves each application
+it added to again from its file before the import, which removes the pictures
+it added. Since no added picture takes a name that was there, this leaves what was
 there. The cleanup is best effort: the save's own error is the one reported,
 and a removal or restore that fails too is left as it is.
 
@@ -1365,11 +1402,13 @@ it, and `Upload` refuses one before it copies it for the owner thread.
 
 Four choices shape the file:
 
-- **No automations in a shared file.** An automation names its value by
-  application ID, which an import changes, and its actions act on the
-  machine: they press keys, open programs, and play files by path. A file
-  that brought one would make an import something that can act. A file of
-  values only reads.
+- **Automations come along, turned off.** An automation is often what a
+  person wants to share, so it goes with the values it watches. Its actions
+  act on the machine: they press keys, click, open programs, and play files
+  by path. So the import dialog lists each one's every action and undo step,
+  and an imported automation runs only once the user turns it on. Open and
+  sound actions keep their paths, and the export dialog says the file holds
+  them.
 - **One file for every export.** A value or a reference is shared with the
   application it belongs to, since it reads only in that application's
   window, so every export is one or more applications, whole or in part, and

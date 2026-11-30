@@ -14,6 +14,28 @@ pub(crate) fn sentence(text: &str) -> String {
     sentence
 }
 
+/// `name`, or `name` with ` 2`, ` 3` and so on, whichever comes first that
+/// none of `taken` is, with spaces at either end trimmed and the capitals of
+/// ASCII letters ignored, as
+/// [`AppFile::check`](appytappy_config::app_file::AppFile::check) tells
+/// names apart.
+pub(crate) fn free_name(taken: &[&str], name: &str) -> String {
+    let name = name.trim();
+    let is_taken = |candidate: &str| {
+        taken
+            .iter()
+            .any(|other| other.trim().eq_ignore_ascii_case(candidate))
+    };
+    if !is_taken(name) {
+        return name.to_owned();
+    }
+    // `taken` is finite, so one of its length plus one numbers is free.
+    (2_usize..=taken.len().saturating_add(2))
+        .map(|number| format!("{name} {number}"))
+        .find(|candidate| !is_taken(candidate))
+        .unwrap_or_else(|| name.to_owned())
+}
+
 /// The name of a copy of what is named `name`, as Windows names a copied
 /// file: `Pause music - Copy`, then `Pause music - Copy (2)` and on, the
 /// first that none of `names` has. Names compare as the pages compare them:
@@ -54,7 +76,7 @@ pub(crate) fn after_copies(names: &[&str], original: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{after_copies, copy_name, sentence};
+    use super::{after_copies, copy_name, free_name, sentence};
 
     #[test]
     fn a_sentence_starts_with_a_capital_and_ends_with_one_full_stop() {
@@ -87,5 +109,10 @@ mod tests {
         assert_eq!(after_copies(&names, 0), 3);
         assert_eq!(after_copies(&names, 3), 4);
         assert_eq!(after_copies(&names, 4), 5);
+    }
+    #[test]
+    fn a_free_name_takes_the_first_number_no_other_has() {
+        assert_eq!(free_name(&[], " Score "), "Score");
+        assert_eq!(free_name(&["score ", "Score 2"], "Score"), "Score 3");
     }
 }

@@ -427,6 +427,15 @@ impl ClickAtDef {
             Self::Picture { image, .. } => Some(image),
         }
     }
+
+    /// The picture's file name, to change in place, for a click on a
+    /// picture.
+    pub const fn image_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Spot { .. } => None,
+            Self::Picture { image, .. } => Some(image),
+        }
+    }
 }
 
 impl ActionDef {
@@ -626,6 +635,17 @@ impl AutomationDef {
         self.actions
             .iter()
             .chain(self.undo.iter().filter_map(|step| match step {
+                UndoDef::PutBack => None,
+                UndoDef::Action(action) => Some(action),
+            }))
+    }
+
+    /// Every action the automation names, to change in place: its actions,
+    /// then its undo's.
+    pub fn every_action_mut(&mut self) -> impl Iterator<Item = &mut ActionDef> {
+        self.actions
+            .iter_mut()
+            .chain(self.undo.iter_mut().filter_map(|step| match step {
                 UndoDef::PutBack => None,
                 UndoDef::Action(action) => Some(action),
             }))

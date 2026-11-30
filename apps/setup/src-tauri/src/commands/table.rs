@@ -166,6 +166,9 @@ macro_rules! with_commands {
             /// it names and without its picture-in-picture setting. Rejects when a picture is missing or a value cannot be
             /// read.
             commands::export_shared(scope: ExportScope) -> Bytes;
+            /// Which automations the export of `scope` holds, and which that watch a value it holds stay out of it, with
+            /// why. Nothing is saved.
+            commands::preview_export(scope: ExportScope) -> ExportView;
             /// What the shared file `file` holds: each application, a name for it that no saved application has, and the
             /// saved applications for the same executable it can be added to. `about` is the file's name. Nothing is
             /// saved. Rejects with why the file cannot be imported.

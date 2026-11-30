@@ -25,7 +25,7 @@ background part picks up a change within a moment.
 ## Share
 
 - **Export everything.** Saves each of your applications, with its values and
-  references, in one file to share, as [Sharing](Sharing.md#export)
+  references, and your automations in one file to share, as [Sharing](Sharing.md#export)
   describes.
 - **Import.** Adds what a file someone shared holds, as
   [Sharing](Sharing.md#import) describes.
