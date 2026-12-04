@@ -67,7 +67,10 @@ Rust source, and rejects:
   toolchain's `-W help` lists them;
 - crate-level `#![expect]` outside test roots;
 - outside test code, panic-lint expectations that cover a module, `impl`, or
-  `trait`, and calls to `assert!`, `assert_eq!`, and `assert_ne!`.
+  `trait`, and calls to `assert!`, `assert_eq!`, and `assert_ne!`;
+- `unsafe` outside the `win.rs` modules of `actions`, `platform`, and
+  `sources`, and a crate root of any other package without
+  `#![forbid(unsafe_code)]`.
 
 Test code is a Cargo test target, an item under a `cfg` that requires `test`,
 or a function with a `test` attribute. The scan follows the module tree from
@@ -98,6 +101,15 @@ on advisories, unmaintained or yanked crates, disallowed licenses, wildcard
 requirements, and unknown registries, and warns on duplicate versions.
 `rust:machete` fails on unused `[dependencies]` entries; it does not check dev
 or build dependencies.
+
+`tests/dependency_policy.rs` checks the version requirements in every Cargo
+manifest and `package.json`. A requirement names the version in use as its
+floor, with a caret, never `=`. A crate that more than one package uses comes
+from `[workspace.dependencies]`. Only what must match a counterpart holds to
+its minor with `~`: `tauri` and its hotkey plugin with their `@tauri-apps/*`
+packages, whose minor they share, and TypeScript with `oxlint-tsgolint`.
+`react` and `react-dom` name the same version, and release profiles live in
+the root manifest, with overflow checks on.
 
 ## Mutation testing
 

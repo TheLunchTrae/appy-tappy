@@ -16,9 +16,8 @@ mise install
 mise run standards:check
 ```
 
-[Platform](https://github.com/TheLunchTrae/appy-tappy/blob/main/AGENTS.md#platform)
-says which tasks CI proves on Windows and on Linux, and that mise runs from
-Git Bash on Windows.
+[Commands](https://github.com/TheLunchTrae/appy-tappy/blob/main/AGENTS.md#commands)
+says which tasks CI proves on Windows, and that mise runs from Git Bash there.
 
 ## Setup UI tests
 
@@ -35,6 +34,20 @@ retyping on Enter or blur, and a click that starts on one step never
 answering the next step after a retype changes it. They use the production
 review hooks and guide transitions. Screen capture and native window
 behavior are tested separately on Windows.
+
+`apps/setup/tests/interfaceText.test.ts` reads the literal labels, headings, and
+tooltips in the components' source. It fails on a title-cased label, a
+button whose text changes to say its work is pending, and a misspelled
+product name.
+
+## Doc references
+
+`tests/doc_references.rs`, part of `rust:test`, reads the code spans in
+`AGENTS.md`, `CONTEXT.md`, `README.md`, and the wiki. A file path must name a
+file in the repository. In the root docs and the developer pages, a code name
+such as a type, a function, or a constant must appear in a source file too, so
+a rename that leaves a page behind fails. A source comment's link to a wiki
+section must name a heading on that page.
 
 ## Test builds
 
@@ -140,7 +153,7 @@ days, without publishing.
 
 `mise run md:links`, part of `mise run standards:check`, fails on a relative
 link or anchor that points nowhere. `mise run md:wiki:check`, part of the same
-gate, fails when `wiki/` has a folder, a page has no link in the sidebar or a
-level 1 heading that doesn't match its name, or a link has a form the
-workflow doesn't rewrite, such as `../`, `./`, a title, or a reference
-definition.
+gate, fails when `wiki/` has a folder, a page has no link in the sidebar or in
+**Home**, a page's level 1 heading doesn't match its name, a heading names a
+version, or a link has a form the workflow doesn't rewrite, such as `../`,
+`./`, a title, or a reference definition.

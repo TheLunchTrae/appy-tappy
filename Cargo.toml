@@ -100,7 +100,7 @@ allow_attributes_without_reason = "forbid"
 
 # Panic-free production code: a reachable panic is an invariant the types
 # failed to carry. Test code is exempt only through clippy.toml's
-# `allow-*-in-tests` knobs, within the boundary AGENTS.md states.
+# `allow-*-in-tests` knobs, which cover no arithmetic.
 arithmetic_side_effects = "deny"
 dbg_macro = "deny"
 exit = "deny"
@@ -121,8 +121,8 @@ let_underscore_must_use = "deny"
 map_err_ignore = "deny"
 unused_result_ok = "deny"
 
-# Program output is fallible I/O (AGENTS.md): the print macros panic when the
-# stream closes. clippy.toml lets test code print to the test runner's capture.
+# Program output is fallible I/O: the print macros panic when the stream
+# closes. clippy.toml lets test code print to the test runner's capture.
 print_stderr = "deny"
 print_stdout = "deny"
 

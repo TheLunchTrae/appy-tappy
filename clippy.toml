@@ -3,9 +3,8 @@
 
 # An application profile makes no external compatibility promise. The default
 # `true` exempts `pub` items from lints such as `rc_buffer`,
-# `unnecessary_wraps` (which backs the AGENTS.md rule against
-# `Result<T, Infallible>`), `wrong_self_convention`, and
-# `trivially_copy_pass_by_ref`.
+# `unnecessary_wraps` (which rejects returning `Result<T, Infallible>`),
+# `wrong_self_convention`, and `trivially_copy_pass_by_ref`.
 avoid-breaking-exported-api = false
 
 # The panic-free wall applies to production code; tests may assert invariants
