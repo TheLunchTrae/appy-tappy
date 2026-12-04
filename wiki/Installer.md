@@ -53,43 +53,14 @@ select.
 
 ## Builds
 
-`mise run installer:build` builds the installer on Windows into
-`target/dist/bundle/nsis/`. It builds the runtime and the setup app with the
-`dist` profile from `Cargo.toml`, which optimizes across crates and strips
-symbols, so it takes longer than a release build. The bundler downloads NSIS
-the first time.
+`mise run installer:build` builds the installer on Windows, and
+`.github/workflows/release.yml` builds and publishes it. Only a manual run of
+that workflow starts it, so pull requests, pushes, and tags build no installer.
 
-Every build has a version:
-
-- **A release build** has the workspace version from `Cargo.toml`, such as
-  `0.1.0`. The release workflow makes one only when it publishes that
-  version's release, such as `v0.1.0`.
-- **A test build** has the workspace version marked as a development version
-  of the commit it was built from, such as `0.1.0-dev+27585e8`, with `.dirty`
-  after the commit when the tree had uncommitted or untracked changes. A
-  release of the same version counts as newer, except for a pre-release
-  version, such as `0.2.0-rc.1`, whose test builds count as newer than the
-  pre-release. Two test builds of one version
-  are ordered by their commit text, so installing over another one can ask
-  whether to downgrade; either answer installs it.
-
-The release workflow, `.github/workflows/release.yml`, builds the installer on
-a Windows runner. Only a manual run starts it, from the workflow's
-**Run workflow** button, so pull requests, pushes, and tags build no
-installer. The run has two options:
-
-- **Publish**, off by default. With it off, the run makes a test build of the
-  branch it starts on, and its installer is in the run's artifacts for 14
-  days. With it on, the run releases the workspace version from `Cargo.toml`,
-  and only from `main`: it builds the installer,
-  [signs it for the updater](#the-update-key) when the repository has the
-  update key, tags the built commit with `v` and the version, such as
-  `v0.1.0`, attests the installer, and publishes the GitHub release of that
-  tag with the installer, generated notes, and, with the update key,
-  `latest.json`.
-- **Pre-release**, off by default, for a published release only. With it on,
-  the release is a pre-release. The updater reads the latest full release, so
-  installed copies are not offered a pre-release. A test build ignores it.
+A test build carries the workspace version marked as a development version of
+its commit, so a release of the same version counts as newer, and installing
+one test build over another can ask whether to downgrade; either answer
+installs it. Only a publishing run on `main` makes a release build.
 
 To release, merge a pull request that sets the new workspace version in
 `Cargo.toml` and `Cargo.lock`, run the
@@ -97,14 +68,10 @@ To release, merge a pull request that sets the new workspace version in
 release workflow on `main` with **Publish** on. The workflow never commits, so
 the version only changes through a pull request, and it creates every release
 tag: never push a `v*` tag by hand, because a tag on another commit takes that
-version. Before it
-builds, a publishing run stops when the run is not on `main`, when that
-version is already released, as a full release or a pre-release, or when its
-tag is already on another commit. A pre-release therefore uses up its version,
-so give it a pre-release version, such as `0.2.0-rc.1`, and the full release
-the plain one, such as `0.2.0`. Publishing runs on `main` run one at a time,
-so two runs cannot publish one version; GitHub keeps only the newest waiting
-run, so a third run cancels a waiting second one.
+version. A pre-release uses up its version, so give it a pre-release version,
+such as `0.2.0-rc.1`, and the full release the plain one, such as `0.2.0`. The
+updater reads the latest full release, so installed copies are not offered a
+pre-release.
 
 ## Attestation
 
@@ -121,15 +88,12 @@ Check a downloaded installer with the [GitHub CLI](https://cli.github.com/):
 gh attestation verify AppyTappy_0.1.0_x64-setup.exe -R TheLunchTrae/appy-tappy
 ```
 
-Only the release job attests, and only in a publishing run on `main` once it
-has tagged the commit. Test builds have no attestation, so a passing check
-means the installer came from a release run. Add `--source-digest` with the
-commit that the release's tag names to check that it came from one release in
-particular, and
-`--signer-workflow TheLunchTrae/appy-tappy/.github/workflows/release.yml` to
-reject an attestation that any other workflow might add later. The attesting
-job alone gets the `id-token` and `attestations` permissions, so the build
-steps cannot sign anything.
+Test builds have no attestation, so a passing check means the installer came
+from a release run. Add `--signer-workflow
+TheLunchTrae/appy-tappy/.github/workflows/release.yml` to reject an attestation
+that any other workflow might add later. The attesting job alone gets the
+`id-token` and `attestations` permissions, so the build steps cannot sign
+anything.
 
 ## Updates
 
@@ -143,28 +107,16 @@ has no updater, so it stays as small and idle as it is. One installer holds
 both programs, so the setup app's update updates the runtime too, and the two
 always come from the same release and read the same file formats.
 
-- **Check.** The updater reads `latest.json` from the latest full GitHub
-  release, which is never a pre-release.
-  It names the release's version, its installer's address, and the installer's
-  signature. A test build of a version counts as older than its release.
-- **Download.** The updater checks again, downloads that release's
-  installer, and checks its signature against the update key's public half,
-  which the setup app carries. It also requires the version inside the
-  signature to be the one `latest.json` names (`requireSignedVersion`), so an
-  altered `latest.json` cannot offer an older release as a newer one. The
-  owner thread keeps the installer and the release's `latest.json` until the
-  install. A connection that sends nothing for 30 seconds fails the check or
-  the download.
-- **Install.** The updater rebuilds the release from the kept `latest.json`,
-  checks the installer's signature again, and has the owner save where each
-  panel is and stop the capture. Then it runs the installer in passive mode,
-  which shows only its progress, and exits. The installer stops the runtime as
-  [What it does](#what-it-does) describes, installs, starts the runtime, and
-  opens the setup app again.
-- **Builds.** `apps/setup/src-tauri/tauri.updater.conf.json` holds the
-  updater's settings. `mise run installer:build` adds them, with the public
-  key from the `UPDATER_PUBLIC_KEY` environment variable, only when that
-  variable is set. A build without it has no updater and never checks.
+`apps/setup/src-tauri/tauri.updater.conf.json` holds the updater's settings,
+which `mise run installer:build` adds only when `UPDATER_PUBLIC_KEY` is set. A
+build without it has no updater and never checks.
+
+The updater checks the installer's signature against the update key's public
+half, which the setup app carries. It also requires the version inside the
+signature to be the one `latest.json` names (`requireSignedVersion`), so an
+altered `latest.json` cannot offer an older release as a newer one. The install
+step checks the signature again, from the `latest.json` the owner thread kept,
+so what installs is what the user was offered.
 
 ### The update key
 

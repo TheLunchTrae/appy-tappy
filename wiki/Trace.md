@@ -10,79 +10,32 @@ for users.
 ## Settings
 
 The trace's settings are `trace` in `settings.json`, as `TraceDef` in
-`crates/config/src/settings_file.rs` defines them:
+`crates/config/src/settings_file.rs` defines them, with their defaults and
+limits. Two choices carry reasoning:
 
-- `on`: whether the runtime records.
-- `until`: when recording ends, as Unix time in milliseconds, or `null` for
-  no end. The setup app sets it when the user turns the trace on, so a trace
-  the user forgets stops by itself, and the runtime never has to write the
-  settings file to turn it off.
-- `record`: the categories to record: `readings`, `changes`, `rules`,
-  `actions`, and `lifecycle`. Every category but `readings` is on at first,
-  because a row for every read of every value makes large files quickly.
-- `fileLimitMb`: the size at which a file ends and the trace continues in a
-  new one, 50 MB at first, from 1 to 1000.
-- `keepFiles`: how many trace files to keep, 5 at first, from 1 to 100. The
-  oldest beyond that are deleted.
+- `until` is an end time that the setup app sets when the user turns the trace
+  on, so a trace the user forgets stops by itself, and the runtime never has to
+  write the settings file to turn it off.
+- `readings` is off at first, because a row for every read of every value makes
+  large files quickly.
 
 ## The files
 
-Trace files are in `%LOCALAPPDATA%\AppyTappy\traces\`, as `Locations::traces`
-says. Each trace's first file is named for the local time it started, as
-`trace-2026-11-08-142530.csv`, with `-2` and so on added should that name be
-taken. A file that reaches the size limit ends, and the trace continues in
-`-part2.csv`, `-part3.csv`, and so on.
+`Locations::traces` in `crates/config/src/paths.rs` names the folder. A file
+that reaches its size limit ends, and the trace continues in a numbered part.
 
-Every file starts with this header:
-
-```text
-time_ns,thread,event,app,item,value,took_ns,cause,detail
-```
-
-- `time_ns`: when it happened, in nanoseconds since the trace started.
-- `thread`: the thread it happened on: `reader`, `owner`, `action`,
-  `lifecycle`, or `trace` for the trace's own rows.
-- `event`: what happened, from the table below.
-- `app`: the application's name.
-- `item`: the value's name, for readings and changes, or the automation's
-  name, for rules and actions.
-- `value`: the value read.
-- `took_ns`: how long it took, in nanoseconds, where the event says.
-- `cause`: when the frame arrived whose reading led to this row, in
-  nanoseconds since the trace started. Every row one reading causes has the
-  same `cause`, so a filter on it follows one change from the frame to the
-  action it ran. A frame from before the trace started, as one whose value a
-  reader read just before the trace reached it, leaves it empty.
-- `detail`: a word or a count, where the event says.
-
-A field the event leaves out is empty. A field with a comma or a quote is
-quoted, with its quotes doubled.
-
-| Category  | Event                       | Thread    | `took_ns`               | `detail`          |
-| --------- | --------------------------- | --------- | ----------------------- | ----------------- |
-| Readings  | `read`                      | reader    | the check               |                   |
-| Changes   | `changed`                   | reader    |                         |                   |
-| Changes   | `received`                  | owner     | since the frame arrived |                   |
-| Rules     | `handled`                   | owner     | handling the event      | the kind of event |
-| Rules     | `fired`, `held`, `released` | owner     |                         |                   |
-| Actions   | `queued`                    | owner     |                         |                   |
-| Actions   | `started`                   | action    |                         |                   |
-| Actions   | `done`                      | action    | running the actions     | `ok` or `failed`  |
-| Lifecycle | `snapshot`                  | lifecycle | the process snapshot    | processes listed  |
-| Lifecycle | `reading`, `stopped`        | owner     |                         |                   |
-| Lifecycle | `reloaded`                  | owner     | reading the saved files |                   |
+`TRACE_HEADER` in `apps/runtime/src/trace/rows.rs` lists the columns, and that
+file words each event's row, so a field that an event leaves out is empty.
+Every row one reading causes has the same `cause`, the time its frame arrived,
+so a filter on it follows one change from the frame to the action it ran. A
+frame from before the trace started leaves `cause` empty.
 
 `fired` is also a run that **Run actions now** asked for
 ([Running once](Architecture.md#running-once)); it has no reading that caused
 it. `held` is a rule that would have fired, but its cooldown held it back. A rule
 held back is checked again at every change of its application's values until
-its cooldown ends, so one rule can make many `held` rows. The
-trace's own rows are `start`, the first row, whose detail is the local time
-and the runtime's version; `part`, the first row of each later part, whose
-`value` is the part's number; and `dropped`, whose `value` counts the records
-dropped before the next row, as [Overhead](#overhead) describes. A `read`
-row's `time_ns` minus its `took_ns` and its `cause` is how old the frame was
-when the check started.
+its cooldown ends, so one rule can make many `held` rows. `dropped` rows count
+the records lost before the next row, as [Overhead](#overhead) describes.
 
 ## How it works
 
@@ -155,22 +108,8 @@ measures a runtime that also records, so compare timings between traces that
 record the same categories.
 
 The [footprint](Architecture.md#footprint) run measures that cost on
-Windows. It runs the runtime under a window that repaints every 16 ms, first
-with the trace off and then with every category recorded, and its summary
-reports the memory and CPU the trace added, the size of the files, the rows
-recorded each second, and any records dropped. The trace phase has no target,
+Windows, with the trace off and then with every category recorded, and its
+summary reports what the trace added. The trace phase has no target,
 so a costlier trace shows in the summary without failing the run.
-
-With every category recorded and three values in the probe's window, the
-trace adds:
-
-- **Memory:** about 1.1 MB, close to the buffer's size: the runtime's
-  commit size grows by about 1.2 MB. Idle after, with the trace stopped,
-  stays within its target.
-- **CPU:** from 0.05 % less to 0.78 % more of one core across runs, within
-  the runner's noise.
-- **Files:** about 130 rows a second, which comes to close to 30 MB an hour.
-  An application with more values, or a faster read interval, records more.
-- **Dropped records:** none.
 
 A buffer of 65,536 records adds about 9.7 MB, so `BUFFER` holds fewer.

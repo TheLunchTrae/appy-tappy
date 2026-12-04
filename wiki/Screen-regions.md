@@ -3,20 +3,8 @@
 A screen region source reads a signal from part of an application's window, such
 as a progress bar, a number counter, or whether an icon is showing. The setup
 app has the user pick the window, take a screenshot, draw a box around the
-information, and choose a check. The code lives in `appytappy-sources`:
-`screen/image.rs` holds images, regions, sizes, and colors, with their
-conversions from and to the saved types, `screen/layout.rs` where a
-capture packs the regions it copies, `screen/placed.rs` values placed at
-one window size and what a frame means to their capture,
-`screen/capture.rs` the capture trait
-and where a window's content lies in its frame, `screen/frames.rs` the
-capture's frame loop,
-`screen/check.rs` and `screen/digits.rs` the checks, `screen/detect.rs` the
-proposal of a bar's colors, `screen/masked.rs` the comparison of a region
-with a saved picture, which a state check and a click's picture search
-share, `screen/mask.rs` a state picture's mask, `screen/saved.rs`
-the saved checks, `screen/scale.rs` and `screen/resample.rs` how a value
-reads at another window size, and `schedule.rs` the read schedule.
+information, and choose a check. The code lives in `appytappy-sources`; `crates/sources/src/screen.rs` lists its
+modules.
 Issue [#5](https://github.com/TheLunchTrae/appy-tappy/issues/5) tracks it.
 
 ## Checks
@@ -26,60 +14,21 @@ plain Rust over the region's pixels: they call no operating system API and
 give the same answer on every system. Only a number allocates as it reads: a
 color for each pixel of its region, and the ink of each color.
 
-- **Number** reads digits, a decimal point, and a minus sign, with a reference
-  of the application's: how it finds its characters, and pictures
-  labeled with the text they show, such as `0123456789.%`, from which it
-  learns each character's shape. Several values read with one reference, and
-  each says whether only the whole part counts: a whole value ends the number
-  at its `.`, so `87.5%` reads as 87 and needs no glyphs after the point. A
-  number that starts with its point reads as `0.`, so `.5` reads as 0.5 and
-  `-.5` as -0.5, unless letters came first, as in `Lv.5`, which reads as 5; a
-  `.` with no digit after it, as in `...`, is no number. A learned `,` is
-  skipped between groups of three digits, so `1,234,567` reads as 1234567. Any
-  other character ends the number, so `12/50` reads as 12, and so does a `,`
-  that is not followed by exactly three digits, so `12,5` reads as 12 rather
-  than guessing that the `,` is a decimal point. A read splits the region into its few colors
-  ([Colors](#colors) says how), and in each color splits the ink into
-  characters at blank columns and scales each one to a fixed grid by its
-  own bounds. The text line is the band of rows with the most ink, so a stray
-  speck elsewhere in the region does not throw it off. Each character takes
-  the closest learned shape, if the two are close and no other character's
-  shape is about as close, as [Matching](#matching) describes. A character it has not learned fails the
-  read, unless the number has already ended, as in
-  the "HP" of "37% HP", or the reference [guesses](#guessing), and a read that fails
+- **Number** reads digits, a decimal point, and a minus sign against a
+  reference of the application's: pictures labeled with the text they show,
+  from which it learns each character's shape. `DigitReader::reading` in
+  `crates/sources/src/screen/digits.rs` says how it assembles the number. It
+  reads `12,5` as 12 rather than guess that the `,` is a decimal point, and
+  it never drops without a word a character that is part of the number. A
+  value may name the characters it needs (`characters`), so a value of
+  digits cannot read a `0` as the `O` its font also has, and a value that
+  leaves out `9` fails to read a `9` rather than reading it as the `3` it
+  may look like. A character it has not learned fails the read, unless the
+  number has already ended, as in the "HP" of "37% HP", or the reference
+  [guesses](#guessing), and a read that fails
   [says at which stage](#why-a-number-is-not-read). It does not read rotated
-  text, characters that touch, or text over a background of many colors, such as
-  a scene that shows through; those need a different check. A character drawn as marks
-  with blank columns between them, as some fonts draw `%`, is one character
-  for each mark. A value may name the characters it needs, `characters` in
-  its check, and then takes its number from its reference's glyphs for them
-  alone: a shape takes the closest of those glyphs first, so a value of
-  digits cannot read a `0` as the `O` its font also has. A digit the value
-  leaves out is the exception: when the closest of the glyphs the value
-  leaves out is a digit, matches the shape, and is closer to it than every
-  glyph the value reads, the shape is that digit, so a value that leaves
-  out `9` fails to read a
-  `9` rather than reading it as the `3` it may look like. A shape that
-  matches none of them is matched against the reference's other glyphs, the
-  ones the value leaves out, and one that matches is text: it ends the
-  number or comes before it, so a value of digits reads `53%` as 53. A
-  letter left out still keeps a `.` after it out of the number, as in
-  `Lv.5`. The read also takes the number as it is with the left-out
-  characters, and fails when that is another number: a left-out `-`, `.`,
-  `,`, or digit that is a part of the number, as in `-5`, `.5`, `87.5`, and
-  `1,234` for a value of digits, is never dropped without a word. A
-  character the value reads that is drawn far enough off to match only a
-  left-out lookalike is text too, so `105` whose `0` matches only a
-  left-out `O` reads as 1; that takes a shape that matches no glyph of its
-  own character and matches one of another's, which is rare. `DigitReader::reading` sorts the glyphs once, when
-  `saved::build` builds the check, so a read matches each character against
-  the glyphs the value reads first. The reference's own characters, its
-  `characters` list, narrow the reader the same way before the value's do,
-  so a value reads only what both read. A value whose reference reads none
-  of the characters it needs is not read (`SavedError::NotRead`). Characters
-  the reference has yet to learn are passed over, and a value whose
-  reference knows none of its characters is not read
-  (`SavedError::NoCharacters`).
+  text, characters that touch, or text over a background of many colors, such
+  as a scene that shows through; those need a different check.
 - **Bar fill** returns how full a bar is, from 0 to 100. The user clicks one
   filled spot and one empty spot. The check counts the region's pixels closer
   to each color and ignores pixels near neither, such as a border or a label:
@@ -120,141 +69,57 @@ lists the sample among the
 On a side at the window's edge there is no pixel past the region, and the
 region's own outermost pixels stand in.
 
-The pixels are counted by color, to the nearest 16 of red, green, and
-blue. The most common color is the first, and each next most common one
-whose red, green, or blue is more than 40 from every color so far is
-another (`SAME_COLOR`), up to 12 (`MAX_COLORS`). A pixel has the color
-nearest its own. A read is integers only and gives the same answer for the
-same pixels.
-
-The blend along an anti-aliased edge is no color of its own (`blends`).
-Where a color lies between two others, each piece of it, the pixels that
-touch one another, is a blend when it is thin, with few pixels that have
-the color on every side, and a quarter of its pixels have both of those
-colors within two pixels. A blend goes to the nearest color, so each pixel
-of an edge goes to the side it is mostly of, and a stroke is as wide at any
-size and at any fraction of a pixel. A color that lies within two others
-takes a blend only where it touches it: the outer edge of a white outline
-on black passes through the gray of the fill inside the outline, and is no
-part of the fill. Thin gray text beside white text on black stays text: the
-white's edge passes through the gray, and only the pieces along that edge
-are blends. A color with blends and nothing else but pieces
-of fewer than 4 pixels (`SPECK`) is left out whole, so a lone mark that
-small in such a color is not read.
+`layers.rs` documents how the pixels are split into colors, and how the blend
+along an anti-aliased edge goes to the color it is mostly of, so a stroke is
+as wide at any size.
 
 A pause menu or a dialog lays a dark sheet over a part of a window, and a
 region that the sheet's edge crosses shows a part of its number dim. Such a
 region is made light again before its colors are layers (`lit` in
-`screen/digits/shade.rs`), so the number is the one color it is without the
-sheet, and a lesson from such a picture learns the shapes without it. A
-shade is found where all of these hold:
-
-- Two of the region's colors are the same color with a part of its light
-  left, from a fifth (`DARKEST`) to all but the whole, and at least 16
-  pixels are all of each (`STRAY`). Pixels that are a blend tell nothing.
-- One straight line across or down has the light one on one side and the
-  dark one on the other, with no more than one pixel in 16 of either on
-  the wrong side.
-- The dark side shows few pixels in a color of the light side that the
-  shade would have changed. So a background that is the same on both sides
-  lies under no shade: gray text beside white text on it is two
-  brightnesses of text. On a background so dark that a shade leaves it as
-  it is, nothing tells the two apart, and the gray text is made white.
-- No pixel on the dark side is lighter than the shade leaves white, give
-  or take 12 (`OFF`). A gray panel beside a white one is no shade where
-  light text is on it: made light again, that text would be as white as
-  the panel, and the digits beside it would read as a number alone.
-
-The row or column on each side of the line keeps what most of its pixels
-show of the next one, so an edge one pixel soft is lifted too. A shade over
-the whole region needs none of this, since a reference keeps no color.
-These stay as they show, and read or fail as their colors do:
-
-- A shade whose edge is slanted, curved, or more than a pixel soft on each
-  side.
-- A sheet that is not black, which changes the colors and not only how
-  light they are.
-- A shade that leaves less than a fifth of the light, or one over text so
-  dark that the shaded text is the background's color.
+`screen/digits/shade.rs`, which says what it takes for a shade and which
+shades stay as they show), so a lesson from such a picture learns the shapes
+without it.
 
 Small text under a shade reads less often: in the reader's tests, about
 four in five pictures of digits 20 pixels tall with a shade over a part
 read, and nearly all at 28 and 40. None reads as another number.
 
-Each color is a layer, and one more layer holds every color but the
-background's, for text that is no one color, such as a gradient. The
-background's own color is ink only where other colors close it in, so
-white text with an outline reads over a white background. A fill, its
-outline, and its shadow are each a layer, and the characters are in one of
-them:
-
-- **A lesson** learns from the color with the most ink that splits into as
-  many characters as the text typed for the picture has (`lesson` in
-  `screen/digits.rs`): the fill of text whose outlines run into each other.
-  Where that color's line is much shorter than the line of every color
-  together, the text is several colors, and every color together teaches
-  it. The typed text chooses the layer, so a box whose text is typed as it
-  shows always teaches when one layer splits into that many characters.
-- **A read** takes a layer whose every character the reference knows
-  (`Attempt::chosen`). A layer the reference knows less than half as much
-  of as another is no contender: a speck that happens to match, or the
-  inside of a `0`. A layer with a digit that shares no column with a
-  contender counts too: a `1` beside a wider `%` in a color of its own. A
-  layer with a digit comes before one without, and then the one with the
-  most pixels across in the characters it matched. Where two contenders read as different text, the
-  read fails rather than choose (`ReadError::ColorsDisagree`). A read takes
-  its number from one color, so where other colors show something as tall
-  as half the line beside the number, which neither touches the number's
-  ink nor lies within one of its characters, the read fails at that place
-  as for an unlearned shape (`Attempt::beside`). A sign in a color of its
-  own, such as a gold `%` after a white number, is no such thing where a
-  layer knows it as a character no number holds. A character in another
-  color whose outline runs into the number's outline is not seen at all.
-
-A color whose one mark fills the image from side to side and top to bottom,
-where another color has ink too, is a plate behind the text and not the
-text (`plate`): a region drawn along the edge of a button or a panel shows
-one, with more ink than its text. A plate is the last layer a lesson
-takes, and a read that knows none of the characters takes none.
+Each color is a layer, and the characters are in one of them. The typed text
+chooses the layer a lesson learns from, so a box whose text is typed as it
+shows always teaches when one layer splits into that many characters. Where
+two layers the reference knows about as much of read as different text, the
+read fails rather than choose (`ReadError::ColorsDisagree`). The module docs
+of `screen/digits.rs` and `layers.rs` hold the rest.
 
 ### Matching
 
 An application that scales its interface, or centers a number whose width
 changes, draws the same character at another size or another fraction of a
-pixel each time. So a character is scaled to a grid of 32 by 32 cells by
-its own bounds, which are taken to a fraction of a pixel, and each cell
-holds how much of it is ink (`screen/digits/shape.rs`). The same character
+pixel each time. So a character is scaled to a fixed grid by its own bounds,
+which are taken to a fraction of a pixel, and each cell holds how much of it
+is ink (`screen/digits/shape.rs`). The same character
 has the same shape, within an edge's width, at any size and wherever it
 lands on the pixel grid.
 
-Two shapes are compared by how much ink each has around every cell, in
-the square of 5 cells by 5 centered on it (`AROUND`). An edge that is
-blurred, or a fraction of a pixel off, moves ink between neighboring cells
-and leaves about as much around each. A stroke that one character has and
-the other lacks leaves none there. The distance between the shapes is the
-most that this ink differs around any one cell, in thousandths of a square
-that is all ink (`Sample::distance`): 0 for the same shape, 1000 at most.
-The one place two characters differ most decides, however much ink the
-rest of the two share. In the font the tests draw, a digit 14 pixels tall
+Two shapes are compared by how much ink each has around every cell, so an
+edge that is blurred, or a fraction of a pixel off, moves ink between
+neighboring cells and leaves about as much around each, while a stroke that
+one character has and the other lacks leaves none there. The one place two
+characters differ most decides, however much ink the rest of the two share
+(`Sample::distance`). In the font the tests draw, a digit 14 pixels tall
 or more is at most about 300 from its own glyph, learned at any size, and
-at least about 750 from every other digit's.
+at least about 750 from every other digit's, on a scale of 0 to 1000.
 
 Scaling a character by its own bounds makes a `.` as large as a `0`, so a
-shape also carries its place (`Place`): how tall the character is and how
-far down it starts, both against the text line. Two characters that differ
-in either by more than a quarter of the line's height, or one of which is
-more than twice as wide for its height as the other, are 1000 apart
-whatever their ink.
+shape also carries its place against the text line, and characters of very
+different place or proportion are as far apart as shapes can be whatever
+their ink.
 
-A character takes the closest learned glyph's character when the glyph is
-at most 350 away (`MATCH_WITHIN`) and no glyph of another character is
-within 100 more (`CLEAR_BY`). Only the closest glyph is asked: a shape two
-characters are about as close to is neither, and the read fails rather
-than guess. A lesson keeps a new glyph of a character unless a learned
-glyph of that character is within 60 of it (`SAME_GLYPH`), so labeling the
-same text again adds little, and a reader holds at most 256 glyphs. Two
-learned glyphs of different characters within 100 of each other, so that
-neither is clearly closer to its own shape, are
+A shape takes the closest learned glyph's character only when the glyph is
+near and no glyph of another character is nearly as near
+(`MATCH_WITHIN` and `CLEAR_BY` in `screen/digits.rs`). A shape two
+characters are about as close to is neither, and the read fails rather than
+guess. Two learned glyphs of different characters that close are
 [lookalikes](References.md#what-it-has-learned), which the setup
 app warns about. Glyphs further apart than that can still have a shape
 between them that is about as close to both, and it reads as neither.
@@ -486,23 +351,15 @@ fix cannot be at the size of the first drawing or of another fix, and the
 setup app and the runtime refuse such a file with the same checks
 (`saved::build`).
 
-`SavedValue::at` resolves where a value reads at a size: its drawing made
-there, the first or a fix, or its first drawing scaled, or why it does not
-read (`Unread`). A number reads at any size, since a character's shape is
-scaled to a fixed grid before it is compared and a match lets its edges
-land a cell away; at a size so small that its strokes merge, a fix with a
-reference learned at that size reads it. A bar or color check counts
-colors, which do not change with size. A state check compares pixel by
-pixel, so a scaled region needs its pictures and masks redrawn at its size.
-`resample` redraws each axis on its own: shrinking averages the pixels each
-new pixel covers, and growing takes the nearest one, so an interface's
-sharp edges stay sharp. A mask keeps a pixel when at least half the pixels
-it covers are kept, and its color averages only those, so a left-out
-background does not tint the thing's edge. A picture redrawn to no pixel
-to compare does not read. Redrawing costs one pass over each picture, so
-the runtime and the setup app resolve a size once, after the window has
-settled at it, and read every frame at that size with the result; a frame
-costs what it did before.
+`SavedValue::at` resolves where a value reads at a size. A number reads at
+any size, since a character's shape is scaled to a fixed grid before it is
+compared; at a size so small that its strokes merge, a fix with a reference
+learned at that size reads it. A bar or color check counts colors, which do
+not change with size. A state check compares pixel by pixel, so a scaled
+region needs its pictures and masks redrawn at its size. Redrawing costs one
+pass over each picture, so the runtime and the setup app resolve a size once,
+after the window has settled at it, and read every frame at that size with
+the result; a frame costs what it did before.
 
 A window dragged by its corner passes many sizes. The runtime and the setup
 app read nothing at a new size until frames have shown it, and no other,
@@ -514,32 +371,11 @@ log says it once for each reason, not once for each size the window
 passes.
 
 A capture is started for one window size, and `FrameMeaning` in
-`screen/placed.rs` says what each of its frames means. The runtime's
-reader, the picture-in-picture panels and the Values page, the automation editor's live
-reading, and the capture screen's live check all ask it, so a frame means
-the same to each:
-
-- **Readable.** The window has the size the capture reads at, and the frame
-  is read.
-- **Resized.** The window has another size, whether the capture copied its
-  regions there or they lie outside the window. Nothing is read, and the
-  size starts to settle.
-- **Unreadable.** The window has the size the capture reads at, and a
-  region lies outside it all the same. The reader says so and keeps the
-  capture, since one started again would find the same.
-
-Any other frame error is the capture's own: the reader counts it or stops,
-as [State machines](State-machines.md) describes for each. `Placed` holds
-several values placed at one size with the layout a capture copies for
-those that read there, so a reader compares no sizes itself.
-
-State pictures are named after the value and the state's place, such as
-`status-1.png`. A fix's pictures, and those of a drawing whose states an
-edit took again, are named after the value, a number for the set, and the
-state's place, such as `status-2-1.png`. Value IDs have no `-`, so the two
-never clash. Each new set takes a number no saved picture of the value
-uses, so its pictures never overwrite the ones it replaces, and the setup
-app deletes the old ones once the file is saved.
+`screen/placed.rs` says what each of its frames means, so the runtime's
+reader, the picture-in-picture panels and the Values page, the automation
+editor's live reading, and the capture screen's live check agree. Any other
+frame error is the capture's own: the reader counts it or stops, as [State
+machines](State-machines.md) describes for each.
 
 ## Content that moves
 
@@ -610,74 +446,30 @@ a region rather than propose colors the reader would read wrongly. Each
 threshold below is a constant at the top of `screen/detect.rs`, which says
 what it is for.
 
-- **Layout.** The region's long side is its width, or its height when it is
-  taller than wide. Each column along it takes the median color of its
-  pixels, which a thin border, a thin label, and shading across the bar do
-  not move. The columns' colors are gathered into classes of alike colors
-  (`SAME`), and the bar's two colors are the most common class and the most
-  common one far enough apart from it (`APART`), each on at least a part's
-  worth of columns (`PARTS`, `MIN_PART`).
-- **Two plain parts and nothing between.** A column belongs to a part only
-  while it is as near the part's color as one plain color stays (`SAME`),
-  which is nearer than the reader needs. The columns must then read, from
-  the start: the filled part, at most an edge of columns that belong to
-  neither (`EDGE`), and the empty part. Columns that belong to neither may
-  lie only before and after the two, and take up only so much of the long
-  side (`COVER`): a border, a rounded cap, some background. A column of
-  another color inside a part refuses the region, so a segmented, striped,
-  or fading fill is not proposed.
 - **Which color is filled.** The reader cannot tell, so the color at the
   start of the long side is: the left of a wide region, the bottom of a tall
   one. The setup app's **Swap colors** turns it around.
 - **The reader agrees.** `BarFill::percent` must read the screenshot within
-  `AGREE` points of the fill its layout shows. Otherwise something beside
-  the bar has one of the colors, or part of the bar has another shade, and
-  the region is refused. Past `ROUGH`
-  points the proposal says that readings can be a few points off.
+  `AGREE` points of the fill the layout shows, or the region is refused.
 - **Every screenshot.** The colors come from the first screenshot whose
-  layout shows a bar, the one the region was drawn on first. Each other
-  screenshot must then show the same two colors the same way, as a full, an
-  empty, or a partly filled bar that the reader agrees with, or show neither
-  color on a part's worth of columns, as a screenshot of something else
-  does. One that shows a color but not the bar refuses the region and is
-  named: a bar that changes color with its fill or between screenshots
-  cannot be read with two colors. Two screenshots that show both parts at
-  fills a part apart say that the bar moves, which a picture in two colors
-  would not.
-- **Around a label.** A label, an icon, or what lies beside a loosely drawn
-  bar hides the layout in the columns it covers, though the reader leaves
-  its pixels out and reads the bar all the same. So when the whole region
+  layout shows a bar. Each other screenshot must show the same two colors the
+  same way, or neither, because a bar that changes color with its fill or
+  between screenshots cannot be read with two colors.
+- **Around a label.** A label or an icon hides the layout in the columns it
+  covers, though the reader leaves its pixels out. So when the whole region
   shows no bar, the detector looks again over only the lanes that each show
-  the bar from end to end on their own: two plain parts by the lane's own
-  colors, under the same rule as the columns. It takes the lanes that do so
-  on every screenshot where enough lanes do, and needs a share of the
-  region's lanes to be left (`CLEAR`). Each of those lanes spans the bar by
-  itself, so where they lie across the bar does not matter. The same rules
-  then hold over those lanes on every screenshot, with the reader still
-  reading the whole region. A fill that is striped, segmented, or fading in
-  every lane leaves no such lane and stays refused. One that is so in only
-  some lanes leaves the others, and is held to the two rules below. The
-  proposal says that it went by part of the region.
+  the bar from end to end on their own.
 - **Even spread.** The reader divides the pixels of the filled color by
-  those of either color. So what lies over part of the bar, stays there, and
-  has neither color shifts the reading by an amount that depends on the
-  fill: a label, an icon, a fade in some lanes. A screenshot shows that at
-  one fill only, where the reader may well agree. So on every screenshot
-  that shows the bar, the pixels the reader counts have to be spread evenly
-  along the bar: were the fill to end at any column, the share of the
-  counted pixels before that column may differ from the column's place along
-  the bar by no more than `AGREE`.
+  those of either color, so what lies over part of the bar and has neither
+  color shifts the reading by an amount that depends on the fill. One
+  screenshot shows that at one fill only, where the reader may well agree, so
+  the counted pixels have to be spread evenly along the bar on every
+  screenshot.
 - **Even parts.** What lowers the count in one part only and moves with the
   fill, such as a shine in another shade along the filled part, leaves the
-  counted pixels spread evenly while the bar is nearly full or nearly empty.
-  So on every screenshot that shows both parts, the detector takes what the
-  reader counts in a column of each part: the median over the part's
-  columns, the lower of the middle two. A shine over half a part's columns
-  or more lowers it, whichever columns it leaves free, while a label, an
-  icon, or a rounded end over fewer columns does not, and is held to the
-  even spread. From those two counts the detector works out what every fill
-  would read, and none may differ from the fill by more than `AGREE`. A
-  shine across both parts lowers both counts alike and passes.
+  spread even while the bar is nearly full or nearly empty. So the detector
+  works out from a column of each part what every fill would read, and none
+  may be off by more than `AGREE`.
 
 A refusal carries a `NoBar` reason. The detector does not find a bar drawn as
 separate segments, a striped, textured, or fading fill, a bar with a trail
@@ -758,12 +550,3 @@ that to report capture-to-decision latency on a live window:
 ```sh
 APPYTAPPY_BENCH_WINDOW="Example App" APPYTAPPY_BENCH_REGION="0,0,200,20" mise run rust:bench
 ```
-
-The capture asks Windows to drop the yellow border that marks a captured
-window, and each capture asks for leave to drop it. Windows versions without
-that option keep the border. A capture that stops, or fails partway through
-starting, flushes its Direct3D device, which destroys what it released, and
-closes the device too. Each capture's thread joins the Windows
-Runtime's multithreaded apartment while it runs and leaves it once it has
-released everything, so Windows cleans up the thread's calls before the thread
-ends.
