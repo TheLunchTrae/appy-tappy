@@ -50,8 +50,8 @@ file in the repository. In the root docs and the developer pages, each part of
 a code name such as a type, a function, or a constant must still be a word in
 some source file, so a name that leaves the code fails; a rename whose old
 words survive elsewhere, such as a method named `at`, does not. A source
-comment's link to a page's section must name a wiki page or root doc and a
-heading on it.
+comment's link to a wiki section, written as `wiki/Page.md#heading`, must name
+a page and a heading on it; a URL to another project is not checked.
 
 ## Test builds
 

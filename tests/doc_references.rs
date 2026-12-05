@@ -3,8 +3,10 @@
 //! or `OWNER_GRACE`, is a word that some project file still holds, so a name
 //! that leaves the code fails, though one whose old words survive elsewhere
 //! does not; a doc that names a project file by path names one that exists;
-//! and a source or config file that cites a page's section, such as
+//! and a source or config file that cites a wiki section, such as
 //! `wiki/Setup-app.md#drafts`, cites a page that exists and a heading it has.
+//! A link into another project, such as an upstream `README.md#section`, is
+//! not checked.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -310,7 +312,8 @@ fn anchors(markdown: &str) -> BTreeSet<String> {
     found
 }
 
-/// Each `Page.md#anchor` citation in `text`.
+/// Each `wiki/Page.md#anchor` citation in `text`, as its page and anchor. A
+/// citation inside a URL names another project's file, so it is skipped.
 fn section_citations(text: &str) -> Vec<(&str, &str)> {
     let mut citations = Vec::new();
     for (index, _) in text.match_indices(".md#") {
@@ -320,6 +323,19 @@ fn section_citations(text: &str) -> Vec<(&str, &str)> {
                 !(character.is_ascii_alphanumeric() || character == '-' || character == '_')
             })
             .map_or(0, |found| found.saturating_add(1));
+        let Some(prefix) = before
+            .get(..page_start)
+            .and_then(|prefix| prefix.strip_suffix("wiki/"))
+        else {
+            continue;
+        };
+        let token = prefix
+            .rfind(char::is_whitespace)
+            .and_then(|start| prefix.get(start..))
+            .unwrap_or(prefix);
+        if token.contains("://") {
+            continue;
+        }
         let after = text.get(index.saturating_add(4)..).unwrap_or_default();
         let anchor_end = after
             .find(|character: char| {
@@ -345,7 +361,7 @@ fn citation_violations(
         let page = format!("{page}.md");
         match page_anchors.get(&page) {
             None => found.push(format!(
-                "{file} cites {page}#{section}, but no wiki page or root doc is named {page}; cite the page as it is named"
+                "{file} cites wiki/{page}#{section}, but no wiki page is named {page}; cite the page as it is named"
             )),
             Some(known) if !known.contains(section) => found.push(format!(
                 "{file} cites {page}#{section}, a section the page does not have; cite a heading it has"
@@ -395,7 +411,6 @@ fn doc_reference_violations(root: &Path) -> io::Result<Vec<String>> {
     {
         let text = fs::read_to_string(root.join(doc))?;
         violations.extend(unresolved(doc, &text, true, &names, &files));
-        page_anchors.insert(doc.to_owned(), anchors(&text));
     }
     for file in &files {
         // This file's tests cite sections on purpose.
@@ -472,7 +487,10 @@ fn reports_a_renamed_symbol_a_missing_file_and_a_missing_section() {
         );
     }
 
-    let cited = section_citations("// See wiki/Setup-app.md#drafts and (Actions.md#putting-back).");
+    let cited = section_citations(
+        "// See wiki/Setup-app.md#drafts and (wiki/Actions.md#putting-back), not Rules.md#a,\n\
+         // https://github.com/a/b/blob/main/wiki/Home.md#b, or <https://c.d/README.md#e>.",
+    );
     assert_eq!(
         cited,
         [("Setup-app", "drafts"), ("Actions", "putting-back")]
@@ -493,7 +511,7 @@ fn reports_a_renamed_symbol_a_missing_file_and_a_missing_section() {
     assert!(
         found
             .iter()
-            .any(|violation| violation.contains("no wiki page or root doc is named Setup-ap.md"))
+            .any(|violation| violation.contains("no wiki page is named Setup-ap.md"))
     );
 }
 

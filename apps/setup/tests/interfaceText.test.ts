@@ -46,13 +46,16 @@ function labelsIn(source: string): string[] {
   return labels.map((label) => label.replaceAll(/\s+/gu, ' ').trim()).filter((label) => /[A-Za-z]/u.test(label));
 }
 
-/** The text of each `<button>` in `source`: its literal text and the strings its expressions hold. */
-function buttonTexts(source: string): string[] {
+/** The texts each `<button>` in `source` switches between: the strings in the conditional expressions of its body. */
+function switchedButtonTexts(source: string): string[] {
   const buttons = /<button\b(?:[^>"'{}]|"[^"]*"|'[^']*'|\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\})*>([\s\S]*?)<\/button>/gu;
   const texts: string[] = [];
   for (const [, body = ''] of source.matchAll(buttons)) {
-    texts.push(...strings(body), ...[...body.matchAll(/>([^<>{}]+)</gu)].map((match) => match[1] ?? ''));
-    texts.push(...body.split(/[<{]/u, 1));
+    for (const [, expression = ''] of body.matchAll(/\{([^{}]*)\}/gu)) {
+      if (/(?<!\?)\?(?![.?])/u.test(expression)) {
+        texts.push(...strings(expression));
+      }
+    }
   }
   return texts.map((text) => text.trim()).filter((text) => /[A-Za-z]/u.test(text));
 }
@@ -73,11 +76,12 @@ function titleCasedWord(label: string): string | null {
 }
 
 /**
- * Whether `text` reads as work in progress, as **Saving…** does. An ellipsis after a command that asks for more,
- * as **Browse…** has, is the Windows convention and is not pending.
+ * Whether `text`, swapped into a button, says its work is under way, as **Saving…** does. A fixed label that ends in
+ * an ellipsis, such as **Browse…**, is the Windows convention for a command that asks for more, so only switched text
+ * is read.
  */
 function pending(text: string): boolean {
-  return /^\p{L}+ing\b.*(…|\.\.\.)$/u.test(text);
+  return /(…|\.\.\.)$/u.test(text);
 }
 
 /** A misspelling of the product's name in `source`, or null. */
@@ -107,8 +111,10 @@ describe('the checks read labels as the source writes them', () => {
         </button>
         <p className="note">{reading ? 'Reading…' : ''}</p>
         <button type="button" onClick={() => pick()}>Browse…</button>
-        <button type="button" onClick={() => record()}>Change shortcut…</button>`;
-    expect(buttonTexts(source).filter(pending)).toEqual(['Saving…']);
+        <button type="button" onClick={() => record()}>Recording settings…</button>
+        <button type="button" onClick={() => toggle()}>{shown ? 'Hide' : 'Show'} {item?.name ?? 'all'}</button>`;
+    expect(switchedButtonTexts(source)).toEqual(['Saving…', 'Save file', 'Hide', 'Show']);
+    expect(switchedButtonTexts(source).filter(pending)).toEqual(['Saving…']);
   });
 
   test('a misspelled product name is found, and file names stay lowercase', () => {
@@ -134,7 +140,7 @@ test('the setup app labels its controls in sentence case and keeps their labels 
         problems.push(`${path}: "${label}" capitalizes "${word}"; labels use sentence case`);
       }
     }
-    for (const text of buttonTexts(source).filter(pending)) {
+    for (const text of switchedButtonTexts(source).filter(pending)) {
       problems.push(`${path}: a button says "${text}"; keep its label and show the work with aria-busy`);
     }
   }
