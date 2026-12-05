@@ -1,9 +1,8 @@
 # Rust standards
 
-This page explains how the Rust checks work and where they stop.
-[`AGENTS.md`](https://github.com/TheLunchTrae/appy-tappy/blob/main/AGENTS.md)
-holds the rules; `Cargo.toml`, `clippy.toml`, `deny.toml`, and
-`.config/mise/conf.d/rust.toml` hold the enforcement.
+This page explains how the Rust checks work and where they stop. `Cargo.toml`,
+`clippy.toml`, `deny.toml`, and `.config/mise/conf.d/rust.toml` hold the
+enforcement.
 
 ## Toolchain
 
@@ -47,8 +46,8 @@ rejects an attempt to expect or allow either one away.
 encodes one architecture: a single owner for application state, pure
 `(state, event)` transitions, and messages to the owner. A library or driver
 that needs shared state, or a framework that expects it, such as Tauri's
-managed state, changes `disallowed-types`, the ownership rules in `AGENTS.md`, and the
-state cases in `policy-fixtures/lint-wall.rs.in` together, with the owner's
+managed state, changes `disallowed-types` and the state cases in
+`policy-fixtures/lint-wall.rs.in` together, with the owner's
 approval. A single site inside an application uses a reasoned `#[expect]`.
 
 ## Source policy scan
@@ -67,7 +66,10 @@ Rust source, and rejects:
   toolchain's `-W help` lists them;
 - crate-level `#![expect]` outside test roots;
 - outside test code, panic-lint expectations that cover a module, `impl`, or
-  `trait`, and calls to `assert!`, `assert_eq!`, and `assert_ne!`.
+  `trait`, and calls to `assert!`, `assert_eq!`, and `assert_ne!`;
+- `unsafe` outside the `win.rs` modules of `actions`, `platform`, and
+  `sources`, and a library or binary root of any other package without
+  `#![forbid(unsafe_code)]`.
 
 Test code is a Cargo test target, an item under a `cfg` that requires `test`,
 or a function with a `test` attribute. The scan follows the module tree from
@@ -98,6 +100,18 @@ on advisories, unmaintained or yanked crates, disallowed licenses, wildcard
 requirements, and unknown registries, and warns on duplicate versions.
 `rust:machete` fails on unused `[dependencies]` entries; it does not check dev
 or build dependencies.
+
+`tests/dependency_policy.rs` checks the version requirements in every Cargo
+manifest and `package.json`. A requirement is a plain `major.minor.patch` floor
+that takes compatible releases, never `=`, a wildcard, or a range; write the
+version in use when you add or upgrade a dependency, and the lockfiles pin
+what builds. A crate that more than one package uses comes from
+`[workspace.dependencies]`. Only what must match a counterpart holds to its
+minor with `~`, and the test checks that the pair shares it: `tauri` and its
+hotkey plugin with their `@tauri-apps/*` packages, and TypeScript with
+`oxlint-tsgolint`.
+`react` and `react-dom` name the same version, and release profiles live in
+the root manifest, with overflow checks on.
 
 ## Mutation testing
 

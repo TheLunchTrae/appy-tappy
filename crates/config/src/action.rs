@@ -1,6 +1,6 @@
 //! Actions: the side effects a rule runs when it fires.
 //!
-//! These are validated types; `wiki/Actions.md` explains the v1 set.
+//! These are validated types; `wiki/Actions.md` explains the actions.
 
 use std::error::Error;
 use std::fmt;

@@ -8,7 +8,7 @@
 //! and [`Input`] only list things and act on one of them; every choice is
 //! made here, where it is tested with fakes on every platform. The Windows
 //! adapter in `win` implements both; other platforms get [`Unsupported`]
-//! input and [`NoControls`]. `wiki/Actions.md` explains the v1 set.
+//! input and [`NoControls`]. `wiki/Actions.md` explains the actions.
 //!
 //! See `wiki/Architecture.md` for this crate's boundaries.
 

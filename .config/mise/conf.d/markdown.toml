@@ -92,6 +92,11 @@ for page in wiki/*.md; do
   title=$(printf '%s' "${name%.md}" | tr - ' ')
   [ "$(head -n 1 "$page")" = "# $title" ] || fail "$page: start it with '# $title', the title the wiki shows."
   grep -qE "\]\(${name}(#[^)]*)?\)" wiki/_Sidebar.md || fail "$page: add a link to it in wiki/_Sidebar.md."
+  grep -qE "\]\(${name}(#[^)]*)?\)" wiki/Home.md || fail "$page: list it in wiki/Home.md."
 done
+# A page describes what is current, so no heading names a version.
+if grep -nE '^#{1,6} .*\b[vV][0-9]+\b' wiki/*.md >&2; then
+  fail "wiki/: name a section for what it holds, not for a version."
+fi
 exit "$status"
 '''
