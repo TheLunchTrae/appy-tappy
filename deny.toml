@@ -1,8 +1,7 @@
 # Agents add dependencies autonomously, so the supply-chain gate is strict:
 # vulnerabilities and unmaintained advisories deny (the pinned default), and
 # yanked crates are promoted to deny. Duplicate versions surface as warnings,
-# not failures; the handoff report carries them forward (AGENTS.md
-# dependencies and review).
+# not failures.
 # AppyTappy ships for Windows only, so the checks read the dependency graph
 # for that target. Tauri's Linux and macOS webview stacks pull in crates, such
 # as gtk-rs's unmaintained proc-macro-error, that the shipped program never

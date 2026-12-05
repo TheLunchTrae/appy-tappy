@@ -14,27 +14,12 @@ the steps to run in order when it is released, which can be none.
 
 ## Signals and conditions
 
-A signal value is a finite number, a flag (yes or no), or a state: one of the
-names a state check gives its looks, or `none`. Sources produce the values; a
-non-finite reading, such as NaN, is not a value.
-
-A condition tests the application's current signal values:
-
-- A **comparison** relates one signal to a value: below, at most, equals, not
-  equals, at least, or above. Flags and states support only equals and not
-  equals, and states compare by exact name.
-- An **all** group holds when every condition in it holds, and an **any**
-  group holds when at least one does. Conditions nest up to eight levels,
-  counting the comparison.
-
-A comparison on a signal with no value yet, or with a value of the other
-type, does not hold. A signal with no value is also unknown: an all group with
-an unknown condition and no false one is unknown, and so is an any group with
-an unknown condition and no true one. A check that stops reading makes its
-value unknown until it reads again. The runtime forgets all of an application's
-values when it loses sight of its window. A rule can fire only when its condition
-is known to hold, and a rule that fired is released only once its condition
-has been known to be false for the release hold.
+`crates/config/src/signal.rs` defines signal values, and `Condition` in
+`crates/config/src/rule.rs` defines comparisons, groups, and unknown
+conditions. A signal with no value is unknown, and a rule can fire only when
+its condition is known to hold. A check that stops reading makes its value
+unknown until it reads again, and the runtime forgets all of an application's
+values when it loses sight of its window.
 
 ## Firing
 
@@ -45,14 +30,9 @@ so attaching after the value got there still fires.
 
 A rule that fired may fire again once it is released: when a progress bar
 empties and starts over, the drop re-arms the rule for the next time it
-fills. A rule is released once its condition has been known to be false
-without a break for its release hold (`Rule::release`), which each automation
-sets from 0.1 to 3 seconds and which is 1 second for a new automation
-(`MIN_RELEASE`, `MAX_RELEASE`, and `DEFAULT_RELEASE` in
-`crates/config/src/rule.rs`). A reading that holds again, or that cannot be read,
-during the hold starts it over, so a value that flickers across its target
-neither runs the undo nor fires again on each flicker. A rule never re-arms
-while its own condition holds, so it fires once for each stretch of holding.
+fills. The release hold (`Rule::release`) starts over on a reading that holds
+again or cannot be read, so a value that flickers across its target neither
+runs the undo nor fires again on each flicker.
 
 Every rule also has a **cooldown**: after it fires, it cannot fire again until
 the cooldown has passed. A rule held back by its cooldown stays armed, and if
@@ -63,21 +43,12 @@ hold.
 
 ## Undo
 
-A rule's undo runs when the rule is released: after the release hold, and,
-for every rule that fired and has not been released yet, when the session
-stops, whether or not its condition still holds. Each step is one of:
-
-- **Put back**, which restores what the rule's actions changed that can be
-  restored, such as setting the volume back
-  ([Putting back](Actions.md#putting-back)). A rule whose actions change
-  nothing that can be put back, such as one that only skips tracks, cannot
-  put back.
-- **An action**, from the same set as the rule's actions, such as a key
-  press that turns something off again. What it changes stays: no release
-  undoes it.
-
-The steps run in order, and an empty undo runs nothing. A rule with no undo is
-still released, which only re-arms it.
+A rule's undo runs when the rule is released, and for every rule that fired
+and has not been released yet, when the session stops, whether or not its
+condition still holds. `UndoStep` in `crates/config/src/rule.rs` lists the
+steps. A put back restores only what the rule's actions changed that can be
+restored ([Putting back](Actions.md#putting-back)), and what an action step
+changes stays.
 
 ## Evaluation
 

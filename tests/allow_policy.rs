@@ -1,6 +1,6 @@
 //! Executable contract for the first-party Rust source policy: suppression
-//! attributes, expectation scope, assertions outside test code, and workspace
-//! lint inheritance.
+//! attributes, expectation scope, assertions outside test code, workspace
+//! lint inheritance, and where unsafe code may appear.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -1045,7 +1045,7 @@ fn project_policy_violations(root: &Path) -> io::Result<Vec<String>> {
             };
             if crate_level_expectation_count(&tokens, expects_arithmetic) != 0 {
                 violations.push(format!(
-                    "{} has a crate-level arithmetic expectation; test code takes no arithmetic expectation, so use checked_ methods (AGENTS.md)",
+                    "{} has a crate-level arithmetic expectation; test code takes no arithmetic expectation, so use checked_ methods",
                     crate_root.display()
                 ));
             }
@@ -1054,7 +1054,7 @@ fn project_policy_violations(root: &Path) -> io::Result<Vec<String>> {
     }
     for (path, count) in &findings.module_expectations {
         violations.push(format!(
-            "{} has module-, impl-, or trait-wide expectations of panic lints ({count}); outside test code, put each on the smallest enclosing statement or item, and use checked_ methods for test arithmetic (AGENTS.md)",
+            "{} has module-, impl-, or trait-wide expectations of panic lints ({count}); outside test code, put each on the smallest enclosing statement or item, and use checked_ methods for test arithmetic",
             path.display()
         ));
     }
@@ -1066,7 +1066,7 @@ fn project_policy_violations(root: &Path) -> io::Result<Vec<String>> {
     }
     for (path, count) in &findings.assertions {
         violations.push(format!(
-            "{} calls assert!, assert_eq!, or assert_ne! outside test code ({count}); return a typed error instead (AGENTS.md)",
+            "{} calls assert!, assert_eq!, or assert_ne! outside test code ({count}); return a typed error instead",
             path.display()
         ));
     }
@@ -1108,7 +1108,7 @@ fn scan_source_file(
     let count = allow_violations_in_tokens(&tokens, groups);
     if count != 0 {
         violations.push(format!(
-            "{} has #[allow] attributes, broad #[expect] attributes, or attributes forwarded from macro metavariables ({count}); use one lint in a reasoned #[expect] on the smallest enclosing statement or item (AGENTS.md)",
+            "{} has #[allow] attributes, broad #[expect] attributes, or attributes forwarded from macro metavariables ({count}); use one lint in a reasoned #[expect] on the smallest enclosing statement or item",
             source_path.display()
         ));
     }
@@ -1133,6 +1133,88 @@ fn scan_source_file(
         }
     }
     Ok(())
+}
+
+/// The packages, as `/`-separated paths from the project root, whose Windows
+/// adapters call Win32 APIs. Only each one's `src/win.rs` module and its
+/// submodules may hold unsafe code; the owner approves any other.
+const UNSAFE_PACKAGES: [&str; 3] = ["crates/actions", "crates/platform", "crates/sources"];
+
+/// Where unsafe code breaks the policy: any first-party source outside the
+/// Windows adapters that holds the `unsafe` keyword, and the library and
+/// binary roots of every other package that do not
+/// `#![forbid(unsafe_code)]`.
+fn unsafe_policy_violations(root: &Path) -> io::Result<Vec<String>> {
+    let mut sources = Vec::new();
+    let mut manifests = Vec::new();
+    // `project_policy_violations` reports the symlinks this walk finds.
+    let mut symlinks = Vec::new();
+    walk_project(root, &mut sources, &mut manifests, &mut symlinks)?;
+    let adapters: Vec<PathBuf> = UNSAFE_PACKAGES
+        .iter()
+        .map(|package| root.join(Path::new(package)).join("src"))
+        .collect();
+    let mut violations = Vec::new();
+    for source in &sources {
+        // `project_policy_violations` reports a source that does not
+        // tokenize.
+        let Ok(tokens) = TokenStream::from_str(&fs::read_to_string(source)?) else {
+            continue;
+        };
+        let in_adapter = adapters.iter().any(|src| {
+            source.starts_with(src.join("win")) || source.as_path() == src.join("win.rs")
+        });
+        if holds_unsafe(&tokens) && !in_adapter {
+            violations.push(format!(
+                "{} holds unsafe code; only the src/win.rs modules of {} may, and widening that needs the owner's approval",
+                source.display(),
+                UNSAFE_PACKAGES.join(", ")
+            ));
+        }
+    }
+    for manifest in &manifests {
+        let Some(package) = manifest.parent() else {
+            continue;
+        };
+        let src = package.join("src");
+        if adapters.contains(&src) {
+            continue;
+        }
+        for crate_root in [src.join("lib.rs"), src.join("main.rs")] {
+            if !crate_root.is_file() {
+                continue;
+            }
+            let Ok(tokens) = TokenStream::from_str(&fs::read_to_string(&crate_root)?) else {
+                continue;
+            };
+            let trees: Vec<TokenTree> = tokens.into_iter().collect();
+            let forbids = leading_inner_attributes(&trees).iter().any(|meta| {
+                matches!(meta, Meta::List(list)
+                if path_is_ident(&list.path, "forbid")
+                    && list.tokens.clone().into_iter().any(
+                        |token| matches!(token, TokenTree::Ident(lint) if lint == "unsafe_code")
+                    ))
+            });
+            if !forbids {
+                violations.push(format!(
+                    "{} must declare #![forbid(unsafe_code)]: its package has no Windows adapter that may hold unsafe code",
+                    crate_root.display()
+                ));
+            }
+        }
+    }
+    violations.sort();
+    Ok(violations)
+}
+
+/// Whether `tokens` hold the `unsafe` keyword: an unsafe block, function,
+/// trait, `impl`, or attribute. Comments and literals are not tokens.
+fn holds_unsafe(tokens: &TokenStream) -> bool {
+    tokens.clone().into_iter().any(|token| match token {
+        TokenTree::Ident(identifier) => identifier == "unsafe",
+        TokenTree::Group(group) => holds_unsafe(&group.stream()),
+        TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+    })
 }
 
 /// `path` with each `.` and each `..` that follows a name folded away, as
@@ -2106,6 +2188,74 @@ fn fixture_violations(name: &str, files: &[(&str, &str)]) -> io::Result<Vec<Stri
         fs::write(path, source)?;
     }
     project_policy_violations(&root)
+}
+
+#[test]
+fn keeps_unsafe_code_in_the_windows_adapters() {
+    let root = policy_fixture_root("unsafe-scope").expect("fixture root should be creatable");
+    let manifest = |name: &str| {
+        format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lints]\nworkspace = true\n"
+        )
+    };
+    for (path, contents) in [
+        ("Cargo.toml", manifest("root")),
+        (
+            "src/lib.rs",
+            "//! Docs come first.\n#![forbid(unsafe_code)]\nmod inner;\n".to_owned(),
+        ),
+        (
+            "src/inner.rs",
+            "const NOTE: &str = \"unsafe\";\nfn read() { unsafe {} }\n".to_owned(),
+        ),
+        ("tool/Cargo.toml", manifest("tool")),
+        ("tool/src/main.rs", "fn main() {}\n".to_owned()),
+        ("crates/platform/Cargo.toml", manifest("platform")),
+        ("crates/platform/src/lib.rs", "mod win;\n".to_owned()),
+        (
+            "crates/platform/src/win.rs",
+            "mod clock;\nfn call() { unsafe {} }\n".to_owned(),
+        ),
+        (
+            "crates/platform/src/win/clock.rs",
+            "unsafe fn tick() {}\n".to_owned(),
+        ),
+        (
+            "crates/platform/src/screen.rs",
+            "#[unsafe(no_mangle)] fn exported() {}\n".to_owned(),
+        ),
+    ] {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().expect("fixture files sit in a folder"))
+            .expect("fixture folders should be creatable");
+        fs::write(path, contents).expect("fixture files should be writable");
+    }
+
+    let violations = unsafe_policy_violations(&root).expect("fixture project should be readable");
+    assert_eq!(violations.len(), 3, "{violations:?}");
+    for (path, fix) in [
+        ("src/inner.rs", "holds unsafe code"),
+        ("crates/platform/src/screen.rs", "holds unsafe code"),
+        ("tool/src/main.rs", "#![forbid(unsafe_code)]"),
+    ] {
+        assert!(
+            violations
+                .iter()
+                .any(|violation| names_file(violation, path) && violation.contains(fix)),
+            "{path}: {violations:?}"
+        );
+    }
+}
+
+#[test]
+fn project_sources_keep_unsafe_code_in_the_windows_adapters() {
+    let violations =
+        unsafe_policy_violations(&project_root()).expect("project files should be readable");
+    assert!(
+        violations.is_empty(),
+        "unsafe code breaks its policy; each violation names its fix: {}",
+        violations.join(", ")
+    );
 }
 
 #[test]

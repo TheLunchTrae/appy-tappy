@@ -2,10 +2,9 @@
 
 The developer docs explain how AppyTappy works and why it is built this way;
 [Home](Home.md) lists them. The user guide explains how to use it and holds no
-implementation detail. [`AGENTS.md`](https://github.com/TheLunchTrae/appy-tappy/blob/main/AGENTS.md)
-holds the workflow and the rules, and
+implementation detail.
 [`CONTEXT.md`](https://github.com/TheLunchTrae/appy-tappy/blob/main/CONTEXT.md)
-the domain terms.
+defines the domain terms.
 
 ## Get set up
 
@@ -16,9 +15,11 @@ mise install
 mise run standards:check
 ```
 
-[Platform](https://github.com/TheLunchTrae/appy-tappy/blob/main/AGENTS.md#platform)
-says which tasks CI proves on Windows and on Linux, and that mise runs from
-Git Bash on Windows.
+The tasks are POSIX `sh`, so on Windows run mise from Git Bash. The Linux gate
+compiles the `win.rs` adapters out, so CI also runs `rust:lint`, `rust:doc`,
+`rust:test`, and `rust:footprint` on Windows. A change that relaxes a lint, a
+check, or the gate needs the owner's approval, and `.github/CODEOWNERS` puts
+every change in front of the owner.
 
 ## Setup UI tests
 
@@ -35,6 +36,22 @@ retyping on Enter or blur, and a click that starts on one step never
 answering the next step after a retype changes it. They use the production
 review hooks and guide transitions. Screen capture and native window
 behavior are tested separately on Windows.
+
+`apps/setup/tests/interfaceText.test.ts` reads the literal labels, headings, and
+tooltips in the components' source. It fails on a title-cased label, a
+button whose text changes to say its work is pending, and a misspelled
+product name.
+
+## Doc references
+
+`tests/doc_references.rs`, part of `rust:test`, reads the code spans in
+`AGENTS.md`, `CONTEXT.md`, `README.md`, and the wiki. A file path must name a
+file in the repository. In the root docs and the developer pages, each part of
+a code name such as a type, a function, or a constant must still be a word in
+some source file, so a name that leaves the code fails; a rename whose old
+words survive elsewhere, such as a method named `at`, does not. A source
+comment's link to a wiki section, written as `wiki/Page.md#heading`, must name
+a page and a heading on it; a URL to another project is not checked.
 
 ## Test builds
 
@@ -140,7 +157,7 @@ days, without publishing.
 
 `mise run md:links`, part of `mise run standards:check`, fails on a relative
 link or anchor that points nowhere. `mise run md:wiki:check`, part of the same
-gate, fails when `wiki/` has a folder, a page has no link in the sidebar or a
-level 1 heading that doesn't match its name, or a link has a form the
-workflow doesn't rewrite, such as `../`, `./`, a title, or a reference
-definition.
+gate, fails when `wiki/` has a folder, a page has no link in the sidebar or in
+**Home**, a page's level 1 heading doesn't match its name, a heading names a
+version, or a link has a form the workflow doesn't rewrite, such as `../`,
+`./`, a title, or a reference definition.
