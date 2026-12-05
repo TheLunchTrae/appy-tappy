@@ -46,14 +46,20 @@ function labelsIn(source: string): string[] {
   return labels.map((label) => label.replaceAll(/\s+/gu, ' ').trim()).filter((label) => /[A-Za-z]/u.test(label));
 }
 
-/** The texts each `<button>` in `source` switches between: the strings in the conditional expressions of its body. */
+/**
+ * The texts each `<button>` in `source` switches between: the strings and JSX text in the expressions of its body that
+ * choose with `?`, `&&`, or `||`.
+ */
 function switchedButtonTexts(source: string): string[] {
   const buttons = /<button\b(?:[^>"'{}]|"[^"]*"|'[^']*'|\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\})*>([\s\S]*?)<\/button>/gu;
   const texts: string[] = [];
   for (const [, body = ''] of source.matchAll(buttons)) {
     for (const [, expression = ''] of body.matchAll(/\{([^{}]*)\}/gu)) {
-      if (/(?<!\?)\?(?![.?])/u.test(expression)) {
-        texts.push(...strings(expression));
+      if (/(?<!\?)\?(?![.?])|&&|\|\|/u.test(expression)) {
+        texts.push(
+          ...strings(expression),
+          ...[...expression.matchAll(/>([^<>{}]+)</gu)].map((match) => match[1] ?? ''),
+        );
       }
     }
   }
@@ -112,9 +118,20 @@ describe('the checks read labels as the source writes them', () => {
         <p className="note">{reading ? 'Reading…' : ''}</p>
         <button type="button" onClick={() => pick()}>Browse…</button>
         <button type="button" onClick={() => record()}>Recording settings…</button>
-        <button type="button" onClick={() => toggle()}>{shown ? 'Hide' : 'Show'} {item?.name ?? 'all'}</button>`;
-    expect(switchedButtonTexts(source)).toEqual(['Saving…', 'Save file', 'Hide', 'Show']);
-    expect(switchedButtonTexts(source).filter(pending)).toEqual(['Saving…']);
+        <button type="button" onClick={() => toggle()}>{shown ? 'Hide' : 'Show'} {item?.name ?? 'all'}</button>
+        <button type="button" aria-busy={busy}>{busy && 'Sending…'}{!busy && 'Send'}</button>
+        <button type="button" aria-busy={busy}>{busy ? <span>Loading…</span> : 'Load'}</button>`;
+    expect(switchedButtonTexts(source)).toEqual([
+      'Saving…',
+      'Save file',
+      'Hide',
+      'Show',
+      'Sending…',
+      'Send',
+      'Load',
+      'Loading…',
+    ]);
+    expect(switchedButtonTexts(source).filter(pending)).toEqual(['Saving…', 'Sending…', 'Loading…']);
   });
 
   test('a misspelled product name is found, and file names stay lowercase', () => {
