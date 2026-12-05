@@ -1,9 +1,8 @@
 # Rust standards
 
-This page explains how the Rust checks work and where they stop.
-[`AGENTS.md`](https://github.com/TheLunchTrae/appy-tappy/blob/main/AGENTS.md)
-holds the rules; `Cargo.toml`, `clippy.toml`, `deny.toml`, and
-`.config/mise/conf.d/rust.toml` hold the enforcement.
+This page explains how the Rust checks work and where they stop. `Cargo.toml`,
+`clippy.toml`, `deny.toml`, and `.config/mise/conf.d/rust.toml` hold the
+enforcement.
 
 ## Toolchain
 
@@ -47,8 +46,8 @@ rejects an attempt to expect or allow either one away.
 encodes one architecture: a single owner for application state, pure
 `(state, event)` transitions, and messages to the owner. A library or driver
 that needs shared state, or a framework that expects it, such as Tauri's
-managed state, changes `disallowed-types`, the ownership rules in `AGENTS.md`, and the
-state cases in `policy-fixtures/lint-wall.rs.in` together, with the owner's
+managed state, changes `disallowed-types` and the state cases in
+`policy-fixtures/lint-wall.rs.in` together, with the owner's
 approval. A single site inside an application uses a reasoned `#[expect]`.
 
 ## Source policy scan

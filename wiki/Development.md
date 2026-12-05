@@ -2,10 +2,9 @@
 
 The developer docs explain how AppyTappy works and why it is built this way;
 [Home](Home.md) lists them. The user guide explains how to use it and holds no
-implementation detail. [`AGENTS.md`](https://github.com/TheLunchTrae/appy-tappy/blob/main/AGENTS.md)
-holds the workflow and the rules, and
+implementation detail.
 [`CONTEXT.md`](https://github.com/TheLunchTrae/appy-tappy/blob/main/CONTEXT.md)
-the domain terms.
+defines the domain terms.
 
 ## Get set up
 
@@ -16,8 +15,9 @@ mise install
 mise run standards:check
 ```
 
-[Commands](https://github.com/TheLunchTrae/appy-tappy/blob/main/AGENTS.md#commands)
-says which tasks CI proves on Windows, and that mise runs from Git Bash there.
+The tasks are POSIX `sh`, so on Windows run mise from Git Bash. The Linux gate
+compiles the `win.rs` adapters out, so CI also runs `rust:lint`, `rust:doc`,
+`rust:test`, and `rust:footprint` on Windows.
 
 ## Setup UI tests
 

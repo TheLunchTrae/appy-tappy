@@ -18,7 +18,6 @@ to install it and set up your first automation.
 The [developer docs](wiki/Home.md#developer-docs) explain the architecture,
 and [Development](wiki/Development.md) how to build and test AppyTappy and how
 to get a test build.
-[`AGENTS.md`](AGENTS.md) describes the workflow and rules.
 
 ## License
 

@@ -1066,7 +1066,7 @@ fn project_policy_violations(root: &Path) -> io::Result<Vec<String>> {
     }
     for (path, count) in &findings.assertions {
         violations.push(format!(
-            "{} calls assert!, assert_eq!, or assert_ne! outside test code ({count}); return a typed error instead (AGENTS.md)",
+            "{} calls assert!, assert_eq!, or assert_ne! outside test code ({count}); return a typed error instead",
             path.display()
         ));
     }
@@ -1108,7 +1108,7 @@ fn scan_source_file(
     let count = allow_violations_in_tokens(&tokens, groups);
     if count != 0 {
         violations.push(format!(
-            "{} has #[allow] attributes, broad #[expect] attributes, or attributes forwarded from macro metavariables ({count}); use one lint in a reasoned #[expect] on the smallest enclosing statement or item (AGENTS.md)",
+            "{} has #[allow] attributes, broad #[expect] attributes, or attributes forwarded from macro metavariables ({count}); use one lint in a reasoned #[expect] on the smallest enclosing statement or item",
             source_path.display()
         ));
     }
@@ -1166,7 +1166,7 @@ fn unsafe_policy_violations(root: &Path) -> io::Result<Vec<String>> {
         });
         if holds_unsafe(&tokens) && !in_adapter {
             violations.push(format!(
-                "{} holds unsafe code; only the src/win.rs modules of {} may, and widening that needs the owner's approval (AGENTS.md)",
+                "{} holds unsafe code; only the src/win.rs modules of {} may, and widening that needs the owner's approval",
                 source.display(),
                 UNSAFE_PACKAGES.join(", ")
             ));

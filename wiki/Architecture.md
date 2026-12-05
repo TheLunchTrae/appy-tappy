@@ -118,9 +118,7 @@ Mutation testing cannot check adapter code: the Linux gate compiles it out, and
 cargo-mutants reports its mutants as missed. So each crate keeps its Windows
 code in `win.rs` modules (not `windows.rs`, whose name would clash with the
 `windows` crate), and `.cargo/mutants.toml` excludes those files with the
-owner's approval.
-[`AGENTS.md`](https://github.com/TheLunchTrae/appy-tappy/blob/main/AGENTS.md#tests-and-mutation)
-requires that approval for any configuration exclusion.
+owner's approval. Any configuration exclusion needs that approval.
 
 ## The runtime
 
@@ -675,10 +673,8 @@ submodules, such as screen capture in `sources/src/win/capture.rs` and the
 tray in `platform/src/win/tray.rs`, follow the same rules.
 
 The owner approved changing the workspace lint from `forbid` to `deny` with the
-first `unsafe` Windows call, in `sources`, as
-[`AGENTS.md`](https://github.com/TheLunchTrae/appy-tappy/blob/main/AGENTS.md#exceptions-and-workspace-policy)
-describes. `unsafe` may appear only in the `win.rs` modules of `sources`,
-`actions`, and `platform`, and each block carries a reasoned expectation and a
-`SAFETY` comment. Every crate root without such a module, including `config`,
+first `unsafe` Windows call, in `sources`. `unsafe` may appear only in the
+`win.rs` modules of `sources`, `actions`, and `platform`, and each block carries
+a reasoned expectation and a `SAFETY` comment. Every crate root without such a module, including `config`,
 `engine`, the runtime, the MCP server, and the setup app, keeps
 `#![forbid(unsafe_code)]`.

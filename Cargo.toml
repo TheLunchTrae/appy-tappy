@@ -68,7 +68,7 @@ future_incompatible = { level = "deny", priority = -1 }
 rust_2018_idioms = { level = "deny", priority = -1 }
 # Public API is a context budget: anything `pub` is documented and reachable,
 # or it is not `pub`. Public types implement `Debug` so failures can show them;
-# hand-written impls redact secrets (AGENTS.md).
+# hand-written impls redact secrets and test the redaction.
 missing_debug_implementations = "deny"
 missing_docs = "deny"
 unexpected_cfgs = "deny"
@@ -115,8 +115,8 @@ unreachable = "deny"
 unwrap_used = "deny"
 
 # Results are handled or visibly, reasons-attached discarded. These lints see
-# only `let _ =`, `.ok()`, and `map_err(|_| ...)`; AGENTS.md names the one
-# sanctioned discard.
+# only `let _ =`, `.ok()`, and `map_err(|_| ...)`. The one sanctioned discard
+# is `let _ =` under a reasoned `clippy::let_underscore_must_use` expectation.
 let_underscore_must_use = "deny"
 map_err_ignore = "deny"
 unused_result_ok = "deny"
@@ -126,7 +126,7 @@ unused_result_ok = "deny"
 print_stderr = "deny"
 print_stdout = "deny"
 
-# Immutable `Arc` snapshots are the permitted sharing (AGENTS.md): clone them
+# Immutable `Arc` snapshots are the permitted sharing: clone them
 # with `Arc::clone` so shared ownership is visible at the call site, and share
 # `Arc<str>` or `Arc<[T]>` rather than a growable buffer behind a second
 # pointer.
