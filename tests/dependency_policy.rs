@@ -1,8 +1,9 @@
-//! Executable contract for how manifests name versions. Manifests take
-//! ranges with the version in use as the floor, and the lockfiles pin what
-//! builds. A crate that several packages use is written once, in the root
+//! Executable contract for how manifests name versions. A requirement is a
+//! plain `major.minor.patch` floor that takes compatible releases, never an
+//! exact pin, a wildcard, or a range, and the lockfiles pin what builds. A
+//! crate that several packages use is written once, in the root
 //! `[workspace.dependencies]`. Only what must match a counterpart holds to
-//! its minor release, and its counterpart's minor matches it.
+//! its minor release with `~`, and the counterparts share that minor.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -26,7 +27,7 @@ const CRATE_COUNTERPARTS: [(&str, &[&str]); 2] = [
 
 /// Bun packages that hold to their minor release with `~`, besides the
 /// Tauri packages above: `oxlint-tsgolint` carries the TypeScript compiler,
-/// so the two move together.
+/// so the two share a minor.
 const MINOR_PACKAGES: [&str; 2] = ["typescript", "oxlint-tsgolint"];
 
 /// The Bun manifests, as `/`-separated paths from the project root.
@@ -109,6 +110,16 @@ fn inherits(spec: &Value) -> bool {
     spec.get("workspace").and_then(Value::as_bool) == Some(true)
 }
 
+/// Whether `version` is a plain `major.minor.patch`, with no operator,
+/// wildcard, or pre-release.
+fn plain_version(version: &str) -> bool {
+    let parts: Vec<&str> = version.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| {
+            !part.is_empty() && part.chars().all(|character| character.is_ascii_digit())
+        })
+}
+
 /// The `major.minor` that a `~` requirement holds to.
 fn held_minor(requirement: &str) -> Option<&str> {
     let version = requirement.strip_prefix('~')?;
@@ -156,6 +167,10 @@ fn cargo_violations(root: &Path) -> io::Result<Vec<String>> {
         if requirement.trim_start().starts_with('=') {
             violations.push(format!(
                 "{path}: {name} = \"{requirement}\" pins an exact version; write the version in use as the floor, and let Cargo.lock pin it"
+            ));
+        } else if !plain_version(requirement.strip_prefix('~').unwrap_or(requirement)) {
+            violations.push(format!(
+                "{path}: {name} = \"{requirement}\" is not a plain major.minor.patch floor; write the version in use, and let Cargo.lock pin it"
             ));
         }
         if requirement.trim_start().starts_with('~') != held.contains(&name) {
@@ -207,17 +222,30 @@ fn cargo_violations(root: &Path) -> io::Result<Vec<String>> {
     Ok(violations)
 }
 
-/// What the Bun manifests at `root` break, given the Cargo manifests' held
-/// minors.
+/// What the Bun manifests at `root` break, given the minors that the setup
+/// app's crates hold, read through `[workspace.dependencies]` for a crate
+/// that inherits its version.
 fn bun_violations(root: &Path) -> io::Result<Vec<String>> {
     let setup = read_toml(&root.join("apps/setup/src-tauri/Cargo.toml"))?;
+    let root_manifest = read_toml(&root.join("Cargo.toml"))?;
+    let shared = root_manifest
+        .get("workspace")
+        .and_then(|workspace| workspace.get("dependencies"))
+        .and_then(Value::as_table);
     let crate_minors: BTreeMap<&str, Option<&str>> = CRATE_COUNTERPARTS
         .iter()
         .map(|(name, _)| {
             let minor = dependencies(&setup)
                 .into_iter()
                 .find(|(dependency, _)| dependency == name)
-                .and_then(|(_, spec)| requirement(spec))
+                .and_then(|(_, spec)| {
+                    if inherits(spec) {
+                        shared.and_then(|shared| shared.get(*name))
+                    } else {
+                        Some(spec)
+                    }
+                })
+                .and_then(requirement)
                 .and_then(held_minor);
             (*name, minor)
         })
@@ -238,12 +266,21 @@ fn bun_violations(root: &Path) -> io::Result<Vec<String>> {
                 let minor =
                     name.starts_with("@tauri-apps/") || MINOR_PACKAGES.contains(&name.as_str());
                 let expected = if minor { '~' } else { '^' };
-                if !version.starts_with(expected) {
+                let floor = version.strip_prefix(expected);
+                if !floor.is_some_and(plain_version) {
                     violations.push(format!(
-                        "{path}: {name} is \"{version}\"; write the version in use as the floor with `{expected}`, and let bun.lock pin it"
+                        "{path}: {name} is \"{version}\"; write the version in use as a plain major.minor.patch floor with `{expected}`, and let bun.lock pin it"
                     ));
                 }
             }
+        }
+        let compiler_minors = MINOR_PACKAGES.map(|package| versions.get(package).copied());
+        if let [Some(typescript), Some(tsgolint)] = compiler_minors
+            && held_minor(typescript) != held_minor(tsgolint)
+        {
+            violations.push(format!(
+                "{path}: typescript \"{typescript}\" and oxlint-tsgolint \"{tsgolint}\" hold different minors; oxlint-tsgolint carries the compiler, so update them together"
+            ));
         }
         if versions.get("react") != versions.get("react-dom") {
             violations.push(format!(
@@ -276,14 +313,14 @@ fn held_minor_reads_the_major_and_minor_of_a_tilde_requirement() {
 }
 
 #[test]
-fn rejects_pins_stray_tildes_and_unshared_common_crates() {
+fn rejects_pins_ranges_stray_tildes_and_unshared_common_crates() {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("dependency-policy")
         .join(std::process::id().to_string());
     for (path, contents) in [
         (
             "Cargo.toml",
-            "[workspace]\nmembers = [\"crates/*\"]\n[workspace.dependencies]\nserde = \"1.0.200\"\n[profile.release]\noverflow-checks = false\n",
+            "[workspace]\nmembers = [\"crates/*\"]\n[workspace.dependencies]\nserde = \"1.0.200\"\nserde_json = \"*\"\nwindows = \">=0.1\"\n[profile.release]\noverflow-checks = false\n",
         ),
         (
             "crates/one/Cargo.toml",
@@ -304,6 +341,8 @@ fn rejects_pins_stray_tildes_and_unshared_common_crates() {
     for expected in [
         "log = \"=0.4.20\" pins an exact version",
         "log = \"~0.4.20\"; only",
+        "serde_json = \"*\" is not a plain major.minor.patch floor",
+        "windows = \">=0.1\" is not a plain major.minor.patch floor",
         "crates/two/Cargo.toml: serde is used by 2 packages",
         "crates/one/Cargo.toml: log is used by 2 packages",
         "crates/two/Cargo.toml sets a [profile]",
@@ -316,7 +355,54 @@ fn rejects_pins_stray_tildes_and_unshared_common_crates() {
             "{expected}: {violations:?}"
         );
     }
-    assert_eq!(violations.len(), 7, "{violations:?}");
+    assert_eq!(violations.len(), 9, "{violations:?}");
+    fs::remove_dir_all(&root).expect("the fixture should be removable");
+}
+
+#[test]
+fn bun_packages_share_their_counterparts_minor_through_the_workspace() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("bun-policy")
+        .join(std::process::id().to_string());
+    for (path, contents) in [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = []\n[workspace.dependencies]\ntauri = \"~2.12.5\"\n",
+        ),
+        (
+            "apps/setup/src-tauri/Cargo.toml",
+            "[package]\nname = \"setup\"\n[dependencies]\ntauri.workspace = true\n",
+        ),
+        (
+            "package.json",
+            r#"{"devDependencies": {"left-pad": "1.3.0", "oxlint": "^1.2"}}"#,
+        ),
+        (
+            "apps/setup/package.json",
+            r#"{"dependencies": {"@tauri-apps/api": "~2.12.5"}, "devDependencies": {"@tauri-apps/cli": "~2.13.0", "typescript": "~7.1.0", "oxlint-tsgolint": "~7.0.2007"}}"#,
+        ),
+    ] {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().expect("fixture files sit in a folder"))
+            .expect("fixture folders should be creatable");
+        fs::write(path, contents).expect("fixture files should be writable");
+    }
+
+    let violations = bun_violations(&root).expect("fixture manifests should be readable");
+    for expected in [
+        "package.json: left-pad is \"1.3.0\"",
+        "package.json: oxlint is \"^1.2\"",
+        "@tauri-apps/cli \"~2.13.0\" is not on the minor of the tauri crate (2.12)",
+        "typescript \"~7.1.0\" and oxlint-tsgolint \"~7.0.2007\" hold different minors",
+    ] {
+        assert!(
+            violations
+                .iter()
+                .any(|violation| violation.contains(expected)),
+            "{expected}: {violations:?}"
+        );
+    }
+    assert_eq!(violations.len(), 4, "{violations:?}");
     fs::remove_dir_all(&root).expect("the fixture should be removable");
 }
 

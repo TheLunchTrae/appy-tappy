@@ -17,7 +17,9 @@ mise run standards:check
 
 The tasks are POSIX `sh`, so on Windows run mise from Git Bash. The Linux gate
 compiles the `win.rs` adapters out, so CI also runs `rust:lint`, `rust:doc`,
-`rust:test`, and `rust:footprint` on Windows.
+`rust:test`, and `rust:footprint` on Windows. A change that relaxes a lint, a
+check, or the gate needs the owner's approval, and `.github/CODEOWNERS` puts
+every change in front of the owner.
 
 ## Setup UI tests
 
@@ -44,10 +46,12 @@ product name.
 
 `tests/doc_references.rs`, part of `rust:test`, reads the code spans in
 `AGENTS.md`, `CONTEXT.md`, `README.md`, and the wiki. A file path must name a
-file in the repository. In the root docs and the developer pages, a code name
-such as a type, a function, or a constant must appear in a source file too, so
-a rename that leaves a page behind fails. A source comment's link to a wiki
-section must name a heading on that page.
+file in the repository. In the root docs and the developer pages, each part of
+a code name such as a type, a function, or a constant must still be a word in
+some source file, so a name that leaves the code fails; a rename whose old
+words survive elsewhere, such as a method named `at`, does not. A source
+comment's link to a page's section must name a wiki page or root doc and a
+heading on it.
 
 ## Test builds
 

@@ -72,9 +72,12 @@ function titleCasedWord(label: string): string | null {
   return null;
 }
 
-/** Whether `text` reads as work in progress, as **Saving…** does. */
+/**
+ * Whether `text` reads as work in progress, as **Saving…** does. An ellipsis after a command that asks for more,
+ * as **Browse…** has, is the Windows convention and is not pending.
+ */
 function pending(text: string): boolean {
-  return /(…|\.\.\.)$/u.test(text);
+  return /^\p{L}+ing\b.*(…|\.\.\.)$/u.test(text);
 }
 
 /** A misspelling of the product's name in `source`, or null. */
@@ -102,7 +105,9 @@ describe('the checks read labels as the source writes them', () => {
     const source = `<button type="button" disabled={busy} aria-busy={busy} onClick={() => save()}>
           {busy ? 'Saving…' : 'Save file'}
         </button>
-        <p className="note">{reading ? 'Reading…' : ''}</p>`;
+        <p className="note">{reading ? 'Reading…' : ''}</p>
+        <button type="button" onClick={() => pick()}>Browse…</button>
+        <button type="button" onClick={() => record()}>Change shortcut…</button>`;
     expect(buttonTexts(source).filter(pending)).toEqual(['Saving…']);
   });
 

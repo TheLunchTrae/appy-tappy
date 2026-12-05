@@ -1,10 +1,10 @@
-//! Executable contract that the docs cite code that exists. A developer page
-//! that names a symbol in code style, such as `Lifecycle::scan` or
-//! `OWNER_GRACE`, names one that a project file defines; a doc that names a
-//! project file by path names one that exists; and a source or config file
-//! that cites a wiki page's section, such as `wiki/Setup-app.md#drafts`,
-//! cites a heading that page has. Docs that point at code stay true when the
-//! code is renamed or removed only while something checks them.
+//! Executable contract that the docs cite code that exists. Each segment of a
+//! code-style name in a developer page or root doc, such as `Lifecycle::scan`
+//! or `OWNER_GRACE`, is a word that some project file still holds, so a name
+//! that leaves the code fails, though one whose old words survive elsewhere
+//! does not; a doc that names a project file by path names one that exists;
+//! and a source or config file that cites a page's section, such as
+//! `wiki/Setup-app.md#drafts`, cites a page that exists and a heading it has.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -136,26 +136,44 @@ fn defined_names(root: &Path, files: &[String]) -> io::Result<BTreeSet<String>> 
     Ok(names)
 }
 
-/// The inline code spans of a Markdown text, outside fenced code blocks.
+/// The inline code spans of a Markdown text, outside fenced code blocks. A
+/// span may wrap across the lines of its paragraph, so backticks pair within
+/// a paragraph rather than a line.
 fn code_spans(markdown: &str) -> Vec<&str> {
     let mut spans = Vec::new();
     let mut fenced = false;
-    for line in markdown.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fenced = !fenced;
+    let mut paragraph_start = None;
+    let mut offset: usize = 0;
+    for line in markdown.split_inclusive('\n') {
+        let line_start = offset;
+        offset = offset.saturating_add(line.len());
+        let trimmed = line.trim();
+        let fence = trimmed.starts_with("```") || trimmed.starts_with("~~~");
+        if fence || fenced || trimmed.is_empty() {
+            if let Some(start) = paragraph_start.take() {
+                paragraph_spans(
+                    markdown.get(start..line_start).unwrap_or_default(),
+                    &mut spans,
+                );
+            }
+            fenced ^= fence;
             continue;
         }
-        if fenced {
-            continue;
-        }
-        let mut parts = line.split('`');
-        parts.next();
-        while let (Some(span), Some(_)) = (parts.next(), parts.next()) {
-            spans.push(span);
-        }
+        paragraph_start.get_or_insert(line_start);
+    }
+    if let Some(start) = paragraph_start {
+        paragraph_spans(markdown.get(start..).unwrap_or_default(), &mut spans);
     }
     spans
+}
+
+/// Adds the code spans of one paragraph to `spans`.
+fn paragraph_spans<'text>(paragraph: &'text str, spans: &mut Vec<&'text str>) {
+    let mut parts = paragraph.split('`');
+    parts.next();
+    while let (Some(span), Some(_)) = (parts.next(), parts.next()) {
+        spans.push(span);
+    }
 }
 
 /// The segments of a span that reads as a code symbol, such as `a::B`,
@@ -315,6 +333,29 @@ fn section_citations(text: &str) -> Vec<(&str, &str)> {
     citations
 }
 
+/// What the section citations in `file` name that does not exist: a page
+/// missing from `page_anchors`, or a heading missing from its page.
+fn citation_violations(
+    file: &str,
+    text: &str,
+    page_anchors: &BTreeMap<String, BTreeSet<String>>,
+) -> Vec<String> {
+    let mut found = Vec::new();
+    for (page, section) in section_citations(text) {
+        let page = format!("{page}.md");
+        match page_anchors.get(&page) {
+            None => found.push(format!(
+                "{file} cites {page}#{section}, but no wiki page or root doc is named {page}; cite the page as it is named"
+            )),
+            Some(known) if !known.contains(section) => found.push(format!(
+                "{file} cites {page}#{section}, a section the page does not have; cite a heading it has"
+            )),
+            Some(_) => {}
+        }
+    }
+    found
+}
+
 /// Every unresolved citation in the project at `root`.
 fn doc_reference_violations(root: &Path) -> io::Result<Vec<String>> {
     let files = project_files(root)?;
@@ -323,21 +364,30 @@ fn doc_reference_violations(root: &Path) -> io::Result<Vec<String>> {
         .iter()
         .filter(|file| file.starts_with("wiki/") && extension(file) == "md")
         .collect();
+    let mut violations = Vec::new();
     // The user guide names what the setup app shows, not code, so only the
     // developer pages, which the sidebar lists after the user guide, and
     // the root docs are checked for symbols.
     let sidebar = fs::read_to_string(root.join("wiki/_Sidebar.md"))?;
-    let developer_section = sidebar
-        .split_once("Developer docs")
-        .map_or("", |(_, rest)| rest);
-    let mut violations = Vec::new();
+    let Some((_, developer_section)) = sidebar.split_once("Developer docs") else {
+        return Ok(vec![
+            "wiki/_Sidebar.md has no Developer docs section, so no developer page would be checked for symbols; keep the section, or change this test to find the developer pages".to_owned(),
+        ]);
+    };
+    let mut developer_pages = 0_usize;
     let mut page_anchors = BTreeMap::new();
     for page in &wiki {
         let text = fs::read_to_string(root.join(page.as_str()))?;
         let name = page.trim_start_matches("wiki/");
         let developer = developer_section.contains(&format!("]({name})"));
+        developer_pages = developer_pages.saturating_add(usize::from(developer));
         violations.extend(unresolved(page, &text, developer, &names, &files));
         page_anchors.insert(name.to_owned(), anchors(&text));
+    }
+    if developer_pages == 0 {
+        violations.push(
+            "wiki/_Sidebar.md lists no page after Developer docs, so no developer page is checked for symbols".to_owned(),
+        );
     }
     for doc in ROOT_DOCS
         .into_iter()
@@ -345,25 +395,20 @@ fn doc_reference_violations(root: &Path) -> io::Result<Vec<String>> {
     {
         let text = fs::read_to_string(root.join(doc))?;
         violations.extend(unresolved(doc, &text, true, &names, &files));
+        page_anchors.insert(doc.to_owned(), anchors(&text));
     }
     for file in &files {
-        if extension(file) == "md" || !SOURCE_EXTENSIONS.contains(&extension(file)) {
+        // This file's tests cite sections on purpose.
+        if file == THIS_FILE
+            || extension(file) == "md"
+            || !SOURCE_EXTENSIONS.contains(&extension(file))
+        {
             continue;
         }
         let Some(text) = text_of(root, file)? else {
             continue;
         };
-        for (page, section) in section_citations(&text) {
-            let page = format!("{page}.md");
-            let Some(known) = page_anchors.get(&page) else {
-                continue;
-            };
-            if !known.contains(section) {
-                violations.push(format!(
-                    "{file} cites {page}#{section}, a section the page does not have; cite a heading it has"
-                ));
-            }
-        }
+        violations.extend(citation_violations(file, &text, &page_anchors));
     }
     violations.sort();
     violations.dedup();
@@ -416,24 +461,39 @@ fn reports_a_renamed_symbol_a_missing_file_and_a_missing_section() {
     let names: BTreeSet<String> = ["heldInAll", "flow"].map(str::to_owned).into();
     let files = vec!["apps/setup/src/lib/flow.ts".to_owned()];
     let doc = "The question names both losses (`lostText`, `heldInAll`), from\n\
-               `lib/flow.ts` and `lib/gone.ts`, as `Idle` says.\n\n```ts\nconst stale = `nope`;\n```\n";
+               `lib/flow.ts` and `lib/gone.ts`, as `Idle` says. A span may `wrap\n\
+               across` lines, as `gone_name` does not.\n\n```ts\nconst stale = `nope`;\n```\n";
     let found = unresolved("wiki/Page.md", doc, true, &names, &files);
-    assert_eq!(found.len(), 2, "{found:?}");
-    assert!(
-        found
-            .iter()
-            .any(|violation| violation.contains("`lostText`"))
-    );
-    assert!(
-        found
-            .iter()
-            .any(|violation| violation.contains("`lib/gone.ts`"))
-    );
+    assert_eq!(found.len(), 3, "{found:?}");
+    for expected in ["`lostText`", "`lib/gone.ts`", "`gone_name`"] {
+        assert!(
+            found.iter().any(|violation| violation.contains(expected)),
+            "{expected}: {found:?}"
+        );
+    }
 
     let cited = section_citations("// See wiki/Setup-app.md#drafts and (Actions.md#putting-back).");
     assert_eq!(
         cited,
         [("Setup-app", "drafts"), ("Actions", "putting-back")]
+    );
+    let page_anchors: BTreeMap<String, BTreeSet<String>> =
+        [("Setup-app.md".to_owned(), ["drafts".to_owned()].into())].into();
+    let found = citation_violations(
+        "src/lib.rs",
+        "// wiki/Setup-app.md#drafts, wiki/Setup-app.md#gone, and wiki/Setup-ap.md#drafts",
+        &page_anchors,
+    );
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        found
+            .iter()
+            .any(|violation| violation.contains("Setup-app.md#gone, a section"))
+    );
+    assert!(
+        found
+            .iter()
+            .any(|violation| violation.contains("no wiki page or root doc is named Setup-ap.md"))
     );
 }
 

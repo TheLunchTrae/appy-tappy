@@ -674,7 +674,8 @@ tray in `platform/src/win/tray.rs`, follow the same rules.
 
 The owner approved changing the workspace lint from `forbid` to `deny` with the
 first `unsafe` Windows call, in `sources`. `unsafe` may appear only in the
-`win.rs` modules of `sources`, `actions`, and `platform`, and each block carries
-a reasoned expectation and a `SAFETY` comment. Every crate root without such a module, including `config`,
-`engine`, the runtime, the MCP server, and the setup app, keeps
-`#![forbid(unsafe_code)]`.
+`win.rs` modules of `sources`, `actions`, and `platform`, and widening that
+scope needs the owner's approval. Each block carries a reasoned expectation and
+a `SAFETY` comment. The library and binary roots of every other package,
+including `config`, `engine`, the runtime, the MCP server, and the setup app,
+keep `#![forbid(unsafe_code)]`.
