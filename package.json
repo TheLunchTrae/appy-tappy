@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "markdownlint-cli2": "^0.24.2",
-    "oxfmt": "^0.79.0"
+    "oxfmt": "^0.80.0"
   },
   "overrides": {
     "katex": "^0.19.1"
