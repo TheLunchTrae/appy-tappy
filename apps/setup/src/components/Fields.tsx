@@ -192,7 +192,7 @@ export function ReadingBox({
       return (
         <p className="reading" aria-live="polite">
           {reading === null ? (
-            <small>Waiting for the window…</small>
+            <small>Waiting for the first reading…</small>
           ) : (
             <>
               <strong>{readingText(reading)}</strong>

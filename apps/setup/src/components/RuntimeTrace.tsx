@@ -18,7 +18,7 @@ const CATEGORIES: Readonly<Record<TraceCategory, { readonly name: string; readon
   changes: { name: 'Value changes', note: 'Each changed value, and how long it took to reach its automations.' },
   rules: {
     name: 'Rules',
-    note: 'Each event the background part handled, and each automation that ran, waited before it could run again, or stopped being true.',
+    note: 'Each event the background part handled, and each automation that ran, was held back by its wait before it can run again, or was undone.',
   },
   actions: { name: 'Actions', note: 'When each automation’s actions were queued, started, and finished.' },
   lifecycle: {

@@ -25,7 +25,7 @@ type Tab = (typeof TABS)[number]['tab'];
 
 /** The two logs, as the page names them. */
 const LOGS: readonly { readonly log: LogName; readonly name: string }[] = [
-  { log: 'runtime', name: 'Background log' },
+  { log: 'runtime', name: 'Background part’s log' },
   { log: 'setup', name: 'Setup log' },
 ];
 

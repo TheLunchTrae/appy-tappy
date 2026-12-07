@@ -31,6 +31,14 @@ use super::watch::Watching;
 use super::{Owner, PREVIEW_INTERVAL};
 use crate::reading::Reading;
 
+/// What a screenshot or a find answers while no window is picked.
+pub(super) const NO_WINDOW: &str = "No window is picked. Pick the window again.";
+
+/// What a screenshot or a find answers while the picked window has sent no
+/// frame yet.
+const NOT_SHOWN: &str =
+    "The window has not shown anything yet. Bring it into view, then try again.";
+
 /// Why the picked window's capture failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CaptureFailure {
@@ -401,11 +409,11 @@ impl<H: Host> Owner<H> {
             return Err(failed(failure));
         }
         picked
-            .and_then(|picked| picked.latest.as_ref())
+            .ok_or_else(|| NO_WINDOW.to_owned())?
+            .latest
+            .as_ref()
             .map(|(image, _arrived)| image)
-            .ok_or_else(|| {
-                "The window has not shown anything yet. Try again in a moment.".to_owned()
-            })
+            .ok_or_else(|| NOT_SHOWN.to_owned())
     }
 
     /// Keeps the newest frame as a screenshot and answers its index.
@@ -420,9 +428,10 @@ impl<H: Host> Owner<H> {
                 }
             })?
             .clone();
-        let picked = self.capture.picked_mut().ok_or_else(|| {
-            "The window has not shown anything yet. Try again in a moment.".to_owned()
-        })?;
+        let picked = self
+            .capture
+            .picked_mut()
+            .ok_or_else(|| NO_WINDOW.to_owned())?;
         Ok(picked.screenshots.push(image))
     }
 
@@ -1120,10 +1129,7 @@ mod tests {
         // A frame the stopped capture sends late is not kept either.
         harness.deliver_stale(&mut handler);
         assert_eq!(harness.ask(held), [false; 5]);
-        assert_eq!(
-            harness.ask(Owner::screenshot),
-            Err("The window has not shown anything yet. Try again in a moment.".to_owned())
-        );
+        assert_eq!(harness.ask(Owner::screenshot), Err(NO_WINDOW.to_owned()));
         std::fs::remove_dir_all(root).expect("clean up");
     }
 

@@ -129,9 +129,7 @@ mod tests {
         assert!(harness.owner.handle(Message::Run(run)).is_continue());
         assert_eq!(
             answer.try_recv(),
-            Ok(Err(
-                "The window has not shown anything yet. Try again in a moment.".to_owned()
-            ))
+            Ok(Err("No window is picked. Pick the window again.".to_owned()))
         );
 
         let (sender, told) = std::sync::mpsc::channel();
