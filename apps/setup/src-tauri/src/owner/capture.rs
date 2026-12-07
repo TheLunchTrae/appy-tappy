@@ -32,7 +32,7 @@ use super::{Owner, PREVIEW_INTERVAL};
 use crate::reading::Reading;
 
 /// What a screenshot or a find answers while no window is picked.
-pub(super) const NO_WINDOW: &str = "No window is picked. Pick the window again.";
+const NO_WINDOW: &str = "No window is picked. Pick the window again.";
 
 /// What a screenshot or a find answers while the picked window has sent no
 /// frame yet.
@@ -852,7 +852,7 @@ mod tests {
     fn screenshots_keep_frames_until_another_window_is_picked() {
         let mut harness = harness(false);
         let mut handler = harness.pick();
-        assert!(harness.ask(Owner::screenshot).is_err());
+        assert_eq!(harness.ask(Owner::screenshot), Err(NOT_SHOWN.to_owned()));
         harness.deliver(&mut handler, Ok(&frame_image()));
         assert_eq!(harness.ask(Owner::screenshot), Ok(0));
         assert_eq!(harness.ask(Owner::screenshot), Ok(1));
