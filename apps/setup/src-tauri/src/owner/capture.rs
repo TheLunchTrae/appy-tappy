@@ -403,7 +403,9 @@ impl<H: Host> Owner<H> {
         picked
             .and_then(|picked| picked.latest.as_ref())
             .map(|(image, _arrived)| image)
-            .ok_or_else(|| "No frame has arrived from the window yet.".to_owned())
+            .ok_or_else(|| {
+                "The window has not shown anything yet. Try again in a moment.".to_owned()
+            })
     }
 
     /// Keeps the newest frame as a screenshot and answers its index.
@@ -418,10 +420,9 @@ impl<H: Host> Owner<H> {
                 }
             })?
             .clone();
-        let picked = self
-            .capture
-            .picked_mut()
-            .ok_or_else(|| "No frame has arrived from the window yet.".to_owned())?;
+        let picked = self.capture.picked_mut().ok_or_else(|| {
+            "The window has not shown anything yet. Try again in a moment.".to_owned()
+        })?;
         Ok(picked.screenshots.push(image))
     }
 
@@ -1121,7 +1122,7 @@ mod tests {
         assert_eq!(harness.ask(held), [false; 5]);
         assert_eq!(
             harness.ask(Owner::screenshot),
-            Err("No frame has arrived from the window yet.".to_owned())
+            Err("The window has not shown anything yet. Try again in a moment.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
     }

@@ -25,7 +25,7 @@ type Tab = (typeof TABS)[number]['tab'];
 
 /** The two logs, as the page names them. */
 const LOGS: readonly { readonly log: LogName; readonly name: string }[] = [
-  { log: 'runtime', name: 'Runtime log' },
+  { log: 'runtime', name: 'Background log' },
   { log: 'setup', name: 'Setup log' },
 ];
 
@@ -380,7 +380,7 @@ export function DebugPage() {
       <div id="debug-panel" role="tabpanel" aria-labelledby={`debug-tab-${tab}`} className="tab-panel">
         {tab === 'overview' ? (
           <section className="card" aria-labelledby="debug-runtime">
-            <h2 id="debug-runtime">Runtime</h2>
+            <h2 id="debug-runtime">Background part</h2>
             <RuntimeLine overview={overview} />
             {overview === null ? null : <TraceCard trace={overview.trace} problem={overview.traceProblem} />}
           </section>

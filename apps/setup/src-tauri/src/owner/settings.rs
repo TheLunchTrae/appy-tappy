@@ -51,9 +51,7 @@ impl<H: Host> Owner<H> {
         self.stores
             .as_ref()
             .map(|stores| stores.traces.as_path())
-            .map_err(|reason| {
-                format!("AppyTappy cannot find where the runtime keeps its traces: {reason}.")
-            })
+            .map_err(|reason| format!("AppyTappy cannot find where its traces are kept: {reason}."))
     }
 }
 
@@ -152,10 +150,7 @@ mod tests {
         assert_eq!(
             harness_with(false, Err("APPDATA is not set".to_owned()))
                 .ask(|owner| owner.trace_folder()),
-            Err(
-                "AppyTappy cannot find where the runtime keeps its traces: APPDATA is not set."
-                    .to_owned()
-            )
+            Err("AppyTappy cannot find where its traces are kept: APPDATA is not set.".to_owned())
         );
     }
 }

@@ -29,7 +29,7 @@ describe('a screenshot is listed once its pixels arrive', () => {
   });
 
   test('and not when either does not arrive or the fetch fails', async () => {
-    const missing = "The screenshot's pixels did not arrive.";
+    const missing = 'The screenshot could not be loaded.';
     expect(await failure(arrive(3, answering([null, full])))).toBe(missing);
     expect(await failure(arrive(3, answering([thumb, null])))).toBe(missing);
     const stopped = async (): Promise<never> => Promise.reject(new Error('the owner stopped'));
@@ -62,7 +62,7 @@ describe('a screenshot taken or recorded is listed only once it arrives', () => 
   });
 
   test('and is released once and never listed when either does not arrive or the fetch fails', async () => {
-    const missing = "The screenshot's pixels did not arrive.";
+    const missing = 'The screenshot could not be loaded.';
     expect(await arriving(answering([null, full]))).toEqual({ listed: missing, released: [3] });
     expect(await arriving(answering([thumb, null]))).toEqual({ listed: missing, released: [3] });
     const stopped = async (): Promise<never> => Promise.reject(new Error('the owner stopped'));

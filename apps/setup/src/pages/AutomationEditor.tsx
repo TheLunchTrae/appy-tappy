@@ -912,7 +912,7 @@ export function AutomationEditor({
           {step.kind === 'no-applications' || step.kind === 'value' || step.kind === 'arriving' ? null : (
             <p className="note">
               {choice === null
-                ? 'One value for now. Conditions that combine several values come later.'
+                ? 'An automation watches one value.'
                 : `Runs while ${choice.appName} is open. ${readsText(choice)}`}
             </p>
           )}

@@ -431,7 +431,7 @@ mod tests {
             harness
                 .ask(find)
                 .expect_err("no frame")
-                .contains("No frame")
+                .contains("has not shown anything yet")
         );
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&frame_image()));
