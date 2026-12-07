@@ -423,7 +423,7 @@ export function AutomationsPage({
                 <span className="strong">A draft that cannot be read</span>
                 <DraftNote
                   missing={[]}
-                  problem={`${summary.problem ?? 'Its file is not valid.'} It can only be deleted. Until then, AppyTappy keeps every picture that clicks look for, since this draft may use some.`}
+                  problem={`${summary.problem ?? 'Its file is not valid.'} It can only be deleted.`}
                 />
               </span>
               <DraftActions
@@ -441,9 +441,7 @@ export function AutomationsPage({
         </ul>
       )}
       {automations !== null && automations.length > 0 ? (
-        <p className="note">
-          Each automation watches one value for now; conditions that combine several values come later.
-        </p>
+        <p className="note">Each automation watches one value.</p>
       ) : null}
     </main>
   );

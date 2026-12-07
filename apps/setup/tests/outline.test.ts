@@ -30,10 +30,10 @@ describe('outlineSummary', () => {
 
   test('counts the copies and the watched values that read', () => {
     expect(outlineSummary(outline(1, [value('a', true, true), value('b', true, false)]))).toStartWith(
-      'At this window size the runtime copies 1 rectangle for 1 watched value.',
+      'At this window size the background part copies 1 rectangle for 1 watched value.',
     );
     expect(outlineSummary(outline(2, [value('a', true, true), value('b', true, true)]))).toStartWith(
-      'At this window size the runtime copies 2 rectangles for 2 watched values.',
+      'At this window size the background part copies 2 rectangles for 2 watched values.',
     );
   });
 });

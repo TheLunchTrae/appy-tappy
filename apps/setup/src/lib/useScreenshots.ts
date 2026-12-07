@@ -84,7 +84,7 @@ export async function arrive(
 ): Promise<Pixels> {
   const [thumb, picture] = await fetch(index);
   if (thumb === null || picture === null) {
-    throw new Error("The screenshot's pixels did not arrive.");
+    throw new Error('The screenshot could not be loaded.');
   }
   return { thumb, picture };
 }

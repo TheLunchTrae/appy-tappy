@@ -42,7 +42,7 @@
     nsis_tauri_utils::KillProcessCurrentUser "appytappy-runtime.exe"
     Pop $0
     ${If} $0 <> 0
-      DetailPrint "AppyTappy could not stop its runtime; close it from the tray and retry."
+      DetailPrint "AppyTappy could not stop its background part; close it from the tray and retry."
     ${EndIf}
     Sleep 500
   ${EndIf}
@@ -62,7 +62,7 @@
   nsis_tauri_utils::RunAsUser "$INSTDIR\appytappy-runtime.exe" ""
   Pop $0
   ${If} $0 <> 0
-    DetailPrint "AppyTappy could not start its runtime; it starts at the next sign-in."
+    DetailPrint "AppyTappy could not start its background part; it starts at the next sign-in."
   ${EndIf}
 !macroend
 

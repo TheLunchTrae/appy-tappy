@@ -19,7 +19,7 @@ const ABOUT: &str = "about";
 
 /// The message for a file that did not arrive as the page sends one, which
 /// only a fault in the page causes.
-const UNREAD: &str = "AppyTappy Setup could not read the file it was sent.";
+const UNREAD: &str = "AppyTappy Setup could not take in the file. Try again.";
 
 /// A file the page sent as a command's only argument, and what the page
 /// says about it. The command owns both, so it can hand them to the owner

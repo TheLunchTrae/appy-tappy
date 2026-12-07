@@ -15,10 +15,10 @@ const CATEGORIES: Readonly<Record<TraceCategory, { readonly name: string; readon
     name: 'Each read',
     note: 'Every read of every value and how long it took. Makes large files quickly.',
   },
-  changes: { name: 'Value changes', note: 'Each changed value, and how long it took to reach the rules.' },
+  changes: { name: 'Value changes', note: 'Each changed value, and how long it took to reach its automations.' },
   rules: {
     name: 'Rules',
-    note: 'Each event the runtime handled, and each rule that fired, waited for its cooldown, or was released.',
+    note: 'Each event the background part handled, and each automation that ran, was held back by its wait before it can run again, or was undone.',
   },
   actions: { name: 'Actions', note: 'When each automation’s actions were queued, started, and finished.' },
   lifecycle: {
@@ -174,8 +174,8 @@ export function RuntimeTrace() {
             <Hint topic="Runtime trace">{TRACE_HINT}</Hint>
           </span>
           <span className="note" id="trace-on-note">
-            Writes what the runtime reads and does, with timings, to a file for measuring how fast it responds.
-            Recording makes the runtime do a little more work.
+            Writes what the background part reads and does, with timings, to a file for measuring how fast it responds.
+            Recording makes the background part do a little more work.
           </span>
           <span className="note" role="status">
             {status}
