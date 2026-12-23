@@ -31,8 +31,7 @@ pub(crate) fn rgba(image: &Image, max_width: u32) -> Vec<u8> {
         .max(1);
     let rows: Vec<&[[u8; 4]]> = usize::try_from(size.width)
         .ok()
-        .map(|row| image.pixels().chunks_exact(row).collect())
-        .unwrap_or_default();
+        .map_or_default(|row| image.pixels().chunks_exact(row).collect());
     let columns: Vec<usize> = (0..width)
         .filter_map(|x| source(x, width, size.width))
         .collect();

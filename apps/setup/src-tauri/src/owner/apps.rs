@@ -117,13 +117,10 @@ impl<H: Host> Owner<H> {
         let apps = apps
             .into_iter()
             .map(|(id, file, error, read)| {
-                let fits = file
-                    .as_ref()
-                    .map(|file| {
-                        let handle = read.as_ref().map(|read| read.entry.handle);
-                        window_list::matching(&open.windows, &file.window, handle)
-                    })
-                    .unwrap_or_default();
+                let fits = file.as_ref().map_or_default(|file| {
+                    let handle = read.as_ref().map(|read| read.entry.handle);
+                    window_list::matching(&open.windows, &file.window, handle)
+                });
                 // Only an application with values shows its build, and one
                 // that cannot be read only leaves the warning out.
                 let running = file

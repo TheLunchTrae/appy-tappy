@@ -65,19 +65,15 @@ pub(super) fn row(record: &Record, started: Instant, names: &BTreeMap<SessionId,
         .zip(record.item)
         .and_then(|(plan, item)| item_name(plan, record.what, item))
         .unwrap_or("");
-    let value = record.value.as_ref().map(value_text).unwrap_or_default();
+    let value = record.value.as_ref().map_or_default(value_text);
     // A time the record leaves out is an empty field, not 0.
-    let took = record
-        .took
-        .map(|took| nanos(took).to_string())
-        .unwrap_or_default();
+    let took = record.took.map_or_default(|took| nanos(took).to_string());
     // A frame from before the trace started, as one whose value a reader
     // sent just before it got the new trace, has no cause in this trace.
     let cause = record
         .cause
         .and_then(|cause| cause.checked_duration_since(started))
-        .map(|cause| nanos(cause).to_string())
-        .unwrap_or_default();
+        .map_or_default(|cause| nanos(cause).to_string());
     let detail = match record.detail {
         Detail::None => String::new(),
         Detail::Note(note) => note.to_owned(),

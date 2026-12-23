@@ -33,7 +33,7 @@ members = ["apps/mcp", "apps/runtime", "apps/setup/src-tauri", "crates/*"]
 [workspace.package]
 version = "0.1.1"
 edition = "2024"
-rust-version = "1.99.1"
+rust-version = "1.100.1"
 license = "GPL-3.0-only"
 repository = "https://github.com/TheLunchTrae/appy-tappy"
 publish = false
@@ -87,7 +87,7 @@ all = { level = "deny", priority = -1 }
 # rust:lint gate runs with warnings denied, so `warn` here changes nothing at
 # the gate; nursery is marked `warn` anyway to document lower trust, and its
 # known false-positive offenders are allowed out explicitly below.
-all = { level = "deny", priority = -1 }
+default = { level = "deny", priority = -1 }
 nursery = { level = "warn", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 

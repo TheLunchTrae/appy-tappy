@@ -4,8 +4,8 @@
 idiomatic_version_file_enable_tools = ["rust"]
 
 [tools]
-"aqua:EmbarkStudios/cargo-deny" = "0.20"
-"github:bnjbvr/cargo-machete" = "0.9"
+"aqua:EmbarkStudios/cargo-deny" = "0.22"
+"github:bnjbvr/cargo-machete" = "0.10"
 "github:nextest-rs/nextest" = { version = "0.9", version_prefix = "cargo-nextest-" }
 # cargo-mutants publishes no arm64 macOS binary.
 "github:sourcefrog/cargo-mutants" = { version = "27", os = ["linux", "windows"] }
