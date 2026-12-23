@@ -15,8 +15,6 @@
 //! session whose references guess nothing, or guessed all there is, holds
 //! no model. A frame reader has its own thread and its own answers, so no
 //! answer reaches the frame reader of another capture.
-//!
-//! `wiki/State-machines.md` maps each value's guess.
 
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, Sender};

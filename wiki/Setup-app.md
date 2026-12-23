@@ -17,34 +17,30 @@ This page covers what the user guide leaves out.
 
 - **Capturing without asking.** A value's or reference's capture screen
   looks for its application's window from there and captures it itself
-  (`lib/windowSearch.ts`);
-  [Window search](State-machines.md#window-search) lists its states. It
-  resolves the window with the application's own match, so it captures only a
-  window a session would read. One look (`lib/useAppWindows.ts`) is one
-  `list_app_windows` command: the owner reads the saved applications and lists
-  the desktop once, so the applications, the open windows, and the windows each
-  application's match takes agree. `window_list::matching` marks the window a
-  new session would read as `best`, and every offered window that fits as well
-  as it as `tied`. `tied` covers only offered windows: one the list filters
-  out, untitled, without a size, or of a desktop class, ties with none even
-  where the runtime could read it, and when the runtime reads such a window no
-  offered window is tied. Capture allows only a tied window, since the runtime
-  reads one of those. A window the match takes with a worse fit is never
-  offered. The owner's commands that learn from a region on a screenshot need
-  a session that has one; the others answer without a picked window. The
-  anti-cheat products the look found show above the stage while the
-  application's anti-cheat class is `unknown`, and so does a window taken only
-  as the fallback. When the window closes, the editor keeps its session and
-  captures the window again once it is back. The flow's application ID travels
-  with every save, so nothing reads the owner back from the window.
+  (`lib/windowSearch.ts`). It resolves the window with the application's own
+  match, so it captures only a window a session would read. One look
+  (`lib/useAppWindows.ts`) is one `list_app_windows` command: the owner reads
+  the saved applications and lists the desktop once, so the applications, the
+  open windows, and the windows each application's match takes agree.
+  `window_list::matching` marks the window a new session would read as `best`,
+  and every offered window that fits as well as it as `tied`. `tied` covers only
+  offered windows: one the list filters out, untitled, without a size, or of a
+  desktop class, ties with none even where the runtime could read it, and when
+  the runtime reads such a window no offered window is tied. Capture allows only
+  a tied window, since the runtime reads one of those. A window the match takes
+  with a worse fit is never offered. The owner's commands that learn from a
+  region on a screenshot need a session that has one; the others answer without
+  a picked window. The anti-cheat products the look found show above the stage
+  while the application's anti-cheat class is `unknown`, and so does a window
+  taken only as the fallback. When the window closes, the editor keeps its
+  session and captures the window again once it is back. The flow's application
+  ID travels with every save, so nothing reads the owner back from the window.
 - **Picker.** A new value or reference whose flow doesn't know its
-  application chooses it first ([Picker](State-machines.md#picker)), from the
-  same look, so **Refresh** reads the saved applications again and a failed
-  read shows with its reason. With one saved application it takes that one
-  without asking. **Add application** there, and **Change how it's found** on
-  the capture screen, open the application flow for the value's or
-  reference's flow, as
-  [Pages and flows](State-machines.md#pages-and-flows) describes.
+  application chooses it first, from the same look, so **Refresh** reads the
+  saved applications again and a failed read shows with its reason. With one
+  saved application it takes that one without asking. **Add application** there,
+  and **Change how it's found** on the capture screen, open the application flow
+  for the value's or reference's flow, which waits under it.
 - **One flow from an automation.** The automation editor is where a first
   automation starts: its condition chooses the application, then one of that
   application's values (`lib/watch.ts`), and says which step is missing while
@@ -59,10 +55,6 @@ This page covers what the user guide leaves out.
   still on its way from what a newer read shows to be gone. When a flow shows
   because another ended, the focus lands on the control the next step is taken
   with (`lib/landing.ts`).
-  [Pages and flows](State-machines.md#pages-and-flows)
-  and
-  [What an automation watches](State-machines.md#what-an-automation-watches)
-  list the transitions.
 - **Application editor.** A new application's match starts from the picked
   window's title, class, and executable and requires only the executable, with
   no fallback. An application that an automation uses cannot be removed. The
@@ -105,9 +97,8 @@ This page covers what the user guide leaves out.
   hear when it changes. The surface reaches over the room around the picture,
   which is how a drag starts outside it, and only while a tool drags: a click
   that picks a color or selects a pixel lands on the picture alone. `onRegion`
-  is called once, when a drag is let go
-  ([Region drag](State-machines.md#region-drag)), so a check runs for the
-  finished region and not for each one on the way. A selection that fails
+  is called once, when a drag is let go, so a check runs for the finished region
+  and not for each one on the way. A selection that fails
   says why above the view, on either step.
 - **Capture failures.** A frame error shows in the preview until the next good
   frame of the same capture; only a closed window ends the capture. While a
@@ -123,12 +114,11 @@ This page covers what the user guide leaves out.
   of a check exists for the two to disagree in. The owner then places the
   value at the window size its frames settle at with `SavedValue::at`, as the
   runtime does, and when the value is not read at that size the box says so and
-  why. [Live check](State-machines.md#live-check) says what a frame of another
-  size means meanwhile. A reference being taught is never read by the text
-  reader: its labels become the reference's saved form, pictures included, and
-  the owner reads a number check that names it back with `saved::build`, so
-  every rule of a saved number holds for it. A reference is tried with every
-  character it knows, with the digits after a decimal point.
+  why. Until a new size settles, nothing is read. A reference being taught is
+  never read by the text reader: its labels become the reference's saved form,
+  pictures included, and the owner reads a number check that names it back with
+  `saved::build`, so every rule of a saved number holds for it. A reference is
+  tried with every character it knows, with the digits after a decimal point.
   The value editor and the automation editor read the window the runtime
   would, and capture only the value's region.
 - **Leaving a flow.** Each flow reports what leaving it would lose
@@ -177,8 +167,8 @@ This page covers what the user guide leaves out.
   draft with no color at once. An edit's region sits on the newest screenshot
   of the size its value was drawn at, so both commands look at the
   screenshots of that size whichever one shows. A fix keeps its value's colors
-  and offers neither. [Bar detection](State-machines.md#bar-detection) covers
-  the request and its stale answers.
+  and offers neither. An answer for a region or screenshots that have changed
+  since is dropped.
 - **Matching pixels.** The preview's tint comes from the owner, never from
   the page: `match_pixels` answers the pixels the rule takes in a rectangle of
   a screenshot (`match_preview.rs`). Each rule asks the function its reader
@@ -191,10 +181,8 @@ This page covers what the user guide leaves out.
   sends the newest settings when that one is answered, so the tint follows a
   dragged slider as fast as the owner answers. A request the page stopped
   awaiting, as when the switch is turned off, may still be with the owner, and
-  its answer is dropped.
-  [State machines](State-machines.md#matching-pixels-preview) maps its
-  requests and answers. **Show selected pixels** asks the owner nothing of
-  its own: it draws the runs the `select` answer for the screenshot shown
+  its answer is dropped. **Show selected pixels** asks the owner nothing of its
+  own: it draws the runs the `select` answer for the screenshot shown
   already carries. That selection is remade once **Color match** rests, so
   until then the tint is the last selection's and its count says that it is
   updating; a `select` that fails drops the tint. The tint is the selection,
@@ -203,10 +191,10 @@ This page covers what the user guide leaves out.
   otherwise, and the switch's help says which.
 - **Window sizes.** A new value saves the side of the window it stays at
   as `pin`. The pin follows where the region is, the same guess the runtime
-  makes for a value saved without one, until the user picks a side by hand
-  ([Pin choice](State-machines.md#pin-choice)); either way the file names
-  it. **This content may move** asks for a reading area where the check can
-  read one ([Content that moves](Screen-regions.md#content-that-moves)). A
+  makes for a value saved without one, until the user picks a side by hand;
+  either way the file names it. **This content may move** asks for a reading
+  area where the check can read one ([Content that
+  moves](Screen-regions.md#content-that-moves)). A
   fix of such a value asks for a reading area at its size too, and has no
   flag of its own.
   The Values page reads each running application's values at the window's
@@ -307,8 +295,6 @@ This page covers what the user guide leaves out.
   with `aria-disabled`, is described by the note that says why, and sends
   nothing. The click's return of the focus follows the same rule as **Use this
   target** (`returnsFocus` in `lib/click.ts`).
-  [Click target tries](State-machines.md#click-target-tries) maps the screen's
-  states.
 - **Reload.** Every save, edit, delete, or switch that changes what the
   runtime reads sets the reload event, so the runtime reads the files again at
   once. Turning picture in picture on or off does not, since the runtime does
@@ -318,8 +304,7 @@ This page covers what the user guide leaves out.
   `run_automation_once` with the saved automation's ID. The owner thread
   checks that the runtime runs that automation, leaves the request, and sets
   the reload event; the runtime runs the actions, never the setup app.
-  [Running once](Architecture.md#running-once) describes the request, and
-  [Run actions now](State-machines.md#run-actions-now) the button's states.
+  [Running once](Architecture.md#running-once) describes the request.
 
 ## Recording
 
@@ -332,8 +317,7 @@ owner thread, and share when they record and why they stop
 region was drawn on is skipped, a capture failure stops the recording with the
 failure as its problem, and a closed window ends it. Starting one kind
 replaces a recording of the other. Recordings of both kinds are numbered from
-one counter, and the page stops a recording by the number its start answered
-([Recording](State-machines.md#recording)).
+one counter, and the page stops a recording by the number its start answered.
 
 On the page, the two kinds share one hook for the recording's state
 (`lib/useRecorder.ts`). Teaching a reference is `useReferenceTeaching`, which
@@ -406,9 +390,8 @@ a `.` are shapes alike.
   as `SOS` is of `505`. A look reads every pixel of the frame, so it runs on a
   thread of its own (`recording/look.rs`) and commands do not wait for it. The
   owner sends it one frame at a time and skips the frames between without
-  counting them ([Window look](State-machines.md#window-look)). A look takes
-  only the runs nearest the region, so a window full of text does not use up
-  the recording's shapes before the value's.
+  counting them. A look takes only the runs nearest the region, so a window full
+  of text does not use up the recording's shapes before the value's.
 - **Sizes.** A recording follows its window to another size as a saved value
   does ([Window sizes](Screen-regions.md#window-sizes)), and `Follows` in
   `recording/follow.rs` is the one place that says how. For an application
@@ -416,11 +399,9 @@ a `.` are shapes alike.
   for the size the region was drawn at. A new size counts once frames have
   kept it for a settling time, so a drag records nothing on its way, and a
   size at which the recording is not placed is its problem until the window
-  leaves it
-  ([Where a recording is placed](State-machines.md#where-a-recording-is-placed)).
-  Shapes scale to the grid, so a character kept at one window size is the same
-  shape at another and is kept once. A wrong side records other pixels at
-  another size, which review shows as readings that are not the value's: that
+  leaves it. Shapes scale to the grid, so a character kept at one window size is
+  the same shape at another and is kept once. A wrong side records other pixels
+  at another size, which review shows as readings that are not the value's: that
   is why the region's side is the value's where there is one, and why the rule
   is in one place.
 - **Signs in several marks.** The reader splits characters at columns with no
@@ -478,9 +459,8 @@ recording only when the region and window size are the ones it was recorded
 with, and otherwise says so rather than start over. The window size is the one
 the region was drawn at, not the one the window has by then. The UI then
 offers **Use its settings**. A reference reads at its first box, so its
-recorded box goes back where the recording read
-([Recording](State-machines.md#recording)). Kept readings are lost only on a
-discard, on **Change window**, or when the flow is left; a closed window keeps
+recorded box goes back where the recording read. Kept readings are lost only on
+a discard, on **Change window**, or when the flow is left; a closed window keeps
 them for review. **Back** and Escape leave review without keeping, and
 review's edits stay for the next one.
 
@@ -559,8 +539,6 @@ one's picture. The owner learns the saved samples in order and leaves out each
 one that fails, so the ones after it are judged on the ones that worked
 (`SavedReference::unlearned`): a reference without the samples it names learns
 every sample it keeps.
-[Saved pictures a reference can't learn](State-machines.md#saved-pictures-a-reference-cant-learn)
-has the states.
 
 **Remove** adds the sample's picture file name to the draft's `dropped` list,
 which goes with every spec the editor sends. The owner leaves those samples
@@ -606,14 +584,12 @@ samples rest (`reading_risks`), and the editor warns about the pairs with a
 character the reference reads. A pair with only one such character is still a
 risk: a read can take a shown letter or symbol it doesn't read for a kept
 lookalike. A reference that reads every character it learns takes what the
-values that read with it need. [Reading risks](State-machines.md#reading-risks)
-has its states. Only the setup app checks this, so the runtime is unchanged.
+values that read with it need. Only the setup app checks this, so the runtime is
+unchanged.
 
 The References page asks the same of each saved reference, once its row
 shows (`saved_reading_risks`), and marks the row. The owner learns the
 reference from its saved pictures for each ask, on its own thread.
-[Saved reference marks](State-machines.md#saved-reference-marks) has the
-states.
 
 ### Checking characters
 
@@ -627,7 +603,6 @@ ticks, so the check keeps no texts of its own, and the list of finds and
 review show what it wrote. An answer edits only the shapes it is about, in the
 turn that gives it and in each place whose text is read afterward, so a text
 typed by hand afterward stays and reopens the question instead.
-[Character check](State-machines.md#character-check) has its states.
 A step's keys send the same turns as its buttons (`checkKey` in
 `lib/checkKeys.ts`). A character typed in **It is** but not entered is
 committed first, by Alt+S or Alt+B as by a click on **Skip** or **Back**, and
@@ -1059,8 +1034,7 @@ Four choices shape the file:
 A draft is an item the user saved before it was finished
 ([Drafts](Drafts.md) in the user guide). It is what its flow holds, written
 down: the same state the flow would carry while it waits under another flow
-or shows on screen ([Pages and flows](State-machines.md#pages-and-flows)).
-The setup app keeps each in its own folder under
+or shows on screen. The setup app keeps each in its own folder under
 `%LOCALAPPDATA%\AppyTappy\drafts\`, named by an ID made from the time it was
 first saved (`apps/setup/src-tauri/src/drafts.rs`). The folder holds
 `draft.json` and, for a value, fix, or reference, the capture's screenshots,
@@ -1093,12 +1067,12 @@ capture holds when the draft is saved goes into the draft, those a
 and the strip marks the recorded ones again when the draft is finished. A
 recording itself lives on the owner thread with the capture and is not
 written: its readings and the looks it knows go when the flow closes. An
-[edit of a saved value](State-machines.md#value-edit) is never a draft. It starts
-from the value as it is saved and is checked against the automations that use
-it when it is saved, so a copy kept for later would be a second, stale state
-of a value that runs meanwhile. Its leave question says so and offers no
-**Save as draft**. A fix adds a drawing at one more size and changes nothing
-saved until it is saved, so it can be a draft.
+edit of a saved value is never a draft. It starts from the value as it is saved
+and is checked against the automations that use it when it is saved, so a copy
+kept for later would be a second, stale state of a value that runs meanwhile.
+Its leave question says so and offers no **Save as draft**. A fix adds a drawing
+at one more size and changes nothing saved until it is saved, so it can be a
+draft.
 
 A save writes the draft into a folder of its own, ending in `.saving`, with
 each file flushed to the disk. It then moves the old draft aside, to a folder
@@ -1285,8 +1259,9 @@ The [Debug page](Debug-page.md) shows only while `showDebug` in
   builds the zip in memory away from the owner thread, so the page's other
   commands do not wait for a large trace to be packed. The page asks where to
   save with the WebView's save picker first, then saves the returned bytes
-  there, as [Import](State-machines.md#import) says of the export dialogs.
-  `setup.log` records the whole time, packing included.
+  there, because the page may open the picker only for a few seconds after the
+  click. The export dialog does the same. `setup.log` records the whole time,
+  packing included.
 
 The same setting adds debug details to the editors. The page asks for them
 only while `showDebug` is true, so with it off they cost nothing:
