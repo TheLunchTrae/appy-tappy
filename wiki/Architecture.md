@@ -635,7 +635,7 @@ which is the quickest of these to build a rich rule editor in.
 Tauri brought gate changes, each with the owner's approval. The Linux CI job
 installs the webview's development packages, so the workspace still lints and
 tests there. `deny.toml` checks only the `x86_64-pc-windows-msvc` graph,
-because a Linux-only GTK dependency is unmaintained and never ships. The
+because some Linux-only dependencies are unmaintained and never ship. The
 setup app's entry point and commands, which only forward to the owner thread,
 are left out of mutation testing. The UI has its own Bun lockfile and `ui:`
 mise tasks, which the gate runs first because the Rust side embeds the built

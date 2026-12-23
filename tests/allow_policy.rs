@@ -334,7 +334,7 @@ fn expected_lints(meta: &Meta) -> Vec<String> {
     }
     Punctuated::<Meta, Token![,]>::parse_terminated
         .parse2(list.tokens.clone())
-        .map(|arguments| {
+        .map_or_default(|arguments| {
             arguments
                 .iter()
                 .filter_map(|argument| match argument {
@@ -343,7 +343,6 @@ fn expected_lints(meta: &Meta) -> Vec<String> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn lint_name(path: &syn::Path) -> String {

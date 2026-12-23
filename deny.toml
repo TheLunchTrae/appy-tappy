@@ -4,8 +4,7 @@
 # not failures.
 # AppyTappy ships for Windows only, so the checks read the dependency graph
 # for that target. Tauri's Linux and macOS webview stacks pull in crates, such
-# as gtk-rs's unmaintained proc-macro-error, that the shipped program never
-# builds.
+# as the unmaintained zvariant, that the shipped program never builds.
 [graph]
 targets = ["x86_64-pc-windows-msvc"]
 
