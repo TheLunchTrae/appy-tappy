@@ -298,9 +298,10 @@ fn is_broad_expectation(meta: &Meta, groups: &BTreeSet<String>) -> bool {
 
 /// The lint groups of the pinned toolchain, as `clippy-driver`, which lists
 /// rustc's too, and `rustdoc` list them with `-W help`. An expectation on a
-/// group silences every lint in it.
+/// group silences every lint in it. Clippy still accepts `clippy::all`, the old
+/// name of `clippy::default`, but no longer lists it.
 fn lint_groups() -> Result<BTreeSet<String>, String> {
-    let mut groups = BTreeSet::new();
+    let mut groups = BTreeSet::from(["clippy::all".to_owned()]);
     for tool in ["clippy-driver", "rustdoc"] {
         let output = Command::new(tool)
             .args(["-W", "help"])
@@ -1330,6 +1331,9 @@ fn rejects_expectations_naming_lint_groups() {
         #[expect(clippy::pedantic, reason = "claimed exception")]
         fn clippy_group() {}
 
+        #[expect(clippy::all, reason = "claimed exception")]
+        fn renamed_clippy_group() {}
+
         #[cfg_attr(test, expect(rust_2018_idioms, reason = "claimed exception"))]
         fn rustc_group() {}
 
@@ -1338,7 +1342,7 @@ fn rejects_expectations_naming_lint_groups() {
         "#;
     assert_eq!(
         allow_policy_violation_count(source).expect("valid Rust tokens"),
-        4
+        5
     );
 }
 

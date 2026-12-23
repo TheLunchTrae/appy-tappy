@@ -87,7 +87,7 @@ all = { level = "deny", priority = -1 }
 # rust:lint gate runs with warnings denied, so `warn` here changes nothing at
 # the gate; nursery is marked `warn` anyway to document lower trust, and its
 # known false-positive offenders are allowed out explicitly below.
-all = { level = "deny", priority = -1 }
+default = { level = "deny", priority = -1 }
 nursery = { level = "warn", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 
