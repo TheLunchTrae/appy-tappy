@@ -3,8 +3,8 @@
 # yanked crates are promoted to deny. Duplicate versions surface as warnings,
 # not failures.
 # AppyTappy ships for Windows only, so the checks read the dependency graph
-# for that target. Tauri's Linux and macOS webview stacks pull in crates, such
-# as the unmaintained zvariant, that the shipped program never builds.
+# for that target. On Linux and macOS, Tauri and its plugins pull in crates,
+# such as the unmaintained zvariant, that the shipped program never builds.
 [graph]
 targets = ["x86_64-pc-windows-msvc"]
 
