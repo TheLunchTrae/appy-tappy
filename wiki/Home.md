@@ -47,8 +47,6 @@ These pages explain how AppyTappy works and why it is built this way.
   costs.
 - [Installer](Installer.md): what the installer does, builds, the release
   workflow, updates and the update key, and winget.
-- [State machines](State-machines.md): the implicit state machines in the
-  runtime and the setup app, and where each can fail.
 
 ## Contributing
 

@@ -230,8 +230,8 @@ thread that receives them must never show UI.
 
 ### Lifecycle
 
-The runtime is idle, attached, or degraded, as the
-[state machines](State-machines.md) page maps. Idle still watches: the window
+The runtime is idle, attached, or degraded. Attached means a watched application
+runs, and idle means none does. Idle still watches: the window
 event hook runs, and a new top-level window anywhere on the desktop, a tooltip
 or a menu included, leads to a snapshot. [Footprint](#footprint) measures idle
 CPU on a CI desktop, where few windows open; a busy desktop's snapshots are not

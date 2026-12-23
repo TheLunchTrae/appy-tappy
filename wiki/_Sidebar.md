@@ -25,7 +25,6 @@
 - [Actions](Actions.md)
 - [Trace](Trace.md)
 - [Installer](Installer.md)
-- [State machines](State-machines.md)
 
 **[Contributing](Home.md#contributing)**
 

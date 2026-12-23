@@ -263,8 +263,6 @@ window rules at that moment. With several of the application's windows open,
 that can be another window than the one the screen shows and **Find it now**
 looked at, so the answer names the window by its title and says when it is
 another one, and **Look again** then shows it.
-[Click target tries](State-machines.md#click-target-tries) describes the
-screen's states.
 
 ## Putting back
 
