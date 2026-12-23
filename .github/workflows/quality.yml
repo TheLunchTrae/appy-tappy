@@ -35,9 +35,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Install pinned tools
-        uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: '2026.10.19'
+          version: '2026.12.10'
           install: true
           cache: true
           cache_save: ${{ github.ref == 'refs/heads/main' }}
@@ -130,9 +130,9 @@ jobs:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
           persist-credentials: false
       - name: Install pinned tools
-        uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: '2026.10.19'
+          version: '2026.12.10'
           install: true
           install_args: rust github:sourcefrog/cargo-mutants bun
           cache: true
@@ -219,9 +219,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Install pinned tools
-        uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: '2026.10.19'
+          version: '2026.12.10'
           install: true
           install_args: rust github:nextest-rs/nextest bun
           cache: true
@@ -295,9 +295,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Install pinned tools
-        uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: '2026.10.19'
+          version: '2026.12.10'
           install: true
           install_args: rust
           cache: true
