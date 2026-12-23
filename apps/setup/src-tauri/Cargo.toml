@@ -38,7 +38,7 @@ serde_json.workspace = true
 # `~` holds it and the hotkey plugin to their minor release, because the Tauri
 # CLI refuses to build when a crate and its package in apps/setup/package.json
 # are on different minors; move both sides together.
-tauri = { version = "~2.12.5", features = [] }
+tauri = { version = "~2.13.1", features = [] }
 # The screenshot hotkey, which works while the other application has the keyboard focus.
 tauri-plugin-global-shortcut = "~2.4.1"
 # Checks GitHub Releases for a newer AppyTappy and installs it when the user
@@ -69,7 +69,7 @@ appytappy-config = { workspace = true, features = ["ts"] }
 # runtime's reader, a trust boundary.
 proptest.workspace = true
 # A stand-in for the running app, so the host's tests need no window.
-tauri = { version = "~2.12.5", features = ["test"] }
+tauri = { version = "~2.13.1", features = ["test"] }
 ts-rs.workspace = true
 
 [build-dependencies]
