@@ -101,11 +101,10 @@ AppyTappy Setup checks for a newer release each time it opens, with Tauri's
 updater (`apps/setup/src-tauri/src/updates.rs`). It downloads one when the
 user selects **Update**, and installs it only when they agree, with nothing
 left unsaved. [Update](Getting-started.md#update) shows
-what the user sees, and the
-[update notice](State-machines.md#update-notice) maps its states. The runtime
-has no updater, so it stays as small and idle as it is. One installer holds
-both programs, so the setup app's update updates the runtime too, and the two
-always come from the same release and read the same file formats.
+what the user sees. The runtime has no updater, so it stays as small and idle as
+it is. One installer holds both programs, so the setup app's update updates the
+runtime too, and the two always come from the same release and read the same
+file formats.
 
 `apps/setup/src-tauri/tauri.updater.conf.json` holds the updater's settings,
 which `mise run installer:build` adds only when `UPDATER_PUBLIC_KEY` is set. A

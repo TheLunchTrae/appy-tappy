@@ -198,9 +198,8 @@ shape takes under a millisecond like any other. A guessed character that
 the value leaves out is text beside the number, as a learned one is. The
 guessed shapes are kept in memory only: they are not saved to the
 reference, and a capture that starts again guesses again. A refused answer
-makes the value wait before it asks again, as
-[Guesses at unlearned characters](State-machines.md#guesses-at-unlearned-characters)
-maps.
+makes the value wait before it asks again: a second at first, and twice as long
+after each refusal in a row, up to a minute.
 
 The text reader can misread a character, most often in small or stylized
 text, and a misread that passes these checks is learned and read wrong
@@ -374,8 +373,8 @@ A capture is started for one window size, and `FrameMeaning` in
 `screen/placed.rs` says what each of its frames means, so the runtime's
 reader, the picture-in-picture panels and the Values page, the automation
 editor's live reading, and the capture screen's live check agree. Any other
-frame error is the capture's own: the reader counts it or stops, as [State
-machines](State-machines.md) describes for each.
+frame error is the capture's own: the runtime's reader counts it, and starts a
+new capture after several in a row or once the capture has ended.
 
 ## Content that moves
 
@@ -514,9 +513,8 @@ Capture is the one part that needs the operating system, so it sits behind the
 `Capture` trait. Windows Graphics Capture, the API screen recorders use, is the
 only implementation. Its thread runs `run_frames`
 (`crates/sources/src/screen/frames.rs`), which decides when a frame is read,
-which one, and what ends the capture, as the
-[capture frame loop](State-machines.md#capture-frame-loop) describes; the
-Windows code (`crates/sources/src/win/capture.rs`) only makes the system calls
+which one, and what ends the capture; the Windows code
+(`crates/sources/src/win/capture.rs`) only makes the system calls
 the loop asks for, as its `FrameSource`. The system pushes a frame when the window's content
 changes, so a window that does not change costs nothing. The capture also asks
 the system for no more frames than its handler reads: after a read that waits 64

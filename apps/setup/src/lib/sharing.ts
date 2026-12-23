@@ -1,5 +1,5 @@
 // Sharing: the name an exported file is offered under, what the import dialog says of a shared file, and the
-// dialog's states. wiki/State-machines.md maps the import.
+// dialog's states.
 
 import {
   type AntiCheatClass,
