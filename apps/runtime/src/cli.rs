@@ -5,9 +5,7 @@
 //! `--autostart on` makes Windows start it that way at sign-in, and
 //! `--autostart off` stops that; both exit at once.
 
-use std::error::Error;
 use std::ffi::OsString;
-use std::fmt;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Command {
@@ -15,40 +13,22 @@ pub(crate) enum Command {
     Autostart(bool),
 }
 
-/// The command line made no sense.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct UsageError(String);
-
-impl fmt::Display for UsageError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl Error for UsageError {}
-
-fn usage(message: &str) -> UsageError {
-    UsageError(message.to_owned())
-}
-
-pub(crate) fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, UsageError> {
-    let arguments: Vec<OsString> = arguments.into_iter().collect();
-    let arguments: Vec<&str> = arguments
-        .iter()
-        .map(|argument| {
-            argument
-                .to_str()
-                .ok_or_else(|| usage("an argument is not valid Unicode"))
-        })
-        .collect::<Result<_, _>>()?;
+/// Reads the arguments after the program name, or says why they make no
+/// sense.
+pub(crate) fn parse(
+    arguments: impl IntoIterator<Item = OsString>,
+) -> Result<Command, &'static str> {
+    let arguments: Vec<String> = arguments
+        .into_iter()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match arguments.as_slice() {
         [] => Ok(Command::Run),
         ["--autostart", "on"] => Ok(Command::Autostart(true)),
         ["--autostart", "off"] => Ok(Command::Autostart(false)),
-        ["--autostart"] | ["--autostart", _] => Err(usage("--autostart takes on or off")),
-        _ => Err(usage(
-            "the runtime takes no options other than --autostart on or --autostart off",
-        )),
+        ["--autostart"] | ["--autostart", _] => Err("--autostart takes on or off"),
+        _ => Err("the runtime takes no options other than --autostart on or --autostart off"),
     }
 }
 
@@ -56,7 +36,7 @@ pub(crate) fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Com
 mod tests {
     use super::*;
 
-    fn parse_strs(arguments: &[&str]) -> Result<Command, UsageError> {
+    fn parse_strs(arguments: &[&str]) -> Result<Command, &'static str> {
         parse(arguments.iter().map(OsString::from))
     }
 
@@ -87,20 +67,7 @@ mod tests {
             (&["--watch", "Example.exe"], other),
             (&["--verbose"], other),
         ] {
-            let error = parse_strs(arguments).expect_err("refused");
-            assert_eq!(error.to_string(), problem, "{arguments:?}");
+            assert_eq!(parse_strs(arguments), Err(problem), "{arguments:?}");
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_argument_that_is_not_unicode_is_refused() {
-        use std::os::unix::ffi::OsStringExt;
-
-        let unreadable = OsString::from_vec(vec![0xff]);
-        assert_eq!(
-            parse([OsString::from("--autostart"), unreadable]),
-            Err(usage("an argument is not valid Unicode"))
-        );
     }
 }
