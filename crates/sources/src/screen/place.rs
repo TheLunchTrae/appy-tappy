@@ -15,7 +15,7 @@ use appytappy_config::window_match::WindowMatch;
 
 use super::click::ClickSearch;
 use super::{Capture, Size, grab};
-use crate::system::{Bounds, Pick, SessionWindow, System, session_window, shows};
+use crate::system::{Bounds, Pick, SessionWindow, System, session_window_among, shows};
 
 /// How long a picture click waits for the frame it looks in.
 const GRAB_WAIT: Duration = Duration::from_secs(1);
@@ -45,7 +45,7 @@ pub struct Placed {
 /// Where a click on `target` lands on the screen now, in the window of the
 /// application called `name` that `window` matches.
 ///
-/// It takes the window that [`session_window`] picks, of any of the
+/// It takes the window that [`session_window_among`] picks, of any of the
 /// application's processes, but never one taken only as the fallback: that
 /// may be another of the application's windows, where the spot or the
 /// picture means something else. The place is measured from the window's
@@ -72,11 +72,12 @@ pub fn place<S: System + Capture>(
     let SessionWindow {
         entry: window,
         shown,
-    } = session_window(
+    } = session_window_among(
         &wanted,
         Pick::Any,
-        &screen.processes().map_err(failed)?,
-        &screen.windows().map_err(failed)?,
+        screen
+            .windows_of(&|executable| wanted.executable.matches(executable))
+            .map_err(failed)?,
         |handle| shows(screen.window_place(handle)),
     )
     .ok_or_else(|| format!("{name} has no window open"))?;
