@@ -354,7 +354,6 @@ impl SettingsStore {
 
     /// Replaces the settings with `file`, creating the folder it lives in.
     ///
-    ///
     /// # Errors
     ///
     /// Returns an invalid-input error saying what to fix when the file does
