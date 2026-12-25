@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 
-import type { AppSummary } from '../../src/lib/bindings.ts';
+import type { AppSummary, SelectionView } from '../../src/lib/bindings.ts';
 import { ClickTarget } from '../../src/components/ClickTarget.tsx';
 
 /** The size the screenshots and the live view show at, which is their own. */
@@ -62,8 +63,9 @@ function pixels(): ArrayBuffer {
   return buffer;
 }
 
-/** Opens the screen on Player, whose window is `window`, or null while none is open. */
-async function open(window: number | null): Promise<void> {
+/** Opens the screen on Player, whose window is `window`, or null while none is open. Every selection makes `select`. */
+async function open(window: number | null, select?: SelectionView): Promise<void> {
+  let shots = 0;
   mockIPC((command) => {
     switch (command) {
       case 'read_window':
@@ -71,7 +73,13 @@ async function open(window: number | null): Promise<void> {
       case 'pick_window':
         return 1;
       case 'preview':
+      case 'screenshot':
         return pixels();
+      case 'take_screenshot':
+        shots += 1;
+        return shots - 1;
+      case 'select':
+        return select;
       default:
         return undefined;
     }
@@ -94,4 +102,21 @@ test('with no window open, neither the bar nor the strip calls the view live', a
   expect(screen.getByText(/^No open window matches Player/u)).toBeDefined();
   expect(screen.queryByText(/^Live/u)).toBeNull();
   expect(screen.getAllByText('No window')).toHaveLength(2);
+});
+
+test('a new screenshot asks for the picture again, whatever the one before it was asked for', async () => {
+  await open(7, { region: { x: 10, y: 10, width: 20, height: 10 }, spans: [] });
+  const press = async (name: RegExp): Promise<void> => {
+    await userEvent.click(screen.getByRole('button', { name }));
+    await act(async () => {});
+  };
+  await press(/^Take screenshot/u);
+  await press(/^Click ?Click the thing/u);
+  await act(async () => {
+    fireEvent.pointerDown(document.querySelector('.surface.clicking') ?? document.body, { button: 0 });
+  });
+  expect(screen.getByText('Click inside the picture where the click should land.')).toBeDefined();
+  await press(/^Take screenshot/u);
+  expect(screen.getByText(/^Click the button to select it/u)).toBeDefined();
+  expect(screen.getByRole('button', { name: 'The picture', pressed: true })).toBeDefined();
 });
