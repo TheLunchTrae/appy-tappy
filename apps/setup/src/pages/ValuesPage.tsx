@@ -14,7 +14,7 @@ import { keptByAutomations, usedBy } from '../lib/automation.ts';
 import { readingText } from '../lib/reading.ts';
 import { buildState, checkedText } from '../lib/build.ts';
 import { DeleteActions } from '../components/DeleteActions.tsx';
-import { DuplicateButton, useCopies } from '../components/DuplicateButton.tsx';
+import { DuplicateButton } from '../components/DuplicateButton.tsx';
 import { ExportShared } from '../components/ExportShared.tsx';
 import { ImportShared } from '../components/ImportShared.tsx';
 import { Hint } from '../components/Hint.tsx';
@@ -24,6 +24,7 @@ import { hex } from '../lib/pixels.ts';
 import { originText } from '../lib/sharing.ts';
 import { background } from '../lib/repeat.ts';
 import { focusIsFree, useRowGone } from '../lib/focus.ts';
+import { useInFlight } from '../lib/useInFlight.ts';
 import {
   FIX_HINT,
   NOW_HINT,
@@ -461,9 +462,9 @@ export function ValuesPage({
     rowGone();
   };
 
-  const copies = useCopies();
+  const copies = useInFlight();
   const duplicate = (app: string, value: string): void => {
-    copies.duplicate(`${app}/${value}`, async () => {
+    copies.run(`${app}/${value}`, async () => {
       try {
         await duplicateValue(app, value);
         setActionError(null);
@@ -566,7 +567,7 @@ export function ValuesPage({
               confirming={confirming}
               onConfirm={setConfirming}
               onDelete={(value) => remove(app.id, value)}
-              copying={(value) => copies.copying(`${app.id}/${value}`)}
+              copying={(value) => copies.busy(`${app.id}/${value}`)}
               onDuplicate={(value) => {
                 duplicate(app.id, value);
               }}

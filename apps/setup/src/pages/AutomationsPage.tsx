@@ -1,16 +1,16 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
 import type { AppSummary, AutomationSummary, DraftSummary } from '../lib/bindings.ts';
 import { deleteAutomation, duplicateAutomation, errorText, setAutomationEnabled } from '../lib/api.ts';
 import { actionText, undoStepText } from '../lib/actions.ts';
 import { COMPARISON_NAMES, type ValueChoice, findValue, targetText, valueChoices } from '../lib/automation.ts';
 import { DeleteActions } from '../components/DeleteActions.tsx';
-import { DuplicateButton, useCopies } from '../components/DuplicateButton.tsx';
+import { DuplicateButton } from '../components/DuplicateButton.tsx';
 import { Hint } from '../components/Hint.tsx';
 import { RuntimeWarning } from '../components/RuntimeWarning.tsx';
 import { NEEDS_RUNNING_HINT } from '../lib/hints.ts';
-import { background } from '../lib/repeat.ts';
 import { useRowGone } from '../lib/focus.ts';
+import { useInFlight } from '../lib/useInFlight.ts';
 import { type Resumed, draftOfSaved, draftProblem, newDrafts } from '../lib/drafts.ts';
 import { keptAutomation } from '../lib/flow.ts';
 import { DraftActions, DraftChanges, DraftChangesAction, DraftNote, DraftPill } from '../components/Drafts.tsx';
@@ -210,13 +210,10 @@ export function AutomationsPage({
   onDeleteDraft,
 }: Props) {
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [toggling, setToggling] = useState<ReadonlySet<string>>(new Set());
-  // The same set, read when a press arrives: a second press can come before the first one's render.
-  const inFlight = useRef(new Set<string>());
   const [actionError, setActionError] = useState<string | null>(null);
   const { heading, rowGone } = useRowGone<HTMLHeadingElement>();
 
-  const run = async (change: () => Promise<void>): Promise<boolean> => {
+  const run = async (change: () => Promise<unknown>): Promise<boolean> => {
     try {
       await change();
       setActionError(null);
@@ -230,31 +227,8 @@ export function AutomationsPage({
 
   // A switch sends the state it shows, so it waits for the list to show the change before it takes another press.
   // It stays focusable meanwhile, because disabling a focused button drops keyboard focus.
-  const toggle = async (id: string, enabled: boolean): Promise<void> => {
-    if (inFlight.current.has(id)) {
-      return;
-    }
-    inFlight.current.add(id);
-    setToggling((current) => new Set(current).add(id));
-    await run(async () => {
-      await setAutomationEnabled(id, enabled);
-    });
-    inFlight.current.delete(id);
-    setToggling((current) => {
-      const next = new Set(current);
-      next.delete(id);
-      return next;
-    });
-  };
-
-  const copies = useCopies();
-  const duplicate = (id: string): void => {
-    copies.duplicate(id, async () => {
-      await run(async () => {
-        await duplicateAutomation(id);
-      });
-    });
-  };
+  const switches = useInFlight();
+  const copies = useInFlight();
 
   // The row says why when this fails.
   const remove = async (id: string): Promise<void> => {
@@ -354,20 +328,20 @@ export function AutomationsPage({
                 summary={summary}
                 apps={apps}
                 choices={choices}
-                toggling={toggling.has(id)}
+                toggling={switches.busy(id)}
                 confirming={confirming === id}
                 onConfirm={(confirm) => {
                   setConfirming(confirm ? id : null);
                 }}
                 onToggle={() => {
-                  background(toggle(id, !enabled));
+                  switches.run(id, () => run(() => setAutomationEnabled(id, !enabled)));
                 }}
                 onEdit={() => {
                   onEdit(summary);
                 }}
-                copying={copies.copying(id)}
+                copying={copies.busy(id)}
                 onDuplicate={() => {
-                  duplicate(id);
+                  copies.run(id, () => run(() => duplicateAutomation(id)));
                 }}
                 onDelete={() => remove(id)}
                 changes={draftOfSaved(drafts, 'automation', id)}
