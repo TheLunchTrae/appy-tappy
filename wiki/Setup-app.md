@@ -1167,10 +1167,8 @@ and keeps them in `clicks` with the others.
 
 A number, bar fill, or color value saves no picture of its own. Nothing else
 AppyTappy writes holds pixels: the runtime's log and its [trace](Trace.md)
-hold names, readings, and timings as text, `setup.log` holds each command's
-name, time, and failure as text, never its arguments or its answer, and the
-[MCP server](Development.md#tools)'s `screen_sample` answers the colors of
-single points of the screen. A
+hold names, readings, and timings as text, and `setup.log` holds each command's
+name, time, and failure as text, never its arguments or its answer. A
 [debug bundle](#debug-page) copies the picture files above into the zip file
 the user saves, a draft's screenshots among them, and only when the user
 includes them. Each draft's `draft.json` goes in either way, as each

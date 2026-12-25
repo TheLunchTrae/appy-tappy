@@ -157,9 +157,7 @@ impl Host for FakeHost {
     fn processes(&self) -> io::Result<Vec<ProcessEntry>> {
         let process = |id, executable: &str| ProcessEntry {
             id: ProcessId::new(id),
-            parent: ProcessId::new(0),
             executable: executable.to_owned(),
-            threads: 1,
         };
         let twin = self.twin.map(|id| process(id, "Example.exe"));
         Ok([

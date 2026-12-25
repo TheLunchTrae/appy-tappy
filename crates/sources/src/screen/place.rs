@@ -235,9 +235,7 @@ mod tests {
         fn processes(&self) -> io::Result<Vec<ProcessEntry>> {
             Ok(vec![ProcessEntry {
                 id: ProcessId::new(8),
-                parent: ProcessId::new(1),
                 executable: "Target.exe".to_owned(),
-                threads: 1,
             }])
         }
 

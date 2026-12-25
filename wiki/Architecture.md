@@ -66,7 +66,6 @@ The repository is one Cargo workspace. `apps/` holds the two programs and
 ```text
 Cargo.toml       workspace root; hosts the standards policy tests
 apps/
-  mcp/           appytappy-mcp: the local MCP investigation server
   runtime/       appytappy-runtime: the always-on binary
   setup/         the Tauri setup app; its Rust side is in src-tauri/
 crates/
@@ -89,9 +88,7 @@ itself lives in the setup app, such as selecting the thing a state check
 looks for (`apps/setup/src-tauri/src/selection/select.rs`). A setup-only
 item stays in `sources` when it is the other half of something the runtime
 uses: writing the PNG files the runtime decodes, and the shapes and ink a
-number read decides with. Its crate documentation lists them. Reading a
-pixel of the screen serves only the MCP server, so it is the `ScreenPixels`
-trait, apart from the `System` trait that every fake implements.
+number read decides with. Its crate documentation lists them.
 
 The design uses the [`windows`](https://github.com/microsoft/windows-rs) crate
 rather than `windows-sys`. Media sessions and Core Audio are WinRT and COM
@@ -681,5 +678,5 @@ first `unsafe` Windows call, in `sources`. `unsafe` may appear only in the
 `win.rs` modules of `sources`, `actions`, and `platform`, and widening that
 scope needs the owner's approval. Each block carries a reasoned expectation and
 a `SAFETY` comment. The library and binary roots of every other package,
-including `config`, `engine`, the runtime, the MCP server, and the setup app,
-keep `#![forbid(unsafe_code)]`.
+including `config`, `engine`, the runtime, and the setup app, keep
+`#![forbid(unsafe_code)]`.
