@@ -24,14 +24,11 @@ pub(crate) struct CaptureOutline {
     pub(crate) values: Vec<OutlinedValue>,
 }
 
-/// One saved value in a [`CaptureOutline`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OutlinedValue {
-    /// The value's ID.
     pub(crate) id: String,
-    /// The value's name.
     pub(crate) name: String,
     /// Whether an enabled automation watches it, so the runtime copies it.
     pub(crate) watched: bool,
@@ -168,7 +165,6 @@ mod tests {
         }
     }
 
-    /// The watched set of `ids`.
     fn watching(ids: &[&str]) -> BTreeSet<String> {
         ids.iter().map(|id| (*id).to_owned()).collect()
     }

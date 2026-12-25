@@ -90,7 +90,6 @@ pub(super) struct Picked<S> {
 static NO_SCREENSHOTS: Screenshots = Screenshots::new();
 
 impl<S> Capture<S> {
-    /// The picked window, while the capture screen previews one.
     pub(super) fn picked(&self) -> Option<&Picked<S>> {
         match self {
             Self::Picked(picked) => Some(picked),
@@ -98,7 +97,6 @@ impl<S> Capture<S> {
         }
     }
 
-    /// The picked window, to change what is kept of it.
     pub(super) fn picked_mut(&mut self) -> Option<&mut Picked<S>> {
         match self {
             Self::Picked(picked) => Some(picked),
@@ -106,7 +104,6 @@ impl<S> Capture<S> {
         }
     }
 
-    /// The watch, while the automation editor watches a value.
     pub(super) fn watching(&self) -> Option<&Watching<S>> {
         match self {
             Self::Watching(watching) => Some(watching),
@@ -114,7 +111,6 @@ impl<S> Capture<S> {
         }
     }
 
-    /// The watch, to change it.
     pub(super) fn watching_mut(&mut self) -> Option<&mut Watching<S>> {
         match self {
             Self::Watching(watching) => Some(watching),
@@ -139,7 +135,6 @@ impl<S> Capture<S> {
         }
     }
 
-    /// The ticket of the picked window's capture.
     pub(super) fn picked_ticket(&self) -> Option<Ticket> {
         self.picked().map(|picked| picked.capture.ticket)
     }
@@ -150,12 +145,10 @@ impl<S> Capture<S> {
             .map_or(&NO_SCREENSHOTS, |picked| &picked.screenshots)
     }
 
-    /// What the picked window's capture records, if anything.
     pub(super) fn recording(&self) -> Option<&Recorder> {
         self.picked().and_then(|picked| picked.recording.as_ref())
     }
 
-    /// What the picked window's capture records, to change it.
     pub(super) fn recording_mut(&mut self) -> Option<&mut Recorder> {
         self.picked_mut()
             .and_then(|picked| picked.recording.as_mut())
@@ -247,7 +240,6 @@ impl<H: Host> Owner<H> {
         Ok(window_list::list(windows, &processes, self.own_process))
     }
 
-    /// Every running process and top-level window.
     pub(super) fn desktop(&self) -> Result<(Vec<ProcessEntry>, Vec<WindowEntry>), String> {
         let windows = self.host.windows().map_err(|error| error.to_string())?;
         let processes = self.host.processes().map_err(|error| error.to_string())?;
@@ -517,7 +509,6 @@ impl<H: Host> Owner<H> {
         }
     }
 
-    /// Screenshot `index`'s pixels, at most `max_width` wide.
     pub(crate) fn screenshot_pixels(&self, index: usize, max_width: u32) -> Option<Vec<u8>> {
         self.capture
             .screenshots()
@@ -525,7 +516,6 @@ impl<H: Host> Owner<H> {
             .map(|image| pixels::rgba(image, max_width))
     }
 
-    /// What `selection` picks on screenshot `screenshot`.
     pub(crate) fn select(
         &self,
         screenshot: usize,
@@ -573,7 +563,6 @@ impl<H: Host> Owner<H> {
         .map_err(|error| error.to_string())
     }
 
-    /// The pixels of `area` on screenshot `screenshot` that `rule` takes.
     pub(crate) fn match_pixels(
         &self,
         screenshot: usize,

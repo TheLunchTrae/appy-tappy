@@ -49,7 +49,6 @@ const SLOW: Duration = Duration::from_millis(50);
 pub(crate) struct SetupLog {
     /// The folder the log goes in, or `None` when it is unknown.
     folder: Option<PathBuf>,
-    /// The open file, while debug details show.
     open: Option<Log>,
 }
 
@@ -72,7 +71,6 @@ impl SetupLog {
         }
     }
 
-    /// Records that `command` took `took`, and why it failed, if it did.
     pub(crate) fn record(&mut self, command: &str, took: Duration, failure: Option<&String>) {
         let (Some(log), Some(line)) = (self.open.as_mut(), line(command, took, failure)) else {
             return;

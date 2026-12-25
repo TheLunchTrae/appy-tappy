@@ -12,10 +12,6 @@
 //! again once rather than for each size the window passes. Nothing is sent
 //! into the application: the capture is the same one the automation editor
 //! uses, and the panel is a window of the setup app's own (see [`window`]).
-//!
-//! The Values page reads an application's values the same way, with a
-//! second set of these captures that opens whether the panel is on or not
-//! (see [`Purpose`]).
 
 pub(crate) mod window;
 
@@ -51,7 +47,6 @@ pub(crate) const RETRY_POLLS: u32 = 5;
 /// saves once it settles rather than at every step.
 pub(crate) const SETTLE_POLLS: u32 = 3;
 
-/// Who a set of captures reads for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Purpose {
     /// The picture-in-picture panels, which open only for an application
@@ -65,7 +60,6 @@ pub(crate) enum Purpose {
 /// What one value read on a frame.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ValueRead {
-    /// Its reading.
     Read(Reading),
     /// It is not read on a window of this size, and why.
     NotRead(Size, Unread),
@@ -90,7 +84,6 @@ pub(crate) enum FrameRead {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OverlayView {
-    /// The application's name.
     pub(crate) name: String,
     /// Why there are no readings, such as that the application is not
     /// running, or `None` while there are.
@@ -107,11 +100,8 @@ pub(crate) struct OverlayView {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ValueView {
-    /// The value's ID.
     pub(crate) id: String,
-    /// The value's name.
     pub(crate) name: String,
-    /// Its reading, or `None` when there is none.
     pub(crate) reading: Option<Reading>,
     /// Why it has no reading, or `None` when it has one or no frame has
     /// arrived yet.
@@ -122,9 +112,7 @@ pub(crate) struct ValueView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OverlayWindow {
-    /// The application's ID.
     pub(crate) app: String,
-    /// Its name.
     pub(crate) name: String,
     /// Where the user last put the panel, if they moved it.
     pub(crate) panel: Option<PanelDef>,
@@ -133,7 +121,6 @@ pub(crate) struct OverlayWindow {
 /// One application's overlay.
 #[derive(Debug)]
 struct Overlay<S> {
-    /// The application's name.
     name: String,
     /// Each value's name, and its check or why it cannot be read, in the
     /// order they were saved. A capture's handler reads with them on its
@@ -187,7 +174,6 @@ pub(crate) struct Overlays<S> {
 }
 
 impl<S: CaptureSession> Overlays<S> {
-    /// No overlays, which read for `purpose`.
     pub(crate) const fn new(purpose: Purpose) -> Self {
         Self {
             purpose,
@@ -198,10 +184,6 @@ impl<S: CaptureSession> Overlays<S> {
 
     /// What `app`'s overlay shows now. It opens the overlay from `file` the
     /// first time, and looks for the window while it has no capture.
-    ///
-    /// # Errors
-    ///
-    /// Returns why the overlay cannot show, such as that it is off.
     pub(crate) fn view<H: Host<Session = S>>(
         &mut self,
         host: &H,

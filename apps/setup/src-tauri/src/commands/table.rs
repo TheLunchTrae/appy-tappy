@@ -22,6 +22,7 @@
 macro_rules! with_commands {
     ($then:ident) => {
         $then! {
+            /// The windows the user can pick, with the anti-cheat products running now.
             commands::list_windows() -> WindowList;
             /// Starts capturing `window` for the preview, and answers the capture's number. The session of capture
             /// `continues` goes on with its screenshots when the owner still holds it; any other pick starts a session.
@@ -103,7 +104,6 @@ macro_rules! with_commands {
             commands::found_state() -> Option<FoundView>;
             /// A find of search `search` at most `maxWidth` wide, or null for an unknown index or a replaced search.
             commands::found_picture(search: U64AsNumber, index: usize, max_width: u32) -> Pixels;
-            /// Forgets the search.
             commands::forget_found() -> ();
             /// The characters the box `region` of screenshot `screenshot` shows, as a reference splits them,
             /// each with the name a find's or a recorded reading's character of the same shape has. None for an unknown
@@ -138,7 +138,6 @@ macro_rules! with_commands {
             ) -> ClickPictureView;
             /// Removes the click pictures no saved automation names, for when no automation is being made or changed.
             commands::forget_unsaved_click_pictures() -> ();
-            /// The click picture `image`, at most `maxWidth` wide.
             commands::click_picture(image: String, max_width: u32) -> Pixels;
             /// Where a click at `at` lands on the picked window's newest frame; rejects with why it lands nowhere.
             commands::find_click(at: ClickAtDef) -> FoundClick;
@@ -197,9 +196,8 @@ macro_rules! with_commands {
                 width: u32,
                 height: u32
             ) -> Option<RegionDef>;
-            /// Saves a fix of a saved value at the size of the screenshot `spec` names.
+            /// Saves a fix of a saved value at the size of the screenshot `spec` names, in place of its fix at that size.
             commands::save_fix(spec: FixSpec) -> SavedValue;
-            /// Removes the saved value's fix at `width` by `height`.
             commands::remove_fix(application: String, value: String, width: u32, height: u32) -> ();
             /// What the applications' values read now for the Values page. Stops reading any application not in
             /// `applications`.
@@ -221,10 +219,10 @@ macro_rules! with_commands {
             commands::sample_picture(reference: ReferenceRef, image: String, max_width: u32) -> Pixels;
             /// Removes a saved reference and its pictures; refused while a value reads with it.
             commands::delete_reference(application: String, reference: String) -> ();
-            /// Sets how the application `application` protects itself from other programs.
             commands::set_anti_cheat(application: String, anti_cheat: AntiCheatClass) -> ();
             /// Records the build of `application` that runs now as the one its values were checked against.
             commands::mark_checked(application: String) -> ();
+            /// The saved automations, each with what stops it.
             commands::list_automations() -> Vec<AutomationSummary>;
             /// Whether AppyTappy's background part runs, or null when that cannot be told.
             commands::runtime_runs() -> Option<bool>;
@@ -255,19 +253,15 @@ macro_rules! with_commands {
             /// Turns an application's picture-in-picture panel on or off. The setting is saved when this resolves; the
             /// answer is why a panel could not open or close, or null.
             commands::set_overlay(application: String, enabled: bool) -> Option<String>;
-            /// What an application's picture-in-picture panel shows now.
             commands::overlay_state(application: String) -> OverlayView;
             /// The saved settings, or the defaults and why the file cannot be read.
             commands::load_settings() -> SettingsView;
             /// Saves every setting; rejects with what to fix.
             commands::save_settings(settings: SettingsFile) -> ();
-            /// Whether the runtime starts when the user signs in to Windows.
             commands::starts_with_windows() -> StartsWithWindows;
-            /// Turns that on or off, and answers whether the runtime starts now.
+            /// Answers whether the runtime starts now.
             commands::set_starts_with_windows(on: bool) -> StartsWithWindows;
-            /// The folder the runtime writes its trace files to.
             commands::trace_folder() -> String;
-            /// Opens the trace folder in File Explorer.
             commands::open_trace_folder() -> ();
             /// Whether the runtime runs, and the newest trace file read so far, for the Debug page.
             commands::debug_overview() -> DebugOverview;
@@ -279,11 +273,9 @@ macro_rules! with_commands {
             commands::trace_metrics(file: String, range: TraceRange) -> TraceMetrics;
             /// The rows of the trace file `file` that `filter` picks, read on like {@link traceMetrics}.
             commands::trace_rows(file: String, filter: RowFilter) -> TraceRows;
-            /// Lets go of the trace file the metrics and rows read.
             commands::close_trace() -> ();
             /// The end of `log`, whole lines only, or an empty string before anything was logged.
             commands::read_log(log: LogName) -> String;
-            /// Opens the logs folder in File Explorer.
             commands::open_logs_folder() -> ();
             /// The debug bundle, as the bytes of a zip file, with the pictures and the newest trace if `contents`
             /// asks for them.

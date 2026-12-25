@@ -32,7 +32,6 @@ pub(crate) struct SettingsView {
     pub(crate) problem: Option<String>,
 }
 
-/// The saved settings, or the defaults and why the file cannot be read.
 pub(crate) fn load(stores: &Stores) -> SettingsView {
     match stores.settings.load() {
         Ok(settings) => SettingsView {
@@ -83,7 +82,6 @@ impl From<Autostart> for StartsWithWindows {
     }
 }
 
-/// Whether Windows starts the runtime when the user signs in.
 #[mutants::skip] // Reads the registry, checked by hand on Windows.
 pub(crate) fn starts_with_windows() -> Result<StartsWithWindows, String> {
     appytappy_platform::autostart_state()

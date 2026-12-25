@@ -78,7 +78,6 @@ pub(crate) struct ExportView {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LeftOut {
-    /// Its name.
     pub(crate) name: String,
     /// Why, as a sentence.
     pub(crate) why: String,
@@ -89,7 +88,6 @@ pub(crate) struct LeftOut {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SharedView {
-    /// The file's applications, in its order.
     pub(crate) apps: Vec<SharedAppView>,
     /// The file's automations, turned off, each naming an application by its
     /// place among `apps`, counted from 1.
@@ -118,9 +116,7 @@ pub(crate) struct SharedAppView {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AppChoice {
-    /// Its ID.
     pub(crate) id: String,
-    /// Its name.
     pub(crate) name: String,
 }
 
@@ -144,7 +140,6 @@ pub(crate) enum AppImport {
     /// Saves it as a new application.
     #[serde(rename_all = "camelCase")]
     New {
-        /// The application's name.
         name: String,
         /// The anti-cheat class the user confirmed, which is saved whatever
         /// the file holds.
@@ -617,8 +612,6 @@ fn cannot_export(what: &str, error: &ShareError) -> String {
     format!("AppyTappy cannot export {what}: {error}.{change}")
 }
 
-/// The shared file `bytes`, or why the file named `from` cannot be
-/// imported, as the user reads it.
 fn unpack(bytes: &[u8], from: &str) -> Result<Shared, String> {
     Shared::unpack(bytes)
         .map_err(|error: ShareError| format!("AppyTappy cannot import {from}: {error}."))
@@ -700,7 +693,6 @@ mod tests {
             .expect("saved")
     }
 
-    /// The import of an application of the file as a new one named `name`.
     fn as_new(name: &str, anti_cheat: AntiCheatClass) -> AppImport {
         AppImport::New {
             name: name.to_owned(),
@@ -1441,7 +1433,6 @@ mod tests {
             .expect("previews")
     }
 
-    /// The ID of the value named `name` of the saved application `app`.
     fn value_id(harness: &mut Harness, app: &str, name: &str) -> String {
         saved(harness, app)
             .file

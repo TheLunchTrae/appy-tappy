@@ -37,9 +37,8 @@ impl<H: Host> Owner<H> {
         Ok(id.number())
     }
 
-    /// The recording of looks as the interface shows it, or `None` without
-    /// one. A frame that came while the recording rested is compared once
-    /// it no longer does.
+    /// A frame that came while the recording rested is compared once it no
+    /// longer does.
     pub(crate) fn look_recording_state(&mut self) -> Option<LookRecordingView> {
         let now = self.host.now();
         if let Some(Recorder::Looks(recording)) = self.capture.recording()
@@ -71,8 +70,6 @@ mod tests {
 
     use super::*;
 
-    /// A `width` by 2 frame whose every pixel has `shade` for its red,
-    /// green, and blue.
     fn shade_of(width: u32, shade: u8) -> Image {
         let pixels = usize::try_from(width)
             .expect("a small frame")
@@ -85,7 +82,6 @@ mod tests {
         .expect("matching length")
     }
 
-    /// A 4 by 2 frame of `shade`, the size of [`frame_image`].
     fn shade(shade: u8) -> Image {
         shade_of(4, shade)
     }
@@ -99,12 +95,10 @@ mod tests {
     }
 
     impl Harness {
-        /// The recording of looks as the UI sees it.
         fn looks(&mut self) -> Option<LookRecordingView> {
             self.ask(Owner::look_recording_state)
         }
 
-        /// The screenshots the recording of looks kept.
         fn kept(&mut self) -> Vec<usize> {
             self.looks().expect("a recording of looks").kept
         }

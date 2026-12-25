@@ -18,7 +18,6 @@ use crate::commands::Bridge;
 use crate::overlay::OverlayWindow;
 use crate::owner::{Message, Run};
 
-/// The label of the setup app's main window.
 const MAIN: &str = "main";
 
 /// The start of a picture-in-picture panel's label, before the
@@ -59,7 +58,6 @@ fn title(overlay: &OverlayWindow) -> String {
     format!("{} values", overlay.name)
 }
 
-/// The application ID of a panel's `label`, or `None` for another window.
 pub(crate) fn parse_label(label: &str) -> Option<&str> {
     label
         .strip_prefix(PANEL_PREFIX)
@@ -84,11 +82,6 @@ pub(crate) fn unwanted<'a>(
 ///
 /// It needs a running app, so no unit test can reach it; the choice of
 /// windows to close is [`unwanted`]'s.
-///
-/// # Errors
-///
-/// Returns Tauri's error for each window that could not be opened, renamed
-/// or closed, one sentence each.
 #[mutants::skip]
 pub(crate) fn sync<R: Runtime>(
     handle: &AppHandle<R>,

@@ -30,7 +30,6 @@ pub(crate) struct RecordSpec {
     /// often its window changes size says whether the recording follows
     /// the window to another size.
     pub(crate) app: String,
-    /// The region of the window to record.
     pub(crate) region: RegionDef,
     /// The screenshot the region was drawn on, whose window size the
     /// recording keeps.
@@ -49,9 +48,7 @@ pub(crate) struct RecordSpec {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ExampleSpec {
-    /// The box.
     pub(crate) region: RegionDef,
-    /// The screenshot it is drawn on.
     pub(crate) screenshot: usize,
 }
 
@@ -126,7 +123,6 @@ impl<H: Host> Owner<H> {
         }
     }
 
-    /// The recording of readings, if that is what the capture records.
     pub(super) fn readings(&self) -> Option<&Recording> {
         match self.capture.recording() {
             Some(Recorder::Readings(recording)) => Some(recording),
@@ -134,7 +130,6 @@ impl<H: Host> Owner<H> {
         }
     }
 
-    /// The recording of readings, to change it.
     pub(super) fn readings_mut(&mut self) -> Option<&mut Recording> {
         match self.capture.recording_mut() {
             Some(Recorder::Readings(recording)) => Some(recording),
@@ -165,17 +160,10 @@ impl<H: Host> Owner<H> {
             .map_err(|error| error.to_string())
     }
 
-    /// Records what `spec` names of the picked window, keeping each reading
-    /// it shows: in the region alone, or wherever
-    /// the window shows text like the region's. With `more`, goes on with
-    /// the stopped recording, which must be of the same region, window
-    /// size, and scope; otherwise starts a new one in place of any
-    /// recording. The recording follows the window to another size as
-    /// `spec`'s application says its window changes size ([`Follows`]). A
-    /// recording of the whole window looks for text of the size of each of
-    /// `spec`'s examples too, and going on with one adds the sizes of the
-    /// examples drawn since. Answers the recording's number, which going on
-    /// keeps.
+    /// Records what `spec` names of the picked window in place of any
+    /// recording, or with `more` goes on with the stopped recording, which
+    /// must be of the same region, window size and scope. Answers the
+    /// recording's number, which going on keeps.
     pub(crate) fn start_recording(&mut self, spec: RecordSpec, more: bool) -> Result<u64, String> {
         let (region, window_size) = self.recordable(spec.region, spec.screenshot)?;
         let size_changes = self.stores()?.app(&spec.app)?.file.size_changes;
@@ -325,8 +313,6 @@ impl<H: Host> Owner<H> {
         }
     }
 
-    /// Makes `recorder` what the picked window's capture records, in place
-    /// of any recording.
     pub(super) fn record_with(&mut self, recorder: Recorder) {
         if let Some(picked) = self.capture.picked_mut() {
             picked.recording = Some(recorder);
@@ -431,8 +417,6 @@ mod tests {
         (harness, handler, root)
     }
 
-    /// Records the middle, 4 by 2, of the 6 by 4 frame, drawn on
-    /// screenshot 0.
     fn start_recording(more: bool) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<u64, String> {
         start_recording_from(0, more)
     }
@@ -453,12 +437,10 @@ mod tests {
     }
 
     impl Harness {
-        /// The recording as the UI sees it.
         fn recording(&mut self) -> Option<RecordingView> {
             self.ask(Owner::recording_state)
         }
 
-        /// Each reading's sightings and text.
         fn readings(&mut self) -> Vec<(u32, Text)> {
             self.recording()
                 .expect("a recording")

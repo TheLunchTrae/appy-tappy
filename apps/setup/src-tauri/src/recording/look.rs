@@ -20,13 +20,11 @@ use crate::ticket::Ticket;
 
 use super::find::{self, Sizes, TextSize};
 
-/// One frame to look over.
 #[derive(Debug)]
 pub(crate) struct Job {
     /// The recording it is for, by its ticket; a look for one the user
     /// discarded is dropped.
     pub(crate) recording: Ticket,
-    /// The window's whole frame.
     pub(crate) frame: Image,
     /// When the frame arrived.
     pub(crate) at: Instant,
@@ -43,7 +41,6 @@ pub(crate) struct Job {
 /// One run of text a look found.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Seen {
-    /// Where it is on the frame.
     pub(crate) spot: Region,
     /// The one of the job's sizes the look took it for.
     pub(crate) size: TextSize,

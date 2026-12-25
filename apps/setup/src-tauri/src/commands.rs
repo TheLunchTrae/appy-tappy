@@ -117,9 +117,6 @@ pub(crate) async fn list_windows(app: AppHandle) -> Result<WindowList, String> {
     try_ask(&app, "list_windows", |owner| owner.window_list()).await
 }
 
-/// Starts capturing `window` for the preview, and answers the capture's
-/// number. The session of capture `continues` goes on with its screenshots
-/// when the owner still holds it; any other pick starts a session.
 #[tauri::command]
 pub(crate) async fn pick_window(
     app: AppHandle,
@@ -133,13 +130,11 @@ pub(crate) async fn pick_window(
     .await
 }
 
-/// Whether the picked window closed, which ended its capture for good.
 #[tauri::command]
 pub(crate) async fn capture_ended(app: AppHandle) -> Result<bool, String> {
     ask(&app, "capture_ended", |owner| owner.capture_ended()).await
 }
 
-/// The newest frame, at most `max_width` wide; no bytes until one arrives.
 #[tauri::command]
 pub(crate) async fn preview(app: AppHandle, max_width: u32) -> Result<Response, String> {
     try_ask(&app, "preview", move |owner| owner.preview(max_width))
@@ -147,8 +142,6 @@ pub(crate) async fn preview(app: AppHandle, max_width: u32) -> Result<Response, 
         .map(pixels)
 }
 
-/// Stops capture `capture` and forgets the session's screenshots and
-/// check, unless another capture took its place.
 #[tauri::command]
 pub(crate) async fn stop_capture(app: AppHandle, capture: u64) -> Result<(), String> {
     ask(&app, "stop_capture", move |owner| {
@@ -157,13 +150,11 @@ pub(crate) async fn stop_capture(app: AppHandle, capture: u64) -> Result<(), Str
     .await
 }
 
-/// Keeps the newest frame as a screenshot and returns its index.
 #[tauri::command]
 pub(crate) async fn take_screenshot(app: AppHandle) -> Result<usize, String> {
     try_ask(&app, "take_screenshot", Owner::screenshot).await
 }
 
-/// A screenshot, at most `max_width` wide; no bytes for an unknown index.
 #[tauri::command]
 pub(crate) async fn screenshot(
     app: AppHandle,
@@ -177,8 +168,6 @@ pub(crate) async fn screenshot(
     .map(pixels)
 }
 
-/// Removes the screenshots `indexes` names and releases their pixels, or
-/// says why it cannot.
 #[tauri::command]
 pub(crate) async fn remove_screenshots(app: AppHandle, indexes: Vec<usize>) -> Result<(), String> {
     try_ask(&app, "remove_screenshots", move |owner| {
@@ -187,8 +176,6 @@ pub(crate) async fn remove_screenshots(app: AppHandle, indexes: Vec<usize>) -> R
     .await
 }
 
-/// What the steps in `selection` select on the screenshot `screenshot`;
-/// `None` when they leave nothing selected.
 #[tauri::command]
 pub(crate) async fn select(
     app: AppHandle,
@@ -201,7 +188,6 @@ pub(crate) async fn select(
     .await
 }
 
-/// The colors of the bar in `region`, drawn on screenshot `screenshot`.
 #[tauri::command]
 pub(crate) async fn detect_bar(
     app: AppHandle,
@@ -214,8 +200,6 @@ pub(crate) async fn detect_bar(
     .await
 }
 
-/// What a bar of the colors `filled` and `empty` reads in `region` on the
-/// screenshots.
 #[tauri::command]
 pub(crate) async fn measure_bar(
     app: AppHandle,
@@ -230,7 +214,6 @@ pub(crate) async fn measure_bar(
     .await
 }
 
-/// The pixels of `area` on the screenshot `screenshot` that `rule` takes.
 #[tauri::command]
 pub(crate) async fn match_pixels(
     app: AppHandle,
@@ -244,14 +227,11 @@ pub(crate) async fn match_pixels(
     .await
 }
 
-/// Makes the value `trial` would save the check the live reading uses,
-/// read where and how the runtime would read it at the window's size.
 #[tauri::command]
 pub(crate) async fn set_check(app: AppHandle, trial: TrialSpec) -> Result<(), String> {
     try_ask(&app, "set_check", move |owner| owner.set_check(&trial)).await
 }
 
-/// Makes the reference `trial` teaches the check the live reading uses.
 #[tauri::command]
 pub(crate) async fn set_characters(app: AppHandle, trial: ReferenceTrial) -> Result<(), String> {
     try_ask(&app, "set_characters", move |owner| {
@@ -260,20 +240,16 @@ pub(crate) async fn set_characters(app: AppHandle, trial: ReferenceTrial) -> Res
     .await
 }
 
-/// What the check reads on the newest frame, if a check and a frame exist.
 #[tauri::command]
 pub(crate) async fn read_value(app: AppHandle) -> Result<Option<Reading>, String> {
     try_ask(&app, "read_value", Owner::reading).await
 }
 
-/// How the check reads the newest frame, for the debug details.
 #[tauri::command]
 pub(crate) async fn explain_reading(app: AppHandle) -> Result<Option<ReadingDetails>, String> {
     try_ask(&app, "explain_reading", |owner| owner.explain_reading()).await
 }
 
-/// What the runtime copies out of each frame of `application`'s window at
-/// `width` by `height`, and where each saved value reads there.
 #[tauri::command]
 pub(crate) async fn capture_outline(
     app: AppHandle,
@@ -287,9 +263,6 @@ pub(crate) async fn capture_outline(
     .await
 }
 
-/// Captures the region of the saved value `value` of the application
-/// `application` on its window, for the automation editor, and returns the
-/// watch's number.
 #[tauri::command]
 pub(crate) async fn watch_value(
     app: AppHandle,
@@ -302,7 +275,6 @@ pub(crate) async fn watch_value(
     .await
 }
 
-/// What the watch's value reads now, and whether `when` holds for it.
 #[tauri::command]
 pub(crate) async fn watched_reading(
     app: AppHandle,
@@ -315,7 +287,6 @@ pub(crate) async fn watched_reading(
     .await
 }
 
-/// How the watch's value reads now, for the debug details.
 #[tauri::command]
 pub(crate) async fn explain_watched(
     app: AppHandle,
@@ -327,7 +298,6 @@ pub(crate) async fn explain_watched(
     .await
 }
 
-/// Stops the watch, unless another capture replaced it already.
 #[tauri::command]
 pub(crate) async fn stop_watching(app: AppHandle, watch: u64) -> Result<(), String> {
     ask(&app, "stop_watching", move |owner| {
@@ -336,8 +306,6 @@ pub(crate) async fn stop_watching(app: AppHandle, watch: u64) -> Result<(), Stri
     .await
 }
 
-/// The running windows `window` takes, the one a new session would read
-/// first.
 #[tauri::command]
 pub(crate) async fn match_windows(
     app: AppHandle,
@@ -349,7 +317,6 @@ pub(crate) async fn match_windows(
     .await
 }
 
-/// How each open window compares with `window`, for the debug details.
 #[tauri::command]
 pub(crate) async fn window_scores(
     app: AppHandle,
@@ -361,15 +328,11 @@ pub(crate) async fn window_scores(
     .await
 }
 
-/// The window a new session would read for `window`, or `None` while none
-/// fits.
 #[tauri::command]
 pub(crate) async fn read_window(app: AppHandle, window: WindowDef) -> Result<Option<u64>, String> {
     try_ask(&app, "read_window", move |owner| owner.read_window(&window)).await
 }
 
-/// Keeps `region` of the screenshot `screenshot` as a click picture, with
-/// only what `selection` picks compared.
 #[tauri::command]
 pub(crate) async fn add_click_picture(
     app: AppHandle,
@@ -383,7 +346,6 @@ pub(crate) async fn add_click_picture(
     .await
 }
 
-/// Removes the click pictures no saved automation names.
 #[tauri::command]
 pub(crate) async fn forget_unsaved_click_pictures(app: AppHandle) -> Result<(), String> {
     try_ask(&app, "forget_unsaved_click_pictures", |owner| {
@@ -392,7 +354,6 @@ pub(crate) async fn forget_unsaved_click_pictures(app: AppHandle) -> Result<(), 
     .await
 }
 
-/// The click picture `image`, at most `max_width` wide.
 #[tauri::command]
 pub(crate) async fn click_picture(
     app: AppHandle,
@@ -406,26 +367,21 @@ pub(crate) async fn click_picture(
     .map(|bytes| pixels(Some(bytes)))
 }
 
-/// Where a click at `at` lands on the picked window's newest frame.
 #[tauri::command]
 pub(crate) async fn find_click(app: AppHandle, at: ClickAtDef) -> Result<FoundClick, String> {
     try_ask(&app, "find_click", move |owner| owner.find_click(&at)).await
 }
 
-/// Sends the click `click` now, once, and answers the window it went to.
 #[tauri::command]
 pub(crate) async fn click_now(app: AppHandle, click: ClickSpec) -> Result<ClickSent, String> {
     try_ask(&app, "click_now", move |owner| owner.click_now(&click)).await
 }
 
-/// The saved applications and their values.
 #[tauri::command]
 pub(crate) async fn list_apps(app: AppHandle) -> Result<Vec<AppSummary>, String> {
     try_ask(&app, "list_apps", Owner::apps).await
 }
 
-/// The file of the saved application `application`, read alone; `None`
-/// when it is no longer saved.
 #[tauri::command]
 pub(crate) async fn app_file(
     app: AppHandle,
@@ -437,15 +393,11 @@ pub(crate) async fn app_file(
     .await
 }
 
-/// The saved applications and the open windows, with the windows each
-/// application's match takes, from one listing of the desktop.
 #[tauri::command]
 pub(crate) async fn list_app_windows(app: AppHandle) -> Result<AppWindows, String> {
     try_ask(&app, "list_app_windows", Owner::app_windows).await
 }
 
-/// Saves an application's name and window match over the application
-/// `existing`, or as a new application; answers its ID.
 #[tauri::command]
 pub(crate) async fn save_app(
     app: AppHandle,
@@ -458,10 +410,6 @@ pub(crate) async fn save_app(
     .await
 }
 
-/// Removes an application with its values, unless an automation watches one
-/// of them, then closes its picture-in-picture panel. The removal is done
-/// once it answers `Ok`, which holds why a panel could not open or close, if
-/// one could not.
 #[tauri::command]
 pub(crate) async fn remove_app(
     app: AppHandle,
@@ -473,7 +421,6 @@ pub(crate) async fn remove_app(
     .await
 }
 
-/// What `scope` names as the bytes of a zip file to share.
 #[tauri::command]
 pub(crate) async fn export_shared(app: AppHandle, scope: ExportScope) -> Result<Response, String> {
     try_ask(&app, "export_shared", move |owner| {
@@ -483,7 +430,6 @@ pub(crate) async fn export_shared(app: AppHandle, scope: ExportScope) -> Result<
     .map(Response::new)
 }
 
-/// Which automations the export of `scope` holds, and which stay out.
 #[tauri::command]
 pub(crate) async fn preview_export(
     app: AppHandle,
@@ -495,8 +441,6 @@ pub(crate) async fn preview_export(
     .await
 }
 
-/// What the shared file that is `upload`'s body holds; the upload says the
-/// file's name. Nothing is saved.
 #[tauri::command]
 pub(crate) async fn read_shared(
     app: AppHandle,
@@ -508,9 +452,6 @@ pub(crate) async fn read_shared(
     .await
 }
 
-/// Imports the shared file that is `upload`'s body as the upload's
-/// [`ImportSpec`] says for each of its applications; answers the IDs of the
-/// applications it saved.
 #[tauri::command]
 pub(crate) async fn import_shared(
     app: AppHandle,
@@ -522,22 +463,16 @@ pub(crate) async fn import_shared(
     .await
 }
 
-/// Saves a value to the application `spec` names.
 #[tauri::command]
 pub(crate) async fn save_value(app: AppHandle, spec: SaveSpec) -> Result<SavedValue, String> {
     try_ask(&app, "save_value", move |owner| owner.save(&spec)).await
 }
 
-/// Reads the live frame with a saved value as `spec` edits it, and answers
-/// what saving the edit would do. Nothing is saved.
 #[tauri::command]
 pub(crate) async fn try_edit(app: AppHandle, spec: EditSpec) -> Result<EditPreview, String> {
     try_ask(&app, "try_edit", move |owner| owner.try_edit(&spec)).await
 }
 
-/// Saves a saved value as `spec` edits it, under the ID it has, and
-/// removes the fixes at the window sizes `drop_fixes`, which must be
-/// exactly the ones the edit leaves unusable.
 #[tauri::command]
 pub(crate) async fn edit_value(
     app: AppHandle,
@@ -550,17 +485,11 @@ pub(crate) async fn edit_value(
     .await
 }
 
-/// The size of the picked window on its newest frame, or `None` before one
-/// arrived.
 #[tauri::command]
 pub(crate) async fn window_size(app: AppHandle) -> Result<Option<SizeDef>, String> {
     ask(&app, "window_size", |owner| owner.window_size()).await
 }
 
-/// Where the saved value `value` of the application `application` starts
-/// on a window of `width` by `height` in the fix flow: its fix at that
-/// size, or its first drawing scaled to it, or `None` when that scales past
-/// the window.
 #[tauri::command]
 pub(crate) async fn place_value(
     app: AppHandle,
@@ -582,7 +511,6 @@ pub(crate) async fn save_fix(app: AppHandle, spec: FixSpec) -> Result<SavedValue
     try_ask(&app, "save_fix", move |owner| owner.save_fix(&spec)).await
 }
 
-/// Removes the fix of a saved value at `width` by `height`.
 #[tauri::command]
 pub(crate) async fn remove_fix(
     app: AppHandle,
@@ -597,7 +525,6 @@ pub(crate) async fn remove_fix(
     .await
 }
 
-/// Saves a reference, replacing the saved one it names.
 #[tauri::command]
 pub(crate) async fn save_reference(
     app: AppHandle,
@@ -609,7 +536,6 @@ pub(crate) async fn save_reference(
     .await
 }
 
-/// Saves a saved reference's settings, with its samples as they are.
 #[tauri::command]
 pub(crate) async fn save_reference_settings(
     app: AppHandle,
@@ -621,8 +547,6 @@ pub(crate) async fn save_reference_settings(
     .await
 }
 
-/// The saved samples the saved reference `reference` cannot learn without
-/// the samples `dropped` names.
 #[tauri::command]
 pub(crate) async fn unlearned_samples(
     app: AppHandle,
@@ -635,8 +559,6 @@ pub(crate) async fn unlearned_samples(
     .await
 }
 
-/// The picture `image` of a sample of the saved reference `reference`, at
-/// most `max_width` wide; no bytes when there is none.
 #[tauri::command]
 pub(crate) async fn sample_picture(
     app: AppHandle,
@@ -651,7 +573,6 @@ pub(crate) async fn sample_picture(
     .map(pixels)
 }
 
-/// Removes a saved reference, unless a value reads with it.
 #[tauri::command]
 pub(crate) async fn delete_reference(
     app: AppHandle,
@@ -664,7 +585,6 @@ pub(crate) async fn delete_reference(
     .await
 }
 
-/// Saves a copy of a saved value after it and its copies.
 #[tauri::command]
 pub(crate) async fn duplicate_value(
     app: AppHandle,
@@ -677,7 +597,6 @@ pub(crate) async fn duplicate_value(
     .await
 }
 
-/// Removes a saved value.
 #[tauri::command]
 pub(crate) async fn delete_value(
     app: AppHandle,
@@ -690,8 +609,6 @@ pub(crate) async fn delete_value(
     .await
 }
 
-/// Records the build an application runs now as the one its values were
-/// checked against.
 #[tauri::command]
 pub(crate) async fn mark_checked(app: AppHandle, application: String) -> Result<(), String> {
     try_ask(&app, "mark_checked", move |owner| {
@@ -700,7 +617,6 @@ pub(crate) async fn mark_checked(app: AppHandle, application: String) -> Result<
     .await
 }
 
-/// Sets how an application protects itself from other programs.
 #[tauri::command]
 pub(crate) async fn set_anti_cheat(
     app: AppHandle,
@@ -713,7 +629,6 @@ pub(crate) async fn set_anti_cheat(
     .await
 }
 
-/// Whether the runtime runs, or `None` when that cannot be told.
 #[tauri::command]
 pub(crate) async fn runtime_runs(app: AppHandle) -> Result<Option<bool>, String> {
     ask(&app, "runtime_runs", |owner| owner.runtime_runs()).await
@@ -725,7 +640,6 @@ pub(crate) async fn list_automations(app: AppHandle) -> Result<Vec<AutomationSum
     try_ask(&app, "list_automations", |owner| owner.list_automations()).await
 }
 
-/// Saves `automation` over `existing`, or as a new one; returns its ID.
 #[tauri::command]
 pub(crate) async fn save_automation(
     app: AppHandle,
@@ -738,7 +652,6 @@ pub(crate) async fn save_automation(
     .await
 }
 
-/// Turns an automation on or off.
 #[tauri::command]
 pub(crate) async fn set_automation_enabled(
     app: AppHandle,
@@ -751,7 +664,6 @@ pub(crate) async fn set_automation_enabled(
     .await
 }
 
-/// Saves a copy of an automation, turned off; returns the copy's ID.
 #[tauri::command]
 pub(crate) async fn duplicate_automation(app: AppHandle, id: String) -> Result<String, String> {
     try_ask(&app, "duplicate_automation", move |owner| {
@@ -760,7 +672,6 @@ pub(crate) async fn duplicate_automation(app: AppHandle, id: String) -> Result<S
     .await
 }
 
-/// Removes an automation.
 #[tauri::command]
 pub(crate) async fn delete_automation(app: AppHandle, id: String) -> Result<(), String> {
     try_ask(&app, "delete_automation", move |owner| {
@@ -769,7 +680,6 @@ pub(crate) async fn delete_automation(app: AppHandle, id: String) -> Result<(), 
     .await
 }
 
-/// Asks the runtime to run a saved automation's actions once.
 #[tauri::command]
 pub(crate) async fn run_automation_once(app: AppHandle, id: String) -> Result<(), String> {
     try_ask(&app, "run_automation_once", move |owner| {
@@ -778,16 +688,11 @@ pub(crate) async fn run_automation_once(app: AppHandle, id: String) -> Result<()
     .await
 }
 
-/// Opens a picture-in-picture panel for each application whose panel is
-/// on, and closes the rest.
 #[tauri::command]
 pub(crate) async fn sync_overlays(app: AppHandle) -> Result<(), String> {
     try_ask(&app, "sync_overlays", |owner| owner.sync_overlay_windows()).await
 }
 
-/// Turns `application`'s picture-in-picture panel on or off, then opens or
-/// closes it to match. The setting is saved once it answers `Ok`, which
-/// holds why a panel could not open or close, if one could not.
 #[tauri::command]
 pub(crate) async fn set_overlay(
     app: AppHandle,
@@ -800,7 +705,6 @@ pub(crate) async fn set_overlay(
     .await
 }
 
-/// What `application`'s picture-in-picture panel shows now.
 #[tauri::command]
 pub(crate) async fn overlay_state(
     app: AppHandle,
@@ -812,8 +716,6 @@ pub(crate) async fn overlay_state(
     .await
 }
 
-/// What the applications' values read now for the Values page. Stops
-/// reading any application not in `applications`.
 #[tauri::command]
 pub(crate) async fn live_values(
     app: AppHandle,
@@ -838,10 +740,6 @@ pub(crate) async fn live_values(
     .await
 }
 
-/// Records the region of the picked window that `spec` names, keeping each
-/// reading it shows. With `more`,
-/// goes on with the stopped recording; otherwise starts a new one. Answers
-/// the recording's number, which going on keeps.
 #[tauri::command]
 pub(crate) async fn start_recording(
     app: AppHandle,
@@ -854,8 +752,6 @@ pub(crate) async fn start_recording(
     .await
 }
 
-/// Stops recording `recording`, of readings or of looks, keeping what it
-/// recorded, unless another recording took its place.
 #[tauri::command]
 pub(crate) async fn stop_recording(app: AppHandle, recording: u64) -> Result<(), String> {
     ask(&app, "stop_recording", move |owner| {
@@ -864,21 +760,16 @@ pub(crate) async fn stop_recording(app: AppHandle, recording: u64) -> Result<(),
     .await
 }
 
-/// Forgets the recording, of readings or of looks.
 #[tauri::command]
 pub(crate) async fn discard_recording(app: AppHandle) -> Result<(), String> {
     ask(&app, "discard_recording", Owner::discard_recording).await
 }
 
-/// The recording of readings and its readings so far; `None` without one.
 #[tauri::command]
 pub(crate) async fn recording_state(app: AppHandle) -> Result<Option<RecordingView>, String> {
     ask(&app, "recording_state", Owner::recording_state).await
 }
 
-/// Records the looks of `region` of the picked window, drawn on
-/// `screenshot`, keeping a screenshot of each look no screenshot shows yet,
-/// in place of any recording, and answers the recording's number.
 #[tauri::command]
 pub(crate) async fn start_look_recording(
     app: AppHandle,
@@ -892,8 +783,6 @@ pub(crate) async fn start_look_recording(
     .await
 }
 
-/// The recording of looks and the screenshots it kept so far; `None`
-/// without one.
 #[tauri::command]
 pub(crate) async fn look_recording_state(
     app: AppHandle,
@@ -904,8 +793,6 @@ pub(crate) async fn look_recording_state(
     .await
 }
 
-/// A reading of recording `recording`, at most `max_width` wide; no bytes
-/// for an unknown index or a recording that was replaced.
 #[tauri::command]
 pub(crate) async fn recorded_reading(
     app: AppHandle,
@@ -920,8 +807,6 @@ pub(crate) async fn recorded_reading(
     .map(pixels)
 }
 
-/// Why the reference `spec` teaches cannot learn each of its recorded
-/// readings, in order: `None` for one it can.
 #[tauri::command]
 pub(crate) async fn review_problems(
     app: AppHandle,
@@ -933,8 +818,6 @@ pub(crate) async fn review_problems(
     .await
 }
 
-/// What may keep the reference `spec` teaches from reading as its samples
-/// do, or `None` for one that can't learn one of its lessons.
 #[tauri::command]
 pub(crate) async fn reading_risks(
     app: AppHandle,
@@ -946,8 +829,6 @@ pub(crate) async fn reading_risks(
     .await
 }
 
-/// What may keep the saved reference `reference` from reading as its
-/// samples do.
 #[tauri::command]
 pub(crate) async fn saved_reading_risks(
     app: AppHandle,
@@ -959,10 +840,6 @@ pub(crate) async fn saved_reading_risks(
     .await
 }
 
-/// Finds text like what `region` of screenshot `screenshot` shows, as its
-/// characters stand out from its background and at their size, elsewhere
-/// on that screenshot and away from `added` and `passed`, in place of any
-/// earlier search.
 #[tauri::command]
 pub(crate) async fn find_like(
     app: AppHandle,
@@ -977,14 +854,11 @@ pub(crate) async fn find_like(
     .await
 }
 
-/// The search and the text read for each find so far; `None` without one.
 #[tauri::command]
 pub(crate) async fn found_state(app: AppHandle) -> Result<Option<FoundView>, String> {
     ask(&app, "found_state", |owner| owner.found_state()).await
 }
 
-/// A find of search `search`, at most `max_width` wide; no bytes for an
-/// unknown index or a search that was replaced.
 #[tauri::command]
 pub(crate) async fn found_picture(
     app: AppHandle,
@@ -999,13 +873,11 @@ pub(crate) async fn found_picture(
     .map(pixels)
 }
 
-/// Forgets the search.
 #[tauri::command]
 pub(crate) async fn forget_found(app: AppHandle) -> Result<(), String> {
     ask(&app, "forget_found", Owner::forget_found).await
 }
 
-/// The characters the box `region` of screenshot `screenshot` shows.
 #[tauri::command]
 pub(crate) async fn box_characters(
     app: AppHandle,
@@ -1018,8 +890,6 @@ pub(crate) async fn box_characters(
     .await
 }
 
-/// Why the reference `spec` teaches cannot learn each of `found`, in
-/// order: `None` for one it can.
 #[tauri::command]
 pub(crate) async fn found_problems(
     app: AppHandle,
@@ -1049,13 +919,11 @@ pub(crate) async fn save_settings(app: AppHandle, settings: SettingsFile) -> Res
     .await
 }
 
-/// The folder the runtime writes its trace files to.
 #[tauri::command]
 pub(crate) async fn trace_folder(app: AppHandle) -> Result<String, String> {
     try_ask(&app, "trace_folder", |owner| owner.trace_folder()).await
 }
 
-/// Opens the trace folder in File Explorer.
 #[tauri::command]
 pub(crate) async fn open_trace_folder(app: AppHandle) -> Result<(), String> {
     try_ask(&app, "open_trace_folder", |owner| owner.open_trace_folder()).await
@@ -1072,8 +940,6 @@ pub(crate) async fn starts_with_windows(app: AppHandle) -> Result<StartsWithWind
     .await
 }
 
-/// Makes the runtime start when the user signs in to Windows, or not, and
-/// answers whether it does now.
 #[tauri::command]
 pub(crate) async fn set_starts_with_windows(
     app: AppHandle,
@@ -1085,19 +951,16 @@ pub(crate) async fn set_starts_with_windows(
     .await
 }
 
-/// Whether the runtime runs, and the newest trace file read so far.
 #[tauri::command]
 pub(crate) async fn debug_overview(app: AppHandle) -> Result<DebugOverview, String> {
     try_ask(&app, "debug_overview", Owner::debug_overview).await
 }
 
-/// The trace files, newest first.
 #[tauri::command]
 pub(crate) async fn trace_files(app: AppHandle) -> Result<Vec<TraceFile>, String> {
     try_ask(&app, "trace_files", |owner| owner.trace_files()).await
 }
 
-/// The metrics of the trace file `file` over `range`.
 #[tauri::command]
 pub(crate) async fn trace_metrics(
     app: AppHandle,
@@ -1110,7 +973,6 @@ pub(crate) async fn trace_metrics(
     .await
 }
 
-/// The rows of the trace file `file` that `filter` picks.
 #[tauri::command]
 pub(crate) async fn trace_rows(
     app: AppHandle,
@@ -1123,7 +985,6 @@ pub(crate) async fn trace_rows(
     .await
 }
 
-/// Lets go of the trace file the metrics and rows read.
 #[tauri::command]
 pub(crate) async fn close_trace(app: AppHandle) -> Result<(), String> {
     try_ask(&app, "close_trace", |owner| {
@@ -1133,13 +994,11 @@ pub(crate) async fn close_trace(app: AppHandle) -> Result<(), String> {
     .await
 }
 
-/// The end of `log`, or nothing before anything was logged.
 #[tauri::command]
 pub(crate) async fn read_log(app: AppHandle, log: LogName) -> Result<String, String> {
     try_ask(&app, "read_log", move |owner| owner.read_log(log)).await
 }
 
-/// Opens the logs folder in File Explorer.
 #[tauri::command]
 pub(crate) async fn open_logs_folder(app: AppHandle) -> Result<(), String> {
     try_ask(&app, "open_logs_folder", |owner| owner.open_logs_folder()).await
@@ -1168,14 +1027,11 @@ pub(crate) async fn debug_bundle(app: AppHandle, contents: BundleSpec) -> Result
     made.map(Response::new)
 }
 
-/// Every saved draft.
 #[tauri::command]
 pub(crate) async fn list_drafts(app: AppHandle) -> Result<Vec<DraftSummary>, String> {
     try_ask(&app, "list_drafts", |owner| owner.list_drafts()).await
 }
 
-/// Saves `draft` over the draft `id`, or as a new one, with this session's
-/// screenshots when `screenshots` is set, and answers its ID.
 #[tauri::command]
 pub(crate) async fn save_draft(
     app: AppHandle,
@@ -1189,8 +1045,6 @@ pub(crate) async fn save_draft(
     .await
 }
 
-/// Makes the screenshots of the draft `id` this session's, and answers the
-/// index each has and whether a recording of looks kept it.
 #[tauri::command]
 pub(crate) async fn restore_draft_screenshots(
     app: AppHandle,
@@ -1202,7 +1056,6 @@ pub(crate) async fn restore_draft_screenshots(
     .await
 }
 
-/// Deletes the draft `id` with its screenshots.
 #[tauri::command]
 pub(crate) async fn delete_draft(app: AppHandle, id: String) -> Result<(), String> {
     try_ask(&app, "delete_draft", move |owner| owner.delete_draft(&id)).await

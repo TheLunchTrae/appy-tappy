@@ -83,6 +83,7 @@ export function errorText(error: unknown): string {
   return typeof error === 'string' ? error : 'Something went wrong in AppyTappy Setup.';
 }
 
+/** The windows the user can pick, with the anti-cheat products running now. */
 export async function listWindows(): Promise<WindowList> {
   return invoke<WindowList>('list_windows');
 }
@@ -288,7 +289,6 @@ export async function foundPicture(search: number, index: number, maxWidth: numb
   return decodePicture(await invoke<ArrayBuffer>('found_picture', { search, index, maxWidth }));
 }
 
-/** Forgets the search. */
 export async function forgetFound(): Promise<void> {
   await invoke('forget_found');
 }
@@ -365,7 +365,6 @@ export async function forgetUnsavedClickPictures(): Promise<void> {
   await invoke('forget_unsaved_click_pictures');
 }
 
-/** The click picture `image`, at most `maxWidth` wide. */
 export async function clickPicture(image: string, maxWidth: number): Promise<Picture | null> {
   return decodePicture(await invoke<ArrayBuffer>('click_picture', { image, maxWidth }));
 }
@@ -494,12 +493,11 @@ export async function placeValue(application: string, value: string, width: numb
   return invoke<RegionDef | null>('place_value', { application, value, width, height });
 }
 
-/** Saves a fix of a saved value at the size of the screenshot `spec` names. */
+/** Saves a fix of a saved value at the size of the screenshot `spec` names, in place of its fix at that size. */
 export async function saveFix(spec: FixSpec): Promise<SavedValue> {
   return invoke<SavedValue>('save_fix', { spec });
 }
 
-/** Removes the saved value's fix at `width` by `height`. */
 export async function removeFix(application: string, value: string, width: number, height: number): Promise<void> {
   await invoke('remove_fix', { application, value, width, height });
 }
@@ -558,7 +556,6 @@ export async function deleteReference(application: string, reference: string): P
   await invoke('delete_reference', { application, reference });
 }
 
-/** Sets how the application `application` protects itself from other programs. */
 export async function setAntiCheat(application: string, antiCheat: AntiCheatClass): Promise<void> {
   await invoke('set_anti_cheat', { application, antiCheat });
 }
@@ -568,6 +565,7 @@ export async function markChecked(application: string): Promise<void> {
   await invoke('mark_checked', { application });
 }
 
+/** The saved automations, each with what stops it. */
 export async function listAutomations(): Promise<ReadonlyArray<AutomationSummary>> {
   return invoke<ReadonlyArray<AutomationSummary>>('list_automations');
 }
@@ -647,7 +645,6 @@ export async function setOverlay(application: string, enabled: boolean): Promise
   return invoke<string | null>('set_overlay', { application, enabled });
 }
 
-/** What an application's picture-in-picture panel shows now. */
 export async function overlayState(application: string): Promise<OverlayView> {
   return invoke<OverlayView>('overlay_state', { application });
 }
@@ -672,12 +669,10 @@ export async function setStartsWithWindows(on: boolean): Promise<StartsWithWindo
   return invoke<StartsWithWindows>('set_starts_with_windows', { on });
 }
 
-/** The folder the runtime writes its trace files to. */
 export async function traceFolder(): Promise<string> {
   return invoke<string>('trace_folder');
 }
 
-/** Opens the trace folder in File Explorer. */
 export async function openTraceFolder(): Promise<void> {
   await invoke('open_trace_folder');
 }
@@ -706,7 +701,6 @@ export async function traceRows(file: string, filter: RowFilter): Promise<TraceR
   return invoke<TraceRows>('trace_rows', { file, filter });
 }
 
-/** Lets go of the trace file the metrics and rows read. */
 export async function closeTrace(): Promise<void> {
   await invoke('close_trace');
 }
@@ -716,7 +710,6 @@ export async function readLog(log: LogName): Promise<string> {
   return invoke<string>('read_log', { log });
 }
 
-/** Opens the logs folder in File Explorer. */
 export async function openLogsFolder(): Promise<void> {
   await invoke('open_logs_folder');
 }

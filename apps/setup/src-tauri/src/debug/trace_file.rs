@@ -58,7 +58,6 @@ pub(crate) struct TraceRow {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Spread {
-    /// The median.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) median_ns: u64,
     /// The 95th percentile: 1 in 20 took longer.
@@ -142,19 +141,12 @@ pub(crate) fn newest(folder: &Path) -> io::Result<Option<PathBuf>> {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TraceFile {
-    /// Its name.
     pub(crate) name: String,
-    /// Its size.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) bytes: u64,
 }
 
 /// The trace files in `folder`, the one that changed last first.
-///
-/// # Errors
-///
-/// Returns the error from listing the folder, except a folder that is not
-/// there yet, which holds no trace.
 pub(crate) fn list(folder: &Path) -> io::Result<Vec<TraceFile>> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
@@ -200,7 +192,6 @@ pub(crate) enum Behind {
 /// What a read of a trace file came to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Read {
-    /// The file's size.
     pub(crate) bytes: u64,
     /// Whether a whole window was read, so more can be waiting.
     pub(crate) full: bool,
@@ -241,12 +232,10 @@ impl RowReader {
         }
     }
 
-    /// The file this reader reads.
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
 
-    /// The file's name.
     pub(crate) fn file_name(&self) -> String {
         self.path
             .file_name()
@@ -268,17 +257,12 @@ impl RowReader {
         self.skipped
     }
 
-    /// How far the file has been read.
     pub(crate) const fn position(&self) -> u64 {
         self.read
     }
 
     /// Reads at most [`WINDOW`] bytes added since the last read, and gives
     /// `row` each whole row in them, oldest first.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from reading the file.
     pub(crate) fn read(&mut self, behind: Behind, row: impl FnMut(TraceRow)) -> io::Result<Read> {
         let mut file = File::open(&self.path)?;
         let bytes = file.metadata()?.len();

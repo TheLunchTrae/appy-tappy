@@ -40,31 +40,22 @@ use super::{Owner, WATCH_INTERVAL};
 pub(crate) enum Live {
     /// No frame has arrived from the window yet.
     Waiting,
-    /// The value's reading.
     Read {
-        /// What it reads.
         reading: Reading,
         /// Whether the condition the editor asked about holds for it, or
         /// `None` when it asked about none.
         holds: Option<bool>,
     },
     /// The window shows but the value cannot be read on it, and why.
-    Problem {
-        /// What is wrong, for the user.
-        message: String,
-    },
+    Problem { message: String },
     /// The capture stopped, such as when the window closed, and why. The
     /// editor watches the value again.
-    Lost {
-        /// What happened, for the user.
-        message: String,
-    },
+    Lost { message: String },
 }
 
 /// What a frame of the watched value's window showed.
 #[derive(Debug)]
 pub(crate) struct Seen {
-    /// The window's size.
     pub(crate) window_size: Size,
     /// The pixels of the region the capture copies, or `None` when the
     /// region lies outside a window of this size.
@@ -83,7 +74,6 @@ pub(super) struct Watching<S> {
 /// A watch's capture.
 #[derive(Debug)]
 enum WatchCapture<S> {
-    /// It runs.
     Running(Running<FrameStream<S, Result<Seen, String>>>),
     /// It stopped, and why. Nothing starts it again: the editor shows why
     /// and watches the value again.
@@ -117,10 +107,6 @@ impl<S: CaptureSession> Watching<S> {
     }
 
     /// Stops the capture, if it runs.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error the capture's thread ended with.
     pub(super) fn close(self) -> io::Result<()> {
         match self.capture {
             WatchCapture::Running(running) => running.close(),
@@ -162,9 +148,7 @@ struct Watched {
     /// The name of the reference it reads its number with, for messages:
     /// [`reference_of`].
     reference: Option<String>,
-    /// The captured window.
     window: u64,
-    /// The value's saved check.
     check: SavedValue,
     /// The window size the capture reads the value at, and where and how
     /// it reads there. The capture copies that region.
@@ -276,13 +260,7 @@ impl<H: Host> Owner<H> {
         }
     }
 
-    /// Places the watched value at the size its frames settled at by `now`,
-    /// once they have, unless the capture reads at that size already. Where
-    /// the value reads there, the capture reads at that size from then on,
-    /// and starts again when the value's region there is another than the
-    /// one copied, keeping the watch's number. Where it does not, the
-    /// capture goes on, and the watch says why while frames show that size.
-    /// A watch whose capture stopped is placed nowhere.
+    /// Places the watched value at the size its frames settled at by `now`.
     fn settle_watch(&mut self, now: Instant) {
         let Some(watching) = self.capture.watching_mut() else {
             return;

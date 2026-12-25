@@ -19,9 +19,7 @@ use super::{Changed, Edit, Owner, ReadingRisks};
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReferenceSaveSpec {
-    /// The saved application to add the reference to.
     pub(crate) app: String,
-    /// The reference's name, such as `Percent font`.
     pub(crate) reference_name: String,
     /// The characters it is taught, which name the reference when it is
     /// saved already.
@@ -34,9 +32,7 @@ pub(crate) struct ReferenceSaveSpec {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReferenceSettingsSpec {
-    /// The saved reference.
     pub(crate) reference: ReferenceRef,
-    /// The reference's name, the one it has or a new one.
     pub(crate) reference_name: String,
     /// The picture file names of the saved samples it leaves out, which
     /// saving it removes.
@@ -59,9 +55,7 @@ pub(crate) struct ReferenceSettingsSpec {
 #[cfg_attr(test, ts(rename = "SavedReference"))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SavedReferenceId {
-    /// The application's ID.
     pub(crate) app: String,
-    /// The reference's ID.
     pub(crate) reference: String,
 }
 
@@ -88,21 +82,13 @@ impl<H: Host> Owner<H> {
         }
     }
 
-    /// Reads the saved reference `reference` from its application's file
-    /// and its samples' pictures from the folder.
     fn read_reference(&self, reference: &ReferenceRef) -> Result<SavedReference, String> {
         reference_of(&self.stores()?.app(&reference.app)?, &reference.id)
     }
 
-    /// Keeps the saved reference `reference` as read now, so the asks about
-    /// the characters that add to it, a few for each edit in its editor,
-    /// read its application's file and its pictures once. It stays until
-    /// an existing application is written or removed, which
-    /// [`Owner::write_app`] says, or another reference is kept; a new
-    /// application has none kept. One that cannot be read whole, with every
-    /// sample's picture, is not kept, so each ask reads it again and says
-    /// what is wrong once that changed. `None`, a new reference, keeps what
-    /// is kept.
+    /// Keeps the saved reference `reference` as read now, for the asks about
+    /// the characters that add to it. One with a picture missing is not kept,
+    /// so each ask reads it again and says what is wrong.
     pub(super) fn keep_reference(&mut self, reference: Option<&ReferenceRef>) {
         let Some(reference) = reference else {
             return;
@@ -184,9 +170,7 @@ impl<H: Host> Owner<H> {
             .unlearned())
     }
 
-    /// What may keep the saved reference `reference` from reading as its
-    /// samples do, as [`Owner::reading_risks`] answers for one being
-    /// taught, for the References page to mark it.
+    /// As [`Owner::reading_risks`], for a saved reference.
     pub(crate) fn saved_reading_risks(
         &self,
         reference: &ReferenceRef,
@@ -290,8 +274,6 @@ impl<H: Host> Owner<H> {
     }
 }
 
-/// The saved reference `id` of `app` with those of its samples' pictures
-/// that can be read.
 fn reference_of(app: &SavedApp, id: &str) -> Result<SavedReference, String> {
     let saved = app
         .file

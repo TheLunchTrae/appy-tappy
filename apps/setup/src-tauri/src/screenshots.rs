@@ -34,7 +34,6 @@ pub(crate) struct Screenshots {
 }
 
 impl Screenshots {
-    /// No screenshots.
     pub(crate) const fn new() -> Self {
         Self {
             slots: Vec::new(),
@@ -62,7 +61,6 @@ impl Screenshots {
         self.slots.get(index).and_then(Option::as_ref)
     }
 
-    /// Releases screenshot `index`, if there is one.
     pub(crate) fn remove(&mut self, index: usize) {
         if let Some(slot) = self.slots.get_mut(index) {
             *slot = None;
@@ -107,7 +105,6 @@ impl Screenshots {
         })
     }
 
-    /// The screenshots still kept, in the order they were kept.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &Image> {
         self.slots.iter().flatten()
     }

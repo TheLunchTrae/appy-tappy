@@ -232,7 +232,6 @@ impl<H: Host> Owner<H> {
         }
     }
 
-    /// The search, if there is one.
     pub(super) fn found(&self) -> Option<&Found> {
         self.capture
             .picked()
@@ -270,7 +269,6 @@ impl<H: Host> Owner<H> {
             .map(|item| pixels::rgba(&item.image, max_width))
     }
 
-    /// Forgets the search.
     pub(crate) fn forget_found(&mut self) {
         if let Some(picked) = self.capture.picked_mut() {
             picked.found = None;
@@ -349,7 +347,6 @@ mod tests {
         .expect("valid JSON")
     }
 
-    /// A harness with screenshot 0 of [`marks`].
     /// The numbers of the first and second searches of a [`searchable`]
     /// harness, whose capture took the ticket before them.
     const FIRST: u64 = 2;

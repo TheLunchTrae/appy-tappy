@@ -11,7 +11,6 @@ use super::host::Host;
 use super::{Changed, Edit, Owner, known};
 
 impl<H: Host> Owner<H> {
-    /// The panels that are on, for their windows to open.
     fn overlay_windows(&self) -> Result<Vec<OverlayWindow>, String> {
         let loaded = self
             .stores()?
@@ -174,8 +173,6 @@ mod tests {
         owner.close_overlay("example");
     }
 
-    /// The overlay's view of `Progress bar` reading `reading` or failing
-    /// with `problem`.
     fn bar_view(reading: Option<Reading>, problem: Option<&str>) -> OverlayView {
         // A reading or a problem comes from a frame of the window.
         let framed = reading.is_some() || problem.is_some();
@@ -195,8 +192,6 @@ mod tests {
         }
     }
 
-    /// Polls the overlay once and returns its capture's handler, checking it
-    /// copies only `crop` of window 7.
     fn overlay_capture_of(harness: &mut Harness, crop: Region) -> FrameHandler {
         harness.ask(overlay_state).expect("shows");
         let started = harness.handlers.try_recv().expect("capture started");
@@ -211,8 +206,6 @@ mod tests {
         started.handler
     }
 
-    /// Polls the overlay once and returns its capture's handler, checking it
-    /// captures only the part of window 7 that holds the bar.
     fn overlay_capture(harness: &mut Harness) -> FrameHandler {
         overlay_capture_of(harness, Region::new(0, 0, 4, 2).expect("not empty"))
     }
