@@ -131,10 +131,6 @@ CARGO_NET_OFFLINE=true cargo machete --with-metadata --skip-target-dir
 description = "Run cargo-deny dependency policy checks"
 run = "cargo deny --workspace --all-features --locked check"
 
-[tasks."rust:standards"]
-description = "Run the Rust standards workflow with autofixes"
-depends = ["rust:fmt"]
-
 # CI runs the mutation lane in shards of its own, so its quality job runs the
 # gate without it.
 [tasks."rust:standards:check:base"]

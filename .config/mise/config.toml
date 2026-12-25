@@ -41,7 +41,7 @@ depends = ["rust:test", "ui:test"]
 
 [tasks.standards]
 description = "Run the standards workflows and their autofixes"
-depends = ["rust:standards", "ui:standards", "md:standards"]
+depends = ["rust:fmt", "ui:standards", "md:standards"]
 
 # Secrets and hygiene check the tree before the profile gates write their
 # build and probe output. The setup UI's gate runs first because it builds
