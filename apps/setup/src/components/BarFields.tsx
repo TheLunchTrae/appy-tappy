@@ -52,7 +52,6 @@ export function BarDetect({
           Detect the bar
         </button>
       )}
-      {/* A paragraph, since a field colors its own spans as labels. */}
       <p className={detecting.kind === 'declined' ? 'warn' : 'note'} role="status">
         {!bar.canDetect && blocked !== null ? blocked : detectingText(detecting, picked, position)}
       </p>

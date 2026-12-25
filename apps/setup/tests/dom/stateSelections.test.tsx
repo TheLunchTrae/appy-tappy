@@ -3,8 +3,9 @@ import { useState } from 'react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { act, cleanup, renderHook } from '@testing-library/react';
 
-import type { SelectStep } from '../../src/lib/bindings.ts';
-import { type Draft, EMPTY_DRAFT } from '../../src/lib/check.ts';
+import { LIMITS, type SelectStep } from '../../src/lib/bindings.ts';
+import { type Draft, EMPTY_DRAFT, withoutState } from '../../src/lib/check.ts';
+import type { PinChoice } from '../../src/lib/pin.ts';
 import type { Rect } from '../../src/lib/region.ts';
 import { useStateSelections } from '../../src/lib/useStateSelections.ts';
 
@@ -59,4 +60,41 @@ test('finishing a draft keeps the region changed by hand after its selection', a
   });
   await answered();
   expect(shown.current.draft.region).toEqual(other);
+});
+
+test('the message that a value has every state it can hold goes once a state is removed', () => {
+  const states = Array.from({ length: LIMITS.maxStates }, (_, index) => ({
+    name: `State ${index + 1}`,
+    screenshot: index + 1,
+    steps: [],
+  }));
+  const shown = capture({ states });
+  act(() => {
+    shown.current.selection.addStep(snap({ x: 0, y: 0, width: 4, height: 4 }));
+  });
+  expect(shown.current.selection.error).toContain('Remove one');
+  act(() => {
+    shown.current.setDraft((draft) => withoutState(draft, 0));
+  });
+  expect(shown.current.selection.error).toBeNull();
+});
+
+test('a new selection somewhere else follows its own side of the window', async () => {
+  selectsTheBox();
+  const shown = capture({});
+  const select = async (region: Rect): Promise<void> => {
+    act(() => {
+      shown.current.selection.addStep(snap(region));
+    });
+    await answered();
+  };
+  const byHand: PinChoice = { kind: 'byHand', pin: 'topLeft' };
+  await select({ x: 10, y: 10, width: 20, height: 10 });
+  act(() => {
+    shown.current.setDraft((draft) => ({ ...draft, pin: byHand }));
+  });
+  await select({ x: 8, y: 8, width: 24, height: 14 });
+  expect(shown.current.draft.pin).toEqual(byHand);
+  await select({ x: 200, y: 150, width: 24, height: 14 });
+  expect(shown.current.draft.pin).toEqual({ kind: 'automatic' });
 });

@@ -101,7 +101,7 @@ function hintText(
   if (tool === 'click') {
     return 'Click the button to select it. Then click inside it where the click should land.';
   }
-  return 'Drag a box around the button. Then click inside it where the click should land.';
+  return 'Drag a box around the button. The click lands in its middle; select Where to click on it to move it.';
 }
 
 interface StageProps {
@@ -239,6 +239,13 @@ function TargetStage({
   const drawnHere = drawn?.screenshot === selected ? drawn : null;
   const pictureSize = shownPicture === null ? null : { width: shownPicture.width, height: shownPicture.height };
   const area = drawnHere === null || pictureSize === null ? null : searchArea(drawnHere.region, pictureSize);
+  // Another screenshot has no picture to press on yet, so the picture is marked on it first.
+  const unmarked = selected !== null && drawnHere === null;
+  useEffect(() => {
+    if (unmarked) {
+      setStep('picture');
+    }
+  }, [unmarked]);
 
   // A click that is being sent is a real click, so the target stays as it is until the click's answer shows.
   const sending = tried.kind === 'clicking';
@@ -464,7 +471,7 @@ function TargetStage({
         bar={{
           path: ['Automations', automation],
           current: 'Click target',
-          status: { kind: 'live', appName },
+          status: window.kind === 'picked' ? { kind: 'live', appName } : { kind: 'absent' },
           size: native,
         }}
         actions={

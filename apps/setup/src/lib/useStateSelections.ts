@@ -5,6 +5,7 @@ import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useStat
 import { LIMITS, type SelectStep } from './bindings.ts';
 import { errorText, select } from './api.ts';
 import { type Draft, stateOn, withStateStep } from './check.ts';
+import { pinChoiceAfterSelection } from './pin.ts';
 import { ask } from './request.ts';
 import {
   type Fitted,
@@ -56,6 +57,7 @@ export function useStateSelections(
     }
     const stale = states.filter((state) => state.steps.length > 0 && madeFor(selections, state, colorMatch) === null);
     if (stale.length === 0) {
+      setError(null);
       return undefined;
     }
     return ask(
@@ -82,7 +84,12 @@ export function useStateSelections(
         const { region } = fit;
         if (region !== null) {
           const on = made[0]?.state.screenshot ?? null;
-          setDraft((latest) => ({ ...latest, region, drawnOn: latest.drawnOn ?? on }));
+          setDraft((latest) => ({
+            ...latest,
+            region,
+            drawnOn: latest.drawnOn ?? on,
+            pin: pinChoiceAfterSelection(latest.pin, latest.region, region),
+          }));
         }
       },
       (error) => {
