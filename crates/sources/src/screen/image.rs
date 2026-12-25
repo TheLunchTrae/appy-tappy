@@ -14,12 +14,8 @@ use super::mask::{self, Mask, MaskError};
 const MAX_PNG_SIDE: u32 = 8192;
 
 /// The most pixels a picture AppyTappy reads or writes may hold: an 8K
-/// display's worth.
-///
-/// Every picture AppyTappy saves is a window's content or a part of it. A
-/// window can span displays and grow past this, but AppyTappy chooses this
-/// bound, a whole 8K display, so that what one picture costs, about 10 bytes
-/// a pixel while it decodes, stays bounded wherever the file came from.
+/// display's worth, so that what one picture costs, about 10 bytes a pixel
+/// while it decodes, stays bounded wherever the file came from.
 pub const LARGEST_PICTURE: Size = Size {
     width: 7680,
     height: 4320,

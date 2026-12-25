@@ -349,14 +349,7 @@ impl<'app> Readers<'app> {
 ///
 /// # Errors
 ///
-/// Returns a [`SavedError`] when the check breaks a rule of
-/// [`CheckDef::check`], a region is empty or does not fit the window size it
-/// was drawn at, a picture cannot be read or decoded or a state's picture is
-/// not its region's size, two states share a picture, a number's reference
-/// is missing or cannot learn from one of its pictures or knows none of the
-/// characters the number reads, or the value has too many fixes, two
-/// drawings at one size, or a fix whose pictures or reference do not suit
-/// its check.
+/// Returns the [`SavedError`] that says what cannot be read as saved.
 pub fn build(
     screen: &ScreenDef,
     readers: &mut Readers<'_>,
@@ -428,7 +421,6 @@ pub fn build(
     })
 }
 
-/// The region `region` of a window of `size`, once it is not empty and fits.
 fn place(region: RegionDef, size: SizeDef) -> Result<(Region, Size), SavedError> {
     let window_size = Size::from(size);
     let region = Region::try_from(region).map_err(|EmptyRegion| SavedError::EmptyRegion)?;
@@ -452,7 +444,6 @@ fn number_check(
     Ok(Check::Number { reader, whole })
 }
 
-/// The fix `fix` of a value whose first drawing's check is `check`.
 fn build_fix(
     fix: &FixDef,
     check: &CheckDef,
@@ -502,8 +493,6 @@ fn build_fix(
     })
 }
 
-/// A state check that tells `states` apart by `images`, one picture of
-/// `size` for each state in order.
 fn state_match(
     states: &[StateDef],
     images: &[&str],
@@ -529,7 +518,6 @@ fn state_match(
     Ok(Check::State(StateMatch::new(states)))
 }
 
-/// The file names of `states`' pictures, once no two states use one.
 fn state_images(states: &[StateDef]) -> Result<BTreeSet<&str>, SavedError> {
     let mut images = BTreeSet::new();
     for state in states {
@@ -1418,7 +1406,6 @@ mod tests {
         );
     }
 
-    /// An image of `size` and one color.
     fn filled(size: Size, color: ColorDef) -> Image {
         let pixel = [color.blue, color.green, color.red, u8::MAX];
         let pixels =

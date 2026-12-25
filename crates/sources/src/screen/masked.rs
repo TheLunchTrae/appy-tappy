@@ -23,20 +23,13 @@ pub(super) struct MaskedPicture {
 /// A run of compared pixels in one row of the picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Run {
-    /// The row it is in.
     pub(super) row: usize,
-    /// Its columns.
     pub(super) columns: Range<usize>,
 }
 
 impl MaskedPicture {
     /// `picture` compared over the pixels `mask` keeps, or over every pixel
     /// without one.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MaskError::SizeMismatch`] when the mask's size differs from
-    /// the picture's.
     pub(super) fn new(picture: Image, mask: Option<&Mask>) -> Result<Self, MaskError> {
         let Some(mask) = mask else {
             return Ok(Self::whole(picture));
@@ -94,18 +87,14 @@ impl MaskedPicture {
         }
     }
 
-    /// The picture.
     pub(super) const fn picture(&self) -> &Image {
         &self.picture
     }
 
-    /// The picture's size.
     pub(super) const fn size(&self) -> Size {
         self.picture.size()
     }
 
-    /// How many red, green, and blue channels a comparison adds up: three
-    /// for each compared pixel.
     pub(super) const fn channels(&self) -> u64 {
         self.channels
     }

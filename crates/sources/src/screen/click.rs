@@ -1,10 +1,5 @@
 //! A click's picture, ready to look for in its area of the window, and where
 //! the click lands when the picture is found there.
-//!
-//! The runtime places a picture click with a [`ClickSearch`], and the setup
-//! app's preview of where a click lands and its check that a click's picture
-//! can be used make the same one, so all three agree with where the runtime
-//! clicks.
 
 use std::error::Error;
 use std::fmt;

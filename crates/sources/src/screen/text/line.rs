@@ -59,18 +59,12 @@ impl Line {
     }
 }
 
-/// The rows of the line of text in `ink`: the rows the number reader takes,
-/// [`Ink::line`], with the nearest mark on each side of them. A mark is a
-/// block of inked rows no taller than half the letters' height, with at
-/// most a quarter of their height of blank rows, and at least one, between
-/// it and them. Those hold the dots of an i or a j and the accents, which
-/// the number reader has no use for and the text reader needs to tell the
-/// letters apart. A dot sits about a tenth to a fifth of the letters'
-/// height from them. Only the nearest mark joins, so a column of stray
-/// pixels adds at most one. A line of text nearby is usually taller and
-/// further away, so it stays out; one that is short and close enough, such
-/// as a line the region cuts to a few rows, joins like a mark, since the
-/// region is meant to hold one line. `None` without ink.
+/// The rows of the line of text in `ink`, with the nearest mark on each side
+/// of them: the dot of an i or an accent, which the number reader has no use
+/// for and the text reader needs to tell the letters apart. A dot sits about
+/// a tenth to a fifth of the letters' height from them. Only the nearest mark
+/// joins, so a column of stray pixels adds at most one. A line that the
+/// region cuts to a few rows joins too: the region is meant to hold one line.
 fn rows(ink: &Ink) -> Option<Range<u32>> {
     let size = ink.size();
     let letters = ink.line(0..size.width, 0..size.height)?;
@@ -89,12 +83,9 @@ fn rows(ink: &Ink) -> Option<Range<u32>> {
     Some(start..end)
 }
 
-/// How near the letters, and how small, a mark is that joins their line.
 #[derive(Debug, Clone, Copy)]
 struct Near {
-    /// The most blank rows between the letters and a mark.
     gap: u32,
-    /// The most rows a mark takes.
     tallest: u32,
 }
 
