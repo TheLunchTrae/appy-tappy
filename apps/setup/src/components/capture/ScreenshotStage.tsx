@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode, useCallback, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useRef, useState } from 'react';
 
 import { errorText } from '../../lib/api.ts';
 import type { DraftShot } from '../../lib/bindings.ts';
@@ -27,14 +27,14 @@ export function useScreenshotStage(restored: readonly DraftShot[] = []) {
   const [liveError, setLiveError] = useState<string | null>(null);
   // Whether the live view holds still for a press, as of the last event, for a screen that draws over it.
   const liveFrozen = useRef<() => boolean>(() => false);
-  const onFrame = useCallback((width: number, height: number): void => {
+  const onFrame = (width: number, height: number): void => {
     setLiveError(null);
     const frozen = liveFrozen.current();
     setLiveSize((current) => liveSizeAfter(current, { width, height }, frozen));
-  }, []);
-  const onLiveError = useCallback((error: unknown): void => {
+  };
+  const onLiveError = (error: unknown): void => {
     setLiveError(errorText(error));
-  }, []);
+  };
   const { selected, full } = screenshots;
   /** The screenshot shown at its own pixels, or null for the live window and until the pixels arrive. */
   const shownPicture = selected === null ? null : (full.get(selected) ?? null);
@@ -107,13 +107,10 @@ export function ScreenshotStage({
   const take = onTake ?? screenshots.take;
   const shortcut = useScreenshotShortcut(windowShows ? take : null);
   const { onLiveError } = stage;
-  const liveFailed = useCallback(
-    (error: unknown): void => {
-      onLiveError(error);
-      onLiveFailed?.();
-    },
-    [onLiveError, onLiveFailed],
-  );
+  const liveFailed = (error: unknown): void => {
+    onLiveError(error);
+    onLiveFailed?.();
+  };
   const sheeted = sheet !== null;
   return (
     <section className="stage" aria-label={label}>

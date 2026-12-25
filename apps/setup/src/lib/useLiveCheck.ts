@@ -1,6 +1,6 @@
 // The check the capture screen sets up on the live frame, and what it reads.
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { EditPreview } from './bindings.ts';
 import { errorText, readValue } from './api.ts';
@@ -126,7 +126,7 @@ export function useLiveCheck(trial: Trial, again: string | null): LiveCheck {
     );
   }, [key, again, reads]);
 
-  const readNow = useCallback(async (): Promise<void> => {
+  const readNow = async (): Promise<void> => {
     const asked = inForce.current;
     let answer: ReadAnswer;
     try {
@@ -136,7 +136,7 @@ export function useLiveCheck(trial: Trial, again: string | null): LiveCheck {
     }
     const now = inForce.current;
     reads.change((shown) => afterRead(shown, asked, now, answer));
-  }, [reads]);
+  };
   useRepeat(readNow, READING_PAUSE_MS, state.kind === 'set');
   return { state, preview, reads };
 }
