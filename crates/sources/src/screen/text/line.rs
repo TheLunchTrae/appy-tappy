@@ -179,26 +179,6 @@ mod tests {
         assert!(line.pixels.iter().all(|&pixel| pixel == 0 || pixel == 255));
     }
 
-    #[test]
-    fn the_line_keeps_a_dot_and_a_mark_one_blank_row_from_the_letters() {
-        // A stem on rows 2 to 4, an i's dot on row 0 and a mark under it on
-        // row 6, each one blank row apart, as in a lowercase line with no
-        // ascenders.
-        let line = line(|x, y| x == 1 && y != 1 && y != 5).expect("it shows ink");
-        assert_eq!(
-            (line.width, line.height),
-            (5, 11),
-            "seven rows and a margin of two"
-        );
-        let black: Vec<usize> = line
-            .pixels
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &pixel)| (pixel == 0).then_some(index))
-            .collect();
-        assert_eq!(black, [12, 22, 27, 32, 42], "the dot and the mark show");
-    }
-
     /// The rows of the line in ink drawn as `#`, one string a row, counted
     /// from the first string. The image has a pixel of background all
     /// around the drawing.

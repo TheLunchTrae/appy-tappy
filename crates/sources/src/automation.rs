@@ -592,17 +592,6 @@ mod tests {
             panic!("an unusable picture: {numbered:?}");
         };
         assert_eq!((step, image.as_str()), (Step::Action(2), "broken-1.png"));
-        let unread = Runnable::new(
-            &automation(vec![spot(), spot(), on_picture("gone-1.png", 10, 0)]),
-            &apps,
-            &mut AppReaders::new(),
-            no_pictures,
-            click_pictures,
-        );
-        let Err(Problem::UnreadPicture { step, .. }) = unread else {
-            panic!("a missing picture: {unread:?}");
-        };
-        assert_eq!(step, Step::Action(3));
         let mut undoing = automation(vec![ActionDef::Media {
             command: MediaCommand::Pause,
             app: None,

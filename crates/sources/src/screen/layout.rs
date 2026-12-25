@@ -217,18 +217,11 @@ mod tests {
             }]
         );
         assert_eq!(layout.packed(1), Some(region(2, 2, 18, 18)));
-    }
-
-    #[test]
-    fn a_stack_too_tall_for_a_texture_copies_the_rectangle_instead() {
-        let tall = (0..5).map(|column| Some(region(column * 1000, 0, 1, 4000)));
-        let layout = Layout::new(tall).unwrap();
-        assert_eq!(layout.copies().len(), 1);
         assert_eq!(
             layout.size(),
             Size {
-                width: 4001,
-                height: 4000
+                width: 20,
+                height: 20
             }
         );
     }

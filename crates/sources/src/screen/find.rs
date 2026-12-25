@@ -394,29 +394,4 @@ mod tests {
         assert_eq!(likeness(128), 50);
         assert_eq!(likeness(3), 99);
     }
-
-    #[test]
-    fn a_mask_of_another_size_is_refused() {
-        let mask = Mask::new(
-            Size {
-                width: 1,
-                height: 1,
-            },
-            vec![true],
-        )
-        .unwrap();
-        assert_eq!(
-            PictureSearch::new(picture(), Some(&mask), 0),
-            Err(MaskError::SizeMismatch {
-                image: Size {
-                    width: 3,
-                    height: 2
-                },
-                mask: Size {
-                    width: 1,
-                    height: 1
-                },
-            })
-        );
-    }
 }

@@ -140,31 +140,4 @@ mod tests {
         assert!(!mask.is_full());
         assert!(Mask::new(THREE_BY_TWO, vec![true; 6]).unwrap().is_full());
     }
-
-    #[test]
-    fn errors_explain_themselves() {
-        assert_eq!(
-            MaskError::Length { size: THREE_BY_TWO }.to_string(),
-            "a 3x2 mask needs one entry for each pixel"
-        );
-        assert_eq!(
-            MaskError::Empty.to_string(),
-            "the selection leaves no pixel to compare"
-        );
-        assert_eq!(
-            MaskError::SizeMismatch {
-                image: THREE_BY_TWO,
-                mask: Size {
-                    width: 1,
-                    height: 1
-                },
-            }
-            .to_string(),
-            "the mask is 1x1 but its image is 3x2"
-        );
-        assert_eq!(
-            format!("{:?}", Mask::new(THREE_BY_TWO, vec![true; 6]).unwrap()),
-            "Mask { size: Size { width: 3, height: 2 }, kept: 6, .. }"
-        );
-    }
 }

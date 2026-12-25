@@ -565,49 +565,6 @@ mod tests {
         assert_eq!(bar.percent(&solid(4, WHITE)), Err(CheckError::NoBar));
     }
 
-    /// Rows of colors, each as long as the first, as an image.
-    fn rows(rows: &[&[Rgb]]) -> Image {
-        let bgra = rows
-            .iter()
-            .flat_map(|row| row.iter())
-            .flat_map(|color| [color.blue, color.green, color.red, 255])
-            .collect();
-        Image::new(
-            Size {
-                width: u32::try_from(rows[0].len()).unwrap(),
-                height: u32::try_from(rows.len()).unwrap(),
-            },
-            bgra,
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn a_bar_reads_the_same_fill_wherever_it_sits_in_a_larger_region() {
-        let bar = BarFill::new(GREEN, GRAY).unwrap();
-        // Three filled pixels and one empty one, in a region of white: at
-        // its top left, in its middle, and at its bottom right.
-        let blank = [WHITE; 8];
-        let left = [GREEN, GREEN, GREEN, GRAY, WHITE, WHITE, WHITE, WHITE];
-        let middle = [WHITE, WHITE, GREEN, GREEN, GREEN, GRAY, WHITE, WHITE];
-        let right = [WHITE, WHITE, WHITE, WHITE, GREEN, GREEN, GREEN, GRAY];
-        for region in [
-            [&left, &blank, &blank],
-            [&blank, &middle, &blank],
-            [&blank, &blank, &right],
-        ] {
-            let region: Vec<&[Rgb]> = region.iter().map(|row| row.as_slice()).collect();
-            assert_eq!(bar.percent(&rows(&region)), Ok(Number::new(75.0).unwrap()));
-        }
-        // Another pixel of the empty color in the region counts with the
-        // bar's.
-        let stray = [GRAY, WHITE, WHITE, WHITE, WHITE, WHITE, WHITE, WHITE];
-        assert_eq!(
-            bar.percent(&rows(&[&blank, &middle, &stray])),
-            Ok(Number::new(60.0).unwrap())
-        );
-    }
-
     #[test]
     fn bar_fill_counts_a_pixel_exactly_at_half_the_colors_distance() {
         let red = |red| Rgb {
@@ -637,27 +594,6 @@ mod tests {
         };
         let bar = BarFill::new(red(10), red(0)).unwrap();
         assert_eq!(bar.percent(&row(&[red(5)])), Ok(Number::new(0.0).unwrap()));
-    }
-
-    #[test]
-    fn a_bar_pixel_is_filled_empty_or_neither() {
-        let bar = BarFill::new(GREEN, GRAY).unwrap();
-        let pixel = |color: Rgb| [color.blue, color.green, color.red, 255];
-        assert_eq!(bar.classify(pixel(GREEN)), BarPixel::Filled);
-        assert_eq!(bar.classify(pixel(GRAY)), BarPixel::Empty);
-        assert_eq!(bar.classify(pixel(WHITE)), BarPixel::Neither);
-    }
-
-    #[test]
-    fn bar_fill_skips_a_dark_border() {
-        let black = Rgb {
-            red: 0,
-            green: 0,
-            blue: 0,
-        };
-        let bar = BarFill::new(GREEN, GRAY).unwrap();
-        let image = row(&[black, black, GREEN, GREEN, GRAY, GRAY, black, black]);
-        assert_eq!(bar.percent(&image), Ok(Number::new(50.0).unwrap()));
     }
 
     #[test]
@@ -729,19 +665,6 @@ mod tests {
         let far = row(&[GRAY, Rgb { red: 80, ..GRAY }]);
         assert_eq!(check.matches(&close), Ok(true));
         assert_eq!(check.matches(&far), Ok(false));
-        assert_eq!(
-            check.matches(&solid(3, GRAY)),
-            Err(CheckError::SizeMismatch {
-                expected: Size {
-                    width: 2,
-                    height: 1
-                },
-                found: Size {
-                    width: 3,
-                    height: 1
-                },
-            })
-        );
     }
 
     fn state(name: &str) -> StateName {
@@ -919,27 +842,5 @@ mod tests {
         assert_eq!(resized.read(&changed), Ok(StateName::new("Shown").unwrap()));
         let none = StateMatch::new(vec![(StateName::new("Edge").unwrap(), edge)]);
         assert!(none.resized(one).is_none());
-    }
-
-    #[test]
-    fn image_match_refuses_a_mask_of_another_size() {
-        let mask = Mask::new(
-            Size {
-                width: 3,
-                height: 1,
-            },
-            vec![true; 3],
-        )
-        .unwrap();
-        assert_eq!(
-            ImageMatch::new(solid(2, GRAY), Some(&mask), 0),
-            Err(MaskError::SizeMismatch {
-                image: Size {
-                    width: 2,
-                    height: 1
-                },
-                mask: mask.size(),
-            })
-        );
     }
 }

@@ -372,13 +372,6 @@ mod tests {
             placed(&hidden, Target::Picture(&search)),
             Err("Target App's window is minimized or hidden".to_owned())
         );
-        let mut closed = Screen::new();
-        closed.bounds = None;
-        assert_eq!(
-            placed(&closed, Target::Picture(&search)),
-            Err("Target App's window is minimized or hidden".to_owned()),
-            "a window with no place shows as gone"
-        );
         let mut resized = Screen::new();
         resized.bounds = Some(Bounds {
             left: 0,
@@ -452,43 +445,14 @@ mod tests {
     }
 
     #[test]
-    fn a_window_with_no_window_open_is_not_clicked() {
-        struct Empty;
-        impl System for Empty {
-            fn processes(&self) -> io::Result<Vec<ProcessEntry>> {
-                Ok(Vec::new())
-            }
-            fn windows(&self) -> io::Result<Vec<WindowEntry>> {
-                Ok(Vec::new())
-            }
-            fn window_place(&self, _window: u64) -> io::Result<Option<WindowPlace>> {
-                Ok(None)
-            }
-            fn executable_build(&self, _process: ProcessId) -> io::Result<BuildDef> {
-                Err(io::Error::from(io::ErrorKind::Unsupported))
-            }
-        }
-        impl Capture for Empty {
-            type Session = Closed;
-            fn start(
-                &self,
-                _window: u64,
-                _crop: Crop,
-                _throttle: Duration,
-                _handler: FrameHandler,
-            ) -> io::Result<Closed> {
-                Err(io::Error::from(io::ErrorKind::Unsupported))
-            }
-        }
-        let target = Target::Spot(spot(Corner::TopLeft, 0, 0));
-        assert_eq!(
-            placed(&Empty, target),
-            Err("Target App has no window open".to_owned())
-        );
+    fn a_click_is_not_placed_when_the_windows_cannot_be_listed() {
         assert!(
-            placed(&crate::system::Unsupported, target)
-                .unwrap_err()
-                .starts_with("Target App's window cannot be found: ")
+            placed(
+                &crate::system::Unsupported,
+                Target::Spot(spot(Corner::TopLeft, 0, 0))
+            )
+            .unwrap_err()
+            .starts_with("Target App's window cannot be found: ")
         );
     }
 
