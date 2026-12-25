@@ -212,7 +212,12 @@ test('a state read begun during a stop cannot replace the stopped recording afte
         return undefined;
     }
   });
-  const { result } = renderHook(() => useRecording());
+  const shown: (boolean | undefined)[] = [];
+  const { result } = renderHook(() => {
+    const recording = useRecording();
+    shown.push(recording.view?.recording);
+    return recording;
+  });
   await act(async () => result.current.start(settings, false, () => undefined));
   expect(result.current.view?.recording).toBe(true);
   let stop: Promise<RecordingView | null> | undefined;
@@ -224,9 +229,12 @@ test('a state read begun during a stop cannot replace the stopped recording afte
     stopping.resolve();
     expect((await stop)?.recording).toBe(false);
   });
+  shown.length = 0;
   await act(async () => {
     late.resolve(recordingView(true));
     await late.promise;
   });
+  // The next read would put the stopped recording back, so what showed meanwhile counts too.
+  expect(shown).not.toContain(true);
   expect(result.current.view?.recording).toBe(false);
 });
