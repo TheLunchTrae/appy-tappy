@@ -72,9 +72,9 @@ Rust source, and rejects:
 Test code is a Cargo test target, an item under a `cfg` that requires `test`,
 or a function with a `test` attribute. To tell it apart, the scan follows
 `mod` declarations from each target root that Cargo finds by convention, so
-keep that layout. The rules that spare test code do not reach into macro
-definitions or `include!` inputs, and skip constants, which run at compile
-time.
+keep that layout. The rules that spare test code do not reach into `include!`
+inputs, and skip constants, which run at compile time. In a macro's arguments
+or definition they find assertions, but no expectations or modules.
 
 The scan cannot see macro output. A macro that builds an `allow` from split or
 generated tokens is a prohibited bypass that review must catch. Non-literal
