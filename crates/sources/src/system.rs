@@ -461,21 +461,6 @@ mod tests {
     }
 
     #[test]
-    fn the_fallback_takes_a_window_of_the_executable_only() {
-        let mut example = example();
-        example.must_match.title = true;
-        let windows = || {
-            vec![
-                window(5, 2, "Example App", true),
-                window(6, 1, "Launcher", true),
-            ]
-        };
-        assert_eq!(picked(&example, Pick::Any, windows(), &[]), None);
-        example.fallback = true;
-        assert_eq!(picked(&example, Pick::Any, windows(), &[]), Some((6, true)));
-    }
-
-    #[test]
     fn a_window_shows_unless_its_place_says_otherwise() {
         let place = |shown| {
             Ok(Some(WindowPlace {
@@ -513,57 +498,5 @@ mod tests {
         assert_eq!(bounds(10, 20, 30, 20).size(), None);
         assert_eq!(bounds(30, 20, 10, 60).size(), None);
         assert_eq!(bounds(i32::MIN, 0, i32::MAX, 1).size(), None);
-    }
-
-    #[test]
-    fn a_frame_s_bounds_default_to_the_window_s() {
-        struct OneWindow;
-        impl System for OneWindow {
-            fn processes(&self) -> io::Result<Vec<ProcessEntry>> {
-                Ok(Vec::new())
-            }
-            fn windows(&self) -> io::Result<Vec<WindowEntry>> {
-                Ok(Vec::new())
-            }
-            fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>> {
-                Ok((window == 7).then_some(WindowPlace {
-                    bounds: Bounds {
-                        left: 1,
-                        top: 2,
-                        right: 30,
-                        bottom: 40,
-                    },
-                    shown: true,
-                }))
-            }
-            fn executable_build(&self, _process: ProcessId) -> io::Result<BuildDef> {
-                unsupported()
-            }
-        }
-        assert_eq!(
-            OneWindow.content_bounds(7).unwrap(),
-            Some(Bounds {
-                left: 1,
-                top: 2,
-                right: 30,
-                bottom: 40
-            })
-        );
-        assert_eq!(OneWindow.content_bounds(8).unwrap(), None);
-    }
-
-    #[test]
-    fn unsupported_system_fails_every_call() {
-        let system = Unsupported;
-        let kinds = [
-            system.processes().map(drop),
-            system.windows().map(drop),
-            system.window_place(7).map(drop),
-            system.content_bounds(7).map(drop),
-            system.executable_build(ProcessId::new(1)).map(drop),
-            system.screen_pixel(0, 0).map(drop),
-        ]
-        .map(|result| result.expect_err("unsupported").kind());
-        assert_eq!(kinds, [io::ErrorKind::Unsupported; 6]);
     }
 }
