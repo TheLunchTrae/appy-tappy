@@ -25,15 +25,12 @@ import {
   utf8Bytes,
 } from './text.ts';
 
-/** `step` with its first letter in capitals, to start a sentence. */
 function capital(step: string): string {
   return `${step.charAt(0).toUpperCase()}${step.slice(1)}`;
 }
 
-/** The kinds of action, as the saved files name them. */
 export type ActionKind = ActionDef['kind'];
 
-/** A saved action of one kind. */
 type SavedAction<Kind extends ActionKind> = Extract<ActionDef, { readonly kind: Kind }>;
 
 /** Whose media or volume an action changes: the current player or the system, or one application. */
@@ -54,14 +51,11 @@ export interface ActionDraft {
   readonly app: string;
   /** The keys to press, such as `Ctrl+Shift+M`. */
   readonly keys: string;
-  /** What an open action opens, as typed: a full path or a web link. */
   readonly opens: string;
-  /** The WAV file a sound action plays, as typed. */
   readonly sound: string;
   /** The ID of the saved application a click clicks in, or empty before one is picked. */
   readonly clickApp: string;
   readonly button: ClickButtonDef;
-  /** How a click reaches its window. */
   readonly delivery: ClickDeliveryDef;
   /** Whether a click with the cursor gives the focus back to the window that was in front. */
   readonly returnFocus: boolean;
@@ -69,7 +63,6 @@ export interface ActionDraft {
   readonly at: ClickAtDef | null;
 }
 
-/** A new action row of `kind`. */
 export function newAction(key: number, kind: ActionKind = 'media'): ActionDraft {
   return {
     key,
@@ -107,7 +100,6 @@ const MEDIA_NAMES: Readonly<Record<MediaCommand, string>> = {
   previous: 'Previous track',
 };
 
-/** One choice of the action menu. */
 export interface ActionChoice {
   readonly label: string;
   /** What picking it sets on a row, which keeps everything else. */
@@ -275,12 +267,10 @@ const ACTION_KINDS: { readonly [Kind in ActionKind]: ActionEntry<Kind> & InputPo
   },
 };
 
-/** The action menu's choices, in its order. */
 export const ACTION_CHOICES: readonly ActionChoice[] = keysOf(ACTION_KINDS).flatMap(
   (kind) => ACTION_KINDS[kind].choices,
 );
 
-/** Whether the row `action` is what `choice` picks, so the action menu shows that choice for it. */
 export function isPicked(choice: ActionChoice, action: ActionDraft): boolean {
   return choice.picks.kind === action.kind && (choice.picks.command ?? action.command) === action.command;
 }
@@ -314,15 +304,11 @@ export function actionText(action: ActionDef, named: (id: string) => string): st
   return described(action, (entry, saved) => entry.text(saved, named));
 }
 
-/** The editor's row of the saved `action`: a new row of its kind, with what the action says. */
 export function draftedAction(action: ActionDef, key: number): ActionDraft {
   return described(action, (entry, saved) => ({ ...newAction(key, saved.kind), ...entry.drafted(saved) }));
 }
 
-/**
- * The action the row `draft` describes, the automation's `step`, such as `action 2` or `undo step 1`, or the next
- * thing to fill in.
- */
+/** The action `draft` describes, or the next thing to fill in; `step` names it, such as `undo step 1`. */
 export function buildAction(draft: ActionDraft, step: string): ActionDef | string {
   return ACTION_KINDS[draft.kind].build(draft, step);
 }
@@ -420,17 +406,14 @@ export interface UndoDraft extends ActionDraft {
   readonly putBack: boolean;
 }
 
-/** A new undo row: one that puts back, or a new action row of `kind`. */
 export function newUndo(key: number, putBack: boolean, kind: ActionKind = 'media'): UndoDraft {
   return { ...newAction(key, kind), putBack };
 }
 
-/** The editor's row of the saved undo step `step`. */
 export function draftedUndo(step: UndoDef, key: number): UndoDraft {
   return step === 'putBack' ? newUndo(key, true) : { ...draftedAction(step.action, key), putBack: false };
 }
 
-/** The undo step the row `draft` describes, undo step `position`, or the next thing to fill in. */
 export function buildUndo(draft: UndoDraft, position: number): { readonly step: UndoDef } | string {
   if (draft.putBack) {
     return { step: 'putBack' };
@@ -439,7 +422,6 @@ export function buildUndo(draft: UndoDraft, position: number): { readonly step: 
   return typeof action === 'string' ? action : { step: { action } };
 }
 
-/** The undo step `step` in a few words; `named` names a saved application by its ID. */
 export function undoStepText(step: UndoDef, named: (id: string) => string): string {
   return step === 'putBack' ? PUT_BACK : actionText(step.action, named);
 }

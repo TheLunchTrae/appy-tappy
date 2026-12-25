@@ -44,18 +44,14 @@ export function holders(): {
 const capture = holders();
 
 /**
- * The screens' captures of a window, which each screen starts with `pick` and stops by the number its pick answered
- * (`ownTicket`), so the stop it sends as it goes never stops the next screen's. A pick says which capture of the
- * screen's it continues, or null to start afresh. Picks go to the owner one at a time,
- * in the order the screens asked, and a pick whose screen went before its turn is not sent. The owner takes what the
- * page sends in no set order, so a pick that a closed screen sent could otherwise take the capture after the next
- * screen's pick, and the closed screen's stop would then leave the next screen with none.
+ * The screens' captures of a window. The owner takes what the page sends in no set order, so picks go to it one at a
+ * time, each once the one before answered, and a pick whose screen went meanwhile is not sent: it could take the
+ * capture after the next screen's pick. A screen stops only the capture its own pick started.
  */
 export function screenCaptures(
   pick: (window: number, continues: number | null) => Promise<number>,
   stop: (capture: number) => void,
 ): () => {
-  /** The screen shows. */
   readonly enter: () => void;
   /** Captures `window` for the screen once the picks before it answered, unless the screen went by then. */
   readonly pick: (window: number) => Promise<void>;
@@ -64,9 +60,7 @@ export function screenCaptures(
    * one's screenshots. A screen that holds none picks as `pick` does.
    */
   readonly pickAgain: (window: number) => Promise<void>;
-  /** Stops the screen's capture, if it has one. */
   readonly stop: () => void;
-  /** The screen goes, and its capture with it. */
   readonly leave: () => void;
 } {
   // The newest pick, which the next one waits for, whether it worked or not.
@@ -96,12 +90,7 @@ const screens = screenCaptures(pickWindow, (started) => {
   background(stopCapture(started));
 });
 
-/**
- * Says that the component holds the capture while it shows: it picks the window with `pick`, and its capture stops
- * when it goes, with the capture's screenshots and recording, so no other screen has to stop it for it. `stop` stops
- * its capture early, such as before another window is picked. `pickAgain` picks the window in place of the capture
- * the component holds and keeps that one's screenshots.
- */
+/** The component's capture, which it holds while it shows, so no other screen has to stop it for it. */
 export function useCapture(): {
   readonly pick: (window: number) => Promise<void>;
   readonly pickAgain: (window: number) => Promise<void>;
@@ -119,7 +108,6 @@ export function useCapture(): {
   return { pick: own.pick, pickAgain: own.pickAgain, stop: own.stop };
 }
 
-/** Whether a screen holds the capture now. */
 export function useCaptureHeld(): boolean {
   return useSyncExternalStore(capture.subscribe, capture.held);
 }
