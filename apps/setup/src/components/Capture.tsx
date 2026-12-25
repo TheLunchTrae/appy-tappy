@@ -836,17 +836,6 @@ export function Capture({
       }}
     />
   );
-  const nextFromFirst = (
-    <button
-      type="button"
-      className="btn primary"
-      onClick={() => {
-        goTo('how');
-      }}
-    >
-      {nextFromWhere(picksReference)}
-    </button>
-  );
 
   const colorsOf = {
     draft,
@@ -1112,64 +1101,65 @@ export function Capture({
       {editing === null ? (
         <aside className="inspector" aria-label="Value">
           {stepper}
-          {step === 'where' && fixing !== null ? (
+          {step === 'where' ? (
             <>
-              <div className="group-title">
-                <span>
-                  {fixing.name} at {drawnSize === null ? "the window's size now" : sizeText(drawnSize)}
-                </span>
-                <Hint topic="Fix at this size">{FIX_HINT}</Hint>
-              </div>
-              <p className="note">{fixNote(moving, draft.region !== null)}</p>
-              {moving.kind === 'area' ? <p className="note">{moving.limits}</p> : null}
-              <RegionFields
-                region={draft.region}
-                onRegion={(region) => {
-                  setDraft((current) => ({ ...current, region, drawnOn: current.drawnOn ?? shownOn }));
-                }}
-              />
+              {fixing === null ? (
+                <WhereFields
+                  edited={edited}
+                  otherSize={otherSize}
+                  valueName={valueName}
+                  draft={draft}
+                  tool={tool}
+                  canSelect={shownPicture !== null}
+                  selectedPreview={selectedPreview}
+                  shownOn={shownOn}
+                  moving={moving}
+                  appName={choice.name}
+                  staysAt={staysAt}
+                  scales={file?.sizeChanges !== 'rarely'}
+                  onValueName={setValueName}
+                  onDraft={setDraft}
+                  onTool={setTool}
+                  onMayMove={setMayMove}
+                  onStopPicking={() => {
+                    setPicking(null);
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="group-title">
+                    <span>
+                      {fixing.name} at {drawnSize === null ? "the window's size now" : sizeText(drawnSize)}
+                    </span>
+                    <Hint topic="Fix at this size">{FIX_HINT}</Hint>
+                  </div>
+                  <p className="note">{fixNote(moving, draft.region !== null)}</p>
+                  {moving.kind === 'area' ? <p className="note">{moving.limits}</p> : null}
+                  <RegionFields
+                    region={draft.region}
+                    onRegion={(region) => {
+                      setDraft((current) => ({ ...current, region, drawnOn: current.drawnOn ?? shownOn }));
+                    }}
+                  />
+                </>
+              )}
               <div className="sep" />
-              <Problem text={saveError} />
+              {fixing === null ? null : <Problem text={saveError} />}
               {draftError}
               <div className="actions">
                 <button type="button" className="btn" disabled={busy} onClick={onCancel}>
                   Discard
                 </button>
                 {draftButton}
-                {nextFromFirst}
-              </div>
-            </>
-          ) : step === 'where' ? (
-            <>
-              <WhereFields
-                edited={edited}
-                otherSize={otherSize}
-                valueName={valueName}
-                draft={draft}
-                tool={tool}
-                canSelect={shownPicture !== null}
-                selectedPreview={selectedPreview}
-                shownOn={shownOn}
-                moving={moving}
-                appName={choice.name}
-                staysAt={staysAt}
-                scales={file?.sizeChanges !== 'rarely'}
-                onValueName={setValueName}
-                onDraft={setDraft}
-                onTool={setTool}
-                onMayMove={setMayMove}
-                onStopPicking={() => {
-                  setPicking(null);
-                }}
-              />
-              <div className="sep" />
-              {draftError}
-              <div className="actions">
-                <button type="button" className="btn" disabled={busy} onClick={onCancel}>
-                  Discard
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => {
+                    goTo('how');
+                  }}
+                >
+                  {nextFromWhere(picksReference)}
                 </button>
-                {draftButton}
-                {nextFromFirst}
               </div>
             </>
           ) : (
