@@ -495,7 +495,7 @@ barNs: number,
 /**
  * How many times each bar counts.
  */
-counts: number[],
+counts: Array<number>,
 /**
  * How many times come after the last bar, as a few far slower times
  * would leave the rest too thin to read.

@@ -81,7 +81,6 @@ pub(crate) struct TraceMetrics {
     pub(crate) recorded: Vec<TraceCategory>,
     /// How long the range covers up to the newest row: from where it starts,
     /// or from the first row when that is later.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) span_ns: u64,
     /// From a frame arriving to the action it led to starting.
     pub(crate) frame_to_action: Option<Spread>,
@@ -92,19 +91,14 @@ pub(crate) struct TraceMetrics {
     /// How long each automation's actions took to run.
     pub(crate) action_run: Option<Spread>,
     /// How many values were read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) reads: u64,
     /// How many values changed.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) changes: u64,
     /// How many automations' actions started.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) actions: u64,
     /// How many automations' actions failed.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) failed: u64,
     /// How many records the trace dropped.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) dropped: u64,
     /// Each value read, by application and then name.
     pub(crate) values: Vec<ValueMetrics>,
@@ -123,10 +117,8 @@ pub(crate) struct ReadProgress {
     /// The file's name.
     pub(crate) file: String,
     /// The file's size.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) bytes: u64,
     /// How much of it is read. Less than `bytes` while it is read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) read: u64,
     /// Why its rows cannot be read, such as a trace from another version.
     pub(crate) problem: Option<String>,
@@ -142,12 +134,9 @@ pub(crate) struct ReadProgress {
 pub(crate) struct ValueMetrics {
     pub(crate) app: String,
     pub(crate) name: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) reads: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) changes: u64,
     /// When it last changed, in the whole trace.
-    #[cfg_attr(test, ts(type = "number | null"))]
     pub(crate) last_change_ns: Option<u64>,
     /// How long its check took.
     pub(crate) check: Option<Spread>,
@@ -161,13 +150,10 @@ pub(crate) struct AutomationMetrics {
     pub(crate) app: String,
     pub(crate) name: String,
     /// How many times its actions started.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) ran: u64,
     /// How many times its cooldown held it back.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) held: u64,
     /// How many times its actions failed.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) failed: u64,
     /// From a frame arriving to its actions starting.
     pub(crate) frame_to_action: Option<Spread>,
@@ -180,17 +166,13 @@ pub(crate) struct AutomationMetrics {
 pub(crate) struct Chart {
     /// How long each bar spans; bar `n` counts the times from `n` bars to
     /// `n + 1`.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) bar_ns: u64,
     /// How many times each bar counts.
-    #[cfg_attr(test, ts(type = "number[]"))]
     pub(crate) counts: Vec<u64>,
     /// How many times come after the last bar, as a few far slower times
     /// would leave the rest too thin to read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) over: u64,
     /// How many times in all.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) samples: u64,
 }
 
@@ -206,7 +188,6 @@ pub(crate) struct RowFilter {
     /// The application, or `None` for every one.
     pub(crate) app: Option<String>,
     /// Only rows that took longer than this, in nanoseconds.
-    #[cfg_attr(test, ts(type = "number | null"))]
     pub(crate) took_over_ns: Option<u64>,
     /// Text the row's thread, event, application, item, value or detail
     /// holds, in any case; empty for any row.
@@ -223,13 +204,10 @@ pub(crate) struct TraceRows {
     /// The newest rows it picks, at most [`SHOWN`], oldest first.
     pub(crate) rows: Vec<TraceRow>,
     /// How many rows it picks.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) matching: u64,
     /// How many rows are held to pick from, the newest [`ROWS`].
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) held: u64,
     /// How many rows were read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) total: u64,
     /// The applications the held rows name, in order.
     pub(crate) apps: Vec<String>,

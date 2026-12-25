@@ -1318,14 +1318,9 @@ UPDATE_BINDINGS=1 cargo test -p appytappy-setup bindings
 ```
 
 Every generated type is readonly all the way down. A `u64`, such as a window
-handle or a time, reaches the page as a `number`, and the test fails when a
-field would become a `bigint`, which JSON does not carry. The field says so
-with `#[cfg_attr(test, ts(type = "number"))]` in the setup app, or
-`#[cfg_attr(feature = "ts", ts(type = "number"))]` in `appytappy-config`,
-because only those builds derive the types. A command's own `u64` argument or
-answer is `U64AsNumber` in the table, or `OptionalU64AsNumber` when it can be
-missing, and a picture it answers as raw bytes is `Pixels`, which `api.ts`
-decodes. A file the page sends is `Upload<T>`, the command's only argument,
+handle or a time, reaches the page as a `number`, so it must stay below 2^53.
+A picture a command answers as raw bytes is `Pixels` in the table, which
+`api.ts` decodes. A file the page sends is `Upload<T>`, the command's only argument,
 which `api.ts` sends as the request's raw body with a `T` about it, as
 [Sharing](#sharing) describes. The page imports the types from
 `bindings.ts` and calls the commands through `api.ts`.

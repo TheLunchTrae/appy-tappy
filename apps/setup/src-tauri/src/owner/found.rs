@@ -55,7 +55,6 @@ struct Item {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FoundView {
     /// Its number in the session.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) id: u64,
     /// The screenshot it searched.
     pub(crate) screenshot: usize,

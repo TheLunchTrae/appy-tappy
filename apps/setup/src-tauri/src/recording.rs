@@ -732,12 +732,10 @@ fn millis(duration: Duration) -> u64 {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecordingView {
     /// Its number in the session.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) id: u64,
     /// Whether it still records.
     pub(crate) recording: bool,
     /// How long it has recorded, or recorded in all once stopped.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) elapsed_ms: u64,
     /// Why it keeps and counts no more, once it is full.
     pub(crate) full: Option<String>,
@@ -789,7 +787,6 @@ pub(crate) struct Settings {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReadingView {
     /// When it first showed, from the start of the recording.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) first_ms: u64,
     /// How many frames showed exactly this reading.
     pub(crate) seen: u32,

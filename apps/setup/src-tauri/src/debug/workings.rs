@@ -18,10 +18,8 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReadingDetails {
     /// How long the check took to read the region, in microseconds.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) took_us: u64,
     /// How long ago the frame it read arrived, in milliseconds.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) frame_age_ms: u64,
     /// The check's scores, or `None` when the region has none.
     pub(crate) workings: Option<WorkingsView>,
@@ -43,10 +41,8 @@ pub(crate) enum WorkingsView {
     #[serde(rename_all = "camelCase")]
     BarFill {
         /// The pixels nearer the filled color.
-        #[cfg_attr(test, ts(type = "number"))]
         filled: u64,
         /// The pixels near either color.
-        #[cfg_attr(test, ts(type = "number"))]
         counted: u64,
     },
     /// The region's average color, the color looked for, and the tolerance.
@@ -111,10 +107,8 @@ pub(crate) struct StateView {
     /// The state's name.
     pub(crate) name: String,
     /// The summed difference of the compared channels.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) total: u64,
     /// How many channels were compared.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) channels: u64,
     /// The largest average difference that shows the state.
     pub(crate) tolerance: u8,

@@ -75,7 +75,6 @@ pub(crate) struct ClickSpec {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ClickSent {
     /// The window's handle, as picking a window names it.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) window: u64,
     /// The window's title, which tells an application's windows apart.
     pub(crate) title: String,

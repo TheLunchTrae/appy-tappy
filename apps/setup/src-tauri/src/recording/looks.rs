@@ -177,12 +177,10 @@ impl LookRecording {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LookRecordingView {
     /// Its number in the session.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) id: u64,
     /// Whether it still records.
     pub(crate) recording: bool,
     /// How long it has recorded, or recorded in all once stopped.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) elapsed_ms: u64,
     /// Why the latest frame could not be recorded, or why it stopped by
     /// itself.

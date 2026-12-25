@@ -30,7 +30,6 @@ pub(crate) struct AppSummary {
     /// Why the file is broken.
     pub(crate) error: Option<String>,
     /// The handles of the running windows that match, the best fit first.
-    #[cfg_attr(test, ts(type = "Array<number>"))]
     pub(crate) windows: Vec<u64>,
     /// The build the best fit's executable runs, or `None` while no window
     /// matches or its build cannot be read.
