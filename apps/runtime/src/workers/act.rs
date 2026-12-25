@@ -85,6 +85,14 @@ impl Job {
             Self::Run { owner, cause, .. } | Self::Undo { owner, cause, .. } => (*owner, *cause),
         }
     }
+
+    /// What the trace says as the job starts, and once it is done.
+    const fn trace_events(&self) -> (What, What) {
+        match self {
+            Self::Run { .. } => (What::Started, What::Done),
+            Self::Undo { .. } => (What::Undoing, What::Undone),
+        }
+    }
 }
 
 /// What reaches the action thread.
@@ -170,15 +178,16 @@ pub(crate) fn run<C, S, E>(
             },
             Some(Control::Job(job)) => {
                 let ((session, rule), cause) = job.traced();
-                let started = trace.wants(What::Started.category()).then(Instant::now);
-                trace.record(What::Started, |record| Record {
+                let (starts, ends) = job.trace_events();
+                let started = trace.wants(starts.category()).then(Instant::now);
+                trace.record(starts, |record| Record {
                     session: Some(session),
                     item: Some(rule.0),
                     cause,
                     ..record
                 });
                 let done = worker.job(job, screen, Instant::now);
-                trace.record(What::Done, |record| Record {
+                trace.record(ends, |record| Record {
                     session: Some(session),
                     item: Some(rule.0),
                     took: started.map(|started| record.at.saturating_duration_since(started)),
@@ -828,9 +837,9 @@ mod tests {
                     fired,
                     Detail::Note("failed")
                 ),
-                (What::Started, session, rule, false, released, Detail::None),
+                (What::Undoing, session, rule, false, released, Detail::None),
                 (
-                    What::Done,
+                    What::Undone,
                     session,
                     rule,
                     true,

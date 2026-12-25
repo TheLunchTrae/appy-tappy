@@ -787,7 +787,7 @@ fn category(event: &str) -> TraceCategory {
         "read" => TraceCategory::Readings,
         "changed" | "received" => TraceCategory::Changes,
         "handled" | "fired" | "held" | "released" => TraceCategory::Rules,
-        "queued" | "started" | "done" => TraceCategory::Actions,
+        "queued" | "started" | "done" | "undoing" | "undone" => TraceCategory::Actions,
         _ => TraceCategory::Lifecycle,
     }
 }
@@ -959,6 +959,16 @@ mod tests {
                 row(40, "done", "heal", "", &(5 * MS).to_string(), "", "ok"),
                 started(50, "mute", 40),
                 row(60, "done", "mute", "", &(7 * MS).to_string(), "", "failed"),
+                row(62, "undoing", "mute", "", "", &(61 * MS).to_string(), ""),
+                row(
+                    64,
+                    "undone",
+                    "mute",
+                    "",
+                    &(9 * MS).to_string(),
+                    "",
+                    "failed",
+                ),
                 row(70, "dropped", "", "4", "", "", ""),
             ],
         );
@@ -1155,7 +1165,7 @@ mod tests {
         for event in ["handled", "fired", "held", "released"] {
             assert_eq!(category(event), TraceCategory::Rules, "{event}");
         }
-        for event in ["queued", "started", "done"] {
+        for event in ["queued", "started", "done", "undoing", "undone"] {
             assert_eq!(category(event), TraceCategory::Actions, "{event}");
         }
     }
