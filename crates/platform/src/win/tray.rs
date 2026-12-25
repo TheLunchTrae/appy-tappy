@@ -42,8 +42,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW,
     PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
     SetForegroundWindow, SetWindowLongPtrW, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_ENDSESSION,
-    WM_NULL, WM_QUERYENDSESSION, WNDCLASSW, WS_OVERLAPPED,
+    TrackPopupMenu, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_ENDSESSION, WM_NULL,
+    WM_QUERYENDSESSION, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::{HSTRING, Owned, PCWSTR, w};
 
@@ -80,7 +80,7 @@ const END_SESSION_WAIT: Duration = Duration::from_secs(10);
 const END_SESSION_REASON: PCWSTR = w!("Restoring what automations changed");
 
 /// The exit code of the tray loop's `WM_QUIT` when [`Tray::stop`] ended it.
-/// Any other `WM_QUIT` means the window went away.
+/// Any other `WM_QUIT` came from another program.
 const STOPPED: i32 = 1;
 
 /// The tray window's class. The installer hooks in
@@ -129,19 +129,14 @@ impl Tray {
             .name("tray".to_owned())
             .spawn(move || {
                 let result = run_tray(&events, menu, &updates, &finished, &ready);
-                let reason = match &result {
-                    Ok(TrayExit::Stopped | TrayExit::NotStarted | TrayExit::OwnerGone) => None,
-                    Ok(TrayExit::WindowGone) => Some("its window was destroyed".to_owned()),
-                    Err(error) => Some(error.to_string()),
-                };
-                if let Some(reason) = reason {
+                if let Err(error) = &result {
                     #[expect(
                         clippy::let_underscore_must_use,
                         reason = "a failed send means the owner already stopped, so nobody needs to know"
                     )]
-                    let _ = events.send(E::from(TrayEvent::Ended(reason)));
+                    let _ = events.send(E::from(TrayEvent::Ended(error.to_string())));
                 }
-                result.map(drop)
+                result
             })?;
         let (window, thread) = wait_for_start(&started, thread, "tray")?;
         Ok(Self {
@@ -199,25 +194,12 @@ fn post(address: usize, message: u32) -> io::Result<()> {
     posted.map_err(io::Error::from)
 }
 
-/// Why the tray loop ended without an error.
-enum TrayExit {
-    /// [`Tray::stop`] ended it.
-    Stopped,
-    /// The window or the icon could not be made; [`Tray::start`] reports why.
-    NotStarted,
-    /// Nobody receives the tray's events any more.
-    OwnerGone,
-    /// The window was destroyed by someone else.
-    WindowGone,
-}
-
 /// What the window procedure reaches through the window: how to tell the
 /// owner thread that Windows asks the program to close, and the end of
 /// [`Tray::stop`]'s sender, which says the owner thread is done.
 struct Closing<'a> {
-    /// Sends [`TrayEvent::CloseRequested`] and returns whether anyone
-    /// received it.
-    close: &'a dyn Fn() -> bool,
+    /// Sends [`TrayEvent::CloseRequested`].
+    close: &'a dyn Fn(),
     /// Disconnects when [`Tray::stop`] runs.
     done: &'a Receiver<()>,
 }
@@ -254,8 +236,14 @@ fn run_tray<E: From<TrayEvent>>(
     updates: &Receiver<TrayMenu>,
     done: &Receiver<()>,
     ready: &SyncSender<io::Result<usize>>,
-) -> io::Result<TrayExit> {
-    let close = || events.send(E::from(TrayEvent::CloseRequested)).is_ok();
+) -> io::Result<()> {
+    let close = || {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a failed send means the owner thread is already stopping"
+        )]
+        let _ = events.send(E::from(TrayEvent::CloseRequested));
+    };
     // It is declared before the window, so it outlives every call of the
     // window's procedure.
     let closing = Closing {
@@ -266,17 +254,11 @@ fn run_tray<E: From<TrayEvent>>(
     // window is destroyed.
     let window = match TrayWindow::create(&closing) {
         Ok(window) => window,
-        Err(error) => {
-            ready.send(Err(error)).map_err(io::Error::other)?;
-            return Ok(TrayExit::NotStarted);
-        },
+        Err(error) => return ready.send(Err(error)).map_err(io::Error::other),
     };
     let mut icon = match TrayIcon::new(window.0) {
         Ok(icon) => icon,
-        Err(error) => {
-            ready.send(Err(error)).map_err(io::Error::other)?;
-            return Ok(TrayExit::NotStarted);
-        },
+        Err(error) => return ready.send(Err(error)).map_err(io::Error::other),
     };
     // Before Explorer runs, as at sign-in, the add fails; the icon is added
     // when the taskbar starts.
@@ -291,8 +273,8 @@ fn run_tray<E: From<TrayEvent>>(
         // inside this call, on this thread.
         let got = unsafe { GetMessageW(&raw mut message, None, 0, 0) };
         match got.0 {
-            0 if usize::try_from(STOPPED) == Ok(message.wParam.0) => return Ok(TrayExit::Stopped),
-            0 => return Ok(TrayExit::WindowGone),
+            0 if usize::try_from(STOPPED) == Ok(message.wParam.0) => return Ok(()),
+            0 => return Err(io::Error::other("another program ended its message loop")),
             -1 => return Err(io::Error::last_os_error()),
             _ => {},
         }
@@ -323,7 +305,7 @@ fn run_tray<E: From<TrayEvent>>(
         if let Some(event) = event
             && events.send(E::from(event)).is_err()
         {
-            return Ok(TrayExit::OwnerGone);
+            return Ok(());
         }
         // Only the newest of the menus that came in meanwhile matters.
         if let Some(next) = updates.try_iter().last() {
@@ -561,10 +543,7 @@ extern "system" fn on_tray_message(
         // with no menu; the owner decides what it means. A post would be lost
         // while the menu is open, so the owner hears it from here.
         WM_CLOSE => {
-            // An owner thread that is gone is already stopping.
-            with_closing(window, |closing| {
-                (closing.close)();
-            });
+            with_closing(window, |closing| (closing.close)());
             return LRESULT(0);
         },
         WM_QUERYENDSESSION => {
@@ -576,18 +555,19 @@ extern "system" fn on_tray_message(
         WM_ENDSESSION => {
             if wparam.0 != 0 {
                 with_closing(window, |closing| {
-                    crate::tray::hold_end_of_session(closing.close, closing.done, END_SESSION_WAIT);
+                    (closing.close)();
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "Tray::stop's disconnect and the timeout both end the wait"
+                    )]
+                    let _ = closing.done.recv_timeout(END_SESSION_WAIT);
                 });
             }
             take_reason_back(window);
             return LRESULT(0);
         },
         STOP_TRAY => {
-            end_loop(STOPPED);
-            return LRESULT(0);
-        },
-        WM_DESTROY => {
-            end_loop(0);
+            end_loop();
             return LRESULT(0);
         },
         // Registered messages start at 0xC000.
@@ -612,7 +592,7 @@ extern "system" fn on_tray_message(
     }
 }
 
-fn end_loop(code: i32) {
+fn end_loop() {
     #[expect(unsafe_code, reason = "a Win32 call")]
     // SAFETY: the call takes no arguments and closes this thread's open menu.
     let ended = unsafe { EndMenu() };
@@ -624,7 +604,7 @@ fn end_loop(code: i32) {
     #[expect(unsafe_code, reason = "a Win32 call")]
     // SAFETY: the call takes an integer and ends this thread's loop.
     unsafe {
-        PostQuitMessage(code);
+        PostQuitMessage(STOPPED);
     }
 }
 
