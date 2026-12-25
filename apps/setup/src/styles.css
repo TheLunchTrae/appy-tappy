@@ -213,8 +213,9 @@ select {
   gap: 5px;
 }
 
-.field > span,
-.field > label {
+/* A label's look yields to a class of its own, such as a warning's. */
+:where(.field) > span,
+:where(.field) > label {
   font-size: 12px;
   color: var(--muted);
 }
@@ -372,7 +373,7 @@ select {
   color: var(--text);
 }
 
-.table .group small {
+:where(.table .group) small {
   color: var(--muted);
   font-weight: 400;
   margin-left: 8px;
@@ -1807,7 +1808,7 @@ div.match-answer {
   outline: none;
 }
 
-.sheet-head p {
+:where(.sheet-head) p {
   margin: 0;
   color: var(--muted);
   max-width: 70ch;
