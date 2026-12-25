@@ -85,7 +85,8 @@ export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, draf
         }}
       />
     ));
-  const orphans = draftsOfApp(null);
+  // Before the applications are read, nothing says that a draft's own is gone.
+  const orphans = apps === null ? [] : draftsOfApp(null);
   const withReferences = (apps ?? []).filter(
     (app) => app.file !== null && (app.file.references.length > 0 || draftsOfApp(app.id).length > 0),
   );

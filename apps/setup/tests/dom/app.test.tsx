@@ -13,21 +13,29 @@ afterEach(async () => {
   clearMocks();
 });
 
-test('every page that lists drafts says why they cannot be listed', async () => {
+/** What the commands App calls answer, with `answers` in place of the usual ones. */
+function mockApp(answers: Readonly<Record<string, () => unknown>>): void {
   mockWindows('main');
   mockIPC(async (command) => {
+    const answer = answers[command];
+    if (answer !== undefined) {
+      return answer();
+    }
     switch (command) {
       case 'load_settings':
         return { settings: DEFAULT_SETTINGS, problem: null };
-      case 'list_drafts':
-        return Promise.reject('Access is denied.');
       case 'list_apps':
       case 'list_automations':
+      case 'list_drafts':
         return [];
       default:
         return undefined;
     }
   });
+}
+
+test('every page that lists drafts says why they cannot be listed', async () => {
+  mockApp({ list_drafts: async () => Promise.reject('Access is denied.') });
   const user = userEvent.setup();
   render(<App />);
 
@@ -39,5 +47,31 @@ test('every page that lists drafts says why they cannot be listed', async () => 
     await user.click(screen.getByRole('button', { name: new RegExp(`^${page}`, 'u') }));
     expect(screen.getByRole('heading', { name: page, level: 1 })).not.toBeNull();
     expect(screen.getByText(why)).not.toBeNull();
+  }
+});
+
+test('no draft is said to have lost its application while the applications cannot be listed', async () => {
+  const state = { format: 0, kind: 'reference', state: {} };
+  const def = {
+    kind: 'reference',
+    app: 'player',
+    changes: null,
+    name: 'Percent font',
+    missing: [],
+    pictures: [],
+    state,
+  };
+  mockApp({
+    list_apps: async () => Promise.reject('Access is denied.'),
+    list_drafts: () => [{ id: 'draft', draft: def, problem: null, screenshots: 0 }],
+  });
+  const user = userEvent.setup();
+  render(<App />);
+
+  await screen.findByText('Access is denied.');
+  for (const page of ['Values', 'References']) {
+    await user.click(screen.getByRole('button', { name: new RegExp(`^${page}`, 'u') }));
+    expect(screen.getByText('Access is denied.')).not.toBeNull();
+    expect(screen.queryByText(/no longer saved/u)).toBeNull();
   }
 });
