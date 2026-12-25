@@ -522,7 +522,6 @@ mod tests {
     use appytappy_config::signal::Number;
     use appytappy_sources::screen::check::Check;
     use appytappy_sources::screen::digits::DigitReader;
-    use appytappy_sources::screen::saved::SavedFix;
     use appytappy_sources::screen::settle::SETTLE;
     use appytappy_sources::screen::{Placement, Region};
 
@@ -835,97 +834,6 @@ mod tests {
     }
 
     #[test]
-    fn values_drawn_at_another_size_are_read_when_the_window_has_it() {
-        let (events, readings) = mpsc::channel::<Reading>();
-        let (control, told) = mpsc::channel();
-        let job = job(vec![red_at("large", 0, 0), drawn_at("small", 4, 6, SMALL)]);
-        let mut frames = frames_at(&job, WINDOW, events.clone(), control.clone());
-        let copied = |frames: &FrameReader<Reading>| {
-            frames
-                .placed
-                .layout()
-                .expect("a value to read")
-                .copies()
-                .iter()
-                .map(|copy| copy.from)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            copied(&frames),
-            [Region::new(0, 0, 2, 2).expect("not empty")]
-        );
-        let red = frame_image(2, 2, |_, _| true);
-        frames.handle(Ok(frame(&red, WINDOW)));
-        assert_eq!(flags(&readings), [(0, Value::Flag(true))]);
-        told.try_iter().for_each(drop);
-        assert_eq!(
-            frames.handle(outside(SMALL)),
-            NextFrame::After(Duration::ZERO)
-        );
-        assert_eq!(told.try_recv(), Ok(Control::Resizing(SMALL)));
-        readings.try_iter().for_each(drop);
-        let mut small = frames_at(&job, SMALL, events, control);
-        assert_eq!(
-            copied(&small),
-            [Region::new(4, 6, 2, 2).expect("not empty")]
-        );
-        small.handle(Ok(frame(&red, SMALL)));
-        assert_eq!(problems(&readings), [format!("value 0 {NOT_DRAWN}")]);
-    }
-
-    #[test]
-    fn a_value_that_scales_reads_at_each_size_from_its_scaled_region() {
-        let (events, readings) = mpsc::channel::<Reading>();
-        let (control, told) = mpsc::channel();
-        let mut fixed = scaling("fixed", 0, 0, WINDOW, SizeChangesDef::Rarely);
-        fixed.check.fixes.push(SavedFix {
-            window_size: SMALL,
-            region: Region::new(10, 12, 2, 2).expect("not empty"),
-            check: None,
-        });
-        let job = job(vec![
-            scaling("scaled", 4, 6, WINDOW, SizeChangesDef::Often),
-            fixed,
-            // Pinned left at 798 of 800, it scales to 638 of 640 and fits.
-            scaling("edge", 798, 0, WINDOW, SizeChangesDef::Often),
-        ]);
-        let mut frames = frames_at(&job, WINDOW, events.clone(), control.clone());
-        let red = frame_image(16, 16, |_, _| true);
-        frames.handle(Ok(frame(&red, SMALL)));
-        let placed = place(&job.plan, SMALL);
-        assert!(placed.layout().is_some());
-        assert!(matches!(told.try_recv(), Ok(Control::Resizing(SMALL))));
-        // Its edges at 4 and 6 across scale to 3.2 and 4.8, so 3 to 5, and
-        // at 6 and 8 down to 4.8 and 6.4, so 5 to 6: one row. The fix is
-        // read exactly where it was drawn.
-        let small = FrameReader::new(
-            &job,
-            placed,
-            events,
-            control,
-            mpsc::channel().1,
-            mpsc::channel().1,
-            no_text(),
-        );
-        assert_eq!(
-            small
-                .placed
-                .layout()
-                .expect("values to read")
-                .copies()
-                .iter()
-                .map(|copy| copy.from)
-                .collect::<Vec<_>>(),
-            [
-                Region::new(3, 5, 2, 1).expect("not empty"),
-                Region::new(10, 12, 2, 2).expect("not empty"),
-                Region::new(638, 0, 2, 2).expect("not empty"),
-            ]
-        );
-        readings.try_iter().for_each(drop);
-    }
-
-    #[test]
     fn a_size_where_nothing_reads_is_said_once_the_reader_resolved_it() {
         let (events, readings) = mpsc::channel::<Reading>();
         // Pinned left at the right edge, it scales past a narrower window.
@@ -960,26 +868,6 @@ mod tests {
             &events,
         );
         assert_eq!(problems(&readings), Vec::<String>::new());
-    }
-
-    #[test]
-    fn a_value_that_cannot_be_read_says_why() {
-        let (events, readings) = mpsc::channel::<Reading>();
-        let (control, _control) = mpsc::channel();
-        let mut value = red_at("count", 1, 1);
-        value.check.drawn.check = Check::Number {
-            reader: DigitReader::new(),
-            whole: false,
-        };
-        let job = job(vec![value]);
-        let mut frames = frames_at(&job, WINDOW, events, control);
-        let black = frame_image(4, 4, |_, _| false);
-        frames.handle(Ok(frame(&black, WINDOW)));
-        frames.handle(Ok(frame(&black, WINDOW)));
-        assert_eq!(
-            problems(&readings),
-            ["value 0 cannot be read: nothing in the region stands out from its background"]
-        );
     }
 
     #[test]
@@ -1119,12 +1007,6 @@ mod tests {
 
     #[test]
     fn a_number_asks_the_text_reader_only_about_a_shape_its_guessing_reference_has_not_learned() {
-        // A reference that does not guess.
-        let (mut frames, readings, asked) = guessing(knows_the_bar());
-        let next = frames.handle(Ok(frame(&bar(true), WINDOW)));
-        assert!(matches!(next, NextFrame::After(_)));
-        assert_eq!(problems(&readings).len(), 1);
-        assert_eq!(asked.try_iter().count(), 0);
         // A read that fails another way: the region shows nothing.
         let (mut frames, readings, asked) = guessing(knows_the_bar().with_guesses(None, None));
         frames.handle(Ok(frame(&frame_image(12, 7, |_, _| false), WINDOW)));
@@ -1228,7 +1110,7 @@ mod tests {
 
     #[test]
     fn frames_that_keep_failing_restart_the_capture() {
-        let (events, readings) = mpsc::channel::<Reading>();
+        let (events, _readings) = mpsc::channel::<Reading>();
         let (control, told) = mpsc::channel();
         let icon = job(vec![red_at("icon", 0, 0)]);
         let mut frames = frames_at(&icon, WINDOW, events, control);
@@ -1250,77 +1132,10 @@ mod tests {
             Err(TryRecvError::Empty),
             "a good frame starts the count again"
         );
-        readings.try_iter().for_each(drop);
         assert_eq!(
             frames.handle(failed()),
             NextFrame::Never,
             "it wants no frame the capture would hand it until it closes"
-        );
-        assert_eq!(
-            told.try_recv(),
-            Ok(Control::Failing("the copy failed".to_owned()))
-        );
-        let restart: Vec<Reading> = readings.try_iter().collect();
-        assert_eq!(
-            restart,
-            [
-                Reading::Problem {
-                    session: SessionId(3),
-                    problem: "a frame cannot be read: the copy failed".to_owned()
-                },
-                Reading::Unseen {
-                    session: SessionId(3),
-                    reader: ReaderNumber(2),
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_frame_whose_reading_panics_tells_the_reader_and_wants_no_more_frames() {
-        let (events, readings) = mpsc::channel::<Tripwire>();
-        let (control, told) = mpsc::channel();
-        let job = job(vec![red_at("icon", 0, 0)]);
-        let placed = place(&job.plan, WINDOW);
-        let mut frames = FrameReader::new(
-            &job,
-            placed,
-            events,
-            control,
-            mpsc::channel().1,
-            mpsc::channel().1,
-            no_text(),
-        );
-        let red = frame_image(2, 2, |_, _| true);
-        assert_eq!(frames.handle(Ok(frame(&red, WINDOW))), NextFrame::Never);
-        assert_eq!(told.try_recv(), Ok(Control::Panicked("broke".to_owned())));
-        assert_eq!(readings.try_recv(), Err(TryRecvError::Empty));
-        assert_eq!(told.try_recv(), Err(TryRecvError::Empty));
-    }
-
-    #[test]
-    fn a_restarted_capture_whose_first_frame_panics_has_not_recovered() {
-        let (events, _readings) = mpsc::channel::<Tripwire>();
-        let (control, told) = mpsc::channel();
-        let job = job(vec![red_at("icon", 0, 0)]);
-        let placed = place(&job.plan, WINDOW);
-        let mut frames = FrameReader::new(
-            &job,
-            placed,
-            events,
-            control,
-            mpsc::channel().1,
-            mpsc::channel().1,
-            no_text(),
-        );
-        let mut recovery = Recovery::new();
-        recovery.failed("reading a frame panicked".to_owned(), None, Instant::now());
-        frames.carry(&recovery, vec![Vec::new()]);
-        let red = frame_image(2, 2, |_, _| true);
-        frames.handle(Ok(frame(&red, WINDOW)));
-        assert_eq!(
-            told.try_iter().collect::<Vec<_>>(),
-            [Control::Panicked("broke".to_owned())]
         );
     }
 

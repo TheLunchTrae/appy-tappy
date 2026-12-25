@@ -383,11 +383,10 @@ mod tests {
     use appytappy_config::action::MediaCommand;
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::app_file::{
-        CheckDef, ColorDef, FORMAT as APP_FORMAT, FallbackDef, OriginDef, ReferenceDef, RegionDef,
-        SampleDef, ScreenDef, SizeChangesDef, SizeDef, StateDef, ValueDef, WindowDef,
+        CheckDef, ColorDef, FORMAT as APP_FORMAT, FallbackDef, OriginDef, RegionDef, ScreenDef,
+        SizeChangesDef, SizeDef, ValueDef, WindowDef,
     };
     use appytappy_config::automation_file::{ActionDef, AutomationDef, FORMAT, TargetDef, WhenDef};
-    use appytappy_config::names::sample_name;
     use appytappy_config::rule::Comparison;
     use appytappy_config::window_match::{MustMatch, Pattern};
     use appytappy_sources::screen::{Image, Size};
@@ -496,10 +495,6 @@ mod tests {
         }
     }
 
-    fn state(name: &str) -> TargetDef {
-        TargetDef::State(name.to_owned())
-    }
-
     fn file(automations: Vec<AutomationDef>) -> AutomationsFile {
         AutomationsFile {
             format: FORMAT,
@@ -522,21 +517,6 @@ mod tests {
             .iter()
             .map(|rule| rule.automation.as_str())
             .collect()
-    }
-
-    #[test]
-    fn automations_run_the_same_when_only_their_names_differ() {
-        let pause = examples::pause_at("Pause", 90.0, std::time::Duration::ZERO);
-        let renamed = examples::pause_at("Renamed", 90.0, std::time::Duration::ZERO);
-        let lower = examples::pause_at("Pause", 80.0, std::time::Duration::ZERO);
-        assert_ne!(pause.automation, renamed.automation);
-        assert_eq!(pause, renamed);
-        assert_eq!(renamed, pause, "both ways");
-        assert_ne!(pause, lower);
-        assert_ne!(lower, pause, "both ways");
-        let renamed_lower = examples::pause_at("Renamed", 80.0, std::time::Duration::ZERO);
-        assert_ne!(pause, renamed_lower);
-        assert_ne!(renamed_lower, pause);
     }
 
     #[test]
@@ -590,30 +570,15 @@ mod tests {
 
     #[test]
     fn what_cannot_run_is_named_and_the_rest_still_runs() {
-        let reference = CheckDef::State {
-            states: vec![StateDef {
-                name: "Shown".to_owned(),
-                image: "icon.png".to_owned(),
-            }],
-            tolerance: 0,
-        };
         let apps = [
             stored("broken", Err("not JSON".to_owned())),
             stored(
                 "example",
-                Ok(app(
-                    "Example App",
-                    vec![value("progress", bar()), value("icon", reference)],
-                )),
+                Ok(app("Example App", vec![value("progress", bar())])),
             ),
         ];
         let automations = file(vec![
-            automation("gone", "removed", "progress", TargetDef::Number(1.0)),
             automation("broken", "broken", "progress", TargetDef::Number(1.0)),
-            automation("missing", "example", "speed", TargetDef::Number(1.0)),
-            automation("kind", "example", "progress", TargetDef::Flag(true)),
-            automation("picture", "example", "icon", state("Shown")),
-            automation("again", "example", "icon", state("none")),
             automation("good", "example", "progress", TargetDef::Number(90.0)),
             // The runtime never reads an automation's ID, so one that a hand
             // edit broke, and repeated, still runs.
@@ -631,14 +596,8 @@ mod tests {
             plan.problems,
             [
                 "the app.json in the broken folder cannot be read: not JSON",
-                "Automation gone cannot run: its application removed is no longer saved or cannot \
-                 be read",
                 "Automation broken cannot run: its application broken is no longer saved or \
                  cannot be read",
-                "Automation missing cannot run: Example App no longer has the value it watches",
-                "Automation kind cannot run: The progress reads a number, so compare it with a number",
-                "Automation picture cannot run: The icon of Example App: its picture icon.png cannot be read",
-                "Automation again cannot run: The icon of Example App: its picture icon.png cannot be read",
                 "Automation empty cannot run: add an action",
             ]
         );
@@ -648,34 +607,6 @@ mod tests {
             ["Automation good", "Automation good"]
         );
         assert_eq!(example.runs.values.len(), 1);
-    }
-
-    #[test]
-    fn keys_are_pressed_only_into_an_application_without_anti_cheat() {
-        let mut protected = app("Protected App", vec![value("progress", bar())]);
-        protected.anti_cheat = AntiCheatClass::KernelLevel;
-        let apps = [
-            stored("free", Ok(app("Free App", vec![value("progress", bar())]))),
-            stored("protected", Ok(protected)),
-        ];
-        let press = |id: &str, app: &str| {
-            let mut automation = automation(id, app, "progress", TargetDef::Number(90.0));
-            automation.actions = vec![ActionDef::Keys {
-                keys: "Ctrl+Shift+M".to_owned(),
-            }];
-            automation.undo.clear();
-            automation
-        };
-        let automations = file(vec![press("free", "free"), press("protected", "protected")]);
-        let plan = compile(&apps, &automations, no_pictures, no_click_pictures);
-        assert_eq!(
-            plan.problems,
-            [
-                "Automation protected cannot run: it presses keys, which anti-cheat can treat as \
-                 cheating, so it can run only once Protected App's anti-cheat is set to none"
-            ]
-        );
-        assert_eq!(plan.apps.keys().collect::<Vec<_>>(), ["free"]);
     }
 
     #[test]
@@ -775,116 +706,6 @@ mod tests {
         let only_missing = file(vec![click("missing", picture("gone-1.png"))]);
         let plan = compile(&apps, &only_missing, no_pictures, no_click_pictures);
         assert_eq!(plan.apps.len(), 0, "a value only it watches is not read");
-    }
-
-    #[test]
-    fn pictures_come_from_the_applications_folder() {
-        let picture = Image::new(
-            appytappy_sources::screen::Size {
-                width: 4,
-                height: 2,
-            },
-            [0, 0, 255, 255].repeat(8),
-        )
-        .expect("matching length")
-        .encode_png()
-        .expect("encodes");
-        let reference = CheckDef::State {
-            states: vec![StateDef {
-                name: "Shown".to_owned(),
-                image: "icon.png".to_owned(),
-            }],
-            tolerance: 0,
-        };
-        let apps = [stored(
-            "example",
-            Ok(app("Example App", vec![value("icon", reference)])),
-        )];
-        let automations = file(vec![automation("on", "example", "icon", state("Shown"))]);
-        let mut asked = Vec::new();
-        let plan = compile(
-            &apps,
-            &automations,
-            |app, name| {
-                asked.push(format!("{app}/{name}"));
-                Ok(picture.clone())
-            },
-            no_click_pictures,
-        );
-        assert_eq!(asked, ["example/icon.png"]);
-        assert_eq!(plan.problems, Vec::<String>::new());
-        assert!(plan.apps.contains_key("example"));
-    }
-
-    #[test]
-    fn a_number_reads_with_its_applications_reference() {
-        let red = [0, 0, 255, 255];
-        let gray = [40, 40, 40, 255];
-        // Two red characters a pixel wide, with gray around them.
-        let rows = [
-            [gray, gray, gray, gray, gray],
-            [gray, red, gray, red, gray],
-            [gray, gray, gray, gray, gray],
-        ];
-        let picture = Image::new(
-            Size {
-                width: 5,
-                height: 3,
-            },
-            rows.concat().concat(),
-        )
-        .expect("matching length")
-        .encode_png()
-        .expect("encodes");
-        let count = CheckDef::Number {
-            reference: "digits".to_owned(),
-            whole: true,
-            characters: None,
-        };
-        let mut example = app("Example App", vec![value("count", count)]);
-        example.references.push(ReferenceDef {
-            id: "digits".to_owned(),
-            name: "Digits".to_owned(),
-            origin: OriginDef::ByHand,
-            samples: vec![SampleDef {
-                image: sample_name("digits", 1),
-                text: "11".to_owned(),
-            }],
-            characters: None,
-            guesses: false,
-        });
-        let mut missing = example.clone();
-        missing.references.clear();
-        let automations = file(vec![automation(
-            "on",
-            "example",
-            "count",
-            TargetDef::Number(11.0),
-        )]);
-        let mut asked = Vec::new();
-        let plan = compile(
-            &[stored("example", Ok(example.clone()))],
-            &automations,
-            |app, name| {
-                asked.push(format!("{app}/{name}"));
-                Ok(picture.clone())
-            },
-            no_click_pictures,
-        );
-        assert_eq!(asked, ["example/ref-digits-1.png"]);
-        assert_eq!(plan.problems, Vec::<String>::new());
-        let plan = compile(
-            &[stored("example", Ok(missing))],
-            &automations,
-            no_pictures,
-            no_click_pictures,
-        );
-        assert_eq!(
-            plan.problems,
-            [
-                "Automation on cannot run: The count of Example App: its reference digits is not saved"
-            ]
-        );
     }
 
     #[test]

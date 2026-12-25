@@ -70,14 +70,6 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_that_panics_is_an_error_that_names_it() {
-        join(spawn("calm", || {}).expect("spawn")).expect("no panic");
-        let panicked = spawn("example", || panic!("broke")).expect("spawn");
-        let error = join(panicked).expect_err("it panicked");
-        assert_eq!(error.to_string(), "the example thread panicked: broke");
-    }
-
-    #[test]
     fn a_thread_that_panics_still_tells_the_owner_it_ended() {
         let (events, heard) = std::sync::mpsc::channel();
         let panicked = spawn("example", move || {

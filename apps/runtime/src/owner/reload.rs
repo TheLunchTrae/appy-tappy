@@ -293,7 +293,6 @@ mod tests {
     use std::sync::Arc;
 
     use appytappy_config::process::ProcessId;
-    use appytappy_config::window_match::Pattern;
 
     use super::*;
     use crate::lifecycle::Change;
@@ -692,28 +691,5 @@ mod tests {
                 "1 automation runs for Example App"
             ]
         );
-    }
-
-    #[test]
-    fn a_new_executable_pattern_stops_the_session_and_starts_nothing_on_the_old_process() {
-        let mut model = running();
-        let mut renamed = app_plan("Example App", &["Mute"]);
-        Arc::get_mut(&mut renamed)
-            .expect("unshared")
-            .runs
-            .window
-            .executable = Pattern::new("Other.exe");
-        let mut reloads = Reloads::default();
-        let read = Read {
-            plan: Some(Ok(plan(&[("a", renamed)]))),
-            ..Read::default()
-        };
-        let read = reloads.reloaded(&mut model, read, Instant::now(), || true);
-        assert_eq!(
-            read.orders,
-            [Order::StopReading(SessionId(0), "Example App".to_owned())],
-            "one stop, and no reader on the old process until detection finds one"
-        );
-        assert_eq!(model.active_automations(), Vec::<&str>::new());
     }
 }

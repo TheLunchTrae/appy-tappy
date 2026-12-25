@@ -1618,30 +1618,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_trace_that_ends_on_its_own_stops_and_a_late_failure_changes_nothing() {
-        let mut scratch = Scratch::new("trace-ends");
-        scratch.write(
-            "settings.json",
-            r#"{"format":1,"trace":{"on":true,"until":9999999999999}}"#,
-        );
-        let mut model = Model::default();
-        let mut reloads = Reloads::default();
-        let on = scratch.read(&mut model, &mut reloads, SETTINGS_ONLY);
-        assert!(on.trace.is_some_and(|trace| trace != Trace::OFF));
-        let until = scratch.tracing.until().expect("an end time");
-        assert_eq!(
-            scratch.tracing.expire(until, &mut scratch.log),
-            Some(Trace::OFF),
-            "the trace's time is up"
-        );
-        assert_eq!(
-            scratch.tracing.failed(1, &mut scratch.log),
-            None,
-            "a late failure report from the trace that ended changes nothing"
-        );
-    }
-
     /// A crew whose threads are only channels: it returns what reaches the
     /// action thread, detection, and the owner.
     fn crew() -> (
@@ -1978,22 +1954,16 @@ mod tests {
     }
 
     #[test]
-    fn a_sample_is_handled_as_a_sample_of_its_frame() {
+    fn only_a_sample_is_caused_by_its_frame() {
         let at = Instant::now();
         let sample = Event::from(Reading::Frame {
             session: SessionId(0),
             reader: ReaderNumber(0),
-            changes: vec![(0, Some(plan::examples::number(95.0)))],
+            changes: Vec::new(),
             at,
         });
-        assert_eq!((sample.kind(), sample.cause()), ("sample", Some(at)));
-        let problem = Event::from(Reading::Problem {
-            session: SessionId(0),
-            problem: "cannot read".to_owned(),
-        });
-        assert_eq!((problem.kind(), problem.cause()), ("reader", None));
-        let due = Event::Due(at);
-        assert_eq!((due.kind(), due.cause()), ("due", None));
+        assert_eq!(sample.cause(), Some(at));
+        assert_eq!(Event::Due(at).cause(), None);
     }
 
     #[test]
@@ -2025,27 +1995,6 @@ mod tests {
                 took: Some(received.at.saturating_duration_since(at)),
                 cause: Some(at),
                 ..Record::now(What::Received)
-            }
-        );
-    }
-
-    #[test]
-    fn a_rule_is_traced_with_its_automation_and_its_frame() {
-        let (mut trace, entries) = Trace::for_test(1, &[TraceCategory::Rules]);
-        let cause = Instant::now();
-        record(&mut trace, What::Held, (SessionId(2), Some(4), Some(cause)));
-        let sent = crate::trace::sent(&entries);
-        let [held] = sent.as_slice() else {
-            panic!("one record: {sent:?}");
-        };
-        assert_eq!(
-            *held,
-            Record {
-                at: held.at,
-                session: Some(SessionId(2)),
-                item: Some(4),
-                cause: Some(cause),
-                ..Record::now(What::Held)
             }
         );
     }

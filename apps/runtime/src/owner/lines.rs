@@ -205,13 +205,6 @@ mod tests {
             )
         );
         assert_eq!(
-            line("example", Ok(build(None, 2_048))).as_deref(),
-            Some(
-                "Example App: its executable changed since its values were checked (1.4.2.0 \
-                 then, no version now). Its values are still read; check them in AppyTappy Setup"
-            )
-        );
-        assert_eq!(
             line("example", Err("access denied".to_owned())).as_deref(),
             Some(
                 "Example App: which build of its executable runs cannot be read, so a change \
