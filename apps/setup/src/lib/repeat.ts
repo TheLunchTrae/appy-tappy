@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 
 /** Lets `task` finish on its own; its errors are already shown to the user, so any left are only logged. */
 export function background(task: Promise<unknown>): void {
@@ -13,10 +13,7 @@ export function background(task: Promise<unknown>): void {
  * each run.
  */
 export function useRepeat(task: () => Promise<void>, pauseMs: number, active: boolean): void {
-  const latest = useRef(task);
-  useEffect(() => {
-    latest.current = task;
-  });
+  const runLatest = useEffectEvent(task);
   useEffect(() => {
     if (!active) {
       return undefined;
@@ -29,7 +26,7 @@ export function useRepeat(task: () => Promise<void>, pauseMs: number, active: bo
       if (stopped) {
         return;
       }
-      await latest.current();
+      await runLatest();
       if (!isStopped()) {
         timer = setTimeout(() => {
           background(run());
