@@ -95,15 +95,6 @@ enum Drawing {
     Resized(Box<Check>),
 }
 
-impl AtSize {
-    /// Whether it reads the drawing made at this size exactly, the first
-    /// or a fix, rather than one scaled from the first.
-    #[must_use]
-    pub const fn is_drawn(&self) -> bool {
-        !matches!(self.check, Drawing::Resized(_))
-    }
-}
-
 /// Why a value does not read at a window size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unread {
@@ -1411,12 +1402,10 @@ mod tests {
         assert_eq!(value.pin, PinDef::TopLeft);
         let drawn = value.at(Size::new(800, 600)).expect("reads");
         assert_eq!(drawn.region, Region::new(10, 20, 4, 2).expect("not empty"));
-        assert!(drawn.is_drawn());
         assert_eq!(value.check(&drawn).read(&solid(4, RED)), Ok(state("Red")));
         // At the fix's size, the fix reads exactly, with its own pictures.
         let fixed = value.at(Size::new(1000, 500)).expect("reads");
         assert_eq!(fixed.region, Region::new(5, 5, 2, 2).expect("not empty"));
-        assert!(fixed.is_drawn());
         assert_eq!(
             value.check(&fixed).read(&filled(Size::new(2, 2), RED)),
             Ok(state("Gray"))
@@ -1428,7 +1417,6 @@ mod tests {
             doubled.region,
             Region::new(20, 40, 8, 4).expect("not empty")
         );
-        assert!(!doubled.is_drawn());
         let check = value.check(&doubled);
         assert_eq!(
             check.read(&filled(Size::new(8, 4), GRAY)),
@@ -1437,10 +1425,6 @@ mod tests {
         assert_eq!(check.read(&filled(Size::new(8, 4), RED)), Ok(state("Red")));
         // Only wider, the region keeps its size, so its pictures do too.
         let wider = value.at(Size::new(1000, 600)).expect("reads");
-        assert!(
-            wider.is_drawn(),
-            "the first drawing's check, not a redrawn one"
-        );
         assert_eq!(value.check(&wider).read(&solid(4, GRAY)), Ok(state("Gray")));
         assert_eq!(
             value.drawn_sizes().collect::<Vec<_>>(),

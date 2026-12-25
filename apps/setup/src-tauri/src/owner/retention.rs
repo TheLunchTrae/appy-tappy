@@ -246,7 +246,6 @@ fn what_is_saved_reads_as_the_runtime_reads_it() {
     );
     // At the fix's size it reads the fix's own region with its own picture.
     let at = icon.at(LARGER).expect("fixed at this size");
-    assert!(at.is_drawn());
     assert_eq!(
         (at.region.x(), at.region.size()),
         (

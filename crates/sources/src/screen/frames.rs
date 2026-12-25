@@ -665,7 +665,7 @@ mod tests {
         let mut handler = |frame: io::Result<Frame<'_>>| {
             seen.push(match frame {
                 Ok(frame) => Ok(Seen {
-                    frame: frame.image.as_bgra()[0],
+                    frame: frame.image.pixels()[0][0],
                     window_size: frame.window_size,
                     image: frame.image.size(),
                     delay: frame.delay,

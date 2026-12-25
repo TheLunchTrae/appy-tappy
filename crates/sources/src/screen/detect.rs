@@ -6,8 +6,6 @@
 //! them, and refuses a region rather than propose colors the reader would
 //! read wrongly. `wiki/Screen-regions.md` explains how.
 
-use std::error::Error;
-use std::fmt;
 use std::iter;
 use std::ops::Range;
 
@@ -122,35 +120,6 @@ pub enum NoBar {
         image: usize,
     },
 }
-
-impl fmt::Display for NoBar {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Tiny => formatter.write_str("the region is too short to hold a bar"),
-            Self::OneColor => formatter.write_str("the region shows one color"),
-            Self::AlikeColors => {
-                formatter.write_str("the region's two main colors are too close to tell apart")
-            },
-            Self::NotABar => formatter.write_str(
-                "the region is not one plain color and then another along its long side",
-            ),
-            Self::Misread { image } => write!(
-                formatter,
-                "the two colors read screenshot {image} other than its layout looks"
-            ),
-            Self::Uneven { image } => write!(
-                formatter,
-                "the two colors would misread screenshot {image} at another fill"
-            ),
-            Self::Differs { found_on, image } => write!(
-                formatter,
-                "the colors of the bar on screenshot {found_on} do not read screenshot {image}"
-            ),
-        }
-    }
-}
-
-impl Error for NoBar {}
 
 /// The filled and the empty color of the bar in a region, from `first`, the
 /// region on one screenshot, and `others`, the same region on further
@@ -1821,40 +1790,6 @@ mod tests {
             _ => GRAY,
         });
         assert_eq!(clear_lanes(&[(0, &image), (1, &upper)]), [false; 0]);
-    }
-
-    #[test]
-    fn reasons_explain_themselves() {
-        let reasons = [
-            (NoBar::Tiny, "the region is too short to hold a bar"),
-            (NoBar::OneColor, "the region shows one color"),
-            (
-                NoBar::AlikeColors,
-                "the region's two main colors are too close to tell apart",
-            ),
-            (
-                NoBar::NotABar,
-                "the region is not one plain color and then another along its long side",
-            ),
-            (
-                NoBar::Misread { image: 0 },
-                "the two colors read screenshot 0 other than its layout looks",
-            ),
-            (
-                NoBar::Uneven { image: 1 },
-                "the two colors would misread screenshot 1 at another fill",
-            ),
-            (
-                NoBar::Differs {
-                    found_on: 2,
-                    image: 0,
-                },
-                "the colors of the bar on screenshot 2 do not read screenshot 0",
-            ),
-        ];
-        for (reason, text) in reasons {
-            assert_eq!(reason.to_string(), text);
-        }
     }
 
     proptest! {
