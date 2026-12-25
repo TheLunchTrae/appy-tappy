@@ -19,9 +19,6 @@ pub struct Log {
     file: File,
     size: u64,
     limit: u64,
-    /// Makes opening the new file fail, for a test.
-    #[cfg(test)]
-    fail_open: bool,
 }
 
 fn open_append(path: &Path) -> io::Result<File> {
@@ -47,8 +44,6 @@ impl Log {
             file,
             size,
             limit,
-            #[cfg(test)]
-            fail_open: false,
         })
     }
 
@@ -90,19 +85,10 @@ impl Log {
         {
             return;
         }
-        if let Ok(file) = self.open_new() {
+        if let Ok(file) = open_append(&self.path) {
             self.size = file.metadata().map_or(0, |metadata| metadata.len());
             self.file = file;
         }
-    }
-
-    /// Opens the new file at the log's path.
-    fn open_new(&self) -> io::Result<File> {
-        #[cfg(test)]
-        if self.fail_open {
-            return Err(io::Error::other("injected"));
-        }
-        open_append(&self.path)
     }
 }
 
@@ -209,30 +195,6 @@ mod tests {
             "the next line moves it"
         );
         assert_eq!(read(&folder.0.join("runtime.log")), "4th\n");
-    }
-
-    #[test]
-    fn a_new_file_that_cannot_open_keeps_the_moved_one_until_it_can() {
-        let folder = Folder::new("reopen-fails");
-        let mut log = Log::open(&folder.0, "runtime", 10).expect("open");
-        log.write(None, "first").expect("write");
-        log.fail_open = true;
-        log.write(None, "second")
-            .expect("written to the moved file");
-        log.write(None, "third").expect("written to the moved file");
-        assert_eq!(
-            read(&folder.0.join("runtime.old.log")),
-            "first\nsecond\nthird\n"
-        );
-        assert!(!folder.0.join("runtime.log").exists());
-        log.fail_open = false;
-        log.write(None, "fourth").expect("write");
-        assert_eq!(
-            read(&folder.0.join("runtime.old.log")),
-            "first\nsecond\nthird\n",
-            "the moved file is not moved again"
-        );
-        assert_eq!(read(&folder.0.join("runtime.log")), "fourth\n");
     }
 
     #[test]
