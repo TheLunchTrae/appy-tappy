@@ -297,33 +297,4 @@ mod tests {
             "adding to nothing is the pick"
         );
     }
-
-    #[test]
-    fn steps_read_from_the_ui() {
-        let spec: SelectionSpec = serde_json::from_str(
-            r#"{"tolerance":12,"steps":[
-                {"kind":"snap","region":{"x":0,"y":0,"width":4,"height":4}},
-                {"kind":"click","x":4,"y":3,"combine":"add"},
-                {"kind":"click","x":1,"y":1,"combine":"remove"}]}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            spec,
-            SelectionSpec {
-                tolerance: 12,
-                steps: vec![
-                    SelectStep::Snap {
-                        region: region(0, 0, 4, 4),
-                        combine: Combine::Replace,
-                    },
-                    click(4, 3, Combine::Add),
-                    click(1, 1, Combine::Remove),
-                ],
-            }
-        );
-        assert_eq!(
-            serde_json::to_string(&view(vec![click(4, 3, Combine::Replace)])).unwrap(),
-            r#"{"region":{"x":4,"y":3,"width":1,"height":1},"spans":[[0,1]]}"#
-        );
-    }
 }

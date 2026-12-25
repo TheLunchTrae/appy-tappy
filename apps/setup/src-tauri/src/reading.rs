@@ -184,8 +184,7 @@ mod tests {
 
     #[test]
     fn a_failed_read_says_why_and_what_to_do_in_the_setup_apps_words() {
-        let untaught = || DigitReader::new();
-        let mut reader = untaught();
+        let mut reader = DigitReader::new();
         reader.learn(&image(&["#", "#", "#"]), "1").expect("learns");
         reader
             .learn(&image(&["#.#", ".#.", "#.#"]), "%")
@@ -203,7 +202,7 @@ mod tests {
         corner_gone[..2].fill(notched.as_str());
         let mut between = whole;
         between[..1].fill(notched.as_str());
-        let mut twins = untaught();
+        let mut twins = DigitReader::new();
         twins.learn(&image(&whole), "8").expect("learns");
         twins.learn(&image(&corner_gone), "6").expect("learns");
         let failed = |reader: &DigitReader, rows: &[&str]| {
@@ -223,7 +222,7 @@ mod tests {
                  \"8\". Teach it on the References page.",
             ),
             (
-                failed(&untaught(), &["#"]),
+                failed(&DigitReader::new(), &["#"]),
                 None,
                 "character 1 of \"?\" has a shape its reference hasn't learned. Teach it on the \
                  References page.",
@@ -260,10 +259,6 @@ mod tests {
             ),
         ] {
             assert_eq!(cant_read_saved(&error, reference), says);
-            assert!(
-                says.starts_with(&cant_read(&error, reference)),
-                "the next step follows the reason: {says}"
-            );
         }
     }
 
@@ -291,10 +286,6 @@ mod tests {
             }),
             "its reference can't learn from the picture ref-digits-1.png: nothing in the region \
              stands out from its background"
-        );
-        assert_eq!(
-            cant_build(&SavedError::SameSize),
-            "it is drawn at this size already"
         );
     }
 

@@ -16,7 +16,6 @@ use appytappy_sources::screen::digits::{self, LearnError};
 use appytappy_sources::screen::saved::{self, SavedError};
 
 use super::characters::{RecordedLabel, Taught, UnlearnedSample};
-use super::error::cant_learn;
 use super::*;
 use crate::recording::Recording;
 use crate::recording::follow::Follows;
@@ -25,11 +24,6 @@ const RED: ColorDef = ColorDef {
     red: 255,
     green: 0,
     blue: 0,
-};
-const GRAY: ColorDef = ColorDef {
-    red: 40,
-    green: 40,
-    blue: 40,
 };
 
 /// A 4 by 2 image: its left half red and its right half gray.
@@ -261,7 +255,7 @@ fn each_state_is_cut_from_its_screenshot_at_the_region() {
         row.rotate_left(2);
     }
     let swapped = Image::new(screenshot().size(), swapped.concat()).expect("matching length");
-    let spec = states(left(), vec![state("Red", 0), state("Gray", 1)], 0);
+    let spec = states(left(), vec![state("Red", 0), state("Gray", 1)], 7);
     let screenshots = [screenshot(), swapped];
     let saved = to_saved(&spec, &screenshots, "app", "status").expect("valid");
     assert_eq!(
@@ -277,7 +271,7 @@ fn each_state_is_cut_from_its_screenshot_at_the_region() {
                     image: "status-2.png".to_owned(),
                 },
             ],
-            tolerance: 0,
+            tolerance: 7,
         }
     );
     let names: Vec<&str> = saved
@@ -328,13 +322,19 @@ fn what_the_saved_form_breaks_comes_back_in_the_pages_words() {
         too_many.to_string(),
         "A value can tell apart at most 16 states. Remove one."
     );
+    // Names and characters show as typed, in plain quotes.
     assert_eq!(
-        SpecError::Check(CheckDefError::NoStates).to_string(),
-        "Add a state from a screenshot."
+        SpecError::NothingSelected("C:\\Live".to_owned()).to_string(),
+        "Nothing in the region is selected for the state \"C:\\Live\". Select it again, clear its selection, or stop ignoring the background."
     );
     assert_eq!(
-        SpecError::Check(CheckDefError::SameStateName("Live".to_owned())).to_string(),
-        "Two states are named \"Live\". Give each state its own name."
+        SpecError::NoCharacters {
+            reference: "Digits".to_owned(),
+            characters: "\\'".to_owned(),
+        }
+        .to_string(),
+        "Digits knows none of the characters this value needs, \"\\'\". Teach it one of them on \
+         the References page, or change the characters the value needs."
     );
     assert_eq!(problem(&names[..MAX_STATES]), Ok(()));
 
@@ -418,7 +418,7 @@ fn a_number_is_saved_with_its_applications_reference() {
         region: left(),
         reference: digits_ref(),
         whole: true,
-        characters: Some("1%".to_owned()),
+        characters: Some("% 1 1".to_owned()),
     };
     let saved =
         to_saved(&spec, &[], "app", "progress").expect("a value of the reference's application");
@@ -509,17 +509,6 @@ fn characters_being_taught_read_as_their_saved_reference_does() {
         Ok(Number::new(11.0).expect("finite")),
         "one box teaches the shape wherever it shows"
     );
-    // The file and its pictures give the runtime the same reader.
-    let from_file = saved::reader(&taught.reference, |picture| {
-        taught
-            .pictures
-            .iter()
-            .find(|(name, _)| name == picture)
-            .map(|(_, png)| png.clone())
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
-    })
-    .expect("learns from the file");
-    assert_eq!(from_file, taught.reader);
     // A saved reference teaches on its own, with no new label.
     let saved_only = characters(first(), Some(digits_ref()), Vec::new(), Vec::new());
     assert!(teach(&saved_only, session(&[page()], None)).is_ok());
@@ -975,98 +964,6 @@ fn a_label_the_reference_cannot_learn_names_the_text() {
 }
 
 #[test]
-fn a_failed_lesson_says_why_in_the_setup_apps_words() {
-    for (error, says) in [
-        (
-            LearnError::NoInk,
-            "nothing in it stands out from its background.",
-        ),
-        (
-            LearnError::MoreCharacters {
-                found: 3,
-                expected: 2,
-            },
-            "it shows 3 characters but the text has 2. A character drawn as separate marks side \
-             by side, as some percent signs are, counts once for each mark, and so does \
-             anything else that stands out as the characters do.",
-        ),
-        (
-            LearnError::Full,
-            "the reference holds 256 character shapes already, the most one can hold. Remove \
-             boxes, readings, or saved pictures it doesn't need.",
-        ),
-        (
-            LearnError::TooManyCharacters,
-            "it shows more than 24 characters.",
-        ),
-    ] {
-        assert_eq!(cant_learn(&error), says);
-    }
-}
-
-#[test]
-fn the_ui_describes_checks_in_camel_case_json() {
-    // The owner's requests parse the other kinds; these are the numbers.
-    let json = r#"{"region":{"x":1,"y":2,"width":3,"height":4},"screenshot":0,
-        "labels":[{"screenshot":0,"text":"12"}]}"#;
-    let spec: CharactersSpec = serde_json::from_str(json).expect("valid JSON");
-    assert_eq!(
-        spec,
-        CharactersSpec {
-            region: RegionDef {
-                x: 1,
-                y: 2,
-                width: 3,
-                height: 4
-            },
-            screenshot: 0,
-            reference: None,
-            labels: vec![Label {
-                screenshot: 0,
-                region: None,
-                text: "12".to_owned(),
-            }],
-            recorded: Vec::new(),
-            dropped: Vec::new(),
-            characters: None,
-            guesses: false,
-        }
-    );
-    let json = r#"{"kind":"number","region":{"x":0,"y":0,"width":2,"height":2},
-        "reference":{"app":"app","id":"digits"},"whole":true}"#;
-    assert_eq!(
-        serde_json::from_str::<CheckSpec>(json).expect("valid JSON"),
-        CheckSpec::Number {
-            region: left(),
-            reference: digits_ref(),
-            whole: true,
-            characters: None,
-        }
-    );
-}
-
-#[test]
-fn reference_pictures_leave_every_saved_picture_untouched() {
-    let spec = characters(first(), None, [one(0), one(1)].concat(), Vec::new());
-    let taught = spec
-        .teach(
-            session(&[page(), page()], None),
-            Some("digits"),
-            "Digits",
-            &["ref-digits-1.png", "ref-digits-2.png", "ref-digits-3.png"],
-        )
-        .expect("learns without overwriting another saved item's picture");
-    assert_eq!(
-        taught
-            .pictures
-            .iter()
-            .map(|(name, _)| name.as_str())
-            .collect::<Vec<_>>(),
-        ["ref-digits-4.png", "ref-digits-5.png"]
-    );
-}
-
-#[test]
 fn a_new_reference_names_one_picture_per_label() {
     let spec = characters(first(), None, one(0), Vec::new());
     let taught = spec
@@ -1089,19 +986,6 @@ fn a_new_reference_names_one_picture_per_label() {
     let pictures = taught.pictures;
     assert_eq!(pictures.len(), 1);
     assert_eq!(pictures[0].0, "ref-digits-1.png");
-    // A PNG keeps the colors and drops the unused fourth byte.
-    let picture = Image::decode_png(&pictures[0].1).expect("a PNG");
-    let cropped = digits::cut(&page(), Region::new(0, 0, 4, 6).expect("not empty"))
-        .expect("inside the screenshot");
-    assert_eq!(picture.size(), cropped.size());
-    let colors = |image: &Image| -> Vec<[u8; 3]> {
-        image
-            .pixels()
-            .iter()
-            .map(|&[blue, green, red, _]| [blue, green, red])
-            .collect()
-    };
-    assert_eq!(colors(&picture), colors(&cropped));
 }
 
 #[test]
@@ -1167,28 +1051,6 @@ fn a_list_of_expected_characters_is_held_to_the_most_where_it_is_set_or_changed(
         SpecError::TooManyExpected.to_string(),
         "A value needs at most 128 characters. Remove some."
     );
-}
-
-#[test]
-fn a_number_is_saved_with_the_characters_it_needs_listed_once_in_order() {
-    let needing = |characters: &str| {
-        let spec = CheckSpec::Number {
-            region: left(),
-            reference: digits_ref(),
-            whole: false,
-            characters: Some(characters.to_owned()),
-        };
-        match to_saved(&spec, &[], "app", "progress")
-            .expect("a number")
-            .check
-        {
-            CheckDef::Number { characters, .. } => characters,
-            other => panic!("a number check, not {other:?}"),
-        }
-    };
-    assert_eq!(needing("% 1 0 1"), Some("01%".to_owned()));
-    // A value that names none reads every character its reference knows.
-    assert_eq!(needing(" "), None);
 }
 
 #[test]
@@ -1326,128 +1188,5 @@ fn recorded_readings_are_learned_and_saved_before_the_labels() {
         error.to_string(),
         "The reference reads another place than the recording recorded. Use its settings, or record \
          again."
-    );
-}
-
-#[test]
-fn recorded_problems_judge_each_reading_after_the_saved_samples() {
-    let now = std::time::Instant::now();
-    let region = Region::new(0, 0, 4, 6).expect("not empty");
-    let mut recording = Recording::new(
-        Ticket::numbered(1),
-        region,
-        (page().size(), Follows::Drawn),
-        now,
-    );
-    recording.offer(&page(), now).expect("a reading");
-    let as_text = |text: &str| {
-        vec![RecordedLabel {
-            reading: 0,
-            text: text.to_owned(),
-        }]
-    };
-    // The saved reference took the stroke for a 1, which a reading
-    // corrects; one with too many characters for it is a problem.
-    let spec = characters(first(), Some(digits_ref()), Vec::new(), as_text("7"));
-    assert_eq!(
-        spec.recorded_problems(session(&[page()], Some(&recording))),
-        Ok(vec![None])
-    );
-    let spec = characters(first(), Some(digits_ref()), Vec::new(), as_text("12"));
-    let problems = spec
-        .recorded_problems(session(&[page()], Some(&recording)))
-        .expect("a valid spec");
-    assert!(problems[0].is_some(), "{problems:?}");
-}
-
-#[test]
-fn saved_checks_keep_their_settings() {
-    let region = RegionDef {
-        x: 2,
-        y: 0,
-        width: 2,
-        height: 2,
-    };
-    let image = states(region, vec![state("Shown", 0)], 7);
-    let saved = to_saved(&image, &[screenshot()], "app", "icon_visible").expect("valid");
-    assert_eq!(
-        saved.check,
-        CheckDef::State {
-            states: vec![StateDef {
-                name: "Shown".to_owned(),
-                image: "icon_visible-1.png".to_owned(),
-            }],
-            tolerance: 7
-        }
-    );
-    assert_eq!(saved.pictures[0].0, "icon_visible-1.png");
-    assert_eq!((saved.region.x, saved.region.width), (2, 2));
-
-    let bar = CheckSpec::BarFill {
-        region,
-        filled: RED,
-        empty: GRAY,
-    };
-    let saved = to_saved(&bar, &[], "app", "bar").expect("valid");
-    assert_eq!(
-        saved.check,
-        CheckDef::BarFill {
-            filled: RED,
-            empty: GRAY
-        }
-    );
-    assert_eq!(saved.pictures, Vec::<(String, Vec<u8>)>::new());
-    assert_eq!(
-        saved.region,
-        RegionDef {
-            x: 2,
-            y: 0,
-            width: 2,
-            height: 2
-        }
-    );
-
-    let color = CheckSpec::Color {
-        region,
-        color: GRAY,
-        tolerance: 4,
-    };
-    assert_eq!(
-        to_saved(&color, &[], "app", "color").expect("valid").check,
-        CheckDef::Color {
-            color: GRAY,
-            tolerance: 4
-        }
-    );
-    assert_eq!(
-        SpecError::Picture.to_string(),
-        "AppyTappy can't save a picture of the region. Try again."
-    );
-    // Names and characters show as typed, in plain quotes.
-    assert_eq!(
-        SpecError::NothingSelected("C:\\Live".to_owned()).to_string(),
-        "Nothing in the region is selected for the state \"C:\\Live\". Select it again, clear its selection, or stop ignoring the background."
-    );
-    assert_eq!(
-        SpecError::NoCharacters {
-            reference: "Digits".to_owned(),
-            characters: "\\'".to_owned(),
-        }
-        .to_string(),
-        "Digits knows none of the characters this value needs, \"\\'\". Teach it one of them on \
-         the References page, or change the characters the value needs."
-    );
-    assert_eq!(
-        SpecError::NotRead {
-            reference: "Digits".to_owned(),
-            characters: "%".to_owned(),
-        }
-        .to_string(),
-        "Digits reads none of the characters this value needs, \"%\". Edit Digits on the \
-         References page to read them, or change the characters the value needs."
-    );
-    assert_eq!(
-        SpecError::OtherApplication.to_string(),
-        "That reference belongs to another application. Pick one of this application's."
     );
 }

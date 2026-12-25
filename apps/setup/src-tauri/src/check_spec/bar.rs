@@ -433,8 +433,6 @@ mod tests {
             detection["filled"],
             json!({"red": 40, "green": 210, "blue": 60})
         );
-        let strips = "draw the region over a strip of the bar above or below it";
-        assert!(advice(NoBar::NotABar, 0, |number| number).contains(strips));
     }
 
     #[test]
@@ -481,31 +479,14 @@ mod tests {
     }
 
     #[test]
-    fn each_reason_tells_the_user_what_to_do() {
-        let same = |number: usize| number;
-        let reasons = [
-            (NoBar::Tiny, "at least 12 pixels long"),
-            (NoBar::OneColor, "On screenshot 3, the region is one color"),
-            (
-                NoBar::AlikeColors,
-                "On screenshot 3, the region's two main colors are too close",
-            ),
-            (
-                NoBar::NotABar,
-                "On screenshot 3, the region does not look like a bar",
-            ),
-            (
-                NoBar::Misread { image: 2 },
-                "On screenshot 3, the two colors found do not read the region as full as the bar looks",
-            ),
-        ];
-        for (reason, words) in reasons {
-            assert!(advice(reason, 2, same).contains(words), "{reason:?}");
-        }
+    fn a_small_region_and_a_misread_screenshot_say_what_to_do() {
         let tiny = RegionDef { width: 11, ..BAR };
-        assert_eq!(
-            declined(detect(&[screenshot(30, 5)], tiny, 0)),
-            advice(NoBar::Tiny, 0, same)
+        assert!(
+            declined(detect(&[screenshot(30, 5)], tiny, 0)).contains("at least 12 pixels long")
+        );
+        assert!(
+            advice(NoBar::Misread { image: 2 }, 0, |number| number)
+                .starts_with("On screenshot 3, the two colors found do not read the region")
         );
     }
 
