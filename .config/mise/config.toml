@@ -23,9 +23,6 @@ gitleaks = "8"
 description = "Scan the working tree for secrets"
 run = "gitleaks dir . --redact --no-banner"
 
-# The repository has three profiles, Rust, the setup UI and Markdown, so the
-# aggregate tasks name them directly instead of detecting them from marker
-# files.
 [tasks.fmt]
 description = "Format Rust, the setup UI and Markdown"
 depends = ["rust:fmt", "ui:fmt", "md:fmt"]
