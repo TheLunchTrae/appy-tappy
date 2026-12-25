@@ -350,7 +350,6 @@ function draft(kind: string): DraftSummary {
       state: null,
     },
     problem: null,
-    screenshots: 0,
   };
 }
 

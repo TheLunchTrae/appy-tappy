@@ -13,7 +13,7 @@
 
 mod problem;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 mod uses;
 
 use std::collections::BTreeMap;
@@ -332,7 +332,7 @@ mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::automation_file::UndoDef;
 
-    use super::test_support::{automations_file, clicking, draft, png, stores};
+    use super::test_support::{clicking, draft, png, stores};
     use super::*;
     use crate::drafts::{DraftDef, DraftKind};
 
@@ -476,7 +476,7 @@ mod tests {
         broken.actions.clear();
         file.automations.push(broken);
         // A hand edit, which the setup app's own save refuses.
-        fs::write(automations_file(&folder), file.to_json()).expect("writes");
+        fs::write(stores.locations.automations(), file.to_json()).expect("writes");
         let problems: Vec<Option<String>> = list(&stores)
             .expect("one broken automation leaves the list readable")
             .into_iter()

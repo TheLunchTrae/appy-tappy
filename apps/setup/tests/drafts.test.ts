@@ -88,7 +88,7 @@ function def(kind: DraftKind, state: unknown, changes: string | null = null, app
 }
 
 function summary(id: string, draft: DraftDef | null): DraftSummary {
-  return { id, draft, problem: draft === null ? 'Its file is not valid: bad.' : null, screenshots: 0 };
+  return { id, draft, problem: draft === null ? 'Its file is not valid: bad.' : null };
 }
 
 describe('what a draft keeps', () => {

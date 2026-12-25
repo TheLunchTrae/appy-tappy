@@ -597,7 +597,6 @@ describe('changing how an application is found, from a picker', () => {
     id,
     draft: { kind, app: null, changes, name: 'Draft', missing: [], pictures: [], state: keep(kind, {}) },
     problem: null,
-    screenshots: 0,
   });
   const drafts = [
     draftOf('d1', 'application', 'example'),

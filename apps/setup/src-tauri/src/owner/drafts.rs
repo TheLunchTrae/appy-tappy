@@ -144,13 +144,6 @@ mod tests {
             .owner
             .save_draft(None, &value_draft(), false)
             .expect("saves");
-        let listed = harness.owner.list_drafts().expect("lists");
-        let counts: Vec<(String, u32)> = listed
-            .into_iter()
-            .map(|summary| (summary.id, summary.screenshots))
-            .collect();
-        assert_eq!(counts, [(id.clone(), 2), (without.clone(), 0)]);
-
         // A new window forgets the session's screenshots; the draft brings them back.
         let mut next = harness.pick();
         assert_eq!(harness.owner.screenshot_pixels(0, 4), None);
@@ -268,7 +261,7 @@ mod tests {
         let [summary] = listed.as_slice() else {
             panic!("one draft");
         };
-        assert_eq!((summary.id.as_str(), summary.screenshots), (id.as_str(), 1));
+        assert_eq!(summary.id, id);
         assert_eq!(
             summary.draft.as_ref().expect("reads").missing,
             ["Pick the filled color", LEFT_OUT]
@@ -283,6 +276,13 @@ mod tests {
             fresh.draft.as_ref().expect("reads").missing,
             ["Pick the filled color"],
             "without screenshots, nothing is left out"
+        );
+        assert_eq!(
+            harness.ask(|owner| owner.restore_draft_screenshots(&id)),
+            Ok(vec![DraftShot {
+                index: 0,
+                recorded: false
+            }])
         );
         fs::remove_dir_all(root).expect("clean up");
     }

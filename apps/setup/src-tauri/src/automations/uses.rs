@@ -121,7 +121,7 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::automations::test_support::{automations_file, clicking, draft, png, stores};
+    use crate::automations::test_support::{clicking, draft, png, stores};
     use crate::automations::{list, save};
 
     #[test]
@@ -146,7 +146,7 @@ mod tests {
             )
         );
         assert_eq!(check_unused(&stores, "example", "health", "Health"), Ok(()));
-        fs::write(automations_file(&folder), b"{").expect("breaks");
+        fs::write(stores.locations.automations(), b"{").expect("breaks");
         assert!(
             unused(&stores)
                 .is_err_and(|error| error.starts_with("AppyTappy cannot read your automations"))
