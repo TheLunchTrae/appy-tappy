@@ -104,16 +104,7 @@ fn drives() -> Vec<(String, String)> {
             let written =
                 unsafe { QueryDosDeviceW(&HSTRING::from(drive.as_str()), Some(&mut target)) };
             // The target is a list of names; the first is the device.
-            (written > 0).then(|| {
-                let end = target
-                    .iter()
-                    .position(|&unit| unit == 0)
-                    .unwrap_or(target.len());
-                (
-                    drive,
-                    String::from_utf16_lossy(target.get(..end).unwrap_or_default()),
-                )
-            })
+            (written > 0).then(|| (drive, super::utf16_to_string(&target)))
         })
         .collect()
 }
