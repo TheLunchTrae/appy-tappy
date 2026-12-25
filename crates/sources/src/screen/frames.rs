@@ -436,7 +436,7 @@ impl FrameLoop {
 ///
 /// The window's picture has `captured` size, and its frame and client area
 /// lie at `bounds` on the screen. For a layout it is what the regions reach
-/// now and [`MARGIN`] more, and for the whole window, or while the regions
+/// now and a margin more, and for the whole window, or while the regions
 /// lie outside it, the whole picture.
 #[must_use]
 pub fn first_frames(crop: &Crop, captured: Size, bounds: Option<(Bounds, Bounds)>) -> Size {

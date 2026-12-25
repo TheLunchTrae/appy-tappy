@@ -874,7 +874,10 @@ mod tests {
     }
 
     impl PatternWindow {
-        fn open() -> Self {
+        /// Opens the window and joins the test's thread to the apartment,
+        /// which a capture's thread otherwise ends with it, though the
+        /// system calls it cached last for the whole program.
+        fn open() -> (Self, Apartment) {
             let (opened, handle) = mpsc::channel();
             let thread = thread::spawn(move || {
                 let class = WNDCLASSW {
@@ -914,10 +917,11 @@ mod tests {
                     }
                 };
             });
-            Self {
+            let window = Self {
                 handle: handle.recv().unwrap(),
                 thread: Some(thread),
-            }
+            };
+            (window, Apartment::join().unwrap())
         }
 
         /// Gives the window `style` and an outer size, even one larger than
@@ -970,7 +974,7 @@ mod tests {
     #[ignore = "needs an interactive desktop"]
     fn frames_smaller_than_the_window_hold_the_region_at_every_size() {
         let system = WindowsSystem::new();
-        let window = PatternWindow::open();
+        let (window, _apartment) = PatternWindow::open();
         // Too small for the region, so the first larger size also has the
         // capture make its textures anew.
         window.place(TITLED, 150, 120);
@@ -1025,7 +1029,7 @@ mod tests {
     #[ignore = "needs an interactive desktop"]
     fn regions_at_every_corner_match_a_whole_frame() {
         let system = WindowsSystem::new();
-        let window = PatternWindow::open();
+        let (window, _apartment) = PatternWindow::open();
         for (width, height) in [(320, 240), (641, 479), (1_000, 700), (3_840, 2_160)] {
             window.place(TITLED, width, height);
             let content = system.content_bounds(window.handle).unwrap();

@@ -15,6 +15,9 @@ on:
       commits:
         type: string
         default: ''
+      captures:
+        type: string
+        default: ''
 permissions:
   contents: read
 env:
@@ -65,6 +68,51 @@ jobs:
         if: '!cancelled()'
         shell: bash
         run: cargo test --release --locked -p appytappy-sources --lib measured_ -- --ignored --nocapture --test-threads=1
+  captures:
+    name: capture tests
+    if: inputs.captures != ''
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: '2026.12.10'
+          install: true
+          install_args: rust
+          cache: true
+          cache_save: false
+      - name: Run each test on its own, again and again
+        shell: bash
+        env:
+          CAPTURES: ${{ inputs.captures }}
+        run: |
+          set -u
+          git worktree add ../src HEAD
+          for named in $CAPTURES; do
+            name=${named%%=*}
+            git -C ../src checkout -q "${named#*=}"
+            exe=$(cd ../src && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo test --locked -p appytappy-sources --lib --no-run --message-format=json | grep -o '"executable":"[^"]*"' | tail -1 | cut -d'"' -f4 | sed 's#\\\\#/#g')
+            echo "=== $name $exe"
+            for test in frames_smaller regions_at packs_each captures_a; do
+              for run in 1 2 3 4 5 6 7 8; do
+                "$exe" --ignored --nocapture --test-threads=1 "$test" > out.txt 2>&1
+                code=$?
+                echo "$name $test run $run: exit $code $(grep -E 'panicked|assertion|x[0-9]+: ' -A1 out.txt | tr '\n' ' ' | cut -c1-300)"
+              done
+            done
+            cdb="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"
+            if [ -x "$cdb" ]; then
+              for try in 1 2 3; do
+                MSYS_NO_PATHCONV=1 "$cdb" -G -c "sxd *; sxe av; g; .ecxr; kb 30; q" "$(cygpath -w "$exe")" --ignored --nocapture --test-threads=1 packs_each 2>&1 | grep -v ModLoad | tail -45 > cdb.txt
+                if grep -q "c0000005\|Access violation" cdb.txt; then cat cdb.txt; break; fi
+              done
+            fi
+          done
+          exit 0
   footprint:
     name: measure ${{ matrix.run }}
     if: inputs.runs != '[]'

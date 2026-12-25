@@ -575,31 +575,49 @@ mod tests {
         assert_eq!(bounds(i32::MIN, 0, i32::MAX, 1).size(), None);
     }
 
+    /// Two processes, the first with window 7, on a system that answers
+    /// only what every system has to.
+    struct OneWindow;
+
+    impl System for OneWindow {
+        fn processes(&self) -> io::Result<Vec<ProcessEntry>> {
+            Ok(vec![process(1, "Example.exe"), process(2, "Other.exe")])
+        }
+
+        fn windows(&self) -> io::Result<Vec<WindowEntry>> {
+            Ok(vec![window(7, 1, "Example App", true)])
+        }
+
+        fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>> {
+            Ok((window == 7).then_some(WindowPlace {
+                bounds: Bounds {
+                    left: 1,
+                    top: 2,
+                    right: 30,
+                    bottom: 40,
+                },
+                shown: true,
+            }))
+        }
+
+        fn executable_build(&self, _process: ProcessId) -> io::Result<BuildDef> {
+            unsupported()
+        }
+    }
+
+    #[test]
+    fn a_process_s_name_and_whether_it_owns_a_window_default_to_the_full_lists() {
+        let [first, second, nobody] = [1, 2, 3].map(ProcessId::new);
+        let name = |process| OneWindow.executable_name(process).unwrap();
+        assert_eq!(name(first), Some("Example.exe".to_owned()));
+        assert_eq!(name(second), Some("Other.exe".to_owned()));
+        assert_eq!(name(nobody), None);
+        assert!(OneWindow.owns_window(first).unwrap());
+        assert!(!OneWindow.owns_window(second).unwrap());
+    }
+
     #[test]
     fn a_frame_s_bounds_default_to_the_window_s() {
-        struct OneWindow;
-        impl System for OneWindow {
-            fn processes(&self) -> io::Result<Vec<ProcessEntry>> {
-                Ok(Vec::new())
-            }
-            fn windows(&self) -> io::Result<Vec<WindowEntry>> {
-                Ok(Vec::new())
-            }
-            fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>> {
-                Ok((window == 7).then_some(WindowPlace {
-                    bounds: Bounds {
-                        left: 1,
-                        top: 2,
-                        right: 30,
-                        bottom: 40,
-                    },
-                    shown: true,
-                }))
-            }
-            fn executable_build(&self, _process: ProcessId) -> io::Result<BuildDef> {
-                unsupported()
-            }
-        }
         assert_eq!(
             OneWindow.content_bounds(7).unwrap(),
             Some(Bounds {
