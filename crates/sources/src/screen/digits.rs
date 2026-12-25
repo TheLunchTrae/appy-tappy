@@ -794,13 +794,8 @@ impl DigitReader {
     /// the font's `O` as `0`.
     fn take(&self, sample: &Sample) -> Taken {
         let kept = Ranked::among(&self.glyphs, sample);
-        let digits = || {
-            self.left_out
-                .iter()
-                .filter(|glyph| glyph.character.is_ascii_digit())
-        };
-        let ranked = if digits().next().is_some() {
-            Ranked::among(self.glyphs.iter().chain(digits()), sample)
+        let ranked = if self.left_out_digits().next().is_some() {
+            self.ranked(sample)
         } else {
             kept
         };
@@ -827,16 +822,30 @@ impl DigitReader {
         }
     }
 
+    /// The glyphs closest to `sample` among those the value reads and the
+    /// digits it leaves out.
+    fn ranked(&self, sample: &Sample) -> Ranked {
+        Ranked::among(self.glyphs.iter().chain(self.left_out_digits()), sample)
+    }
+
+    fn left_out_digits(&self) -> impl Iterator<Item = &Glyph> {
+        self.left_out
+            .iter()
+            .filter(|glyph| glyph.character.is_ascii_digit())
+    }
+
     /// The closest glyph to `sample`, and the closest of another character,
-    /// among the glyphs the value reads or, when a read takes the shape for
-    /// a character the value leaves out, among those. Of equals, the glyph
-    /// learned first.
+    /// as [`Self::take`] ranks them: among the glyphs the value reads and
+    /// the digits it leaves out or, when a read takes the shape for a
+    /// character the value leaves out, among those it leaves out. Of
+    /// equals, the glyph learned first.
     fn score(&self, sample: &Sample) -> CharacterScore {
-        let (glyphs, left_out) = match self.take(sample) {
-            Taken::LeftOut(_) => (&self.left_out, true),
-            Taken::Kept(_) | Taken::Unknown(_) => (&self.glyphs, false),
+        let left_out = matches!(self.take(sample), Taken::LeftOut(_));
+        let Ranked { best, runner_up } = if left_out {
+            Ranked::among(&self.left_out, sample)
+        } else {
+            self.ranked(sample)
         };
-        let Ranked { best, runner_up } = Ranked::among(glyphs, sample);
         CharacterScore {
             best,
             runner_up,
@@ -3180,12 +3189,18 @@ mod tests {
             Err(ReadError::UnknownCharacter { position: 0, .. })
         ));
         let threes = reader.reading(Some("3")).unwrap();
+        // Its own glyph is the closest, and the 3 about as close.
         let scores = threes.explain(&nine).unwrap();
+        let [score] = scores.as_slice() else {
+            panic!("one character, not {scores:?}");
+        };
+        assert_eq!(score.best.map(|best| best.character), Some('9'));
         assert!(
-            scores[0]
-                .best
-                .is_some_and(|best| best.character == '3' && best.matches())
+            score
+                .runner_up
+                .is_some_and(|next| next.character == '3' && next.matches())
         );
+        assert!(!score.reads() && !score.left_out);
         // A value of 3 alone does not take it for its 3.
         assert_eq!(
             threes.read(&nine, false),
