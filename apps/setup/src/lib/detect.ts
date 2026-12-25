@@ -1,7 +1,7 @@
 // Finding a bar's colors for the user: the request and its answer, what the colors read, and the words that
 // say how far to trust them.
 
-import type { BarDetection, BarMeasure, BarReading } from './bindings.ts';
+import type { BarDetection, BarReading } from './bindings.ts';
 import type { Color } from './pixels.ts';
 import { type Rect, sameRect } from './region.ts';
 
@@ -206,19 +206,4 @@ export function readingLine(reading: BarReading, position: (index: number) => nu
   // A whole number unless a tenth shows more, as a bar a few pixels long reads.
   const shown = fill === null ? 'neither color shows' : String(Math.round(fill * 10) / 10);
   return `Screenshot ${position(reading.screenshot)}: ${shown}`;
-}
-
-export function measureKey(key: DetectKey, colors: BarColors): string {
-  return JSON.stringify([key.region, key.drawnOn, key.shots, colors.filled, colors.empty]);
-}
-
-export interface Measured {
-  readonly key: string;
-  readonly measure: BarMeasure | null;
-  readonly error: string | null;
-}
-
-/** `made` when it was made for `key`, or else null: an answer for other colors, region, or screenshots never shows. */
-export function measuredFor(made: Measured | null, key: string | null): Measured | null {
-  return made?.key === key ? made : null;
 }

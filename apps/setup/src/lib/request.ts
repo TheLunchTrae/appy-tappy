@@ -3,6 +3,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { errorText } from './api.ts';
+
 /**
  * Asks `request`, at once or once `delayMs` passed, and hands what it answers to `answered`, or why it failed to
  * `failed`, which also hears what `answered` throws. The function it returns cancels the ask: a request not yet sent
@@ -41,6 +43,54 @@ export function ask<Answer>(
     wanted = false;
     clearTimeout(timer);
   };
+}
+
+/** What an ask came to: its answer, or why it failed as a sentence. Both are null before either. */
+export interface Outcome<Answer> {
+  readonly answer: Answer | null;
+  readonly error: string | null;
+}
+
+const NOTHING_YET: Outcome<never> = { answer: null, error: null };
+
+/** Whether the ask of `outcome` answered or failed. */
+export function isHeard({ answer, error }: Outcome<unknown>): boolean {
+  return answer !== null || error !== null;
+}
+
+/**
+ * What `request` answers for `asked`, asked again once the contents of `asked` change and then rest for `delayMs`. Only
+ * the outcome for the contents asked about now shows, so one about earlier contents is dropped, and null asks nothing.
+ * A failure is logged too. The outcome stays the same object while it shows.
+ */
+export function useAnswer<Asked, Answer>(
+  asked: Asked | null,
+  request: (asked: Asked) => Promise<Answer>,
+  delayMs = 0,
+): Outcome<Answer> {
+  const key = asked === null ? null : JSON.stringify(asked);
+  const [heard, setHeard] = useState<{ readonly key: string; readonly outcome: Outcome<Answer> } | null>(null);
+  // The effect runs when the contents change, not on each new object with the same contents.
+  const latest = useRef({ asked, request });
+  latest.current = { asked, request };
+  useEffect(() => {
+    const { asked: toAsk, request: send } = latest.current;
+    if (key === null || toAsk === null) {
+      return undefined;
+    }
+    return ask(
+      async () => send(toAsk),
+      (answer) => {
+        setHeard({ key, outcome: { answer, error: null } });
+      },
+      (error) => {
+        console.error(error);
+        setHeard({ key, outcome: { answer: null, error: errorText(error) } });
+      },
+      delayMs,
+    );
+  }, [key, delayMs]);
+  return heard?.key === key ? heard.outcome : NOTHING_YET;
 }
 
 /** Tells the newest of a run of asks from the ones before it. */

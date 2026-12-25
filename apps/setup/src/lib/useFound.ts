@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { FoundView, ReferenceRef } from './bindings.ts';
 import { errorText, findLike, forgetFound, foundPicture, foundProblems, foundState } from './api.ts';
@@ -21,7 +21,7 @@ import {
 import type { Picture } from './pixels.ts';
 import type { Rect } from './region.ts';
 import { background, useRepeat } from './repeat.ts';
-import { ask, useNewest } from './request.ts';
+import { ask, isHeard, useAnswer, useNewest } from './request.ts';
 import { type Crops, NO_CROPS, withCrop } from './review.ts';
 
 /** How long the search's state waits between reads while text is still being read. */
@@ -84,10 +84,6 @@ export function useFound(
   // Each search and dismissal begins a turn, so an answer sent before one is ignored.
   const turn = useNewest();
   const [crops, setCrops] = useState<Crops>(NO_CROPS);
-  const [problems, setProblems] = useState<{ readonly key: string; readonly found: ReadonlyMap<number, string> }>({
-    key: '',
-    found: new Map(),
-  });
 
   useEffect(
     () => () => {
@@ -143,41 +139,27 @@ export function useFound(
     () => (view === null ? [] : foundRows(view, edits, learned, needs)),
     [view, edits, learned, needs],
   );
-  const asked = useMemo(() => askable(rows), [rows]);
-  const spec = useMemo(() => taughtSpec(draft, reference), [draft, reference]);
-  const labels = useMemo(() => (view === null ? [] : asLabels(view.screenshot, asked)), [view, asked]);
-  const key = spec === null || labels.length === 0 ? '' : JSON.stringify([spec, labels]);
-  // The effect runs when the contents change, not on each new object with the same contents.
-  const latest = useRef({ spec, labels, asked });
-  latest.current = { spec, labels, asked };
+  const toCheck = useMemo(() => {
+    const spec = taughtSpec(draft, reference);
+    const asked = askable(rows);
+    return view === null || spec === null || asked.length === 0
+      ? null
+      : { spec, labels: asLabels(view.screenshot, asked), finds: asked.map((row) => row.index) };
+  }, [view, draft, reference, rows]);
+  const problems = useAnswer(
+    toCheck,
+    async ({ spec, labels, finds }) => whyFlagged(finds, await foundProblems(spec, labels)),
+    CHECK_DELAY_MS,
+  );
+  const checked = toCheck === null || isHeard(problems);
   useEffect(() => {
-    const { spec: toCheck, labels: toLearn, asked: rowsAsked } = latest.current;
-    if (key === '' || toCheck === null) {
-      return undefined;
+    if (isHeard(problems)) {
+      setError(problems.error);
     }
-    return ask(
-      async () => foundProblems(toCheck, toLearn),
-      (answers) => {
-        setProblems({
-          key,
-          found: whyFlagged(
-            rowsAsked.map((row) => row.index),
-            answers,
-          ),
-        });
-        setError(null);
-      },
-      (error) => {
-        // Saving learns the text again, so a failed check flags none
-        // rather than leaving Add waiting for an answer that never comes.
-        setProblems({ key, found: new Map() });
-        setError(errorText(error));
-      },
-      CHECK_DELAY_MS,
-    );
-  }, [key]);
-  const checked = key === '' || problems.key === key;
-  const flags = rowFlags(rows, checked ? problems.found : new Map());
+  }, [problems]);
+  // Saving learns the text again, so a failed check flags none rather than leaving Add waiting for an answer that
+  // never comes.
+  const flags = rowFlags(rows, problems.answer ?? new Map());
 
   const forget = (): void => {
     turn.drop();
