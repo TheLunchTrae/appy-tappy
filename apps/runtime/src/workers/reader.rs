@@ -100,7 +100,7 @@ enum Control {
     Stop,
     /// Record each reading to this trace from now on.
     Trace(Trace),
-    Lost(String),
+    Lost(Lost),
     /// Frames show the window at this size, which is not the size the
     /// capture reads at, or back at that size. The reader acts on it once
     /// it settles.
@@ -108,14 +108,17 @@ enum Control {
     /// The problems said for each value now, sent when they change, so the
     /// reader and the captures after this one do not say them again.
     Said(Problems),
-    /// [`RESTART_AFTER`] frames in a row failed, the last with this error,
-    /// so the capture starts again after a wait.
-    Failing(String),
-    /// Reading a frame panicked for this reason, so the capture starts again
-    /// after a wait.
-    Panicked(String),
     /// A capture started again for failing frames read a frame.
     Recovered,
+}
+
+/// Why a capture ended, so another starts after a wait.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Lost {
+    problem: String,
+    /// The error its last frames failed with, when that ended it, which they
+    /// logged already.
+    frame_error: Option<String>,
 }
 
 /// How the reader recovers from captures that end because they fail.
@@ -323,22 +326,11 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
     // shows and fits best, as `moved_on` does while it captures.
     let mut reading: Option<u64> = None;
     loop {
-        let window = match find_window(system, job, reading) {
-            Ok(Found::Shown(window)) => window,
-            Ok(Found::Minimized) => {
-                if !report(&mut reported, minimized()) || !wait(&mut trace) {
-                    return;
-                }
-                continue;
-            },
-            Ok(Found::Nothing) => {
-                if !report(&mut reported, no_window(job)) || !wait(&mut trace) {
-                    return;
-                }
-                continue;
-            },
-            Err(error) => {
-                let problem = format!("its windows cannot be listed: {error}");
+        let found = find_window(system, job, reading)
+            .unwrap_or_else(|error| Err(format!("its windows cannot be listed: {error}")));
+        let window = match found {
+            Ok(window) => window,
+            Err(problem) => {
                 if !report(&mut reported, problem) || !wait(&mut trace) {
                     return;
                 }
@@ -425,21 +417,12 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
                 }
             },
             Ok(Ended::Resized(resized)) => placed = resized,
-            Ok(Ended::Lost(problem)) => {
-                let (pause_for, new) = recovery.failed(problem.clone(), None, Instant::now());
-                if (new && !report(&mut reported, problem))
-                    || !pause(control, pause_for, &mut trace)
-                {
-                    return;
-                }
-            },
-            Ok(Ended::Failing(error)) => {
-                let problem = format!(
-                    "{RESTART_AFTER} frames in a row cannot be read, so its capture starts \
-                     again: {error}"
-                );
+            Ok(Ended::Lost(Lost {
+                problem,
+                frame_error,
+            })) => {
                 let (pause_for, new) =
-                    recovery.failed(problem.clone(), Some(error), Instant::now());
+                    recovery.failed(problem.clone(), frame_error, Instant::now());
                 if (new && !report(&mut reported, problem))
                     || !pause(control, pause_for, &mut trace)
                 {
@@ -468,10 +451,7 @@ fn stopped_meanwhile(
             Control::Said(now) => *said = now,
             Control::Recovered => recovery.recovered(),
             Control::Trace(next) => *trace = next,
-            Control::Lost(_)
-            | Control::Resizing(_)
-            | Control::Failing(_)
-            | Control::Panicked(_) => {},
+            Control::Lost(_) | Control::Resizing(_) => {},
         }
     }
     stopped
@@ -498,13 +478,10 @@ fn pause(control: &Receiver<Control>, time: Duration, trace: &mut Trace) -> bool
 #[derive(Debug, PartialEq, Eq)]
 enum Ended {
     Stop,
-    /// See [`Control::Lost`], which [`Control::Panicked`] also ends in.
-    Lost(String),
+    Lost(Lost),
     /// The window settled at a size where some values read, placed here,
     /// so the capture starts again for them.
     Resized(Placed),
-    /// See [`Control::Failing`].
-    Failing(String),
 }
 
 /// Says why each value is not read where `placed` places it, unless
@@ -586,15 +563,9 @@ fn watch<S: System, E: From<Reading>>(
                 *trace = next;
             },
             Ok(Control::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(Ended::Stop),
-            Ok(Control::Lost(problem)) => return Ok(Ended::Lost(problem)),
+            Ok(Control::Lost(lost)) => return Ok(Ended::Lost(lost)),
             Ok(Control::Resizing(size)) => settle.saw(size, Instant::now()),
             Ok(Control::Said(now)) => *said = now,
-            Ok(Control::Failing(error)) => return Ok(Ended::Failing(error)),
-            Ok(Control::Panicked(reason)) => {
-                return Ok(Ended::Lost(format!(
-                    "reading a frame panicked, so its capture starts again: {reason}"
-                )));
-            },
             Err(RecvTimeoutError::Timeout) => {
                 let now = Instant::now();
                 if let Some(other) = settled_elsewhere(&mut settle, now, &job.plan, reads_at) {
@@ -649,17 +620,6 @@ fn framed_at<S: System>(system: &S, job: &Job, window: u64, placed: Placed) -> P
         .unwrap_or(placed)
 }
 
-/// What the reader found to capture.
-#[derive(Debug, PartialEq, Eq)]
-enum Found {
-    /// The window to read, which shows.
-    Shown(u64),
-    /// The window to read is minimized.
-    Minimized,
-    /// No window of the session's process fits best.
-    Nothing,
-}
-
 /// Which windows the reader of `job` reads: only its session's process's,
 /// since detection follows the process that owns the window it reads,
 /// keeping `reading` while it shows.
@@ -671,57 +631,38 @@ fn pick(job: &Job, reading: Option<u64>) -> Pick {
 }
 
 /// The window to read, which [`session_window`] picks, keeping `reading`,
-/// the window the last capture read, while it shows and fits best.
-fn find_window<S: System>(system: &S, job: &Job, reading: Option<u64>) -> io::Result<Found> {
+/// the window the last capture read, while it shows and fits best, or why
+/// there is none to read now.
+fn find_window<S: System>(
+    system: &S,
+    job: &Job,
+    reading: Option<u64>,
+) -> io::Result<Result<u64, String>> {
     let processes = system.processes()?;
     let windows = system.windows()?;
     let shown = |handle| shows(system.window_place(handle));
+    let window = &job.plan.runs.window;
     Ok(
-        match session_window(
-            &job.plan.runs.window,
-            pick(job, reading),
-            processes,
-            windows,
-            shown,
-        ) {
-            Some(SessionWindow { entry, shown: true }) => Found::Shown(entry.handle),
-            Some(SessionWindow { shown: false, .. }) => Found::Minimized,
-            None => Found::Nothing,
+        match session_window(window, pick(job, reading), processes, windows, shown) {
+            Some(SessionWindow { entry, shown: true }) => Ok(entry.handle),
+            Some(SessionWindow { shown: false, .. }) => {
+                Err("its window is minimized or hidden".to_owned())
+            },
+            None => Err(format!(
+                "no window of its {} process fits best yet",
+                job.watched.executable
+            )),
         },
     )
 }
 
-fn minimized() -> String {
-    "its window is minimized or hidden".to_owned()
-}
-
-fn no_window(job: &Job) -> String {
-    format!(
-        "no window of its {} process fits best yet",
-        job.watched.executable
-    )
-}
-
 /// Why the reader should stop capturing `window` and look again, or `None`
-/// while [`session_window`] still picks it. A check that fails keeps the
-/// capture.
+/// while it is still the one to read. A check that fails keeps the capture.
 fn moved_on<S: System>(system: &S, job: &Job, window: u64) -> Option<String> {
-    if !shows(system.window_place(window)) {
-        return Some(minimized());
-    }
-    let processes = system.processes().ok()?;
-    let windows = system.windows().ok()?;
-    let shown = |handle| shows(system.window_place(handle));
-    match session_window(
-        &job.plan.runs.window,
-        pick(job, Some(window)),
-        processes,
-        windows,
-        shown,
-    ) {
-        Some(picked) if picked.entry.handle == window => None,
-        Some(_) => Some("another window fits better, so it is read instead".to_owned()),
-        None => Some(no_window(job)),
+    match find_window(system, job, Some(window)).ok()? {
+        Ok(found) if found == window => None,
+        Ok(_) => Some("another window fits better, so it is read instead".to_owned()),
+        Err(reason) => Some(reason),
     }
 }
 
@@ -1374,6 +1315,7 @@ mod tests {
 
     #[test]
     fn the_window_read_is_the_sessions_process_even_when_minimized() {
+        let nothing = || Err("no window of its Example.exe process fits best yet".to_owned());
         let icon = job(vec![red_at("icon", 0, 0)]);
         let find = |windows: Vec<WindowEntry>, minimized| {
             find_window(
@@ -1392,18 +1334,18 @@ mod tests {
                 window(4, 43, "Main window", true),
             ]
         };
-        assert_eq!(find(copies(), Vec::new()), Found::Shown(4));
+        assert_eq!(find(copies(), Vec::new()), Ok(4));
         assert_eq!(
             find(copies(), vec![4]),
-            Found::Minimized,
+            Err("its window is minimized or hidden".to_owned()),
             "detection follows process 43, so another copy's window is not read"
         );
         assert_eq!(
             find(vec![window(6, 42, "Main window", true)], Vec::new()),
-            Found::Nothing,
+            nothing(),
             "another copy's window, until the session follows that copy"
         );
-        assert_eq!(find(Vec::new(), Vec::new()), Found::Nothing);
+        assert_eq!(find(Vec::new(), Vec::new()), nothing());
     }
 
     #[test]
@@ -1447,17 +1389,18 @@ mod tests {
     #[test]
     fn what_a_closed_capture_sent_is_dropped_but_a_stop_counts() {
         let (control, received) = mpsc::channel();
-        let lost = || Control::Lost("closed".to_owned());
+        let lost = || {
+            Control::Lost(Lost {
+                problem: "closed".to_owned(),
+                frame_error: None,
+            })
+        };
         let mut said = vec![Vec::new()];
         let mut recovery = Recovery::new();
         let mut trace = Trace::OFF;
         let now = Instant::now();
         recovery.failed("closed".to_owned(), None, now);
-        for left in [
-            lost(),
-            Control::Resizing(SMALL),
-            Control::Failing("x".to_owned()),
-        ] {
+        for left in [lost(), Control::Resizing(SMALL)] {
             control.send(left).expect("send");
         }
         assert!(!stopped_meanwhile(

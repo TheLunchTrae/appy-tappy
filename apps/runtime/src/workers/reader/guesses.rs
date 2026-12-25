@@ -10,18 +10,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use appytappy_actions::Backoff;
 use appytappy_sources::screen::Image;
 use appytappy_sources::screen::digits::DigitReader;
 use appytappy_sources::screen::text::{self, Line, TextError, TextReader};
-
-/// How long a value waits after a guess it could not take before it asks
-/// again, at first. Each such guess in a row doubles the wait, up to
-/// [`LONGEST_WAIT`]: a region the text reader reads wrong would otherwise
-/// keep it reading for every frame.
-pub(super) const FIRST_WAIT: Duration = Duration::from_secs(1);
-
-/// The longest a value waits before it asks again.
-pub(super) const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
 /// How long a value waits for an answer before it asks again. The text
 /// reader's thread answers every question it takes, and can end between a
@@ -57,31 +49,28 @@ pub(super) struct Answer {
 /// `None` when it cannot start.
 pub(super) type Start = Box<dyn FnMut() -> Option<Sender<Ask>> + Send>;
 
-/// Where one value's guess stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Asking {
-    /// It may ask.
-    Ready,
-    /// It asked at `since`, and has no answer yet.
-    Asked {
-        since: Instant,
-        /// How long it waits if it cannot take the answer.
-        wait: Duration,
-    },
-    /// It could not take its last answer, and asks no more until `until`.
-    Waiting {
-        until: Instant,
-        /// How long it waits after the next such answer.
-        wait: Duration,
-    },
-}
-
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Guess {
     /// The value's reader with the shapes guessed so far, once a guess
     /// was taken.
     reader: Option<DigitReader>,
-    asking: Asking,
+    /// When it asked the question whose answer it waits for.
+    asked: Option<Instant>,
+    /// The wait after a guess it could not take, longer for each in a row: a
+    /// region the text reader reads wrong would otherwise keep it reading for
+    /// every frame.
+    backoff: Option<Backoff>,
+}
+
+impl Guess {
+    /// Waits from `now` before it asks again.
+    fn refused(&mut self, now: Instant) {
+        self.asked = None;
+        match &mut self.backoff {
+            Some(backoff) => backoff.failed_again(now),
+            None => self.backoff = Some(Backoff::new(now)),
+        }
+    }
 }
 
 pub(super) struct Guesses {
@@ -101,12 +90,8 @@ impl Guesses {
     /// reader's thread when one asks.
     pub(super) fn new(count: usize, start: Start) -> Self {
         let (reply, answers) = mpsc::channel();
-        let values = (0..count).map(|_| Guess {
-            reader: None,
-            asking: Asking::Ready,
-        });
         Self {
-            values: values.collect(),
+            values: (0..count).map(|_| Guess::default()).collect(),
             start,
             asks: None,
             unasked: Vec::new(),
@@ -127,13 +112,11 @@ impl Guesses {
             return;
         };
         let reader = guess.reader.as_ref().unwrap_or(learned);
-        let wait = match guess.asking {
-            Asking::Ready => FIRST_WAIT,
-            Asking::Asked { since, wait } if now.duration_since(since) >= ANSWER_WITHIN => wait,
-            Asking::Waiting { until, wait } if now >= until => wait,
-            Asking::Asked { .. } | Asking::Waiting { .. } => return,
-        };
-        if !reader.guesses() {
+        let answer_due = guess
+            .asked
+            .is_some_and(|asked| now.duration_since(asked) < ANSWER_WITHIN);
+        let waits = guess.backoff.is_some_and(|backoff| !backoff.is_over(now));
+        if answer_due || waits || !reader.guesses() {
             return;
         }
         let Some(line) = Line::of(&reader.ink(image)) else {
@@ -154,7 +137,7 @@ impl Guesses {
             }
             match self.asks.as_ref().map(|asks| asks.send(ask)) {
                 Some(Ok(())) => {
-                    guess.asking = Asking::Asked { since: now, wait };
+                    guess.asked = Some(now);
                     return;
                 },
                 Some(Err(mpsc::SendError(unsent))) => {
@@ -164,7 +147,7 @@ impl Guesses {
                 None => break,
             }
         }
-        guess.asking = waiting(now, wait);
+        guess.refused(now);
         self.unasked.push((value, NO_THREAD.to_owned()));
     }
 
@@ -172,8 +155,7 @@ impl Guesses {
     /// the frame reader has to hear of it though the window shows nothing
     /// new.
     pub(super) fn asked(&self) -> bool {
-        let asked = |guess: &Guess| matches!(guess.asking, Asking::Asked { .. });
-        !self.unasked.is_empty() || self.values.iter().any(asked)
+        !self.unasked.is_empty() || self.values.iter().any(|guess| guess.asked.is_some())
     }
 
     /// Takes the answers that came since the last frame, dropping one to another
@@ -195,10 +177,7 @@ impl Guesses {
             let Some(guess) = self.values.get_mut(value) else {
                 continue;
             };
-            let Asking::Asked { since, wait } = guess.asking else {
-                continue;
-            };
-            if since != asked {
+            if guess.asked != Some(asked) {
                 continue;
             }
             let guessed = match said {
@@ -212,24 +191,17 @@ impl Guesses {
                     None
                 },
             };
-            guess.asking = match guessed {
+            match guessed {
                 Some(reader) => {
-                    guess.reader = Some(reader);
-                    Asking::Ready
+                    *guess = Guess {
+                        reader: Some(reader),
+                        ..Guess::default()
+                    };
                 },
-                None => waiting(now, wait),
-            };
+                None => guess.refused(now),
+            }
         }
         failed
-    }
-}
-
-/// A value that waits `wait` from `now`, and twice as long the next time,
-/// up to [`LONGEST_WAIT`].
-fn waiting(now: Instant, wait: Duration) -> Asking {
-    Asking::Waiting {
-        until: now.checked_add(wait).unwrap_or(now),
-        wait: wait.saturating_mul(2).min(LONGEST_WAIT),
     }
 }
 
@@ -333,8 +305,10 @@ mod tests {
         (Guesses::new(1, start), asked, starts)
     }
 
-    fn asking(guesses: &Guesses) -> Option<Asking> {
-        guesses.values.first().map(|guess| guess.asking)
+    /// The question the value waits on, and its wait after a refused guess.
+    fn state(guesses: &Guesses) -> (Option<Instant>, Option<Backoff>) {
+        let guess = guesses.values.first().expect("a value");
+        (guess.asked, guess.backoff)
     }
 
     #[test]
@@ -375,7 +349,7 @@ mod tests {
         guesses.ask(1, &knowing(), &bar(true), now);
         assert_eq!(asked.try_iter().count(), 0);
         assert_eq!(starts.try_iter().count(), 0);
-        assert_eq!(asking(&guesses), Some(Asking::Ready));
+        assert_eq!(state(&guesses), (None, None));
     }
 
     #[test]
@@ -417,7 +391,7 @@ mod tests {
         );
         assert_eq!(guesses.hear(now, |_| None), []);
         assert_eq!(guesses.reader(0), Some(&taught));
-        assert_eq!(asking(&guesses), Some(waiting(now, FIRST_WAIT)));
+        assert_eq!(state(&guesses), (None, Some(Backoff::new(now))));
     }
 
     #[test]
@@ -443,7 +417,7 @@ mod tests {
         );
         guesses.ask(0, &reader, &bar(true), now);
         assert_eq!(asked.try_iter().count(), 0);
-        guesses.ask(0, &reader, &bar(true), now + FIRST_WAIT);
+        guesses.ask(0, &reader, &bar(true), now + Duration::from_secs(1));
         assert_eq!(asked.try_iter().count(), 1);
     }
 
@@ -461,7 +435,7 @@ mod tests {
         // One that comes while the value has asked nothing.
         guesses.reply.send(good(now)).expect("the guesses listen");
         assert_eq!(guesses.hear(now, |_| Some(&reader)), []);
-        assert_eq!(asking(&guesses), Some(Asking::Ready));
+        assert_eq!(state(&guesses), (None, None));
         // One to a question the value asked before its last.
         let again = now + ANSWER_WITHIN;
         guesses.ask(0, &reader, &bar(true), now);
@@ -476,7 +450,7 @@ mod tests {
         guesses.reply.send(good(again)).expect("the guesses listen");
         assert_eq!(guesses.hear(again, |_| Some(&reader)), []);
         assert!(guesses.reader(0).is_none());
-        assert_eq!(asking(&guesses), Some(waiting(again, FIRST_WAIT)));
+        assert_eq!(state(&guesses), (None, Some(Backoff::new(again))));
     }
 
     #[test]
@@ -495,7 +469,7 @@ mod tests {
         drop(asked);
         let later = now + ANSWER_WITHIN;
         guesses.ask(0, &reader, &bar(true), later);
-        assert_eq!(asking(&guesses), Some(waiting(later, FIRST_WAIT)));
+        assert_eq!(state(&guesses), (None, Some(Backoff::new(later))));
         assert!(guesses.asked(), "the frame reader has a problem to hear");
         assert_eq!(
             guesses.hear(later, |_| Some(&reader)),
