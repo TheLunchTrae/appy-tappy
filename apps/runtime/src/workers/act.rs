@@ -16,9 +16,7 @@
 //! try.
 //!
 //! A click is placed on the screen here, just before it clicks, because
-//! where it lands depends on where its target's window is now. A click sent
-//! as messages gets a line in the log once it is sent, because nothing
-//! else says whether its application acted on it.
+//! where it lands depends on where its target's window is now.
 
 use std::io;
 use std::sync::Arc;
@@ -43,14 +41,12 @@ use crate::trace::{Detail, Record, Trace, What};
 pub(crate) enum Job {
     /// Run an automation's actions in order.
     Run {
-        /// The fired automation.
         owner: Owner,
         /// Its name, for the log.
         automation: String,
         /// The process its session follows: a key press presses keys only
         /// while that process's window is in front.
         watched: Watched,
-        /// Its actions.
         actions: Box<[Action]>,
         /// What placing its clicks needs.
         clicks: Arc<ClickTargets>,
@@ -62,7 +58,6 @@ pub(crate) enum Job {
     },
     /// Run an automation's undo in order.
     Undo {
-        /// The released automation.
         owner: Owner,
         /// Its name, for the log.
         automation: String,
@@ -99,7 +94,6 @@ pub(crate) enum Control {
 /// What a job did.
 #[derive(Debug)]
 struct Done {
-    /// Lines for the log.
     notes: Vec<String>,
     /// Whether an action, or the undo, failed or could not run.
     failed: bool,
@@ -117,14 +111,8 @@ pub(crate) enum ActionReport {
     CanRun(bool),
 }
 
-/// Runs each job that `jobs` brings, recording to the trace it last
-/// brought, until the owner stops sending them, then gives each restore
-/// still pending a last try. `controls` makes the operating system's
-/// controls on this thread; when it fails, the jobs that come meanwhile are
-/// reported as not run, and it is called again after a wait that grows
-/// with each failure. Clicks find their windows on `screen`. Each note,
-/// whether actions can run once it starts, and each change in that go to
-/// `reports`.
+/// Runs each job that `jobs` brings until the owner stops sending them, then
+/// gives each restore still pending a last try.
 pub(crate) fn run<C, S, E>(
     controls: impl FnMut() -> io::Result<C>,
     screen: &S,
@@ -202,7 +190,6 @@ pub(crate) fn run<C, S, E>(
 /// The action thread's state: the journal once the controls are made, and
 /// what it needs to make them again until then.
 struct Worker<C: Controls, F> {
-    /// Makes the controls.
     make: F,
     /// The journal, or why the controls are missing.
     actions: Retrying<Actions<Owner, C>>,
@@ -213,7 +200,6 @@ where
     C: Controls,
     F: FnMut() -> io::Result<C>,
 {
-    /// Makes the controls, and says so in the log when they cannot be made.
     fn start(mut make: F, now: Instant) -> (Self, Vec<String>) {
         let actions = Retrying::new(make().map(Actions::new), now);
         let notes = actions
@@ -229,11 +215,8 @@ where
         (Self { make, actions }, notes)
     }
 
-    /// Runs `job`, after making the controls again if they are missing and
-    /// their wait is over, then retries the pending restores, as
-    /// [`Actions::retry_restores`] does. They come after the job, so a pending restore of a target the job
-    /// changes is taken over by the job instead of being sent just before
-    /// it.
+    /// Pending restores are tried after the job, so one of a target the job
+    /// changes is taken over by the job instead of being sent just before it.
     fn job<S: System + Capture>(
         &mut self,
         job: Job,
@@ -322,15 +305,11 @@ where
         Done { notes, failed }
     }
 
-    /// Whether the controls are made, so actions can run.
     fn can_run(&self) -> bool {
         self.actions.get().is_ok()
     }
 
-    /// When no job came in time: makes the controls again if they are
-    /// missing and their wait is over, or else retries the pending restores
-    /// at `now`, as [`Actions::retry_restores`] does: every volume restore,
-    /// and each media restore whose wait is over.
+    /// Does what is due when no job came in time.
     fn retry(&mut self, now: Instant) -> Vec<String> {
         match self.actions.get_mut() {
             Ok(actions) => given_up(actions.retry_restores(now)).into_iter().collect(),
@@ -361,7 +340,6 @@ where
         due.map(|due| due.saturating_duration_since(now))
     }
 
-    /// Makes the controls again if they are missing and their wait is over.
     fn make_again(&mut self, now: Instant) -> Vec<String> {
         let make = &mut self.make;
         if self.actions.make_again(now, || make().map(Actions::new)) {
@@ -372,9 +350,6 @@ where
     }
 }
 
-/// Runs `action` for `owner`, keeping what `keeps` says: a click is placed
-/// on `screen` with `clicks`, and every action runs for `watched`. Answers
-/// what the log says it did, if it says anything, or why it failed.
 fn run_action<C: Controls, S: System + Capture>(
     actions: &mut Actions<Owner, C>,
     screen: &S,
@@ -393,8 +368,6 @@ fn run_action<C: Controls, S: System + Capture>(
     }
 }
 
-/// Adds the log line of what `ran` did, at `step` of `automation`, to
-/// `notes`, and answers whether it failed.
 fn noted(
     ran: Result<Option<String>, String>,
     automation: &str,
@@ -414,9 +387,6 @@ fn noted(
     }
 }
 
-/// Places `wanted` on `screen` with `clicks` and clicks it for `watched`.
-/// Answers what the log says it did, if it says anything, or why it did not
-/// click.
 fn click_now<C: Controls, S: System + Capture>(
     actions: &mut Actions<Owner, C>,
     screen: &S,
@@ -445,7 +415,6 @@ fn sent(click: &PlacedClick) -> Option<String> {
     }
 }
 
-/// The log line for a restore that failed again and is given up.
 fn given_up(retried: Result<(), ActionError>) -> Option<String> {
     let error = retried.err()?;
     Some(format!(
@@ -725,7 +694,6 @@ mod tests {
         }
     }
 
-    /// The undo that puts back what [`fire`] changed.
     fn release() -> Job {
         undo(OWNER, AUTOMATION, Box::new([UndoStep::PutBack]), None)
     }
@@ -1194,7 +1162,6 @@ mod tests {
         assert_eq!(controls(&mut worker).volume, Some(percent(30)));
     }
 
-    /// The controls of a worker that made them.
     fn controls<F>(worker: &mut Worker<OnePlayer, F>) -> &mut OnePlayer {
         let Ok(actions) = worker.actions.get_mut() else {
             panic!("the controls were made");

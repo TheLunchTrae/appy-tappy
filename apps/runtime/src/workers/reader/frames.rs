@@ -27,14 +27,11 @@ use crate::trace::{Record, Trace, What};
 /// the way its check failed, as [`unreadable`] words it.
 pub(super) type Problems = Vec<Vec<String>>;
 
-/// Why a value could not be read from a frame.
 #[derive(Debug)]
 enum Unreadable {
     /// It does not read at the window's size.
     NotRead(Unread),
-    /// Its check failed on the region's pixels.
     Check {
-        /// Why.
         error: CheckError,
         /// Whether the region is one the value was drawn at, at this window
         /// size, rather than scaled to it.
@@ -105,7 +102,6 @@ pub(super) struct FrameReader<E> {
     /// The other size it last told the reader frames show, until frames
     /// show the size it reads at again.
     told: Option<Size>,
-    /// Each value's last reading.
     last: Vec<Option<Value>>,
     /// The problems said for each value since it was last read, by the
     /// captures before this one too. The reader is told when they change.
@@ -113,9 +109,7 @@ pub(super) struct FrameReader<E> {
     /// Where the reader gives them back after it said why values are not
     /// read at another size.
     heard: Receiver<Problems>,
-    /// The last problem with a frame as a whole.
     frame_problem: Option<String>,
-    /// How many frames in a row failed.
     failures: u32,
     /// Whether the reader started this capture again after the last one
     /// ended, and whether it has heard that this one reads.
@@ -125,7 +119,6 @@ pub(super) struct FrameReader<E> {
     schedule: ReadSchedule,
     /// Where it records each reading and change, when the trace is on.
     trace: Trace,
-    /// Where the reader gives it a new `trace`.
     traces: Receiver<Trace>,
     /// What the text reader guessed of the characters each value's
     /// reference has not learned, for the references that guess.
@@ -173,14 +166,8 @@ impl<E: From<Reading>> FrameReader<E> {
         }
     }
 
-    /// Acts on what `frame` means and returns what it wants next: the next
-    /// frame once the read schedule's wait has passed, or none once it told
-    /// the reader that its capture ended or that reading a frame panicked,
-    /// so nothing it sends follows the reader's `Unseen`. It runs on the
-    /// capture's thread, so a panic while it acts is caught here and told
-    /// to the reader with [`Control::Panicked`]: unwound, it would end that
-    /// thread, and the reader would hear of it only once it closed the
-    /// capture.
+    /// It runs on the capture's thread, so a panic is caught here: unwound, it
+    /// would end that thread, and the reader would hear of it late.
     pub(super) fn handle(&mut self, frame: io::Result<Frame<'_>>) -> NextFrame {
         // Once it panicked, it reads no more frames. What it still reads of
         // its state is what a panic cannot leave half changed: a value
@@ -204,7 +191,6 @@ impl<E: From<Reading>> FrameReader<E> {
         }
     }
 
-    /// Acts on what `frame` means, as [`FrameReader::handle`] says.
     fn act(&mut self, frame: io::Result<Frame<'_>>) -> NextFrame {
         if let Some(trace) = self.traces.try_iter().last() {
             self.trace = trace;
@@ -250,9 +236,6 @@ impl<E: From<Reading>> FrameReader<E> {
         }
     }
 
-    /// Notes that the capture handed over a frame: no frame problem
-    /// stands, and a capture started again has recovered once the frame is
-    /// handled.
     fn captured(&mut self) {
         self.frame_problem = None;
         self.failures = 0;
@@ -261,10 +244,7 @@ impl<E: From<Reading>> FrameReader<E> {
         }
     }
 
-    /// Reads nothing while frames show the window at `size`, another than
-    /// the capture reads at, and tells the reader each such size once. The
-    /// reader acts on it once it settled, and says why values are not read
-    /// there.
+    /// Reads nothing at `size` and tells the reader, once for each such size.
     fn resizing(&mut self, size: Size) {
         self.unseen();
         if self.told != Some(size) {
@@ -276,9 +256,6 @@ impl<E: From<Reading>> FrameReader<E> {
         }
     }
 
-    /// Reads each value from `frame`, which shows the window at the size
-    /// the capture reads at, and returns how long to wait before the next
-    /// frame.
     fn read_all(&mut self, frame: &Frame<'_>) -> Duration {
         if self.told.take().is_some() {
             if let Some(problems) = self.heard.try_iter().last() {
@@ -383,9 +360,7 @@ impl<E: From<Reading>> FrameReader<E> {
         self.problems = problems;
     }
 
-    /// Says once that frames cannot be read and why, until another problem
-    /// or a good frame replaces it, and returns the wait before the next
-    /// frame.
+    /// Says each problem once until another or a good frame replaces it.
     fn frame_failed(&mut self, error: &str) -> Duration {
         let problem = frame_problem(error);
         if self.frame_problem.as_ref() != Some(&problem) {
@@ -395,8 +370,6 @@ impl<E: From<Reading>> FrameReader<E> {
         self.schedule.after_read(Activity::Steady)
     }
 
-    /// Reads the value at `position` from `frame`, or says why it cannot
-    /// be read.
     fn read(&mut self, position: usize, frame: &Frame<'_>) -> Option<Result<Value, Unreadable>> {
         let value = self.plan.runs.values.get(position)?;
         let at = match self.placed.values().get(position)? {
@@ -458,7 +431,6 @@ impl<E: From<Reading>> FrameReader<E> {
         Some(check.map_or(kind, |(error, drawn)| unreadable(error, drawn)))
     }
 
-    /// Says once that the values it read can no longer be seen.
     /// Every value then reads as new when it is seen again.
     fn unseen(&mut self) {
         if self.seen {
@@ -475,7 +447,6 @@ impl<E: From<Reading>> FrameReader<E> {
         }
     }
 
-    /// Tells the reader `control`.
     fn tell(&self, control: Control) {
         #[expect(
             clippy::let_underscore_must_use,
@@ -496,8 +467,6 @@ impl<E: From<Reading>> FrameReader<E> {
     }
 }
 
-/// The reader that the number at `position` reads with, as its reference
-/// learned it.
 fn learned<'plan>(
     plan: &'plan AppPlan,
     placed: &'plan Placed,
@@ -531,12 +500,10 @@ mod tests {
     use super::super::guesses::{Answer, Ask, FIRST_WAIT};
     use super::super::*;
 
-    /// No text reader: its thread cannot start.
     fn no_text() -> Start {
         Box::new(|| None)
     }
 
-    /// The frame handler for `job`'s values placed at `size`.
     fn frames_at(
         job: &Job,
         size: Size,
@@ -546,8 +513,6 @@ mod tests {
         frames_with(job, size, events, control).0
     }
 
-    /// The frame handler for `job`'s values placed at `size`, and where the
-    /// reader gives it the problems said for each value.
     fn frames_with(
         job: &Job,
         size: Size,
@@ -568,8 +533,6 @@ mod tests {
         (frames, said)
     }
 
-    /// The frame handler for `job`'s values placed at [`WINDOW`], and where
-    /// the reader gives it a new trace.
     fn traced(job: &Job, events: Sender<Reading>) -> (FrameReader<Reading>, Sender<Trace>) {
         let (retrace, traces) = mpsc::channel();
         let placed = place(&job.plan, WINDOW);
@@ -585,7 +548,6 @@ mod tests {
         (frames, retrace)
     }
 
-    /// The new values sent, by their position.
     fn flags(readings: &Receiver<Reading>) -> Vec<(usize, Value)> {
         readings
             .try_iter()

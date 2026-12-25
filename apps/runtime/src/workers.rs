@@ -10,7 +10,6 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::Sender;
 use std::thread::{self, JoinHandle};
 
-/// Starts a named thread.
 pub(crate) fn spawn(
     name: &str,
     work: impl FnOnce() + Send + 'static,
@@ -35,7 +34,6 @@ pub(crate) fn tell_end<E>(work: impl FnOnce(), events: &Sender<E>, ended: E) {
     }
 }
 
-/// Waits for a thread and turns its panic into an error.
 pub(crate) fn join(thread: JoinHandle<()>) -> io::Result<()> {
     let name = thread.thread().name().unwrap_or("a").to_owned();
     thread.join().map_err(|payload| {

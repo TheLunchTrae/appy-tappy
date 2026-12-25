@@ -1,20 +1,9 @@
 //! Guesses at the characters a value's reference has not learned.
 //!
-//! A number whose reference guesses
-//! ([`DigitReader::guesses`]) and whose region shows a shape the reference
-//! has not learned is not read. The frame reader then asks the text reader
-//! what the region says, on a thread of its own, because the text reader
-//! takes tens of milliseconds for a line where a frame is read in under
-//! one. The answer comes back with a later frame. Where it agrees with
-//! every character the reference has learned
-//! ([`DigitReader::guessing`]), the value reads from then on with a reader
-//! that knows the guessed shapes too, so each shape is guessed once.
-//!
-//! The text reader's thread starts with the first question, loads its
-//! model then, and ends once it has had no question for [`IDLE`], so a
-//! session whose references guess nothing, or guessed all there is, holds
-//! no model. A frame reader has its own thread and its own answers, so no
-//! answer reaches the frame reader of another capture.
+//! The text reader takes tens of milliseconds for a line, so it runs on a
+//! thread of its own, which starts with the first question and drops its model
+//! once it has had none for [`IDLE`]. `wiki/Screen-regions.md#guessing`
+//! describes when a value guesses.
 
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -46,29 +35,21 @@ const IDLE: Duration = Duration::from_secs(30);
 /// A question for the text reader: what a value's region says.
 #[derive(Debug)]
 pub(super) struct Ask {
-    /// The value, by its position among its application's.
     pub(super) value: usize,
     /// When the value asked, which comes back with the answer and tells
     /// it from the answer to a question the value asked before.
     pub(super) since: Instant,
     /// The region's pixels, which come back with the answer.
     pub(super) image: Image,
-    /// The line of text in them.
     pub(super) line: Line,
-    /// Where the answer goes.
     pub(super) reply: Sender<Answer>,
 }
 
-/// The text reader's answer to an [`Ask`].
 #[derive(Debug)]
 pub(super) struct Answer {
-    /// The value.
     pub(super) value: usize,
-    /// When the value asked.
     pub(super) since: Instant,
-    /// The region's pixels as the question had them.
     pub(super) image: Image,
-    /// What they say, or why the text reader could not say.
     pub(super) said: Result<String, String>,
 }
 
@@ -95,7 +76,6 @@ enum Asking {
     },
 }
 
-/// One value's guess.
 #[derive(Debug)]
 struct Guess {
     /// The value's reader with the shapes guessed so far, once a guess
@@ -104,7 +84,6 @@ struct Guess {
     asking: Asking,
 }
 
-/// The guesses of one frame reader's values.
 pub(super) struct Guesses {
     values: Vec<Guess>,
     start: Start,
@@ -136,18 +115,13 @@ impl Guesses {
         }
     }
 
-    /// The reader `value` reads with once a guess was taken for it.
     pub(super) fn reader(&self, value: usize) -> Option<&DigitReader> {
         self.values.get(value)?.reader.as_ref()
     }
 
-    /// Asks the text reader what `image` says, the region of `value`,
-    /// which its reader found a shape in that it has not learned: the
-    /// reader with the shapes guessed so far, or `learned`, the one its
-    /// check reads with. It asks
-    /// nothing while the value waits for an answer or after one it could
-    /// not take, for a reader whose reference does not guess, or for an
-    /// image without ink.
+    /// Asks nothing while the value waits, for a reference that does not guess,
+    /// or for an image without ink. `learned` is the reader the value's check
+    /// reads with, which one with the shapes guessed so far replaces.
     pub(super) fn ask(&mut self, value: usize, learned: &DigitReader, image: &Image, now: Instant) {
         let Some(guess) = self.values.get_mut(value) else {
             return;
@@ -202,14 +176,9 @@ impl Guesses {
         !self.unasked.is_empty() || self.values.iter().any(asked)
     }
 
-    /// Takes the answers that came since the last frame. A value whose
-    /// answer agrees with every character its reader has learned reads
-    /// with the guessed shapes from now on, and may ask again. One whose
-    /// answer does not waits before it asks again. `learned` gives the
-    /// reader a value's check reads with, for a value without a guess
-    /// yet. An answer to another question than the value's last is
-    /// dropped. Returns why the text reader could not answer, for each
-    /// value it could not, and for each whose question no thread took.
+    /// Takes the answers that came since the last frame, dropping one to another
+    /// question than a value's last. Returns why the text reader could not
+    /// answer, for each value it could not. `learned` is as for [`Self::ask`].
     pub(super) fn hear<'reader>(
         &mut self,
         now: Instant,
