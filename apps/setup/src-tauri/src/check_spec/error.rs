@@ -10,8 +10,6 @@ use appytappy_sources::screen::saved::SavedError;
 
 use crate::words::sentence;
 
-use super::MAX_EXPECTED_CHARACTERS;
-
 /// What a check cuts at its region besides the screenshot it was drawn on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Cut {
@@ -100,9 +98,6 @@ pub(crate) enum SpecError {
     /// The saved form cannot be read for a reason the page has no words of
     /// its own for, in `saved::build`'s.
     Unreadable(String),
-    /// A number value is to need more than [`MAX_EXPECTED_CHARACTERS`]
-    /// characters.
-    TooManyExpected,
     /// The saved reference a value reads with cannot learn from one of its
     /// saved samples.
     ReferenceLearn {
@@ -262,10 +257,6 @@ impl fmt::Display for SpecError {
             Self::Unreadable(why) => {
                 write!(formatter, "AppyTappy can't read this value as saved: {why}.")
             },
-            Self::TooManyExpected => write!(
-                formatter,
-                "A value needs at most {MAX_EXPECTED_CHARACTERS} characters. Remove some."
-            ),
             Self::Learn {
                 lesson,
                 text,

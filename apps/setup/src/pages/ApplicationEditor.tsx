@@ -42,7 +42,8 @@ import { ANTI_CHEAT_HINT } from '../lib/hints.ts';
 import { pickAntiCheat, shownAntiCheat } from '../lib/antiCheat.ts';
 import { Problem } from '../components/Problem.tsx';
 import { Trail } from '../components/Trail.tsx';
-import { WindowsPanel, useWindowFits, useWindowScores } from '../components/WindowsPanel.tsx';
+import { useSettings } from '../lib/settings.ts';
+import { WindowsPanel, useWindowScores } from '../components/WindowsPanel.tsx';
 
 function keptSetup(resumed: Resumed | null): AppSetup | null {
   return resumed !== null && isKept<AppKept>(resumed.def.state, 'application') ? resumed.def.state.state : null;
@@ -88,8 +89,9 @@ export function ApplicationEditor({
   const [confirmingNone, setConfirmingNone] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { fits, error: fitError } = useWindowFits(window, listed);
-  const scores = useWindowScores(window, listed);
+  const { showDebug } = useSettings().settings;
+  const { scores, error: fitError } = useWindowScores(window, listed);
+  const fits = scores?.flatMap(({ fit }) => (fit === null ? [] : [fit])) ?? null;
   const setup: AppSetup = { name, window, sizeChanges, antiCheat };
   const savedAntiCheat = saved?.antiCheat ?? null;
   const missing = unfinishedApp(setup);
@@ -191,7 +193,7 @@ export function ApplicationEditor({
           selected={selected}
           fits={fits}
           onChoose={choose}
-          scores={scores === null || window === null ? null : { windows: scores, rules: window }}
+          scores={!showDebug || scores === null || window === null ? null : { windows: scores, rules: window }}
         />
         <aside className="side" aria-label="Application">
           <h2>Application</h2>

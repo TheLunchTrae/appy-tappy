@@ -19,7 +19,7 @@ use crate::words::sentence;
 use appytappy_config::app_file::RegionDef;
 
 use super::Owner;
-use super::host::{ClickNow, ClickedWindow, Host};
+use super::host::{ClickNow, Host};
 
 /// A click picture just kept, and the size of the window it was taken on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -75,7 +75,6 @@ pub(crate) struct ClickSpec {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ClickSent {
     /// The window's handle, as picking a window names it.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) window: u64,
     /// The window's title, which tells an application's windows apart.
     pub(crate) title: String,
@@ -130,10 +129,6 @@ impl<H: Host> Owner<H> {
                 target,
                 button: click_.button,
                 delivery: click_.delivery,
-            })
-            .map(|ClickedWindow { handle, title }| ClickSent {
-                window: handle,
-                title,
             })
             .map_err(|error| sentence(&error))
     }

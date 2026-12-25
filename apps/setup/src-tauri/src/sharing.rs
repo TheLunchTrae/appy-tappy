@@ -98,18 +98,12 @@ enum Holder {
 /// file lists them, and the automations that watch their values.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Shared {
-    apps: Vec<SharedApp>,
-    automations: SharedAutomations,
-}
-
-/// Automations as they are shared: turned off, naming each application by
-/// [`app_label`], with every picture their clicks look for, each named as
-/// [`click_picture_name`] numbers them in the order the clicks come.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct SharedAutomations {
-    automations: Vec<AutomationDef>,
-    /// The click pictures by file name, so they pack in one order.
-    pictures: BTreeMap<String, Vec<u8>>,
+    pub(crate) apps: Vec<SharedApp>,
+    /// Turned off, naming each application by [`app_label`].
+    pub(crate) automations: Vec<AutomationDef>,
+    /// The pictures the automations' clicks look for, each named as
+    /// [`click_picture_name`] numbers them in the order the clicks come.
+    pub(crate) click_pictures: BTreeMap<String, Vec<u8>>,
 }
 
 /// An application as it is shared: its file, without an overlay, and every
@@ -117,7 +111,7 @@ pub(crate) struct SharedAutomations {
 /// named as a saved file names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SharedApp {
-    file: AppFile,
+    pub(crate) file: AppFile,
     /// The pictures by file name, so they pack in one order.
     pictures: BTreeMap<String, Vec<u8>>,
 }
@@ -133,7 +127,7 @@ pub(crate) fn pack(
     mut click_picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
 ) -> Result<Vec<u8>, ShareError> {
     let files = apps.iter().map(|(file, _saved)| file.clone()).collect();
-    pack_with(files, automations, |holder, name, most| {
+    pack_with(files, automations, |holder, name| {
         let missing = |source: io::Error, whose: &str| {
             if source.kind() == io::ErrorKind::NotFound {
                 ShareError::NoPicture(format!("{name} of {whose}"))
@@ -147,7 +141,7 @@ pub(crate) fn pack(
                     .get(index)
                     .ok_or_else(|| ShareError::NoPicture(name.to_owned()))?;
                 saved
-                    .picture_within(name, most)
+                    .picture(name)
                     .map_err(|source| missing(source, &saved.file.name))
             },
             Holder::Click => {
@@ -159,17 +153,13 @@ pub(crate) fn pack(
 
 /// The bytes of the zip file that shares `files` and `automations` with the
 /// pictures `picture` answers for each holder, packed as they are read.
-/// `picture` is told the most bytes a whole export holds, so it can read no
-/// picture past one byte more than that; [`pack`] reads an application's
-/// pictures so, and a click picture, which is small, whole. A file past
-/// [`MAX_SHARED_BYTES`] is refused at the picture that takes it there, so
+/// A file past [`MAX_SHARED_BYTES`] is refused at the picture that takes it there, so
 /// no picture after it is read.
 fn pack_with(
     mut files: Vec<AppFile>,
     mut automations: Vec<AutomationDef>,
-    mut picture: impl FnMut(Holder, &str, u64) -> Result<Vec<u8>, ShareError>,
+    mut picture: impl FnMut(Holder, &str) -> Result<Vec<u8>, ShareError>,
 ) -> Result<Vec<u8>, ShareError> {
-    let most = u64::try_from(MAX_SHARED_BYTES).unwrap_or(u64::MAX);
     let mut zip = ZipPack::new();
     let mut budget = MAX_SHARED_BYTES;
     let mut add = |name: &str, bytes: &[u8]| {
@@ -190,7 +180,7 @@ fn pack_with(
         share(
             file,
             &mut held,
-            |name| picture(Holder::App(index), name, most),
+            |name| picture(Holder::App(index), name),
             |name, bytes| add(&entry_name(index, &name), &bytes),
         )?;
         add(&entry_name(index, APP_FILE), file.to_json().as_bytes())?;
@@ -199,7 +189,7 @@ fn pack_with(
         share_clicks(
             &mut automations,
             &mut held,
-            |name| picture(Holder::Click, name, most),
+            |name| picture(Holder::Click, name),
             |name, bytes| add(&click_entry(&name), &bytes),
         )?;
         let listed = AutomationsFile {
@@ -287,22 +277,22 @@ impl Shared {
                 SharedApp::take(file, &mut held, |name| picture(Holder::App(index), name))
             })
             .collect::<Result<_, _>>()?;
-        let mut pictures = BTreeMap::new();
+        let mut click_pictures = BTreeMap::new();
         share_clicks(
             &mut automations,
             &mut held,
             |name| picture(Holder::Click, name),
             |name, bytes| {
-                pictures.insert(name, bytes);
+                click_pictures.insert(name, bytes);
                 Ok(())
             },
         )?;
         apps.iter().try_for_each(SharedApp::read)?;
-        let files: Vec<&AppFile> = apps.iter().map(SharedApp::file).collect();
+        let files: Vec<&AppFile> = apps.iter().map(|app| &app.file).collect();
         let open = OpenApps::new(&files);
         for automation in &automations {
             check_automation(automation, &open, |name| {
-                pictures
+                click_pictures
                     .get(name)
                     .cloned()
                     .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
@@ -314,33 +304,9 @@ impl Shared {
         }
         Ok(Self {
             apps,
-            automations: SharedAutomations {
-                automations,
-                pictures,
-            },
+            automations,
+            click_pictures,
         })
-    }
-
-    /// The applications, in the order the file lists them.
-    pub(crate) fn apps(&self) -> &[SharedApp] {
-        &self.apps
-    }
-
-    /// The automations, in the order the file lists them.
-    pub(crate) fn automations(&self) -> &[AutomationDef] {
-        &self.automations.automations
-    }
-
-    /// The applications and the automations, to save.
-    pub(crate) fn into_parts(self) -> (Vec<SharedApp>, SharedAutomations) {
-        (self.apps, self.automations)
-    }
-}
-
-impl SharedAutomations {
-    /// The automations and their click pictures, to save.
-    pub(crate) fn into_parts(self) -> (Vec<AutomationDef>, BTreeMap<String, Vec<u8>>) {
-        (self.automations, self.pictures)
     }
 }
 
@@ -464,16 +430,6 @@ impl SharedApp {
                 .cloned()
                 .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
         })
-    }
-
-    /// The application's file.
-    pub(crate) const fn file(&self) -> &AppFile {
-        &self.file
-    }
-
-    /// The application's file, to change before it is saved.
-    pub(crate) const fn file_mut(&mut self) -> &mut AppFile {
-        &mut self.file
     }
 
     /// The application's file and its pictures, to save.
@@ -975,7 +931,7 @@ mod tests {
 
     /// The one application of `shared`.
     fn only(shared: Shared) -> SharedApp {
-        let [app] = <[SharedApp; 1]>::try_from(shared.into_parts().0).expect("one application");
+        let [app] = <[SharedApp; 1]>::try_from(shared.apps).expect("one application");
         app
     }
 
@@ -1199,10 +1155,7 @@ mod tests {
             })
         };
         let shared = Shared::new(files.clone(), Vec::new(), picture).expect("every value reads");
-        let packed = pack_with(files, Vec::new(), |holder, name, _most| {
-            picture(holder, name)
-        })
-        .expect("packs");
+        let packed = pack_with(files, Vec::new(), picture).expect("packs");
         assert_eq!(Shared::unpack(&packed).expect("unpacks"), shared);
     }
 
@@ -1220,8 +1173,7 @@ mod tests {
             pictures.insert(image, padded(&png(2, 2, [0, 0, 255, 255]), more));
         }
         let mut asked = Vec::new();
-        let refused = pack_with(vec![file], Vec::new(), |_holder, name, most| {
-            assert_eq!(most, 16 * 1024 * 1024, "no picture is read past the most");
+        let refused = pack_with(vec![file], Vec::new(), |_holder, name| {
             asked.push(name.to_owned());
             Ok(pictures[name].clone())
         })
@@ -1577,12 +1529,12 @@ mod tests {
         let mut expected = clicking_automation("1", "click-1.png");
         expected.enabled = false;
         assert_eq!(
-            read.automations(),
+            read.automations,
             [expected],
             "turned off, with its picture named as the file names its own"
         );
         assert_eq!(
-            read.into_parts().1.into_parts().1,
+            read.click_pictures,
             BTreeMap::from([("click-1.png".to_owned(), button.clone())])
         );
         assert_eq!(

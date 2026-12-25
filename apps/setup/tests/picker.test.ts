@@ -27,7 +27,7 @@ const twin: WindowFit = { handle: 8, fallback: false, best: false, tied: true };
 const worse: WindowFit = { handle: 5, fallback: false, best: false, tied: false };
 
 /** A saved application as the look answers it. */
-function summary(id: string, name: string | null): AppSummary {
+function summary(id: string, name: string | null, fits: readonly WindowFit[] = []): AppSummary {
   return {
     id,
     file:
@@ -43,13 +43,13 @@ function summary(id: string, name: string | null): AppSummary {
             references: [],
           },
     error: name === null ? 'broken' : null,
-    windows: [],
+    fits,
     running: null,
   };
 }
 
 function app(id: string, name: string, fits: readonly WindowFit[]): PickerApp {
-  return { id, name, executable: `${id}.exe`, fits, summary: summary(id, name) };
+  return { id, name, executable: `${id}.exe`, fits, summary: summary(id, name, fits) };
 }
 
 const player = app('player', 'Player', []);
@@ -74,10 +74,7 @@ describe('a look', () => {
   test('keeps the applications whose files read, with their fits', () => {
     const answer = {
       open: { windows: [main], antiCheat: ['BattlEye'] },
-      apps: [
-        { app: summary('broken', null), fits: [] },
-        { app: summary('example', 'Example App'), fits: [read] },
-      ],
+      apps: [summary('broken', null), summary('example', 'Example App', [read])],
     };
     expect(seen(answer)).toEqual({ apps: [example], windows: [main], antiCheat: ['BattlEye'] });
   });

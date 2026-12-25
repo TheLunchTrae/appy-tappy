@@ -104,7 +104,6 @@ pub struct CheckedDef {
     /// The build.
     pub build: BuildDef,
     /// When the user checked them, in seconds since 1970 began in UTC.
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub at: u64,
 }
 
@@ -123,11 +122,9 @@ pub struct BuildDef {
     #[cfg_attr(feature = "ts", ts(optional))]
     pub version: Option<String>,
     /// The executable's size in bytes.
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub size: u64,
     /// When the executable was last written, in seconds since 1970 began in
     /// UTC.
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub modified: u64,
 }
 

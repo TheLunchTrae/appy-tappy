@@ -6,7 +6,6 @@ use std::time::Duration;
 use appytappy_sources::screen::Size;
 
 use crate::automations;
-use crate::debug::bundle::{BundleJob, BundleSpec};
 use crate::debug::outline::{self, CaptureOutline};
 use crate::debug::trace_file::{self, TraceFile, TraceTail};
 use crate::debug::trace_view::{RowFilter, TraceMetrics, TraceRange, TraceRows, TraceView};
@@ -113,15 +112,7 @@ impl<H: Host> Owner<H> {
     /// Opens the logs folder in File Explorer.
     #[mutants::skip] // Opens a window, checked by hand on Windows.
     pub(crate) fn open_logs_folder(&self) -> Result<(), String> {
-        let logs = &self.stores()?.logs;
-        std::fs::create_dir_all(logs)
-            .and_then(|()| settings::open_folder(logs))
-            .map_err(|error| format!("AppyTappy cannot open the logs folder: {error}."))
-    }
-
-    /// The debug bundle `spec` asks for, to make away from this thread.
-    pub(crate) fn debug_bundle(&self, spec: BundleSpec) -> Result<BundleJob, String> {
-        Ok(BundleJob::new(self.stores()?.clone(), spec))
+        settings::open_folder(&self.stores()?.logs, "logs")
     }
 
     /// What the runtime copies out of each frame of the saved application
@@ -158,6 +149,7 @@ impl<H: Host> Owner<H> {
 
 #[cfg(test)]
 mod tests {
+    use crate::debug::bundle::{self, BundleSpec};
     use std::fs;
     use std::io::{Cursor, Read as _};
 
@@ -450,14 +442,14 @@ mod tests {
         fs::write(stores.traces.join("trace-2026-11-12-100000.csv"), HEADER).expect("trace");
         let harness = harness_with(false, Ok(stores));
 
-        let plain = harness
-            .owner
-            .debug_bundle(BundleSpec {
+        let plain = bundle::make(
+            harness.owner.stores().expect("stores"),
+            BundleSpec {
                 pictures: false,
                 trace: None,
-            })
-            .and_then(BundleJob::make)
-            .expect("bundle");
+            },
+        )
+        .expect("bundle");
         let (names, settings) = unzip(plain, "settings.json");
         assert_eq!(settings, "{\"format\": 1}", "files go in as they are");
         assert_eq!(
@@ -474,14 +466,14 @@ mod tests {
             ]
         );
 
-        let full = harness
-            .owner
-            .debug_bundle(BundleSpec {
+        let full = bundle::make(
+            harness.owner.stores().expect("stores"),
+            BundleSpec {
                 pictures: true,
                 trace: Some("trace-2026-11-12-100000.csv".to_owned()),
-            })
-            .and_then(BundleJob::make)
-            .expect("bundle");
+            },
+        )
+        .expect("bundle");
         assert_eq!(
             fs::read_to_string(staging.join("draft.json")).expect("still there"),
             "{}",
@@ -518,27 +510,27 @@ mod tests {
             names.contains(&"traces/trace-2026-11-12-100000.csv".to_owned()),
             "{names:?}"
         );
-        let outside = harness
-            .owner
-            .debug_bundle(BundleSpec {
+        let outside = bundle::make(
+            harness.owner.stores().expect("stores"),
+            BundleSpec {
                 pictures: false,
                 trace: Some("../settings.json".to_owned()),
-            })
-            .and_then(BundleJob::make)
-            .expect("bundle");
+            },
+        )
+        .expect("bundle");
         assert_eq!(
             unzip(outside, "about.txt").0.len(),
             8,
             "only a trace file in the trace folder goes in"
         );
-        let gone = harness
-            .owner
-            .debug_bundle(BundleSpec {
+        let gone = bundle::make(
+            harness.owner.stores().expect("stores"),
+            BundleSpec {
                 pictures: false,
                 trace: Some("trace-2026-11-12-110000.csv".to_owned()),
-            })
-            .and_then(BundleJob::make)
-            .expect_err("the trace it asks for is gone");
+            },
+        )
+        .expect_err("the trace it asks for is gone");
         assert!(
             gone.starts_with(
                 "AppyTappy cannot make the debug bundle: trace-2026-11-12-110000.csv cannot be read"

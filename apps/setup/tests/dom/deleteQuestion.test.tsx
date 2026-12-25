@@ -60,7 +60,7 @@ function Deleting({ page }: { readonly page: Page }) {
   });
 }
 
-const NO_RISKS = { lookalikes: [] };
+const NO_RISKS: readonly unknown[] = [];
 
 function mockCommands(answer: (command: string) => unknown = () => undefined): void {
   mockIPC((command) => (command === 'saved_reading_risks' ? NO_RISKS : answer(command)));

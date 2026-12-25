@@ -1,7 +1,6 @@
 //! The messages the owner's thread receives: the work commands and overlay
 //! windows send it, and what its captures and worker threads tell it.
 
-use std::fmt;
 use std::time::Instant;
 
 use tokio::sync::oneshot;
@@ -11,9 +10,6 @@ use crate::recording::{Text, look};
 use crate::ticket::Ticket;
 
 use super::{Desktop, Host, Owner};
-
-/// Where a request's answer goes.
-pub(crate) type Reply<T> = oneshot::Sender<T>;
 
 /// Work for the owner thread, from a command or an overlay window, which it
 /// runs with the state and which sends its own answer, as
@@ -25,7 +21,7 @@ type Work<H> = Box<dyn FnOnce(&mut Owner<H>) + Send>;
 
 impl<H: Host> Run<H> {
     pub(crate) fn new<T: Send + 'static>(
-        reply: Reply<T>,
+        reply: oneshot::Sender<T>,
         work: impl FnOnce(&mut Owner<H>) -> T + Send + 'static,
     ) -> Self {
         Self(Box::new(move |owner| {
@@ -50,17 +46,8 @@ impl<H: Host> Run<H> {
     }
 }
 
-// The work is a closure, which cannot be printed, so a `Run` prints only its
-// name.
-impl<H: Host> fmt::Debug for Run<H> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("Run")
-    }
-}
-
 /// What reaches the owner thread. Its host is the operating system's,
 /// except in the tests.
-#[derive(Debug)]
 pub(crate) enum Message<H: Host = Desktop> {
     Run(Run<H>),
     /// A capture or a worker thread sent `event` about the work `ticket`
@@ -116,7 +103,6 @@ mod tests {
             owner.stop();
             sender.send(()).expect("test listens");
         });
-        assert_eq!(format!("{run:?}"), "Run");
         assert!(harness.owner.handle(Message::Run(run)).is_continue());
         assert_eq!(told.try_recv(), Ok(()));
     }

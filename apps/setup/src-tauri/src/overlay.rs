@@ -121,15 +121,9 @@ pub(crate) struct OverlayWindow {
 #[derive(Debug)]
 struct Overlay<S> {
     name: String,
-    /// Each value's name, and its check or why it cannot be read, in the
-    /// order they were saved. A capture's handler reads with them on its
-    /// own thread, so they are shared and never change.
-    values: Values,
-    /// Each value's ID, in the same order.
-    ids: Vec<String>,
-    /// The name of the reference each value reads its number with, in the
-    /// same order, for the value's messages: [`reference_of`].
-    references: Vec<Option<String>>,
+    /// Its values, in the order they were saved. A capture's handler reads
+    /// with them on its own thread, so they are shared and never change.
+    values: Arc<[LiveValue]>,
     /// The window size whose values the capture reads, or `None` before a
     /// frame showed another.
     size: Option<Size>,
@@ -157,9 +151,17 @@ struct Overlay<S> {
     prepared: Option<Placed>,
 }
 
-/// An overlay's values: each one's name, and its check or why it cannot be
-/// read.
-type Values = Arc<[(String, Result<SavedValue, String>)]>;
+/// One saved value an overlay reads.
+#[derive(Debug)]
+struct LiveValue {
+    id: String,
+    name: String,
+    /// The name of the reference it reads its number with, for its
+    /// messages: [`reference_of`].
+    reference: Option<String>,
+    /// Its check, or why it cannot be read.
+    check: Result<SavedValue, String>,
+}
 
 /// Every open overlay, by application ID.
 #[derive(Debug)]
@@ -247,14 +249,9 @@ impl<S: CaptureSession> Overlays<S> {
     /// stopped capture closes, and a poll about a second later looks for
     /// the window again. A window of another size shows no readings until
     /// its size settles; a poll then places the values there.
-    pub(crate) fn read(
-        &mut self,
-        app: &str,
-        read: Result<FrameRead, String>,
-        time: Instant,
-    ) -> io::Result<()> {
+    pub(crate) fn read(&mut self, app: &str, read: Result<FrameRead, String>, time: Instant) {
         let Some(overlay) = self.open.get_mut(app) else {
-            return Ok(());
+            return;
         };
         match read {
             Ok(FrameRead::Values(values)) => {
@@ -263,7 +260,6 @@ impl<S: CaptureSession> Overlays<S> {
                 if let (Some(settle), Some(size)) = (&mut overlay.settle, overlay.size) {
                     settle.saw(size, time);
                 }
-                Ok(())
             },
             Ok(FrameRead::Resized(size)) => {
                 overlay.now = Some(size);
@@ -275,7 +271,6 @@ impl<S: CaptureSession> Overlays<S> {
                         overlay.latest = None;
                     }
                 }
-                Ok(())
             },
             Err(error) => {
                 overlay.latest = None;
@@ -284,7 +279,9 @@ impl<S: CaptureSession> Overlays<S> {
                 overlay.window = None;
                 overlay.message = Some(format!("{} cannot be read: {error}.", overlay.name));
                 overlay.wait = RETRY_POLLS;
-                overlay.capture.take().map_or(Ok(()), Running::close)
+                if let Some(running) = overlay.capture.take() {
+                    running.close();
+                }
             },
         }
     }
@@ -320,39 +317,27 @@ impl<S: CaptureSession> Overlays<S> {
 
     /// Closes `app`'s overlay, whose file changed, so the next poll opens
     /// it from its file again.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error its capture's thread ended with.
-    pub(crate) fn reopen(&mut self, app: &str) -> io::Result<()> {
+    pub(crate) fn reopen(&mut self, app: &str) {
         self.failed.remove(app);
-        self.open
-            .remove(app)
-            .and_then(|overlay| overlay.capture)
-            .map_or(Ok(()), Running::close)
+        if let Some(running) = self.open.remove(app).and_then(|overlay| overlay.capture) {
+            running.close();
+        }
     }
 
     /// Closes every overlay, as when the app closes or the Values page is
     /// left.
-    ///
-    /// # Errors
-    ///
-    /// Returns the first error a capture's thread ended with.
-    pub(crate) fn close_all(&mut self) -> io::Result<()> {
-        self.retain_apps(&BTreeSet::new())
+    pub(crate) fn close_all(&mut self) {
+        self.retain_apps(&BTreeSet::new());
     }
 
     /// Closes captures and clears retry entries for applications absent
     /// from the Values page's latest poll.
-    /// # Errors
-    /// Returns the first error a capture's thread ended with.
-    pub(crate) fn retain_apps(&mut self, apps: &BTreeSet<String>) -> io::Result<()> {
+    pub(crate) fn retain_apps(&mut self, apps: &BTreeSet<String>) {
         self.failed.retain(|app, _| apps.contains(app));
         self.open
             .extract_if(.., |app, _| !apps.contains(app))
             .filter_map(|(_, overlay)| overlay.capture)
-            .map(Running::close)
-            .fold(Ok(()), Result::and)
+            .for_each(Running::close);
     }
 }
 
@@ -392,18 +377,17 @@ fn open<S>(
                 picture.clone(),
             )
             .map_err(|error| format!("Can't read: {error}."));
-            (value.name.clone(), check)
+            LiveValue {
+                id: value.id.clone(),
+                name: value.name.clone(),
+                reference: reference_of(&value.screen, &file.references).map(str::to_owned),
+                check,
+            }
         })
         .collect();
     Ok(Overlay {
         name: file.name.clone(),
         values,
-        ids: file.values.iter().map(|value| value.id.clone()).collect(),
-        references: file
-            .values
-            .iter()
-            .map(|value| reference_of(&value.screen, &file.references).map(str::to_owned))
-            .collect(),
         size: None,
         now: None,
         window_match: file.window.to_match(),
@@ -452,12 +436,7 @@ fn settled<S: CaptureSession>(overlay: &mut Overlay<S>, now: Instant) {
     overlay.wait = 0;
     overlay.settle = None;
     if let Some(running) = overlay.capture.take() {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a capture that ends badly is replaced at once, which shows any problem it \
-                      had"
-        )]
-        let _ = running.close();
+        running.close();
     }
 }
 
@@ -465,11 +444,11 @@ fn settled<S: CaptureSession>(overlay: &mut Overlay<S>, now: Instant) {
 /// [`SavedValue::at`], as the runtime does, so a state check scaled to too
 /// few pixels does not read. A value whose check could not be built is not
 /// placed; its line says why.
-fn place(values: &[(String, Result<SavedValue, String>)], size: Size) -> Placed {
+fn place(values: &[LiveValue], size: Size) -> Placed {
     Placed::new(
         size,
-        values.iter().map(|(_, value)| match value {
-            Ok(value) => value.at(size),
+        values.iter().map(|value| match &value.check {
+            Ok(check) => check.at(size),
             Err(_broken) => Err(Unread::NotDrawn),
         }),
     )
@@ -490,7 +469,8 @@ fn start<H: Host>(
             overlay
                 .values
                 .iter()
-                .find_map(|(_, check)| check.as_ref().ok().map(|check| check.drawn.window_size))
+                .find_map(|value| value.check.as_ref().ok())
+                .map(|check| check.drawn.window_size)
         })
         .ok_or_else(no_values)?;
     let placed = overlay
@@ -541,7 +521,7 @@ fn start<H: Host>(
 /// read at the size says why.
 fn read_all(
     placed: &Placed,
-    values: &[(String, Result<SavedValue, String>)],
+    values: &[LiveValue],
     frame: io::Result<Frame<'_>>,
 ) -> Result<FrameRead, String> {
     let size = placed.size();
@@ -555,9 +535,9 @@ fn read_all(
             .iter()
             .zip(placed.values())
             .enumerate()
-            .map(|(position, ((_, value), at))| {
-                let (value, at) = match (value, at) {
-                    (Ok(value), Ok(at)) => (value, at),
+            .map(|(position, (value, at))| {
+                let (check, at) = match (&value.check, at) {
+                    (Ok(check), Ok(at)) => (check, at),
                     (Ok(_), Err(unread)) => return ValueRead::NotRead(size, *unread),
                     (Err(_broken), _) => return ValueRead::NotRead(size, Unread::NotDrawn),
                 };
@@ -567,7 +547,7 @@ fn read_all(
                 };
                 placed.cropped(position, frame.image).map_or(
                     ValueRead::NotRead(size, Unread::Outside),
-                    |image| match value.check(at).read(&image) {
+                    |image| match check.check(at).read(&image) {
                         Ok(value) => ValueRead::Read(value.into()),
                         Err(error) => ValueRead::Failed(error),
                     },
@@ -588,9 +568,9 @@ fn view<S>(overlay: &Overlay<S>, minimized: bool) -> OverlayView {
         .values
         .iter()
         .enumerate()
-        .map(|(index, (name, check))| {
+        .map(|(index, value)| {
             let read = overlay.latest.as_ref().and_then(|reads| reads.get(index));
-            let (reading, problem) = match (check, read) {
+            let (reading, problem) = match (&value.check, read) {
                 (Err(problem), _) => (None, Some(problem.clone())),
                 (Ok(_), None) => (None, None),
                 (Ok(_), Some(ValueRead::Read(reading))) => (Some(reading.clone()), None),
@@ -602,16 +582,14 @@ fn view<S>(overlay: &Overlay<S>, minimized: bool) -> OverlayView {
                     (None, Some(format!("Can't read: {error}.")))
                 },
                 (Ok(_), Some(ValueRead::Failed(error))) => {
-                    let reference = overlay.references.get(index).and_then(Option::as_deref);
-                    (
-                        None,
-                        Some(format!("Can't read: {}", cant_read_saved(error, reference))),
-                    )
+                    let reference = value.reference.as_deref();
+                    let why = cant_read_saved(error, reference);
+                    (None, Some(format!("Can't read: {why}")))
                 },
             };
             ValueView {
-                id: overlay.ids.get(index).cloned().unwrap_or_default(),
-                name: name.clone(),
+                id: value.id.clone(),
+                name: value.name.clone(),
                 reading,
                 problem,
             }
@@ -684,11 +662,17 @@ mod tests {
         .expect("builds")
     }
 
-    /// An overlay of `values` whose capture reads at `size`.
-    fn reading_at(
-        values: Vec<(String, Result<SavedValue, String>)>,
-        size: Size,
-    ) -> Overlay<NoSession> {
+    fn live(name: &str, check: Result<SavedValue, String>) -> LiveValue {
+        LiveValue {
+            id: "dot".to_owned(),
+            name: name.to_owned(),
+            reference: Some("Digits".to_owned()),
+            check,
+        }
+    }
+
+    /// An overlay of `value` whose capture reads at `size`.
+    fn reading_at(value: LiveValue, size: Size) -> Overlay<NoSession> {
         let window: WindowDef = serde_json::from_value(serde_json::json!({
             "title": "Example App",
             "class": "ExampleWindow",
@@ -699,9 +683,7 @@ mod tests {
         .expect("the file's spelling");
         Overlay {
             name: "Example App".to_owned(),
-            ids: values.iter().map(|_| "dot".to_owned()).collect(),
-            references: values.iter().map(|_| None).collect(),
-            values: values.into(),
+            values: [value].into(),
             size: Some(size),
             now: Some(size),
             window_match: window.to_match(),
@@ -718,8 +700,7 @@ mod tests {
 
     #[test]
     fn a_number_that_fails_to_read_names_its_reference_and_the_next_step() {
-        let mut overlay = reading_at(vec![("Charge".to_owned(), Ok(sparse()))], DRAWN);
-        overlay.references = vec![Some("Digits".to_owned())];
+        let mut overlay = reading_at(live("Charge", Ok(sparse())), DRAWN);
         overlay.latest = Some(vec![ValueRead::Failed(CheckError::Number(
             ReadError::UnknownCharacter {
                 position: 0,
@@ -740,9 +721,9 @@ mod tests {
     fn regions_outside_a_window_of_their_own_size_are_unreadable() {
         let outside = |window_size| Err(OutsideWindow { window_size }.into());
         // The second value's check could not be built, so it is not placed.
-        let values = vec![
-            ("Dot".to_owned(), Ok(sparse())),
-            ("Broken".to_owned(), Err("no picture".to_owned())),
+        let values = [
+            live("Dot", Ok(sparse())),
+            live("Broken", Err("no picture".to_owned())),
         ];
         let placed = place(&values, DRAWN);
         assert_eq!(

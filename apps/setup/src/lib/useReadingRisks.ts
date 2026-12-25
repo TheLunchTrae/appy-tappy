@@ -1,7 +1,7 @@
 // What may keep a reference from reading as its samples do, which the reference editor warns about: characters it
 // can't tell apart, because the shapes it learned for them match each other.
 
-import type { CharactersSpec, ReadingRisks, ReferenceDef } from './bindings.ts';
+import type { CharactersSpec, ReferenceDef } from './bindings.ts';
 import { readingRisks, savedReadingRisks } from './api.ts';
 import { type Outcome, useAnswer } from './request.ts';
 
@@ -37,7 +37,9 @@ export function lookalikeWarning(pairs: readonly Pair[]): string | null {
 }
 
 /** What the editor shows of a reference's risks: the risks, or why they could not be checked. */
-export interface ShownRisks extends ReadingRisks {
+export interface ShownRisks {
+  /** The pairs of characters whose learned shapes match each other, so it may read one as the other. */
+  readonly lookalikes: readonly Pair[];
   /** Why the check failed, as a sentence, or null when it answered or has yet to. */
   readonly problem: string | null;
 }
@@ -46,9 +48,9 @@ export interface ShownRisks extends ReadingRisks {
  * What the editor shows of `outcome`. A null answer is a reference that can't learn one of its lessons: it shows no
  * risks and no problem, since the reading says which lesson and why. A failure says so, unlike finding none.
  */
-export function shownRisks({ answer, error }: Outcome<ReadingRisks | null>): ShownRisks {
+export function shownRisks({ answer, error }: Outcome<readonly Pair[] | null>): ShownRisks {
   return {
-    lookalikes: answer?.lookalikes ?? [],
+    lookalikes: answer ?? [],
     problem: error === null ? null : `Can't check for characters that look alike. ${error}`,
   };
 }
@@ -59,11 +61,11 @@ export function useReadingRisks(spec: CharactersSpec | null): ShownRisks {
 }
 
 /**
- * What the References page says of a saved reference that `risks` may keep from reading as its samples do, when a
+ * What the References page says of a saved reference that `lookalikes` may keep from reading as its samples do, when a
  * value that reads with it needs `needs`, or null for one with nothing to warn about. Its editor says what to do.
  */
-export function riskMark(risks: ReadingRisks, needs: readonly string[]): string | null {
-  const pairs = neededPairs(risks.lookalikes, needs);
+export function riskMark(lookalikes: readonly Pair[], needs: readonly string[]): string | null {
+  const pairs = neededPairs(lookalikes, needs);
   const [first] = pairs;
   if (first === undefined) {
     return null;

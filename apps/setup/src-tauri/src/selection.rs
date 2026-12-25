@@ -51,7 +51,6 @@ pub(crate) struct SelectionSpec {
 
 /// The selection `spec`'s steps make on `image`, or `None` when they leave
 /// nothing selected.
-#[must_use]
 pub(crate) fn select(image: &Image, spec: &SelectionSpec) -> Option<Selection> {
     spec.steps.iter().fold(None, |current, step| {
         let (picked, combine) = match *step {

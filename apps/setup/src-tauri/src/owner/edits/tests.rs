@@ -38,7 +38,7 @@ const WIDER: SizeDef = SizeDef {
 /// The red square of screenshot 0 as `Shown` and the gray one of screenshot
 /// 1 as `Hidden`.
 const TWO_STATES: &str = r#"{"kind":"state","region":{"x":0,"y":0,"width":2,"height":2},
-    "drawnOn":0,"states":[{"name":"Shown","screenshot":0},{"name":"Hidden","screenshot":1}],
+    "states":[{"name":"Shown","screenshot":0},{"name":"Hidden","screenshot":1}],
     "tolerance":0}"#;
 
 /// A harness with the state value `Icon visible` saved for `Example App`
@@ -76,8 +76,8 @@ fn edit(value: &str, name: &str, drawing: &str) -> EditSpec {
 fn kept_states(names: [&str; 2], tolerance: u8) -> String {
     format!(
         r#"{{"kind":"kept","check":{{"kind":"state","states":[
-            {{"name":"{}","image":"icon_visible-1.png"}},
-            {{"name":"{}","image":"icon_visible-2.png"}}],"tolerance":{tolerance}}}}}"#,
+            {{"name":"{}","image":"icon_visible-1-1.png"}},
+            {{"name":"{}","image":"icon_visible-1-2.png"}}],"tolerance":{tolerance}}}}}"#,
         names[0], names[1]
     )
 }
@@ -86,7 +86,7 @@ fn kept_states(names: [&str; 2], tolerance: u8) -> String {
 fn drawn_states(x: u32, names: [&str; 2]) -> String {
     format!(
         r#"{{"kind":"drawn","screenshot":0,"check":{{"kind":"state",
-            "region":{{"x":{x},"y":0,"width":2,"height":2}},"drawnOn":0,"states":[
+            "region":{{"x":{x},"y":0,"width":2,"height":2}},"states":[
             {{"name":"{}","screenshot":0}},{{"name":"{}","screenshot":1}}],"tolerance":0}}}}"#,
         names[0], names[1]
     )
@@ -196,7 +196,7 @@ fn a_value_says_whether_a_recording_of_looks_kept_a_screenshot_it_is_set_up_on()
         })),
     );
     let recorded_state = r#"{"kind":"state","region":{"x":0,"y":0,"width":2,"height":2},
-        "drawnOn":0,"states":[{"name":"Shown","screenshot":0},{"name":"Hidden","screenshot":3}],
+        "states":[{"name":"Shown","screenshot":0},{"name":"Hidden","screenshot":3}],
         "tolerance":0}"#;
     harness
         .owner
@@ -281,8 +281,8 @@ fn a_rename_keeps_the_id_the_pictures_and_the_automation_that_watches_it() {
         ScreenDef {
             check: CheckDef::State {
                 states: vec![
-                    state("Shown", "icon_visible-1.png"),
-                    state("Away", "icon_visible-2.png")
+                    state("Shown", "icon_visible-1-1.png"),
+                    state("Away", "icon_visible-1-2.png")
                 ],
                 tolerance: 5,
             },
@@ -296,10 +296,16 @@ fn a_rename_keeps_the_id_the_pictures_and_the_automation_that_watches_it() {
     let kept = folder_files(&harness);
     assert_eq!(
         names(&kept),
-        ["app.json", "icon_visible-1.png", "icon_visible-2.png"]
+        ["app.json", "icon_visible-1-1.png", "icon_visible-1-2.png"]
     );
-    assert_eq!(kept["icon_visible-1.png"], pictures["icon_visible-1.png"]);
-    assert_eq!(kept["icon_visible-2.png"], pictures["icon_visible-2.png"]);
+    assert_eq!(
+        kept["icon_visible-1-1.png"],
+        pictures["icon_visible-1-1.png"]
+    );
+    assert_eq!(
+        kept["icon_visible-1-2.png"],
+        pictures["icon_visible-1-2.png"]
+    );
     let listed = harness.owner.list_automations().expect("lists");
     assert_eq!(listed[0].problem, None, "the automation still finds it");
 
@@ -444,7 +450,7 @@ fn larger_fix() -> FixSpec {
         app: "example".to_owned(),
         value: "icon_visible".to_owned(),
         check: serde_json::from_str(
-            r#"{"kind":"state","region":{"x":0,"y":0,"width":4,"height":4},"drawnOn":2,
+            r#"{"kind":"state","region":{"x":0,"y":0,"width":4,"height":4},
                 "states":[{"name":"Shown","screenshot":2},{"name":"Hidden","screenshot":2}],
                 "tolerance":0}"#,
         )
@@ -460,7 +466,7 @@ fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
     let fix = fixes_of(&harness);
     assert_eq!(
         fix[0].images,
-        ["icon_visible-1-1.png", "icon_visible-1-2.png"]
+        ["icon_visible-2-1.png", "icon_visible-2-2.png"]
     );
     let fix_pictures = folder_files(&harness);
     let dropped = |harness: &mut Harness, spec: &EditSpec| {
@@ -503,8 +509,8 @@ fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
     assert_eq!(
         value.screen.check.states(),
         [
-            state("Seen", "icon_visible-2-1.png"),
-            state("Away", "icon_visible-2-2.png")
+            state("Seen", "icon_visible-3-1.png"),
+            state("Away", "icon_visible-3-2.png")
         ]
     );
     let files = folder_files(&harness);
@@ -512,14 +518,14 @@ fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
         names(&files),
         [
             "app.json",
-            "icon_visible-1-1.png",
-            "icon_visible-1-2.png",
             "icon_visible-2-1.png",
-            "icon_visible-2-2.png"
+            "icon_visible-2-2.png",
+            "icon_visible-3-1.png",
+            "icon_visible-3-2.png"
         ]
     );
     assert_eq!(
-        files["icon_visible-1-1.png"], fix_pictures["icon_visible-1-1.png"],
+        files["icon_visible-2-1.png"], fix_pictures["icon_visible-2-1.png"],
         "the fix keeps its pictures"
     );
 
@@ -545,7 +551,7 @@ fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
         "icon_visible",
         "Icon visible",
         r#"{"kind":"drawn","screenshot":0,"check":{"kind":"state",
-            "region":{"x":1,"y":0,"width":2,"height":2},"drawnOn":0,
+            "region":{"x":1,"y":0,"width":2,"height":2},
             "states":[{"name":"Seen","screenshot":0}],"tolerance":0}}"#,
     );
     assert_eq!(dropped(&mut harness, &one), Ok(vec![LARGER]));
@@ -559,7 +565,7 @@ fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
     assert_eq!(fixes_of(&harness), []);
     assert_eq!(
         names(&folder_files(&harness)),
-        ["app.json", "icon_visible-3-1.png", "icon_visible-3-2.png"],
+        ["app.json", "icon_visible-1-1.png", "icon_visible-1-2.png"],
         "the fix's pictures went with it"
     );
     std::fs::remove_dir_all(root).expect("clean up");
@@ -777,95 +783,6 @@ fn a_number_s_fixes_keep_the_reference_they_read_with_when_the_value_s_changes()
 }
 
 #[test]
-fn a_list_of_characters_past_the_most_is_refused_only_where_it_is_set_or_changed() {
-    const TOO_MANY: &str = "A value needs at most 128 characters. Remove some.";
-    let (mut harness, mut handler, root) = capturing_text("edit-number-characters");
-    harness.deliver(&mut handler, Ok(&larger_image()));
-    assert_eq!(harness.owner.screenshot(), Ok(1));
-    // The first stroke of screenshot 0 taught as a 1.
-    let reference = ReferenceSaveSpec {
-        app: "example".to_owned(),
-        reference_name: "Digits".to_owned(),
-        characters: serde_json::from_str(
-            r#"{"region":{"x":0,"y":0,"width":4,"height":6},
-                "screenshot":0,"reference":null,"labels":[{"screenshot":0,"text":"1"}]}"#,
-        )
-        .expect("valid JSON"),
-    };
-    harness.owner.save_reference(&reference).expect("saves");
-    // One character more than a value may be given, the taught 1 among
-    // them.
-    let over: String = "1".chars().chain(('\u{100}'..).take(128)).collect();
-    let needing = |region: &str, characters: &str| {
-        number(region, "digits").replacen(
-            r#""whole":true"#,
-            &format!(r#""whole":true,"characters":"{characters}""#),
-            1,
-        )
-    };
-    let first = r#"{"x":0,"y":0,"width":2,"height":2}"#;
-    assert_eq!(
-        harness
-            .owner
-            .save(&spec("example", "Progress", &needing(first, &over))),
-        Err(TOO_MANY.to_owned())
-    );
-    harness
-        .owner
-        .save(&spec("example", "Progress", &number(first, "digits")))
-        .expect("saves");
-    let kept = |characters: &str| {
-        kept_number("digits", true).replacen(
-            r#""whole":true"#,
-            &format!(r#""whole":true,"characters":"{characters}""#),
-            1,
-        )
-    };
-    assert_eq!(
-        save(
-            &mut harness,
-            &edit("progress", "Progress", &kept(&over)),
-            &[]
-        ),
-        Err(TOO_MANY.to_owned())
-    );
-    // A person gives the saved value the long list by hand.
-    let folder = harness
-        .owner
-        .stores()
-        .expect("stores")
-        .apps
-        .folder("example");
-    let mut file = saved_file(&harness);
-    match &mut file.values[0].screen.check {
-        CheckDef::Number { characters, .. } => *characters = Some(over.clone()),
-        other => panic!("a number check, not {other:?}"),
-    }
-    std::fs::write(folder.join("app.json"), file.to_json()).expect("writes");
-    // The value keeps its list through a rename and a fix, which change
-    // none of it, and loses it to an edit that names another long one.
-    save(&mut harness, &edit("progress", "Health", &kept(&over)), &[]).expect("renames");
-    let fix = FixSpec {
-        app: "example".to_owned(),
-        value: "progress".to_owned(),
-        check: serde_json::from_str(&needing(r#"{"x":0,"y":0,"width":4,"height":4}"#, &over))
-            .expect("valid JSON"),
-        screenshot: 1,
-    };
-    harness.owner.save_fix(&fix).expect("saves");
-    let longer = format!("{over}%");
-    assert_eq!(
-        save(
-            &mut harness,
-            &edit("progress", "Health", &kept(&longer)),
-            &[]
-        ),
-        Err(TOO_MANY.to_owned())
-    );
-    std::fs::remove_dir_all(root).expect("clean up");
-}
-
-#[test]
 fn an_edit_sets_whether_the_region_is_a_reading_area_only_for_a_check_that_reads_one() {
     let (mut harness, root) = with_saved_bar("edit-reading-area");
     let area = |harness: &Harness| saved_file(harness).values[0].screen.reading_area;
@@ -1026,8 +943,8 @@ fn a_state_keeps_its_saved_picture_only_in_its_saved_place() {
         "icon_visible",
         "Icon visible",
         r#"{"kind":"kept","check":{"kind":"state","states":[
-            {"name":"Hidden","image":"icon_visible-2.png"},
-            {"name":"Shown","image":"icon_visible-1.png"}],"tolerance":0}}"#,
+            {"name":"Hidden","image":"icon_visible-1-2.png"},
+            {"name":"Shown","image":"icon_visible-1-1.png"}],"tolerance":0}}"#,
     );
     assert_eq!(save(&mut harness, &swapped, &[]), Err(refused.to_owned()));
     assert_eq!(folder_files(&harness), files);

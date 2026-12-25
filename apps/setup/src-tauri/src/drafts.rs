@@ -10,7 +10,6 @@
 //! authoring files never hold an unfinished item. The page keeps what each
 //! flow had set up in the draft's `state`, which this side stores as it is.
 
-use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -174,19 +173,14 @@ impl DraftStore {
         screenshots: &[(DraftShot, Vec<u8>)],
     ) -> io::Result<String> {
         let existing = self.list()?;
-        let id = if let Some(id) = id {
-            self.draft_folder(id)?;
-            id.to_owned()
-        } else {
-            let taken: HashSet<&str> = existing.iter().map(|summary| summary.id.as_str()).collect();
-            new_id(&taken)
-        };
-        let folder = self.draft_folder(&id)?;
-        // Each save has folders of its own, so one a stopped save left, and
-        // could not remove yet, never mixes with this one.
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos());
+        // Made from the time, so new IDs sort in the order drafts are made.
+        let id = id.map_or_else(|| format!("{stamp:016x}"), ToOwned::to_owned);
+        let folder = self.draft_folder(&id)?;
+        // Each save has folders of its own, so one a stopped save left, and
+        // could not remove yet, never mixes with this one.
         let staging = self.folder.join(format!("{id}.{stamp}{SAVING}"));
         fs::create_dir_all(&staging)?;
         for (shot, bytes) in screenshots {
@@ -396,20 +390,6 @@ fn shots(folder: &Path) -> Vec<DraftShot> {
         .collect();
     shots.sort_unstable_by_key(|shot| shot.index);
     shots
-}
-
-/// A new draft ID that `taken` does not hold, made from the time so the IDs
-/// sort in the order drafts are made.
-fn new_id(taken: &HashSet<&str>) -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis());
-    // One more stamp than `taken` holds is sure to find one it doesn't.
-    let span = u128::try_from(taken.len()).unwrap_or(u128::MAX);
-    (now..=now.saturating_add(span))
-        .map(|stamp| format!("{stamp:016x}"))
-        .find(|id| !taken.contains(id.as_str()))
-        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -821,14 +801,5 @@ mod tests {
         assert!(is_draft_id(&"a".repeat(MAX_ID_LEN)));
         assert!(!root.join("outside").exists());
         assert!(!root.exists(), "nothing was written");
-    }
-
-    #[test]
-    fn new_ids_skip_taken_ones_and_sort_by_time() {
-        let first = new_id(&HashSet::new());
-        let taken = HashSet::from([first.as_str()]);
-        let second = new_id(&taken);
-        assert_ne!(first, second);
-        assert!(is_draft_id(&first) && is_draft_id(&second));
     }
 }

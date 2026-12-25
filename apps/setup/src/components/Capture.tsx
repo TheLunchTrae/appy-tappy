@@ -28,7 +28,6 @@ import {
   buildCharacters,
   buildReferenceSave,
   buildSpec,
-  savedNeeds,
   EMPTY_DRAFT,
   firstWithPixels,
   fixDraft,
@@ -249,11 +248,6 @@ export function Capture({
   const fixing = mode.kind === 'fix' ? mode.value : null;
   // The saved value an edit changes as it was first drawn.
   const edited = mode.kind === 'edit' ? mode.value : null;
-  // The characters the saved value needs already, which it keeps however many they are.
-  const needsSaved = useMemo(
-    () => (mode.kind === 'fix' || mode.kind === 'edit' ? savedNeeds(mode.value.screen.check) : null),
-    [mode],
-  );
   const [mayMove, setMayMove] = useState(start.mayMove);
   const [newReference, setNewReference] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -299,7 +293,7 @@ export function Capture({
     () => (isEditing ? buildCharacters(draft, editingRef, chosen) : null),
     [isEditing, draft, editingRef, chosen],
   );
-  const valueCheck = useMemo(() => buildSpec(draft, appId, needsSaved), [draft, appId, needsSaved]);
+  const valueCheck = useMemo(() => buildSpec(draft, appId), [draft, appId]);
   const referenceSave = useMemo(
     () => (isEditing ? buildReferenceSave(draft, editingRef, chosen) : null),
     [isEditing, draft, editingRef, chosen],

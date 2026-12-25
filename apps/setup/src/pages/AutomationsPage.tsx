@@ -53,7 +53,7 @@ function Row({
   const { when } = automation;
   const choice = findValue(choices, when);
   const app = apps.find((candidate) => candidate.id === when.app);
-  const running = (app?.windows.length ?? 0) > 0;
+  const running = (app?.fits.length ?? 0) > 0;
   const changesProblem = changes === null ? null : draftProblem(changes.def, apps);
   const named = (id: string): string => apps.find((candidate) => candidate.id === id)?.file?.name ?? id;
   return (

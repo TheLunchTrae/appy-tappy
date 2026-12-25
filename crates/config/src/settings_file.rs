@@ -82,7 +82,6 @@ pub struct TraceDef {
     /// record until it is turned off. The setup app sets it when the trace
     /// is turned on, so a forgotten trace ends without the runtime writing
     /// this file.
-    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub until: Option<u64>,
     /// What the runtime records.
     pub record: BTreeSet<TraceCategory>,

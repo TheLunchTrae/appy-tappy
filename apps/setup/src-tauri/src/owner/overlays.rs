@@ -54,7 +54,12 @@ impl<H: Host> Owner<H> {
     /// What the panel of the application `app` shows now, keeping where
     /// the user put the panels once they settled.
     pub(crate) fn overlay_state(&mut self, app: &str) -> Result<OverlayView, String> {
-        let view = self.overlay_view(app);
+        let stores = known(&self.stores);
+        let view = self
+            .overlays
+            .view(&self.host, (&self.messages, &mut self.tickets), app, || {
+                stores?.app(app)
+            });
         self.save_panels(Places::Settled);
         view
     }
@@ -69,11 +74,7 @@ impl<H: Host> Owner<H> {
     /// keeping where the user put it.
     pub(crate) fn close_overlay(&mut self, app: &str) {
         self.save_panels(Places::Of(app));
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the panel's window closed, so nothing shows the capture's error"
-        )]
-        let _ = self.overlays.reopen(app);
+        self.overlays.reopen(app);
     }
 
     /// Reads the Values page's applications and closes captures for any
@@ -83,11 +84,7 @@ impl<H: Host> Owner<H> {
         applications: Vec<String>,
     ) -> Vec<(String, Result<OverlayView, String>)> {
         let apps: BTreeSet<_> = applications.into_iter().collect();
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the Values page no longer shows the excluded apps, so nothing shows their close errors"
-        )]
-        let _ = self.live.retain_apps(&apps);
+        self.live.retain_apps(&apps);
         let stores = &self.stores;
         apps.into_iter()
             .map(|app| {
@@ -100,14 +97,6 @@ impl<H: Host> Owner<H> {
                 (app, view)
             })
             .collect()
-    }
-
-    pub(super) fn overlay_view(&mut self, app: &str) -> Result<OverlayView, String> {
-        let stores = known(&self.stores);
-        self.overlays
-            .view(&self.host, (&self.messages, &mut self.tickets), app, || {
-                stores?.app(app)
-            })
     }
 
     /// Saves where the user put each panel that `places` names. A place
@@ -648,11 +637,11 @@ mod tests {
         // So does the app ending.
         drop(overlay_capture(&mut harness));
         assert!(harness.owner.handle(placed(30)).is_continue());
-        harness.owner.shut_down().expect("closes");
+        harness.owner.shut_down();
         assert_eq!(saved(&mut harness), Some(panel(30)));
         // A place for an overlay that is not open is dropped.
         assert!(harness.owner.handle(placed(50)).is_continue());
-        harness.owner.shut_down().expect("closes");
+        harness.owner.shut_down();
         assert_eq!(saved(&mut harness), Some(panel(30)));
         std::fs::remove_dir_all(root).expect("clean up");
     }

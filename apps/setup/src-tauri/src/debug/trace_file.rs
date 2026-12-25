@@ -37,7 +37,6 @@ pub(crate) const WINDOW: u64 = 4 * 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TraceRow {
     /// When it happened, in nanoseconds since the trace started.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) time_ns: u64,
     pub(crate) thread: String,
     pub(crate) event: String,
@@ -45,10 +44,8 @@ pub(crate) struct TraceRow {
     pub(crate) item: String,
     pub(crate) value: String,
     /// How long it took, in nanoseconds, where the event says.
-    #[cfg_attr(test, ts(type = "number | null"))]
     pub(crate) took_ns: Option<u64>,
     /// When the frame arrived whose reading led to this row.
-    #[cfg_attr(test, ts(type = "number | null"))]
     pub(crate) cause: Option<u64>,
     pub(crate) detail: String,
 }
@@ -58,10 +55,8 @@ pub(crate) struct TraceRow {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Spread {
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) median_ns: u64,
     /// The 95th percentile: 1 in 20 took longer.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) p95_ns: u64,
 }
 
@@ -97,7 +92,6 @@ pub(crate) struct TraceSummary {
     /// The file's name.
     pub(crate) file: String,
     /// Its size.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) bytes: u64,
     /// Why its rows cannot be read, such as a trace from another version.
     pub(crate) problem: Option<String>,
@@ -113,7 +107,6 @@ pub(crate) struct TraceSummary {
     pub(crate) action_run: Option<Spread>,
     /// How many records the trace dropped, because its buffer was full, in
     /// the part of the file read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) dropped: u64,
     /// Whether the part read starts after the file's first row, because
     /// the file, or its growth since the last read, was larger than a read
@@ -142,7 +135,6 @@ pub(crate) fn newest(folder: &Path) -> io::Result<Option<PathBuf>> {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TraceFile {
     pub(crate) name: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) bytes: u64,
 }
 

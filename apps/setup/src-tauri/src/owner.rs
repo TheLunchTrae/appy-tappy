@@ -40,7 +40,6 @@ mod values;
 mod watch;
 
 use std::collections::BTreeMap;
-use std::io;
 use std::ops::ControlFlow;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
@@ -65,7 +64,7 @@ pub(crate) use self::edits::{EditPreview, EditSpec};
 pub(crate) use self::fixes::FixSpec;
 pub(crate) use self::found::FoundView;
 pub(crate) use self::host::{Desktop, Host};
-pub(crate) use self::live::{ReadingRisks, ReferenceTrial, TrialSpec};
+pub(crate) use self::live::{ReferenceTrial, TrialSpec};
 pub(crate) use self::messages::{Event, Message, Run};
 pub(crate) use self::recording::RecordSpec;
 pub(crate) use self::references::{ReferenceSaveSpec, ReferenceSettingsSpec};
@@ -209,11 +208,7 @@ impl<H: Host> Owner<H> {
                 let now = self.host.now();
                 // The overlay or the Values page shows why its capture
                 // stopped, and looks for the window again.
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "the capture already failed, and the overlay shows why"
-                )]
-                let _ = self.overlays_mut(purpose).read(&app, read, now);
+                self.overlays_mut(purpose).read(&app, read, now);
             },
         }
     }
@@ -234,24 +229,11 @@ impl<H: Host> Owner<H> {
 
     /// Saves where each panel is, closes the overlays, and stops the
     /// capture, as the app ends.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error the capture's thread ended with. An overlay's
-    /// capture that ended with an error already showed it.
-    pub(crate) fn shut_down(&mut self) -> io::Result<()> {
+    pub(crate) fn shut_down(&mut self) {
         self.save_panels(Places::All);
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "an overlay's capture error already showed in its window, which is closing"
-        )]
-        let _ = self.overlays.close_all();
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the Values page showed its capture's error already, and it is closing"
-        )]
-        let _ = self.live.close_all();
-        self.end_capture()
+        self.overlays.close_all();
+        self.live.close_all();
+        self.stop();
     }
 
     pub(crate) fn stores(&self) -> Result<&Stores, String> {
@@ -334,16 +316,8 @@ impl<H: Host> Owner<H> {
             // The overlay reads its values again from their saved files,
             // after keeping where the user just put its panel.
             self.save_panels(Places::Of(app));
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a capture that ended with an error stopped already, and the next poll starts another"
-            )]
-            let _ = self.overlays.reopen(app);
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a capture that ended with an error stopped already, and the next poll starts another"
-            )]
-            let _ = self.live.reopen(app);
+            self.overlays.reopen(app);
+            self.live.reopen(app);
         }
         if changed.runtime() {
             self.host.reload_runtime();
@@ -417,17 +391,13 @@ fn known(stores: &Result<Stores, String>) -> Result<&Stores, String> {
 }
 
 /// Runs `owner` until [`Message::Shutdown`] arrives, then stops its capture.
-///
-/// # Errors
-///
-/// Returns the error the capture's thread ended with.
-pub(crate) fn run<H: Host>(mut owner: Owner<H>, messages: &Receiver<Message<H>>) -> io::Result<()> {
+pub(crate) fn run<H: Host>(mut owner: Owner<H>, messages: &Receiver<Message<H>>) {
     for message in messages {
         if owner.handle(message).is_break() {
             break;
         }
     }
-    owner.shut_down()
+    owner.shut_down();
 }
 
 #[cfg(test)]

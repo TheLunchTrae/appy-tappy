@@ -253,10 +253,8 @@ export function ApplicationsPage({
                     </button>
                   </td>
                   <td>
-                    {app.windows.length > 0 ? (
-                      <span className="ok">
-                        {app.windows.length === 1 ? '1 window' : `${app.windows.length} windows`}
-                      </span>
+                    {app.fits.length > 0 ? (
+                      <span className="ok">{app.fits.length === 1 ? '1 window' : `${app.fits.length} windows`}</span>
                     ) : (
                       <span className="note">No</span>
                     )}
