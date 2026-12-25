@@ -13,6 +13,8 @@
 //! See `wiki/Architecture.md` for this crate's boundaries.
 
 use std::any::Any;
+use std::collections::BTreeSet;
+use std::time::Instant;
 
 #[cfg(not(windows))]
 mod unsupported;
@@ -32,21 +34,25 @@ mod tray;
 pub use autostart::{autostart_enabled, disable_autostart, enable_autostart};
 pub use clock::LocalTime;
 pub use host::{
-    InstanceGuard, ReloadWatch, Tray, WindowWatch, lower_thread_priority, process_runs_in_session,
-    request_reload,
+    InstanceGuard, ReloadWatch, Tray, WindowFollower, WindowWatch, lower_thread_priority,
+    process_runs_in_session, request_reload,
 };
 pub use log::{LOG_LIMIT, Log};
 pub use tray::{MenuItem, TrayEvent, TrayMenu};
 
-/// A change to the set of windows on the desktop, which [`WindowWatch`]
-/// reports.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WindowEvent {
-    /// A top-level window was created.
-    Created,
-    /// A window was destroyed. Windows cannot tell whether a destroyed
-    /// window was top-level, so this covers child windows too.
-    Destroyed,
+/// What changed among the desktop's windows in one short stretch of time,
+/// which [`WindowWatch`] reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowChanges {
+    /// When the first of the changes came.
+    pub since: Instant,
+    /// The ID of each process that created a top-level window.
+    pub creators: BTreeSet<u32>,
+    /// Whether a window of a process that [`WindowFollower::follow`] named
+    /// was destroyed, or may have been before the watch followed it. Windows
+    /// cannot tell whether a destroyed window was top-level, so this covers
+    /// child windows too.
+    pub destroyed: bool,
 }
 
 /// A request to read the saved files again, which [`ReloadWatch`] reports
