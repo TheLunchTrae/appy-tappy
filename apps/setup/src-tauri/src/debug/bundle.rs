@@ -46,29 +46,16 @@ const LOGS: [&str; 4] = [
     "setup.old.log",
 ];
 
-/// A bundle to make away from the owner thread, since packing a large trace
-/// takes a while and the page's other commands wait for that thread.
-#[derive(Debug)]
-pub(crate) struct BundleJob {
-    stores: Stores,
-    spec: BundleSpec,
-}
-
-impl BundleJob {
-    /// A bundle of the files `stores` names, holding what `spec` asks for.
-    pub(crate) const fn new(stores: Stores, spec: BundleSpec) -> Self {
-        Self { stores, spec }
-    }
-
-    /// Makes the bundle, as the bytes of a zip file.
-    ///
-    /// # Errors
-    ///
-    /// Returns why it could not be made, as the user reads it.
-    pub(crate) fn make(self) -> Result<Vec<u8>, String> {
-        build(&self.stores, self.spec)
-            .map_err(|error| format!("AppyTappy cannot make the debug bundle: {error}."))
-    }
+/// The debug bundle of the files `stores` names, holding what `spec` asks
+/// for, as the bytes of a zip file. Packing a large trace takes a while, so
+/// it is made away from the owner thread, which the page's other commands
+/// wait for.
+///
+/// # Errors
+///
+/// Returns why it could not be made, as the user reads it.
+pub(crate) fn make(stores: &Stores, spec: BundleSpec) -> Result<Vec<u8>, String> {
+    build(stores, spec).map_err(|error| format!("AppyTappy cannot make the debug bundle: {error}."))
 }
 
 /// The bundle, as the bytes of a zip file.

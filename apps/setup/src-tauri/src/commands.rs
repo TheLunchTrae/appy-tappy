@@ -30,7 +30,7 @@ use crate::applications::AppSpec;
 use crate::automations::AutomationSummary;
 use crate::check_spec::bar::{BarDetection, BarMeasure};
 use crate::check_spec::{CharactersSpec, Label, ReferenceRef, UnlearnedSample};
-use crate::debug::bundle::BundleSpec;
+use crate::debug::bundle::{self, BundleSpec};
 use crate::debug::outline::CaptureOutline;
 use crate::debug::trace_file::TraceFile;
 use crate::debug::trace_view::{RowFilter, TraceMetrics, TraceRange, TraceRows};
@@ -320,8 +320,8 @@ pub(crate) async fn live_values(
 #[tauri::command]
 pub(crate) async fn debug_bundle(app: AppHandle, contents: BundleSpec) -> Result<Response, String> {
     let sent = Instant::now();
-    let made = match run(&app, move |owner| owner.debug_bundle(contents)).await? {
-        Ok(job) => tauri::async_runtime::spawn_blocking(move || job.make())
+    let made = match run(&app, |owner| owner.stores().cloned()).await? {
+        Ok(stores) => tauri::async_runtime::spawn_blocking(move || bundle::make(&stores, contents))
             .await
             .unwrap_or_else(|error| {
                 Err(format!("AppyTappy cannot make the debug bundle: {error}."))
