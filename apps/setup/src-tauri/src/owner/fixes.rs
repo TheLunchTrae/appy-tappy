@@ -69,7 +69,6 @@ impl<H: Host> Owner<H> {
             let saved = check_spec::to_saved(
                 &spec.check,
                 owner.capture.screenshots(),
-                &spec.app,
                 &value.id,
                 Some(number),
             )

@@ -52,7 +52,7 @@ describe('the kinds of check', () => {
       states: [{ name: 'Paused', screenshot: 1, steps: [] }],
     };
     for (const kind of CHECK_KINDS) {
-      const built = buildSpec(withKind(complete, kind), 'example');
+      const built = buildSpec(withKind(complete, kind));
       expect(built.ok ? built.spec.kind : built.next).toBe(kind);
     }
   });
@@ -60,34 +60,34 @@ describe('the kinds of check', () => {
 
 describe('buildSpec', () => {
   test('asks for a region first', () => {
-    expect(buildSpec(EMPTY_DRAFT, 'example')).toEqual({ ok: false, next: 'Draw a region on a screenshot.' });
+    expect(buildSpec(EMPTY_DRAFT)).toEqual({ ok: false, next: 'Draw a region on a screenshot.' });
   });
 
   test("builds a number from the application's reference and whether it is whole", () => {
-    expect(buildSpec({ ...EMPTY_DRAFT, region }, 'example')).toEqual({ ok: false, next: NEEDS_REFERENCE });
-    expect(buildSpec({ ...EMPTY_DRAFT, region, reference: 'percent', whole: true }, 'example')).toEqual({
+    expect(buildSpec({ ...EMPTY_DRAFT, region })).toEqual({ ok: false, next: NEEDS_REFERENCE });
+    expect(buildSpec({ ...EMPTY_DRAFT, region, reference: 'percent', whole: true })).toEqual({
       ok: true,
-      spec: { kind: 'number', region, reference: percent, whole: true },
+      spec: { kind: 'number', region, reference: 'percent', whole: true },
     });
   });
 
   test('a number names the characters it needs once some are chosen', () => {
     const number = { ...EMPTY_DRAFT, region, reference: 'percent' };
-    expect(buildSpec({ ...number, characters: ['1', '2', '%'] }, 'example')).toEqual({
+    expect(buildSpec({ ...number, characters: ['1', '2', '%'] })).toEqual({
       ok: true,
-      spec: { kind: 'number', region, reference: percent, whole: false, characters: '12%' },
+      spec: { kind: 'number', region, reference: 'percent', whole: false, characters: '12%' },
     });
-    expect(buildSpec({ ...number, characters: [] }, 'example')).toEqual({
+    expect(buildSpec({ ...number, characters: [] })).toEqual({
       ok: true,
-      spec: { kind: 'number', region, reference: percent, whole: false },
+      spec: { kind: 'number', region, reference: 'percent', whole: false },
     });
   });
 
   test('builds a bar fill from both colors', () => {
     const bar = withKind({ ...EMPTY_DRAFT, region }, 'barFill');
-    expect(buildSpec(bar, 'example')).toEqual({ ok: false, next: "Pick the bar's filled color." });
-    expect(buildSpec({ ...bar, filled: red }, 'example')).toEqual({ ok: false, next: "Pick the bar's empty color." });
-    expect(buildSpec({ ...bar, filled: red, empty: gray }, 'example')).toEqual({
+    expect(buildSpec(bar)).toEqual({ ok: false, next: "Pick the bar's filled color." });
+    expect(buildSpec({ ...bar, filled: red })).toEqual({ ok: false, next: "Pick the bar's empty color." });
+    expect(buildSpec({ ...bar, filled: red, empty: gray })).toEqual({
       ok: true,
       spec: { kind: 'barFill', region, filled: red, empty: gray },
     });
@@ -95,8 +95,8 @@ describe('buildSpec', () => {
 
   test('builds a color check', () => {
     const color = withKind({ ...EMPTY_DRAFT, region }, 'color');
-    expect(buildSpec(color, 'example')).toEqual({ ok: false, next: 'Pick the color to look for.' });
-    expect(buildSpec({ ...color, color: red }, 'example')).toEqual({
+    expect(buildSpec(color)).toEqual({ ok: false, next: 'Pick the color to look for.' });
+    expect(buildSpec({ ...color, color: red })).toEqual({
       ok: true,
       spec: { kind: 'color', region, color: red, tolerance: CHECKS.color.tolerance },
     });
@@ -104,10 +104,10 @@ describe('buildSpec', () => {
 
   test('builds a state check from its named states', () => {
     const empty = withKind({ ...EMPTY_DRAFT, region, drawnOn: 1 }, 'state');
-    expect(buildSpec(empty, 'example')).toEqual({ ok: false, next: 'Add a state from a screenshot that shows it.' });
+    expect(buildSpec(empty)).toEqual({ ok: false, next: 'Add a state from a screenshot that shows it.' });
     const two = withState(withState(empty, 1), 3);
     expect(two.states.map((state) => state.name)).toEqual(['State 1', 'State 2']);
-    expect(buildSpec(two, 'example')).toEqual({
+    expect(buildSpec(two)).toEqual({
       ok: true,
       spec: {
         kind: 'state',
@@ -120,9 +120,9 @@ describe('buildSpec', () => {
       },
     });
     const named = withStateAt(two, 0, (state) => ({ ...state, name: '  Paused ' }));
-    const built = buildSpec(named, 'example');
+    const built = buildSpec(named);
     expect(built.ok && built.spec.kind === 'state' ? built.spec.states[0]?.name : null).toBe('Paused');
-    expect(buildSpec({ ...two, drawnOn: null }, 'example')).toEqual({
+    expect(buildSpec({ ...two, drawnOn: null })).toEqual({
       ok: false,
       next: 'Draw a region on a screenshot.',
     });
@@ -135,7 +135,7 @@ describe('buildSpec', () => {
       ...withStateStep(withState(withKind({ ...EMPTY_DRAFT, region, drawnOn: 3 }, 'state'), 2), 3, step),
       colorMatch: 30,
     };
-    expect(buildSpec(draft, 'app')).toEqual({
+    expect(buildSpec(draft)).toEqual({
       ok: true,
       spec: {
         kind: 'state',
@@ -147,7 +147,7 @@ describe('buildSpec', () => {
         tolerance: CHECKS.state.tolerance,
       },
     });
-    const ignoring = buildSpec({ ...draft, ignoreBackground: false }, 'app');
+    const ignoring = buildSpec({ ...draft, ignoreBackground: false });
     expect(ignoring.ok && ignoring.spec.kind === 'state' ? ignoring.spec.states[1] : null).toEqual({
       name: 'State 2',
       screenshot: 3,
@@ -456,9 +456,9 @@ describe('state names', () => {
     expect(stateNamesNext(['Ready', 'Paused'])).toBeNull();
     for (const name of [' ', 'ready', NO_STATE, 'a\tb', `${longest}a`]) {
       expect(stateNamesNext(['Ready', name])).toBe(next);
-      expect(buildSpec(second(name), 'example')).toEqual({ ok: false, next });
+      expect(buildSpec(second(name))).toEqual({ ok: false, next });
     }
-    expect(buildSpec(second('Paused'), 'example').ok).toBe(true);
+    expect(buildSpec(second('Paused')).ok).toBe(true);
   });
 });
 

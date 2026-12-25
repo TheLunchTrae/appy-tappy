@@ -577,29 +577,12 @@ fn action_facts() -> serde_json::Value {
     json!({ "injectsInput": injects_input, "undoable": undoable })
 }
 
-/// Every trace category, in the order the page lists them. The list is
-/// checked against the variants the `TS` derive reads from
-/// [`TraceCategory`] itself, so a category added there and left out here
-/// fails the bindings test.
-fn trace_categories() -> [TraceCategory; 5] {
-    let all = [
-        TraceCategory::Readings,
-        TraceCategory::Changes,
-        TraceCategory::Rules,
-        TraceCategory::Actions,
-        TraceCategory::Lifecycle,
-    ];
-    let listed: BTreeSet<String> = all.iter().map(spelled).collect();
-    let declared: BTreeSet<String> = TraceCategory::inline(&typescript())
+/// Every trace category, in the order the page lists them.
+fn trace_categories() -> Vec<String> {
+    TraceCategory::inline(&typescript())
         .split(" | ")
         .map(|variant| variant.trim_matches('"').to_owned())
-        .collect();
-    assert_eq!(
-        listed, declared,
-        "the trace categories in bindings.rs differ from TraceCategory's variants"
-    );
-    assert_eq!(listed.len(), all.len(), "a trace category is listed twice");
-    all
+        .collect()
 }
 
 /// A path of exactly `bytes` bytes, ending in `end`, with two two-byte

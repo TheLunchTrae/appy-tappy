@@ -177,14 +177,8 @@ impl<H: Host> Owner<H> {
         let size =
             check_spec::drawn_size(&trial.check, self.capture.screenshots(), trial.screenshot)
                 .map_err(|error| error.to_string())?;
-        let saved = check_spec::to_saved(
-            &trial.check,
-            self.capture.screenshots(),
-            &trial.app,
-            TRIED,
-            None,
-        )
-        .map_err(|error| error.to_string())?;
+        let saved = check_spec::to_saved(&trial.check, self.capture.screenshots(), TRIED, None)
+            .map_err(|error| error.to_string())?;
         let screen = ScreenDef {
             window_size: size.into(),
             region: saved.region,
@@ -432,7 +426,7 @@ mod tests {
         assert_eq!(
             refused(
                 r#"{"kind":"number","region":{"x":0,"y":0,"width":2,"height":2},
-                    "reference":{"app":"example","id":"gone"},"whole":false}"#
+                    "reference":"gone","whole":false}"#
             ),
             Err("Example App no longer has that reference.".to_owned())
         );
@@ -526,7 +520,7 @@ mod tests {
     const PERCENT: &str = r#"{"region":{"x":6,"y":2,"width":18,"height":9},"screenshot":0,
         "labels":[{"screenshot":0,"text":"379%"}]}"#;
     const CHARGE: &str = r#"{"kind":"number","region":{"x":6,"y":2,"width":18,"height":9},
-        "reference":{"app":"example","id":"percent"},"whole":false}"#;
+        "reference":"percent","whole":false}"#;
 
     /// A harness whose application `example` changes size as `size_changes`
     /// say, with a window that shows `379%` at [`DRAWN`] on screenshot 0 and

@@ -107,7 +107,7 @@ export function saveable(preview: EditPreview | null, lost: readonly SizeDef[]):
 function fileCheck(spec: CheckSpec): CheckDef | null {
   switch (spec.kind) {
     case 'number': {
-      const check = { kind: 'number', reference: spec.reference.id, whole: spec.whole } as const;
+      const check = { kind: 'number', reference: spec.reference, whole: spec.whole } as const;
       return spec.characters === undefined ? check : { ...check, characters: spec.characters };
     }
     case 'barFill':
@@ -119,7 +119,7 @@ function fileCheck(spec: CheckSpec): CheckDef | null {
   }
 }
 
-function editDrawing(draft: Draft, saved: ValueDef, app: string): Built<EditDrawing> {
+function editDrawing(draft: Draft, saved: ValueDef): Built<EditDrawing> {
   const { screen } = saved;
   if (screen.check.kind === 'state' && keepsStates(draft, screen)) {
     const names = keptStateNames(draft, screen.check.states);
@@ -142,7 +142,7 @@ function editDrawing(draft: Draft, saved: ValueDef, app: string): Built<EditDraw
   const shot = missing(
     `Take a screenshot while the window is ${sizeText(screen.windowSize)}, the size ${saved.name} was drawn at.`,
   );
-  const built = drawnOn === null && draft.kind === 'state' ? shot : buildSpec(draft, app);
+  const built = drawnOn === null && draft.kind === 'state' ? shot : buildSpec(draft);
   if (!built.ok) {
     return built;
   }
@@ -174,7 +174,7 @@ export function buildEdit(
   if (pin === null) {
     return missing('Draw a region on a screenshot.');
   }
-  const drawing = editDrawing(draft, saved, app);
+  const drawing = editDrawing(draft, saved);
   return drawing.ok
     ? { ok: true, spec: { app, value: saved.id, valueName, pin, readingArea, drawing: drawing.spec } }
     : drawing;

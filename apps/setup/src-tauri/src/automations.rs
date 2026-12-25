@@ -174,28 +174,15 @@ pub(crate) fn forget_unsaved_pictures(stores: &Stores) -> Result<(), String> {
 /// off until it is fixed.
 pub(crate) fn set_enabled(stores: &Stores, id: &str, enabled: bool) -> Result<(), String> {
     let mut file = load(stores)?;
-    let position = file
+    let automation = file
         .automations
-        .iter()
-        .position(|automation| automation.id == id)
+        .iter_mut()
+        .find(|automation| automation.id == id)
         .ok_or_else(|| "That automation is no longer saved.".to_owned())?;
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "`position` was just found in this list, which has not changed"
-    )]
-    {
-        let automation = &file.automations[position];
-        if enabled
-            && let Some(problem) =
-                problem(automation, &apps(stores)?, stores, &mut AppReaders::new())
-        {
-            return Err(format!(
-                "{} cannot run until it is fixed. {problem}",
-                automation.name
-            ));
-        }
-        file.automations[position].enabled = enabled;
+    if enabled {
+        check_runs(automation, stores)?;
     }
+    automation.enabled = enabled;
     write(stores, &file)
 }
 
@@ -214,8 +201,16 @@ pub(crate) fn runs(stores: &Stores, id: &str) -> Result<(), String> {
             "{name} is turned off, so nothing ran. Turn it on in the list of automations first."
         ));
     }
+    check_runs(automation, stores)
+}
+
+/// Fails when the runtime could not run `automation` as it is.
+fn check_runs(automation: &AutomationDef, stores: &Stores) -> Result<(), String> {
     match problem(automation, &apps(stores)?, stores, &mut AppReaders::new()) {
-        Some(problem) => Err(format!("{name} cannot run until it is fixed. {problem}")),
+        Some(problem) => Err(format!(
+            "{} cannot run until it is fixed. {problem}",
+            automation.name
+        )),
         None => Ok(()),
     }
 }
@@ -227,16 +222,13 @@ pub(crate) fn runs(stores: &Stores, id: &str) -> Result<(), String> {
 /// only once nothing names it.
 pub(crate) fn duplicate(stores: &Stores, id: &str) -> Result<String, String> {
     let mut file = load(stores)?;
-    let position = file
+    let (position, original) = file
         .automations
         .iter()
-        .position(|automation| automation.id == id)
+        .enumerate()
+        .find(|(_, automation)| automation.id == id)
         .ok_or_else(|| "That automation is no longer saved.".to_owned())?;
-    let mut copy = file
-        .automations
-        .get(position)
-        .cloned()
-        .ok_or_else(|| "That automation is no longer saved.".to_owned())?;
+    let mut copy = original.clone();
     let names: Vec<&str> = file
         .automations
         .iter()

@@ -736,14 +736,6 @@ impl fmt::Display for ShareError {
             Self::Zip(ZipError::UnsupportedArchive(ZipError::PASSWORD_REQUIRED)) => {
                 formatter.write_str("it is protected with a password")
             },
-            // An entry packed another way than deflate is found when it is
-            // read, so it comes as either error.
-            Self::Zip(
-                ZipError::UnsupportedArchive(_) | ZipError::CompressionMethodNotSupported(_),
-            ) => formatter.write_str("it uses a compression AppyTappy can't read"),
-            Self::Read(error) if error.kind() == io::ErrorKind::Unsupported => {
-                formatter.write_str("it uses a compression AppyTappy can't read")
-            },
             Self::Zip(_) => formatter.write_str("it is not a zip file AppyTappy can read"),
             Self::TooLarge => write!(
                 formatter,
@@ -1186,28 +1178,6 @@ mod tests {
                 state_image_name("second", None, 1)
             ],
             "the third picture is never read"
-        );
-    }
-
-    #[test]
-    fn a_zip_file_packed_another_way_says_so() {
-        let (file, _image, _picture) = with_status();
-        let mut bytes = zip_with(
-            CompressionMethod::Stored,
-            &[(APP_FILE, file.to_json().as_bytes())],
-        );
-        // The method is the two bytes 8 past an entry's signature and 10
-        // past its signature in the list of entries; 12 is bzip2.
-        for (signature, at) in [(b"PK\x03\x04", 8_usize), (b"PK\x01\x02", 10)] {
-            let found = bytes
-                .windows(4)
-                .rposition(|window| window == signature)
-                .expect("one entry");
-            bytes[found.checked_add(at).expect("small")] = 12;
-        }
-        assert_eq!(
-            refusal(&bytes),
-            "it uses a compression AppyTappy can't read"
         );
     }
 

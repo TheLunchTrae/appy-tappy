@@ -69,14 +69,9 @@ impl<H: Host> Owner<H> {
                 .collect();
             let id = new_value_id(name, &taken);
             let number = free_picture_number(&id, found.file.images().into_iter());
-            let saved = check_spec::to_saved(
-                &spec.check,
-                owner.capture.screenshots(),
-                &spec.app,
-                &id,
-                Some(number),
-            )
-            .map_err(|error| error.to_string())?;
+            let saved =
+                check_spec::to_saved(&spec.check, owner.capture.screenshots(), &id, Some(number))
+                    .map_err(|error| error.to_string())?;
             let screen = ScreenDef {
                 window_size: size.into(),
                 region: saved.region,

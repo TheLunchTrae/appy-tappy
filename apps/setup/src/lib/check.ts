@@ -357,7 +357,7 @@ interface CheckEntry<Kind extends CheckKind> {
   readonly tolerance: number;
   readonly reads: ValueKind;
   /** The check `draft` describes at `region` for the saved application `app`, or the next thing it needs. */
-  readonly build: (draft: Draft, region: Rect, app: string) => Built;
+  readonly build: (draft: Draft, region: Rect) => Built;
   /** A saved check of the kind in a few words, with its application's `references`. */
   readonly summary: (check: SavedCheck<Kind>, references: readonly ReferenceDef[]) => CheckSummary;
   /** What a fix's draft keeps of the saved check it draws again: what reads the same at every size. */
@@ -381,11 +381,11 @@ export const CHECKS: { readonly [Kind in CheckKind]: CheckEntry<Kind> } = {
     label: 'Number',
     tolerance: 0,
     reads: 'number',
-    build: (draft, region, app) => {
+    build: (draft, region) => {
       if (draft.reference === null) {
         return missing(NEEDS_REFERENCE);
       }
-      const spec = { kind: 'number', region, reference: { app, id: draft.reference }, whole: draft.whole } as const;
+      const spec = { kind: 'number', region, reference: draft.reference, whole: draft.whole } as const;
       return {
         ok: true,
         spec: draft.characters.length === 0 ? spec : { ...spec, characters: draft.characters.join('') },
@@ -478,11 +478,11 @@ export function checkSummary(check: CheckDef, references: readonly ReferenceDef[
   return entryOf(check.kind).summary(check, references);
 }
 
-/** The check `draft` describes for the saved application `app`, or the next thing it needs. */
-export function buildSpec(draft: Draft, app: string): Built {
+/** The check `draft` describes, or the next thing it needs. */
+export function buildSpec(draft: Draft): Built {
   return draft.region === null
     ? missing('Draw a region on a screenshot.')
-    : CHECKS[draft.kind].build(draft, draft.region, app);
+    : CHECKS[draft.kind].build(draft, draft.region);
 }
 
 export function stateOn(draft: Draft, screenshot: number | null): number {

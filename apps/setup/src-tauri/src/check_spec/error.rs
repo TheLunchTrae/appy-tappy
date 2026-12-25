@@ -93,8 +93,6 @@ pub(crate) enum SpecError {
         reference: String,
         characters: String,
     },
-    /// A value's reference belongs to another application.
-    OtherApplication,
     /// The saved form cannot be read for a reason the page has no words of
     /// its own for, in `saved::build`'s.
     Unreadable(String),
@@ -224,9 +222,6 @@ impl fmt::Display for SpecError {
                 formatter.write_str("AppyTappy can't save a picture of the region. Try again.")
             },
             Self::Reference(why) => formatter.write_str(why),
-            Self::OtherApplication => formatter.write_str(
-                "That reference belongs to another application. Pick one of this application's.",
-            ),
             Self::MissingSample { reference, picture } => write!(
                 formatter,
                 "{reference} is missing its saved picture {picture}. Edit {reference} on the \
