@@ -11,7 +11,7 @@ const app: AppSummary = {
   id: 'player',
   error: null,
   running: null,
-  windows: [1],
+  fits: [{ handle: 1, fallback: false, best: true, tied: true }],
   file: {
     format: 1,
     name: 'Player',
@@ -81,7 +81,7 @@ test('closing the last window removes its live reading and leaves the saved valu
   const page = render(<Page apps={[app]} />);
   await screen.findByRole('columnheader', { name: /640 × 480 now/ });
   await act(async () => {
-    page.rerender(<Page apps={[{ ...app, windows: [] }]} />);
+    page.rerender(<Page apps={[{ ...app, fits: [] }]} />);
   });
   expect(screen.queryAllByRole('columnheader', { name: /640 × 480 now/ })).toHaveLength(0);
   expect(screen.getAllByRole('cell', { name: 'Playback icon' })).toHaveLength(1);

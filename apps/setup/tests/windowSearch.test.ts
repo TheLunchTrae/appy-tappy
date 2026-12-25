@@ -38,7 +38,7 @@ const summary: AppSummary = {
     references: [],
   },
   error: null,
-  windows: [],
+  fits: [],
   running: null,
 };
 const app: PickerApp = { id: 'example', name: 'Example App', executable: 'Example.exe', fits: [], summary };

@@ -69,7 +69,7 @@ const apps: readonly AppSummary[] = [
       references: [],
     },
     error: null,
-    windows: [],
+    fits: [],
     running: null,
   },
 ];

@@ -26,10 +26,10 @@ export interface Seen {
 /** What a look answered, as the picker reads it. An application whose file is broken can own nothing new. */
 export function seen(answer: AppWindows): Seen {
   return {
-    apps: answer.apps.flatMap(({ app, fits }) =>
+    apps: answer.apps.flatMap((app) =>
       app.file === null
         ? []
-        : [{ id: app.id, name: app.file.name, executable: app.file.window.executable, fits, summary: app }],
+        : [{ id: app.id, name: app.file.name, executable: app.file.window.executable, fits: app.fits, summary: app }],
     ),
     windows: answer.open.windows,
     antiCheat: answer.open.antiCheat,

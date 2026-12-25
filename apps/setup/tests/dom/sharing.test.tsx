@@ -34,7 +34,7 @@ const file: AppFile = {
     },
   ],
 };
-const app: AppSummary = { id: 'player', error: null, running: null, windows: [], file };
+const app: AppSummary = { id: 'player', error: null, running: null, fits: [], file };
 
 afterEach(async () => {
   await act(async () => {

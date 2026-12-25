@@ -261,7 +261,7 @@ function AppRows({
   drafts,
   rows,
 }: AppRowsProps) {
-  const running = app.windows.length > 0;
+  const running = app.fits.length > 0;
   if (app.file === null) {
     return (
       <tbody>

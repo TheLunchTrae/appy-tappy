@@ -52,7 +52,7 @@ describe('where the focus lands when the picker shows after another flow', () =>
     name: 'Example App',
     executable: 'Example.exe',
     fits: [],
-    summary: { id: 'example', file: null, error: null, windows: [], running: null },
+    summary: { id: 'example', file: null, error: null, fits: [], running: null },
   };
 
   test('is the way forward while there is an application to choose or a look to repeat', () => {

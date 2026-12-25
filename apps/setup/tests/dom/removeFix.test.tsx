@@ -27,7 +27,7 @@ function appWith(value: ValueDef): AppSummary {
     id: 'player',
     error: null,
     running: null,
-    windows: [1],
+    fits: [{ handle: 1, fallback: false, best: true, tied: true }],
     file: {
       format: 1,
       name: 'Player',

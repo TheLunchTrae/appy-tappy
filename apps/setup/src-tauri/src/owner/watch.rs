@@ -817,7 +817,14 @@ mod tests {
         // minimized, so the runtime reads window 7.
         harness.owner.host.twin = Some(40);
         let apps = harness.owner.apps().expect("lists");
-        assert_eq!(apps[0].windows, [7, 6]);
+        assert_eq!(
+            apps[0]
+                .fits
+                .iter()
+                .map(|fit| fit.handle)
+                .collect::<Vec<_>>(),
+            [7, 6]
+        );
         assert_eq!(apps[0].running.as_ref(), Some(&example_build()));
         let (_watch, _handler) = watch_bar(&mut harness);
         std::fs::remove_dir_all(root).expect("clean up");

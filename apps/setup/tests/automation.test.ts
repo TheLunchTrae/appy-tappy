@@ -68,10 +68,10 @@ const apps: readonly AppSummary[] = [
       references: [],
     },
     error: null,
-    windows: [7],
+    fits: [{ handle: 7, fallback: false, best: true, tied: true }],
     running: null,
   },
-  { id: 'broken', file: null, error: 'the file is not valid', windows: [], running: null },
+  { id: 'broken', file: null, error: 'the file is not valid', fits: [], running: null },
 ];
 
 const choices = valueChoices(apps);
@@ -286,7 +286,7 @@ describe('input', () => {
       sizeChanges: 'often',
     },
     error: null,
-    windows: [],
+    fits: [],
     running: null,
   };
   const withAntiCheat = (watched: AntiCheatClass): readonly AppSummary[] => [

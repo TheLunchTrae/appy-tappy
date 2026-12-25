@@ -139,20 +139,6 @@ overlay?: OverlayDef,
 checked?: CheckedDef, }>;
 
 /**
- * A saved application with the open windows its match takes.
- */
-export type AppFits = DeepReadonly<{
-/**
- * The application.
- */
-app: AppSummary,
-/**
- * The open windows its match takes, the one a new session would read
- * first; none for a broken file.
- */
-fits: Array<WindowFit>, }>;
-
-/**
  * What an import does with one application of the file.
  */
 export type AppImport = DeepReadonly<{ "kind": "new", name: string,
@@ -198,9 +184,10 @@ export type AppSummary = DeepReadonly<{ id: string,
  */
 file: AppFile | null, error: string | null,
 /**
- * The handles of the running windows that match, the best fit first.
+ * The open windows its match takes, the one a new session would read
+ * first; none for a broken file.
  */
-windows: Array<number>,
+fits: Array<WindowFit>,
 /**
  * The build the best fit's executable runs, or `None` while no window
  * matches or its build cannot be read.
@@ -215,7 +202,7 @@ export type AppWindows = DeepReadonly<{
 /**
  * The open windows, which every application's fits are among.
  */
-open: WindowList, apps: Array<AppFits>, }>;
+open: WindowList, apps: Array<AppSummary>, }>;
 
 /**
  * One automation: a condition on a value, the actions to run in order when

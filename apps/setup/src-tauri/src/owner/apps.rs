@@ -26,24 +26,12 @@ pub(crate) struct AppSummary {
     /// The file, or `None` when it is broken.
     pub(crate) file: Option<AppFile>,
     pub(crate) error: Option<String>,
-    /// The handles of the running windows that match, the best fit first.
-    #[cfg_attr(test, ts(type = "Array<number>"))]
-    pub(crate) windows: Vec<u64>,
-    /// The build the best fit's executable runs, or `None` while no window
-    /// matches or its build cannot be read.
-    pub(crate) running: Option<BuildDef>,
-}
-
-/// A saved application with the open windows its match takes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct AppFits {
-    /// The application.
-    pub(crate) app: AppSummary,
     /// The open windows its match takes, the one a new session would read
     /// first; none for a broken file.
     pub(crate) fits: Vec<WindowFit>,
+    /// The build the best fit's executable runs, or `None` while no window
+    /// matches or its build cannot be read.
+    pub(crate) running: Option<BuildDef>,
 }
 
 /// The saved applications and the open windows, from one listing of the
@@ -54,7 +42,7 @@ pub(crate) struct AppFits {
 pub(crate) struct AppWindows {
     /// The open windows, which every application's fits are among.
     pub(crate) open: WindowList,
-    pub(crate) apps: Vec<AppFits>,
+    pub(crate) apps: Vec<AppSummary>,
 }
 
 impl<H: Host> Owner<H> {
@@ -62,8 +50,7 @@ impl<H: Host> Owner<H> {
         // The saved files read fine without the running windows, so a
         // failed window listing only leaves each one's windows empty.
         let (processes, windows) = self.desktop().unwrap_or_default();
-        let found = self.app_windows_among(&processes, windows)?;
-        Ok(found.apps.into_iter().map(|each| each.app).collect())
+        Ok(self.app_windows_among(&processes, windows)?.apps)
     }
 
     /// The saved applications and the open windows, with the windows each
@@ -125,15 +112,12 @@ impl<H: Host> Owner<H> {
                             .ok()
                             .flatten()
                     });
-                AppFits {
-                    app: AppSummary {
-                        id,
-                        file,
-                        error,
-                        windows: fits.iter().map(|fit| fit.handle).collect(),
-                        running,
-                    },
+                AppSummary {
+                    id,
+                    file,
+                    error,
                     fits,
+                    running,
                 }
             })
             .collect();
@@ -291,11 +275,10 @@ mod tests {
         );
         assert_eq!(found.apps.len(), 1);
         let example = &found.apps[0];
-        assert_eq!(example.app.id, "example");
-        assert_eq!(example.app.windows, [7]);
+        assert_eq!(example.id, "example");
         assert_eq!(example.fits, [fit(7, true)]);
         assert_eq!(
-            example.app.file.as_ref().map(|file| file.name.as_str()),
+            example.file.as_ref().map(|file| file.name.as_str()),
             Some("Example App")
         );
 
@@ -304,7 +287,6 @@ mod tests {
         let found = harness.owner.app_windows().expect("lists");
         assert_eq!(handles(&found), [6, 7]);
         assert_eq!(found.apps[0].fits, [fit(7, true), fit(6, false)]);
-        assert_eq!(found.apps[0].app.windows, [7, 6]);
 
         // Without the windows there is nothing to capture, so the look
         // fails where the list of applications alone would not.
@@ -397,7 +379,10 @@ mod tests {
         assert_eq!(apps.len(), 1);
         let app = &apps[0];
         assert_eq!((app.id.as_str(), &app.error), ("example", &None));
-        assert_eq!(app.windows, [7]);
+        assert_eq!(
+            app.fits.iter().map(|fit| fit.handle).collect::<Vec<_>>(),
+            [7]
+        );
         let file = app.file.as_ref().expect("a good file");
         assert_eq!(file.name, "Example App");
         let ids: Vec<&str> = file.values.iter().map(|value| value.id.as_str()).collect();
@@ -456,7 +441,7 @@ mod tests {
         // The saved values still list when the windows cannot be.
         harness.owner.host.unlisted = true;
         let apps = harness.owner.apps().expect("lists");
-        assert_eq!((apps.len(), apps[0].windows.len()), (1, 0));
+        assert_eq!((apps.len(), apps[0].fits.len()), (1, 0));
         harness.owner.host.unlisted = false;
         assert_eq!(
             harness.owner.delete("gone", "x"),

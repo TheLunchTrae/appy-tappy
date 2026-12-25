@@ -40,7 +40,7 @@ function app(id: string, name: string, antiCheat: AntiCheatClass): AppSummary {
       references: [],
     },
     error: null,
-    windows: [],
+    fits: [],
     running: null,
   };
 }
