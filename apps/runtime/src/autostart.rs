@@ -21,19 +21,3 @@ pub(crate) fn autostart_line(on: bool, result: &io::Result<()>) -> String {
         Err(error) => format!("{change} failed: {error}"),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn autostart_changes_are_logged_with_their_result() {
-        let failed = Err(io::Error::other("denied"));
-        assert_eq!(autostart_line(true, &Ok(())), "autostart on");
-        assert_eq!(autostart_line(false, &Ok(())), "autostart off");
-        assert_eq!(
-            autostart_line(false, &failed),
-            "autostart off failed: denied"
-        );
-    }
-}

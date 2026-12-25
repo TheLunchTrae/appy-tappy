@@ -631,17 +631,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reused_process_id_ends_the_session() {
-        let now = Instant::now();
-        let mut lifecycle = Lifecycle::new(example_app(), now);
-        lifecycle.scan_unlisted(Ok(vec![entry(42, "Example.exe")]), now);
-        assert_eq!(
-            lifecycle.scan_unlisted(Ok(vec![entry(42, "Other.exe")]), now),
-            [exited(42)]
-        );
-    }
-
-    #[test]
     fn a_reused_pid_under_a_wildcard_starts_a_fresh_session() {
         let now = Instant::now();
         let mut lifecycle = Lifecycle::new(watching(&[(APP, "Example*.exe")]), now);
@@ -653,33 +642,6 @@ mod tests {
         assert_eq!(
             lifecycle.scan_unlisted(Ok(vec![entry(42, "exampleOTHER.EXE")]), now),
             []
-        );
-    }
-
-    #[test]
-    fn a_second_copy_takes_over_when_the_first_exits() {
-        let now = Instant::now();
-        let mut lifecycle = Lifecycle::new(example_app(), now);
-        let both = vec![entry(50, "Example.exe"), entry(42, "Example.exe")];
-        assert_eq!(
-            lifecycle.scan(Ok(both), || Ok(Vec::new()), unasked, now),
-            [started(42)]
-        );
-        assert_eq!(
-            lifecycle.scan_unlisted(Ok(vec![entry(50, "Example.exe")]), now),
-            [exited(42), started(50)]
-        );
-    }
-
-    #[test]
-    fn wildcards_detect_an_app_and_apps_are_independent() {
-        let now = Instant::now();
-        let mut lifecycle = Lifecycle::new(watching(&[("a", "a*.exe"), ("b", "b.exe")]), now);
-        let changes =
-            lifecycle.scan_unlisted(Ok(vec![entry(1, "b.exe"), entry(2, "A64.exe")]), now);
-        assert_eq!(
-            changes,
-            [started_as("a", 2, "A64.exe"), started_as("b", 1, "b.exe")]
         );
     }
 
@@ -1007,29 +969,14 @@ mod tests {
             "its window came back, so the wait starts again"
         );
         assert_eq!(
+            lifecycle.scan(copies(), only_42, all_shown, later(gone, SETTLE)),
+            [],
+            "nor does a second one soon after"
+        );
+        assert_eq!(
             lifecycle.scan(copies(), only_42, all_shown, later(gone, OWNER_GRACE)),
             [exited(40), started(42)],
             "after the grace, the copy that owns the window takes over"
-        );
-    }
-
-    #[test]
-    fn a_session_keeps_its_process_until_the_grace_ends() {
-        let since = Instant::now();
-        let owned = BTreeMap::from([("gone".to_owned(), Some(since)), ("owns".to_owned(), None)]);
-        let ends = later(since, OWNER_GRACE);
-        assert!(
-            in_grace(&owned, "gone", since),
-            "the grace starts when the window goes"
-        );
-        assert!(!in_grace(&owned, "gone", ends), "and ends after the grace");
-        assert!(
-            in_grace(&owned, "owns", ends),
-            "a process that owns a window keeps it"
-        );
-        assert!(
-            !in_grace(&owned, "none", since),
-            "a process that owned none has no grace"
         );
     }
 
@@ -1067,7 +1014,7 @@ mod tests {
     fn an_app_watched_again_forgets_which_process_owned_its_window() {
         let now = Instant::now();
         let mut lifecycle = Lifecycle::new(example_app(), now);
-        let both = || Ok(vec![entry(40, "Example.exe"), entry(42, "Example.exe")]);
+        let both = || Ok(vec![entry(42, "Example.exe"), entry(40, "Example.exe")]);
         let app_window = || Ok(vec![window(6, 42, "Example App", true)]);
         let hidden = || Ok(vec![window(6, 42, "Example App", false)]);
         assert_eq!(

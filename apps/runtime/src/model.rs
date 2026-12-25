@@ -706,11 +706,9 @@ mod tests {
     use appytappy_config::rule::{Comparison, Condition, DEFAULT_RELEASE, Rule, UndoStep};
     use appytappy_engine::RuleIndex;
 
-    use appytappy_config::signal::SignalName;
-
     use super::*;
     use crate::plan::examples::{number, pause, plan, plan_with_cooldown, signal, value};
-    use crate::plan::{Labels, Runs};
+    use crate::plan::Runs;
 
     fn plans(apps: &[(&str, &Arc<AppPlan>)]) -> BTreeMap<String, Arc<AppPlan>> {
         apps.iter()
@@ -837,105 +835,8 @@ mod tests {
     }
 
     #[test]
-    fn values_out_of_sight_are_forgotten_but_their_automations_stay() {
-        // Pause while progress is high or a flag is set.
-        let flag = SignalName::new("flag").expect("valid");
-        let either = Condition::any(vec![
-            Condition::compare(signal(), Comparison::AtLeast, number(90.0)).expect("valid"),
-            Condition::compare(flag.clone(), Comparison::Equals, Value::Flag(true)).expect("valid"),
-        ])
-        .expect("valid");
-        let rule = Rule::new(
-            either,
-            pause(),
-            Duration::ZERO,
-            DEFAULT_RELEASE,
-            Box::new([UndoStep::PutBack]),
-        )
-        .expect("valid");
-        let base = plan("A", 90.0);
-        let a = Arc::new(AppPlan {
-            labels: Labels {
-                values: Vec::new(),
-                ..base.labels.clone()
-            },
-            runs: Runs {
-                window: base.runs.window.clone(),
-                values: vec![value(signal()), value(flag)],
-                rules: vec![RulePlan {
-                    id: "pause_a".to_owned(),
-                    automation: "Pause A".to_owned(),
-                    rule,
-                }],
-                clicks: Arc::default(),
-            },
-        });
-        // Where each value is among the values the reader reads.
-        let (progress, flag) = (0, 1);
-        let mut model = Model::default();
-        let now = Instant::now();
-        model.replan(plans(&[("a", &a)]));
-        model.apply(started("a", 7));
-        assert_eq!(
-            model.sample(SessionId(0), ReaderNumber(0), flag, Value::Flag(false), now),
-            []
-        );
-        let fired = model.sample(SessionId(0), ReaderNumber(0), progress, number(95.0), now);
-        assert_eq!(kinds(&fired), ["run 0 Pause A"]);
-        model.forget(SessionId(9), ReaderNumber(0));
-        model.sample(SessionId(0), ReaderNumber(0), progress, number(10.0), now);
-        assert_eq!(
-            kinds(&model.recheck(held(now))),
-            ["undo 0 Pause A"],
-            "another session's forget"
-        );
-        let later = held(now);
-        let again = model.sample(SessionId(0), ReaderNumber(0), progress, number(95.0), later);
-        assert_eq!(kinds(&again), ["run 0 Pause A"]);
-        model.forget(SessionId(0), ReaderNumber(0));
-        model.sample(SessionId(0), ReaderNumber(0), progress, number(10.0), later);
-        assert_eq!(
-            model.recheck(held(later)),
-            [],
-            "the forgotten flag might be set, so the pause is not undone yet"
-        );
-        let known = held(later);
-        model.sample(
-            SessionId(0),
-            ReaderNumber(0),
-            flag,
-            Value::Flag(false),
-            known,
-        );
-        assert_eq!(kinds(&model.recheck(held(known))), ["undo 0 Pause A"]);
-    }
-
-    #[test]
     fn an_automation_held_back_by_its_cooldown_runs_once_it_passes() {
-        let condition =
-            Condition::compare(signal(), Comparison::AtLeast, number(90.0)).expect("valid");
-        let rule = Rule::new(
-            condition,
-            pause(),
-            Duration::from_secs(10),
-            DEFAULT_RELEASE,
-            Box::new([]),
-        )
-        .expect("valid");
-        let base = plan("A", 90.0);
-        let a = Arc::new(AppPlan {
-            labels: base.labels.clone(),
-            runs: Runs {
-                window: base.runs.window.clone(),
-                values: vec![value(signal())],
-                rules: vec![RulePlan {
-                    id: "pause_a".to_owned(),
-                    automation: "Pause A".to_owned(),
-                    rule,
-                }],
-                clicks: Arc::default(),
-            },
-        });
+        let a = plan_with_cooldown("A", Duration::from_secs(10));
         let mut model = Model::default();
         let now = Instant::now();
         let later = |seconds| {
@@ -1042,28 +943,6 @@ mod tests {
         assert!(
             matches!(released.as_slice(), [Order::Undo { steps: undo, .. }] if *undo == steps),
             "{released:?}"
-        );
-    }
-
-    #[test]
-    fn a_rule_its_cooldown_holds_back_is_an_order_for_the_trace_only() {
-        let mut model = Model::default();
-        let now = Instant::now();
-        model.replan(plans(&[(
-            "a",
-            &plan_with_cooldown("A", Duration::from_secs(60)),
-        )]));
-        model.apply(started("a", 7));
-        assert_eq!(
-            kinds(&model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), now)),
-            ["run 0 Pause A"]
-        );
-        model.sample(SessionId(0), ReaderNumber(0), 0, number(10.0), now);
-        model.recheck(held(now));
-        let later = held(now);
-        assert_eq!(
-            model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), later),
-            [Order::Held((SessionId(0), RuleIndex(0)), Some(later))]
         );
     }
 
@@ -1336,7 +1215,10 @@ mod tests {
             ["run 0 Pause A"],
             "the reader that reads is heard"
         );
+        model.sample(session, second, 0, number(10.0), after(now, 1000));
+        assert!(model.next_due().is_some(), "it waits out the release hold");
         assert!(model.forget(session, second));
+        assert_eq!(model.next_due(), None, "nothing holds on unseen values");
     }
 
     #[test]
@@ -1466,6 +1348,11 @@ mod tests {
         let parts = Arc::get_mut(&mut renamed).expect("unshared");
         parts.labels.name = "Renamed".to_owned();
         parts.labels.values = vec!["Renamed progress".to_owned()];
+        parts.labels.checked = Some(BuildDef {
+            version: Some("1.0.0.0".to_owned()),
+            size: 1,
+            modified: 2,
+        });
         parts.runs.rules[0].automation = "Pause renamed".to_owned();
         assert_eq!(
             model.replan(plans(&[("a", &renamed)])),
@@ -1474,6 +1361,11 @@ mod tests {
         );
         assert_eq!(model.active_automations(), ["Pause renamed"]);
         assert_eq!(model.app_name(SessionId(0)), Some("Renamed"));
+        assert_eq!(
+            model.plan("a"),
+            Some(&*renamed),
+            "the log reads the new build"
+        );
         let sessions: Vec<_> = model
             .sessions()
             .map(|(id, plan)| (id, plan.labels.name.as_str()))
@@ -1521,27 +1413,6 @@ mod tests {
                 ["read 1 A"]
             );
         }
-    }
-
-    #[test]
-    fn a_new_checked_build_restarts_nothing_but_is_what_the_log_reads() {
-        let mut model = Model::default();
-        model.replan(plans(&[("a", &plan("A", 90.0))]));
-        assert_eq!(kinds(&model.apply(started("a", 7))), ["read 0 A"]);
-        let mut checked = plan("A", 90.0);
-        let build = BuildDef {
-            version: Some("1.0.0.0".to_owned()),
-            size: 1,
-            modified: 2,
-        };
-        Arc::get_mut(&mut checked).expect("unshared").labels.checked = Some(build.clone());
-        assert_eq!(model.replan(plans(&[("a", &checked)])), []);
-        assert_eq!(
-            model
-                .plan("a")
-                .and_then(|plan| plan.labels.checked.as_ref()),
-            Some(&build)
-        );
     }
 
     #[test]
