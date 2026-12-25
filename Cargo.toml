@@ -72,10 +72,9 @@ missing_debug_implementations = "deny"
 missing_docs = "deny"
 unexpected_cfgs = "deny"
 unreachable_pub = "deny"
-# `unsafe` is denied, not forbidden, so the Windows adapters in
-# `appytappy-sources` can call Win32 APIs (wiki/Architecture.md#unsafe-code).
-# Each unsafe block carries a reasoned `#[expect(unsafe_code)]` and a SAFETY
-# comment; every other crate root keeps `#![forbid(unsafe_code)]`.
+# Denied, not forbidden, so the Windows adapters in `appytappy-actions`,
+# `appytappy-platform` and `appytappy-sources` can call Win32 APIs; see
+# wiki/Architecture.md#unsafe-code.
 unsafe_code = "deny"
 
 [workspace.lints.rustdoc]
