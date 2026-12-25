@@ -239,9 +239,9 @@ mod tests {
         StateDef,
     };
     use appytappy_config::automation_file::{
-        ActionDef, ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef, PointDef, TargetDef,
-        UndoDef, WhenDef,
+        ActionDef, ClickAtDef, ClickDeliveryDef, PointDef, TargetDef, UndoDef, WhenDef,
     };
+    use appytappy_config::click::{ClickButton, Corner};
     use appytappy_config::examples;
     use appytappy_config::click::InvalidClick;
     use appytappy_config::rule::Comparison;
@@ -279,7 +279,7 @@ mod tests {
     fn click(at: ClickAtDef) -> ActionDef {
         ActionDef::Click {
             app: "target".to_owned(),
-            button: ClickButtonDef::Left,
+            button: ClickButton::Left,
             delivery: ClickDeliveryDef::Cursor,
             return_focus: true,
             at,
@@ -288,7 +288,7 @@ mod tests {
 
     fn spot() -> ActionDef {
         click(ClickAtDef::Spot {
-            corner: CornerDef::TopLeft,
+            corner: Corner::TopLeft,
             x: 1,
             y: 1,
         })

@@ -247,12 +247,7 @@ impl SettingsFile {
     /// The file as pretty JSON, ending with a newline.
     #[must_use]
     pub fn to_json(&self) -> String {
-        // The format holds only strings, whole numbers, and booleans, so
-        // serializing cannot fail; an empty object stands in should that
-        // ever change.
-        let mut json = serde_json::to_string_pretty(self).unwrap_or_else(|_error| "{}".to_owned());
-        json.push('\n');
-        json
+        crate::pretty_json(self)
     }
 
     /// Checks the format version and each setting.

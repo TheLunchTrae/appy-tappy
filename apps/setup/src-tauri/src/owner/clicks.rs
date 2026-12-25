@@ -5,8 +5,8 @@
 
 use appytappy_config::anti_cheat::allows_input;
 use appytappy_config::app_file::AppFile;
-use appytappy_config::automation_file::{ClickAtDef, ClickButtonDef, ClickDeliveryDef};
-use appytappy_config::click::{Click, ClickAt, ClickPicture};
+use appytappy_config::automation_file::{ClickAtDef, ClickDeliveryDef};
+use appytappy_config::click::{Click, ClickAt, ClickButton, ClickPicture};
 use appytappy_sources::screen::click::{ClickPictureError, ClickSearch};
 use appytappy_sources::screen::mask::Mask;
 use appytappy_sources::screen::place::Target;
@@ -59,7 +59,7 @@ pub(crate) struct ClickSpec {
     /// The ID of the saved application it clicks in.
     pub(crate) app: String,
     /// Which button, and how many times.
-    pub(crate) button: ClickButtonDef,
+    pub(crate) button: ClickButton,
     /// How it reaches the window.
     pub(crate) delivery: ClickDeliveryDef,
     /// Whether the window that was in front gets the focus back after a
@@ -108,7 +108,7 @@ impl<H: Host> Owner<H> {
         let invalid = |error: appytappy_config::click::InvalidClick| sentence(&error.to_string());
         let at = click.at.to_at().map_err(invalid)?;
         let delivery = click.delivery.to_delivery(click.return_focus);
-        let click_ = Click::new(&click.app, click.button.into(), delivery, at).map_err(invalid)?;
+        let click_ = Click::new(&click.app, click.button, delivery, at).map_err(invalid)?;
         let stores = self.stores()?;
         if let Some(watched) = &click.watched {
             allows_clicks(&stores.app(watched)?.file)?;
@@ -272,7 +272,7 @@ impl<H: Host> Owner<H> {
 mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::app_file::{RegionDef, SizeDef, WindowDef};
-    use appytappy_config::automation_file::{ClickAtDef, CornerDef, PointDef};
+    use appytappy_config::automation_file::{ClickAtDef, PointDef};
     use appytappy_config::click::{ClickButton, ClickDelivery, Corner, Spot};
     use appytappy_config::window_match::WindowFacts;
 
@@ -404,7 +404,7 @@ mod tests {
     fn a_spot_is_placed_on_the_live_frame() {
         let mut harness = harness(false);
         let spot = |x, y| ClickAtDef::Spot {
-            corner: CornerDef::BottomRight,
+            corner: Corner::BottomRight,
             x,
             y,
         };
@@ -469,11 +469,11 @@ mod tests {
         ClickSpec {
             watched: watched.map(str::to_owned),
             app: app.to_owned(),
-            button: ClickButtonDef::Right,
+            button: ClickButton::Right,
             delivery,
             return_focus: false,
             at: ClickAtDef::Spot {
-                corner: CornerDef::TopRight,
+                corner: Corner::TopRight,
                 x: 1,
                 y: 0,
             },
@@ -589,7 +589,7 @@ mod tests {
         );
         let mut far = click("example");
         far.at = ClickAtDef::Spot {
-            corner: CornerDef::TopLeft,
+            corner: Corner::TopLeft,
             x: u32::MAX,
             y: 0,
         };
