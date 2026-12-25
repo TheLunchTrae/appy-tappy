@@ -48,7 +48,7 @@ const UNFOLLOW: u32 = WM_APP + 3;
 /// How long events gather after the first. Detection waits longer than this
 /// for a burst to settle, counted from [`WindowChanges::since`], so it acts
 /// no later for it.
-const BATCH: Duration = Duration::from_millis(200);
+const BATCH: Duration = Duration::ZERO;
 
 /// What [`SetWinEventHook`] takes for every process.
 const EVERY_PROCESS: u32 = 0;
