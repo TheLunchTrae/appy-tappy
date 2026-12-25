@@ -277,6 +277,14 @@ pub(crate) mod examples {
     }
 
     fn plan_of(name: &str, threshold: f64, cooldown: Duration) -> Arc<AppPlan> {
+        plan_with(
+            name,
+            vec![pause_at(&format!("Pause {name}"), threshold, cooldown)],
+        )
+    }
+
+    /// An app that reads one value and runs `rules`.
+    pub(crate) fn plan_with(name: &str, rules: Vec<RulePlan>) -> Arc<AppPlan> {
         Arc::new(AppPlan {
             labels: Labels {
                 name: name.to_owned(),
@@ -295,7 +303,7 @@ pub(crate) mod examples {
                     fallback: false,
                 },
                 values: vec![value(signal())],
-                rules: vec![pause_at(&format!("Pause {name}"), threshold, cooldown)],
+                rules,
                 clicks: Arc::default(),
             },
         })

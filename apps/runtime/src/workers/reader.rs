@@ -749,6 +749,7 @@ mod tests {
 
     use super::examples::*;
     use super::*;
+    use crate::lifecycle::tests::window;
     use crate::trace::What;
 
     const PATIENCE: Duration = Duration::from_secs(3);
@@ -969,22 +970,6 @@ mod tests {
                 .send((window, crop, handler))
                 .map_err(|_unheard| io::Error::other("no capture today"))?;
             Ok(FakeSession)
-        }
-    }
-
-    fn window(handle: u64, process: u32, title: &str, visible: bool) -> WindowEntry {
-        WindowEntry {
-            handle,
-            process: ProcessId::new(process),
-            title: title.to_owned(),
-            class: "Frame".to_owned(),
-            visible,
-            bounds: Bounds {
-                left: 0,
-                top: 0,
-                right: 800,
-                bottom: 600,
-            },
         }
     }
 

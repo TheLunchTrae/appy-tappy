@@ -287,17 +287,7 @@ pub(crate) fn sent(received: &std::sync::mpsc::Receiver<writer::Entry>) -> Vec<R
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
-
     use super::*;
-
-    fn tracer(
-        id: u64,
-        categories: &[TraceCategory],
-        room: usize,
-    ) -> (Trace, mpsc::Receiver<writer::Entry>) {
-        Trace::with_room(id, categories, room)
-    }
 
     #[test]
     fn off_builds_no_record() {
@@ -308,7 +298,7 @@ mod tests {
 
     #[test]
     fn a_category_left_out_builds_no_record() {
-        let (mut trace, received) = tracer(1, &[TraceCategory::Rules], 4);
+        let (mut trace, received) = Trace::with_room(1, &[TraceCategory::Rules], 4);
         trace.record(What::Read, |_record| panic!("built a reading"));
         trace.record(What::Fired, |record| Record {
             item: Some(2),
@@ -323,7 +313,7 @@ mod tests {
 
     #[test]
     fn a_full_buffer_drops_records_and_the_next_one_counts_them() {
-        let (mut trace, received) = tracer(1, &[TraceCategory::Rules], 2);
+        let (mut trace, received) = Trace::with_room(1, &[TraceCategory::Rules], 2);
         for _ in 0..5 {
             trace.record(What::Fired, |record| record);
         }
@@ -345,7 +335,7 @@ mod tests {
 
     #[test]
     fn a_trace_whose_writer_stopped_turns_itself_off() {
-        let (mut trace, received) = tracer(1, &[TraceCategory::Rules], 2);
+        let (mut trace, received) = Trace::with_room(1, &[TraceCategory::Rules], 2);
         drop(received);
         trace.record(What::Fired, |record| record);
         assert_eq!(trace, Trace::OFF);
@@ -353,10 +343,10 @@ mod tests {
 
     #[test]
     fn traces_are_equal_when_they_record_the_same_categories_of_one_trace() {
-        let (one, _one) = tracer(1, &[TraceCategory::Rules], 1);
-        let (same, _same) = tracer(1, &[TraceCategory::Rules], 1);
-        let (more, _more) = tracer(1, &[TraceCategory::Rules, TraceCategory::Actions], 1);
-        let (next, _next) = tracer(2, &[TraceCategory::Rules], 1);
+        let (one, _one) = Trace::with_room(1, &[TraceCategory::Rules], 1);
+        let (same, _same) = Trace::with_room(1, &[TraceCategory::Rules], 1);
+        let (more, _more) = Trace::with_room(1, &[TraceCategory::Rules, TraceCategory::Actions], 1);
+        let (next, _next) = Trace::with_room(2, &[TraceCategory::Rules], 1);
         assert_eq!(one, same);
         assert_ne!(one, more);
         assert_ne!(one, next);
