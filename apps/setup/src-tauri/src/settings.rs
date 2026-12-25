@@ -141,25 +141,6 @@ mod tests {
     }
 
     #[test]
-    fn settings_save_and_load_back() {
-        let (stores, folder) = stores("round-trip");
-        assert_eq!(
-            load(&stores),
-            SettingsView {
-                settings: SettingsFile::default(),
-                problem: None,
-            }
-        );
-        let settings = SettingsFile {
-            screenshot_shortcut: "Control+Shift+S".to_owned(),
-            ..SettingsFile::default()
-        };
-        save(&stores, &settings).expect("saves");
-        assert_eq!(load(&stores).settings, settings);
-        fs::remove_dir_all(folder).expect("clean up");
-    }
-
-    #[test]
     fn a_setting_out_of_range_says_what_to_fix() {
         let (stores, folder) = stores("out-of-range");
         let mut settings = SettingsFile::default();

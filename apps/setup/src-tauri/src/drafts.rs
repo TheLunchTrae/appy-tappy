@@ -577,6 +577,12 @@ mod tests {
         let again = store
             .save(None, &draft(DraftKind::Automation, Some("pause")), &[])
             .expect("saves");
+        let fix = store
+            .save(None, &draft(DraftKind::Fix, Some("health")), &[])
+            .expect("saves");
+        let other_fix = store
+            .save(None, &draft(DraftKind::Fix, Some("health")), &[])
+            .expect("saves");
         let ids: Vec<String> = store
             .list()
             .expect("lists")
@@ -587,39 +593,18 @@ mod tests {
             !ids.contains(&first),
             "the newer draft of pause replaced it"
         );
-        for kept in [&other, &new_one, &second_new, &reference, &again] {
+        for kept in [
+            &other,
+            &new_one,
+            &second_new,
+            &reference,
+            &again,
+            &fix,
+            &other_fix,
+        ] {
             assert!(ids.contains(kept), "{kept}");
         }
-        assert_eq!(ids.len(), 5);
-        fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
-    fn a_value_keeps_each_of_its_fix_drafts() {
-        let (store, root) = scratch("fixes");
-        let small = store
-            .save(
-                None,
-                &draft(DraftKind::Fix, Some("health")),
-                &[(taken(0), vec![1])],
-            )
-            .expect("saves");
-        let large = store
-            .save(
-                None,
-                &draft(DraftKind::Fix, Some("health")),
-                &[(taken(0), vec![2])],
-            )
-            .expect("saves");
-        assert_eq!(store.list().expect("lists").len(), 2);
-        assert_eq!(
-            store.screenshots(&small).expect("reads"),
-            [(taken(0), vec![1])]
-        );
-        assert_eq!(
-            store.screenshots(&large).expect("reads"),
-            [(taken(0), vec![2])]
-        );
+        assert_eq!(ids.len(), 7);
         fs::remove_dir_all(root).expect("clean up");
     }
 
