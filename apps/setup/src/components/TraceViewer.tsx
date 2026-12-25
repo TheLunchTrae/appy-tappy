@@ -15,7 +15,7 @@ import {
 } from '../lib/bindings.ts';
 import { closeTrace, errorText, traceFiles, traceMetrics, traceRows } from '../lib/api.ts';
 import { durationText, elapsedText, sizeText } from '../lib/debug.ts';
-import { background, useOnChange, useRepeat } from '../lib/repeat.ts';
+import { background, useOnChange, usePolled, useRepeat } from '../lib/repeat.ts';
 import { useNewest } from '../lib/request.ts';
 import {
   RANGES,
@@ -59,18 +59,8 @@ export function useTraceFiles(active: boolean): {
   readonly file: string | null;
   readonly pick: (file: string) => void;
 } {
-  const [files, setFiles] = useState<readonly TraceFile[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { answer: files, error } = usePolled(traceFiles, 3 * REFRESH_MS, active);
   const [picked, setPicked] = useState<string | null>(null);
-  const list = useCallback(async (): Promise<void> => {
-    try {
-      setFiles(await traceFiles());
-      setError(null);
-    } catch (failure: unknown) {
-      setError(errorText(failure));
-    }
-  }, []);
-  useRepeat(list, 3 * REFRESH_MS, active);
   // The page lets go of the file it read as it leaves its trace tabs, so a trace it showed is not held.
   useEffect(
     () => () => {

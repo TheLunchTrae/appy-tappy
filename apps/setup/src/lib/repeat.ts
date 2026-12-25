@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+import { errorText } from './api.ts';
 
 /** Lets `task` finish on its own; its errors are already shown to the user, so any left are only logged. */
 export function background(task: Promise<unknown>): void {
@@ -42,6 +44,30 @@ export function useRepeat(task: () => Promise<void>, pauseMs: number, active: bo
       clearTimeout(timer);
     };
   }, [active, pauseMs]);
+}
+
+/**
+ * What `request` last answered, or null before it did, and why the newest ask failed, until one succeeds. It asks
+ * while `active`, waiting `pauseMs` between asks, and on `refresh`.
+ */
+export function usePolled<Answer>(
+  request: () => Promise<Answer>,
+  pauseMs: number,
+  active = true,
+): { readonly answer: Answer | null; readonly error: string | null; readonly refresh: () => Promise<void> } {
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = async (): Promise<void> => {
+    try {
+      const answered = await request();
+      setAnswer(() => answered);
+      setError(null);
+    } catch (failure: unknown) {
+      setError(errorText(failure));
+    }
+  };
+  useRepeat(refresh, pauseMs, active);
+  return { answer, error, refresh };
 }
 
 /** Runs `task` each time it changes, but not as the component mounts, when a {@link useRepeat} runs it already. */
