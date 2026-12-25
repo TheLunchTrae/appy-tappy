@@ -110,9 +110,6 @@ export type CaptureMode =
 /** What the reference editor's save waits for while no reference is edited, which never shows. */
 const NO_REFERENCE_SAVE: Built<ReferenceSaving> = { ok: false, next: '' };
 
-/** The characters outside a reference's capture, which reads none. */
-const NO_CHARACTERS: readonly string[] = [];
-
 function draftName(mode: Exclude<CaptureMode, { readonly kind: 'edit' }>, setup: CaptureSetup): string {
   switch (mode.kind) {
     case 'fix':
@@ -258,10 +255,7 @@ export function Capture({
   // The saved value an edit changes as it was first drawn.
   const edited = mode.kind === 'edit' ? mode.value : null;
   // The characters the saved value needs already, which it keeps however many they are.
-  const needsSaved = useMemo(
-    () => (mode.kind === 'fix' || mode.kind === 'edit' ? savedNeeds(mode.value.screen.check) : null),
-    [mode],
-  );
+  const needsSaved = mode.kind === 'fix' || mode.kind === 'edit' ? savedNeeds(mode.value.screen.check) : null;
   const [mayMove, setMayMove] = useState(start.mayMove);
   const [newReference, setNewReference] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -297,21 +291,10 @@ export function Capture({
     (): ReferenceRef | null => (existingId === null ? null : { app: appId, id: existingId }),
     [existingId, appId],
   );
-  const isEditing = editing !== null;
-  // What the reference reads and whether it guesses, which it is tried and saved with.
-  const reads = editing?.reads ?? NO_CHARACTERS;
-  const guesses = editing?.guesses ?? false;
-  const chosen = useMemo(() => ({ reads, guesses }), [reads, guesses]);
   // The characters a reference's capture teaches, and the check of every other capture.
-  const characters = useMemo(
-    () => (isEditing ? buildCharacters(draft, editingRef, chosen) : null),
-    [isEditing, draft, editingRef, chosen],
-  );
-  const valueCheck = useMemo(() => buildSpec(draft, appId, needsSaved), [draft, appId, needsSaved]);
-  const referenceSave = useMemo(
-    () => (isEditing ? buildReferenceSave(draft, editingRef, chosen) : null),
-    [isEditing, draft, editingRef, chosen],
-  );
+  const characters = editing === null ? null : buildCharacters(draft, editingRef, editing);
+  const valueCheck = buildSpec(draft, appId, needsSaved);
+  const referenceSave = editing === null ? null : buildReferenceSave(draft, editingRef, editing);
   const built: Built<unknown> = referenceSave ?? valueCheck;
   const builtKind = characters === null ? (valueCheck.ok ? valueCheck.spec.kind : 'none') : 'characters';
   const missing = captureMissing(setup, built, fixing !== null);
@@ -346,7 +329,6 @@ export function Capture({
   // An edit's region keeps to the size the value was drawn at while no screenshot of that size holds it.
   const staysAt = pinView(draft.pin, draft.region, drawnSize ?? edited?.screen.windowSize ?? null);
   const pin = pinOfView(staysAt);
-  const fixPin = fixing?.screen.pin;
   const teaching = useReferenceTeaching({
     app: appId,
     editing,
@@ -552,17 +534,13 @@ export function Capture({
     readingArea: isReadingArea(moving),
     sizes: full,
   });
-  const { drawnOn } = draft;
-  // A reference is tried as it reads alone: every character it knows, with the digits after a decimal point.
-  const taughtTrial = useMemo((): Built<ReferenceTrial> | null => {
-    if (characters === null || !characters.ok) {
-      return characters;
-    }
-    return { ok: true, spec: { app: appId, characters: characters.spec } };
-  }, [characters, appId]);
-  const trial = useMemo((): Trial => {
-    if (taughtTrial !== null) {
-      return trialOf('characters', taughtTrial, { set: setCharacters });
+  const buildTrial = (): Trial => {
+    if (characters !== null) {
+      // A reference is tried as it reads alone: every character it knows, with the digits after a decimal point.
+      const taught: Built<ReferenceTrial> = characters.ok
+        ? { ok: true, spec: { app: appId, characters: characters.spec } }
+        : characters;
+      return trialOf('characters', taught, { set: setCharacters });
     }
     if (edit.built !== null) {
       return trialOf('edit', edit.built, tryEdit);
@@ -570,13 +548,19 @@ export function Capture({
     if (!valueCheck.ok) {
       return valueCheck;
     }
-    if (drawnOn === null) {
+    if (draft.drawnOn === null) {
       return { ok: false, next: 'Draw a region on a screenshot.' };
     }
     // A value is tried as it would be saved, which a fix does at its value's side.
-    const spec: TrialSpec = { app: appId, check: valueCheck.spec, screenshot: drawnOn, pin: fixPin ?? pin };
+    const spec: TrialSpec = {
+      app: appId,
+      check: valueCheck.spec,
+      screenshot: draft.drawnOn,
+      pin: fixing?.screen.pin ?? pin,
+    };
     return trialOf('check', { ok: true, spec }, { set: setCheck });
-  }, [taughtTrial, edit.built, valueCheck, drawnOn, appId, fixPin, pin]);
+  };
+  const trial = buildTrial();
   // A trial tried without a window is not kept to read with, so it is tried again once the window is captured.
   const check = useLiveCheck(trial, `${edit.again ?? ''}, ${windowless === null ? 'window' : 'no window'}`);
   const dropFixes = agreedFixes(check.preview, edit.lost);
