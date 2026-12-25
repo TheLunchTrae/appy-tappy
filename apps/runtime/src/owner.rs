@@ -782,13 +782,13 @@ fn carry(orders: Vec<Order>, crew: &mut Crew, log: &mut Option<Log>) {
             record(&mut crew.trace, what, subject);
         }
         match order {
-            Order::Read {
+            Order::Read(reader::Job {
                 session,
                 reader,
                 plan,
                 watched,
                 interval,
-            } => {
+            }) => {
                 let name = plan.labels.name.clone();
                 crew.tracing.name(session, &plan);
                 let (job, trace) = crew.reader_job(session, reader, plan, watched, interval);
@@ -801,44 +801,7 @@ fn carry(orders: Vec<Order>, crew: &mut Crew, log: &mut Option<Log>) {
                     note(log, &format!("{name}'s reader stopped badly: {error}"));
                 }
             },
-            Order::Run {
-                owner,
-                automation,
-                watched,
-                actions,
-                clicks,
-                keeps,
-                cause,
-            } => {
-                let job = act::Job::Run {
-                    owner,
-                    automation,
-                    watched,
-                    actions,
-                    clicks,
-                    keeps,
-                    cause,
-                };
-                crew.act(act::Control::Job(job), log);
-            },
-            Order::Undo {
-                owner,
-                automation,
-                watched,
-                steps,
-                clicks,
-                cause,
-            } => {
-                let job = act::Job::Undo {
-                    owner,
-                    automation,
-                    watched,
-                    steps,
-                    clicks,
-                    cause,
-                };
-                crew.act(act::Control::Job(job), log);
-            },
+            Order::Act(job) => crew.act(act::Control::Job(job), log),
             Order::Held(..) => {},
         }
         if let Some(what) = after {
@@ -853,10 +816,10 @@ fn carry(orders: Vec<Order>, crew: &mut Crew, log: &mut Option<Log>) {
 /// reader whose thread started is reading.
 const fn records(order: &Order) -> (Option<What>, Option<What>) {
     match order {
-        Order::Read { .. } => (None, None),
+        Order::Read(_) => (None, None),
         Order::StopReading(..) => (None, Some(What::Stopped)),
-        Order::Run { .. } => (Some(What::Fired), Some(What::Queued)),
-        Order::Undo { .. } => (Some(What::Released), Some(What::Queued)),
+        Order::Act(act::Job::Run { .. }) => (Some(What::Fired), Some(What::Queued)),
+        Order::Act(act::Job::Undo { .. }) => (Some(What::Released), Some(What::Queued)),
         Order::Held(..) => (Some(What::Held), None),
     }
 }
@@ -865,19 +828,15 @@ const fn records(order: &Order) -> (Option<What>, Option<What>) {
 /// for an order about a rule, and when the frame arrived whose reading
 /// caused it.
 const fn subject(order: &Order) -> (SessionId, Option<usize>, Option<Instant>) {
-    match *order {
-        Order::Read { session, .. } | Order::StopReading(session, _) => (session, None, None),
-        Order::Run {
-            owner: (session, rule),
-            cause,
-            ..
-        }
-        | Order::Undo {
-            owner: (session, rule),
-            cause,
-            ..
-        }
-        | Order::Held((session, rule), cause) => (session, Some(rule.0), cause),
+    match order {
+        Order::Read(reader::Job { session, .. }) | Order::StopReading(session, _) => {
+            (*session, None, None)
+        },
+        Order::Act(job) => {
+            let ((session, rule), cause) = job.traced();
+            (session, Some(rule.0), cause)
+        },
+        Order::Held((session, rule), cause) => (*session, Some(rule.0), *cause),
     }
 }
 
@@ -1247,7 +1206,7 @@ mod tests {
         assert_eq!(model.next_due(), Some(due));
         assert!(
             matches!(handle(&mut model, &mut scratch.log, enabled, Event::Due(due)),
-                Step::Due(_, orders) if matches!(orders.as_slice(), [Order::Run { .. }])),
+                Step::Due(_, orders) if matches!(orders.as_slice(), [Order::Act(act::Job::Run { .. })])),
             "a marker queued after the deadline can run the rule"
         );
     }
@@ -1682,15 +1641,15 @@ mod tests {
             executable: "Example.exe".to_owned(),
         };
         let orders = [
-            Order::Read {
+            Order::Read(reader::Job {
                 session: SessionId(1),
                 reader: ReaderNumber(0),
                 plan: app_plan("Example App", &[]),
                 watched: watched.clone(),
                 interval: ReadInterval::DEFAULT,
-            },
+            }),
             Order::StopReading(SessionId(1), "Example App".to_owned()),
-            Order::Run {
+            Order::Act(act::Job::Run {
                 owner,
                 automation: "Mute".to_owned(),
                 watched: watched.clone(),
@@ -1698,15 +1657,15 @@ mod tests {
                 clicks: Arc::default(),
                 keeps: appytappy_actions::Keeps::ForRelease,
                 cause,
-            },
-            Order::Undo {
+            }),
+            Order::Act(act::Job::Undo {
                 owner,
                 automation: "Mute".to_owned(),
                 watched,
                 steps: Box::new([appytappy_config::rule::UndoStep::PutBack]),
                 clicks: Arc::default(),
                 cause,
-            },
+            }),
             Order::Held(owner, cause),
         ];
         assert_eq!(
@@ -1741,26 +1700,15 @@ mod tests {
             process: ProcessId::new(1),
             executable: "Example.exe".to_owned(),
         };
-        let steps: Box<[appytappy_config::rule::UndoStep]> =
-            Box::new([appytappy_config::rule::UndoStep::PutBack]);
-        let clicks = Arc::default();
         let job = act::Job::Undo {
             owner,
             automation: "Mute".to_owned(),
-            watched: watched.clone(),
-            steps: steps.clone(),
-            clicks: Arc::clone(&clicks),
-            cause: Some(cause),
-        };
-        let undo = Order::Undo {
-            owner,
-            automation: "Mute".to_owned(),
             watched,
-            steps,
-            clicks,
+            steps: Box::new([appytappy_config::rule::UndoStep::PutBack]),
+            clicks: Arc::default(),
             cause: Some(cause),
         };
-        carry(vec![undo], &mut crew, &mut scratch.log);
+        carry(vec![Order::Act(job.clone())], &mut crew, &mut scratch.log);
         assert!(
             matches!(controls.try_recv(), Ok(act::Control::Job(sent)) if sent == job),
             "the action thread gets the job"
@@ -1790,7 +1738,7 @@ mod tests {
         let (trace, entries) = Trace::for_test(1, &[TraceCategory::Actions]);
         crew.trace = trace;
         let owner = (SessionId(2), appytappy_engine::RuleIndex(4));
-        let run = Order::Run {
+        let run = Order::Act(act::Job::Run {
             owner,
             automation: "Mute".to_owned(),
             watched: Watched {
@@ -1801,7 +1749,7 @@ mod tests {
             clicks: Arc::default(),
             keeps: appytappy_actions::Keeps::ForRelease,
             cause: None,
-        };
+        });
         carry(vec![run], &mut crew, &mut scratch.log);
         let Crew { actor, .. } = crew;
         actor.stop().expect("the new thread runs the job and ends");
@@ -1949,7 +1897,7 @@ mod tests {
         assert!(
             matches!(
                 answer_once(&model, &reloads, "mute").as_deref(),
-                Ok([Order::Run { automation, .. }]) if automation == "Mute"
+                Ok([Order::Act(act::Job::Run { automation, .. })]) if automation == "Mute"
             ),
             "a planned automation of a running application runs"
         );
@@ -1989,7 +1937,7 @@ mod tests {
         let taken = scratch.stores.run_once.take();
         let ran = run_once(&model, &reloads, taken, &mut scratch.log);
         assert!(
-            matches!(ran.as_slice(), [Order::Run { automation, .. }] if automation == "Mute"),
+            matches!(ran.as_slice(), [Order::Act(act::Job::Run { automation, .. })] if automation == "Mute"),
             "{ran:?}"
         );
         let none = scratch.stores.run_once.take();
