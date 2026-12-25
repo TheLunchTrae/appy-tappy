@@ -231,7 +231,7 @@ fn a_fix_that_does_not_suit_its_value_says_what_to_change() {
     unshot.screenshot = 5;
     assert_eq!(
         harness.owner.save_fix(&unshot),
-        Err("Take a screenshot first.".to_owned())
+        Err("That screenshot is gone. Take a new one and try again.".to_owned())
     );
     assert_eq!(fixes_of(&harness), [], "nothing was saved");
     std::fs::remove_dir_all(root).expect("clean up");

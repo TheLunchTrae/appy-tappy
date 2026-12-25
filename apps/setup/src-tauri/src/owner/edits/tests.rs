@@ -919,7 +919,7 @@ fn the_region_moves_only_on_a_screenshot_of_the_size_the_value_was_drawn_at() {
     );
     assert_eq!(
         save(&mut harness, &drawn(9), &[]),
-        Err("Take a screenshot first.".to_owned())
+        Err("That screenshot is gone. Take a new one and try again.".to_owned())
     );
     assert_eq!(
         save(&mut harness, &edit("icon_visible", " ", KEPT_COLOR), &[]),

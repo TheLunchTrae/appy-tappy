@@ -205,9 +205,6 @@ impl<H: Host> Owner<H> {
                 )
             },
             EditDrawing::Drawn { check, screenshot } => {
-                if self.capture.screenshots().get(*screenshot).is_none() {
-                    return Err("Take a screenshot first.".to_owned());
-                }
                 let size = check_spec::drawn_size(check, self.capture.screenshots(), *screenshot)
                     .map_err(|error| error.to_string())?;
                 if (size.width, size.height) != (drawn.width, drawn.height) {
