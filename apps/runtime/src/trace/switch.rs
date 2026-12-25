@@ -7,18 +7,19 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::Sender;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use appytappy_config::settings_file::TraceDef;
 use appytappy_platform::Log;
 
 use super::Trace;
-use super::writer::{Options, Stopping, TraceReport, Writer};
+use super::writer::{Options, TraceFailed, Writer};
 use crate::model::SessionId;
 use crate::note;
 use crate::plan::AppPlan;
+use crate::workers::join;
 
 const MEGABYTE: u64 = 1_048_576;
 
@@ -30,7 +31,7 @@ pub(crate) struct Switch {
     running: Option<Running>,
     /// Writers told to stop that may still be writing what their buffer
     /// held. The owner never waits for them, except when the runtime ends.
-    stopping: Vec<Stopping>,
+    stopping: Vec<JoinHandle<()>>,
     /// The number the next trace gets.
     next: u64,
 }
@@ -77,7 +78,7 @@ impl Switch {
         log: &mut Option<Log>,
     ) -> Option<Trace>
     where
-        E: From<TraceReport> + Send + 'static,
+        E: From<TraceFailed> + Send + 'static,
     {
         self.reap(log);
         let until = match saved.on.then(|| end(saved.until, now, unix_ms)) {
@@ -142,9 +143,9 @@ impl Switch {
     }
 
     /// Hands the writer the plan that names `session`'s rows.
-    pub(crate) fn name(&self, session: SessionId, plan: &Arc<AppPlan>) {
+    pub(crate) fn name(&self, session: SessionId, plan: &AppPlan) {
         if let Some(running) = &self.running {
-            running.writer.name(session, Arc::clone(plan));
+            running.writer.name(session, plan);
         }
     }
 
@@ -163,10 +164,10 @@ impl Switch {
     fn reap(&mut self, log: &mut Option<Log>) {
         let (done, writing) = std::mem::take(&mut self.stopping)
             .into_iter()
-            .partition(Stopping::is_finished);
+            .partition(JoinHandle::is_finished);
         self.stopping = writing;
         for stopping in done {
-            if let Err(error) = stopping.join() {
+            if let Err(error) = join(stopping) {
                 note(log, &format!("the trace stopped badly: {error}"));
             }
         }
@@ -179,14 +180,14 @@ impl Switch {
         self.stopping
             .into_iter()
             .chain(last)
-            .map(Stopping::join)
+            .map(join)
             .fold(Ok(()), Result::and)
     }
 
     fn options(&self, saved: &TraceDef) -> Options {
         Options {
             folder: self.folder.clone(),
-            categories: saved.record.iter().copied().collect(),
+            categories: saved.record.clone(),
             file_limit: u64::from(saved.file_limit_mb).saturating_mul(MEGABYTE),
             keep_files: usize::try_from(saved.keep_files).unwrap_or(usize::MAX),
         }
@@ -293,7 +294,7 @@ mod tests {
     #[test]
     fn the_settings_start_keep_and_stop_the_trace() {
         let mut scratch = Scratch::new("apply");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
+        let (reports, _received) = mpsc::channel::<TraceFailed>();
         let mut switch = Switch::new(scratch.traces());
         let now = Instant::now();
         let at = (now, NOW_MS);
@@ -356,7 +357,7 @@ mod tests {
     #[test]
     fn a_trace_whose_end_time_passed_does_not_start() {
         let mut scratch = Scratch::new("ended");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
+        let (reports, _received) = mpsc::channel::<TraceFailed>();
         let mut switch = Switch::new(scratch.traces());
         let ended = TraceDef {
             until: Some(NOW_MS - 1),
@@ -372,7 +373,7 @@ mod tests {
     #[test]
     fn a_trace_stops_when_its_time_is_up() {
         let mut scratch = Scratch::new("expire");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
+        let (reports, _received) = mpsc::channel::<TraceFailed>();
         let mut switch = Switch::new(scratch.traces());
         let now = Instant::now();
         let saved = TraceDef {
@@ -405,7 +406,7 @@ mod tests {
     #[test]
     fn only_the_trace_that_runs_stops_for_its_failure() {
         let mut scratch = Scratch::new("failed");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
+        let (reports, _received) = mpsc::channel::<TraceFailed>();
         let mut switch = Switch::new(scratch.traces());
         let at = (Instant::now(), NOW_MS);
         switch
@@ -428,7 +429,7 @@ mod tests {
     #[test]
     fn a_folder_that_cannot_be_made_starts_no_trace() {
         let mut scratch = Scratch::new("cannot");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
+        let (reports, _received) = mpsc::channel::<TraceFailed>();
         // A file where the folder should be.
         fs::write(scratch.traces(), b"").expect("write");
         let mut switch = Switch::new(scratch.traces());
@@ -447,9 +448,9 @@ mod tests {
     }
 
     /// Waits until `thread` ends, so its writer reads as done stopping.
-    fn ended_thread(thread: std::thread::JoinHandle<()>) -> Stopping {
+    fn ended_thread(thread: JoinHandle<()>) -> JoinHandle<()> {
         crate::trace::eventually("the thread ended", || thread.is_finished());
-        Stopping::of(thread)
+        thread
     }
 
     #[test]
@@ -457,11 +458,9 @@ mod tests {
         let mut scratch = Scratch::new("still-stopping");
         let mut switch = Switch::new(scratch.traces());
         let (go, wait) = mpsc::channel::<()>();
-        switch
-            .stopping
-            .push(Stopping::of(std::thread::spawn(move || {
-                wait.recv().expect("told to end");
-            })));
+        switch.stopping.push(std::thread::spawn(move || {
+            wait.recv().expect("told to end");
+        }));
         // Reaping a writer that still runs would block the owner thread.
         let (switch, scratch) = within(move || {
             switch.expire(Instant::now(), &mut scratch.log);
@@ -505,7 +504,7 @@ mod tests {
         assert_eq!(options.file_limit, 2 * 1_048_576);
         assert_eq!(options.keep_files, 3);
         assert_eq!(options.folder, PathBuf::from("traces"));
-        assert!(!options.categories.contains(TraceCategory::Readings));
-        assert!(options.categories.contains(TraceCategory::Rules));
+        assert!(!options.categories.contains(&TraceCategory::Readings));
+        assert!(options.categories.contains(&TraceCategory::Rules));
     }
 }

@@ -374,7 +374,13 @@ impl<E: From<Reading>> FrameReader<E> {
         let problem = frame_problem(error);
         if self.frame_problem.as_ref() != Some(&problem) {
             self.frame_problem = Some(problem.clone());
-            self.problem(problem);
+            send(
+                &self.events,
+                Reading::Problem {
+                    session: self.session,
+                    problem,
+                },
+            );
         }
         self.schedule.after_read(Activity::Steady)
     }
@@ -444,14 +450,13 @@ impl<E: From<Reading>> FrameReader<E> {
     fn unseen(&mut self) {
         if self.seen {
             self.last.fill(None);
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a failed send means the owner stopped this session"
-            )]
-            let _ = self.events.send(E::from(Reading::Unseen {
-                session: self.session,
-                reader: self.reader,
-            }));
+            send(
+                &self.events,
+                Reading::Unseen {
+                    session: self.session,
+                    reader: self.reader,
+                },
+            );
             self.seen = false;
         }
     }
@@ -469,17 +474,6 @@ impl<E: From<Reading>> FrameReader<E> {
             reason = "a failed send means the reader already stopped"
         )]
         let _ = self.control.send(control);
-    }
-
-    fn problem(&self, problem: String) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a failed send means the owner stopped this session"
-        )]
-        let _ = self.events.send(E::from(Reading::Problem {
-            session: self.session,
-            problem,
-        }));
     }
 }
 
@@ -1071,7 +1065,7 @@ mod tests {
         let (control, told) = mpsc::channel();
         let icon = job(vec![red_at("icon", 0, 0)]);
         let mut frames = frames_at(&icon, WINDOW, events, control);
-        let mut recovery = Recovery::new();
+        let mut recovery = Recovery::default();
         recovery.failed(
             "the capture starts again".to_owned(),
             Some("the copy failed".to_owned()),

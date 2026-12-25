@@ -7,6 +7,7 @@ mod rows;
 pub(crate) mod switch;
 pub(crate) mod writer;
 
+use std::collections::BTreeSet;
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::time::{Duration, Instant};
 
@@ -14,38 +15,6 @@ use appytappy_config::settings_file::TraceCategory;
 use appytappy_config::signal::Value;
 
 use crate::model::SessionId;
-
-/// A set of [`TraceCategory`]s.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct Categories(u8);
-
-impl Categories {
-    /// Whether the set holds `category`.
-    pub(crate) const fn contains(self, category: TraceCategory) -> bool {
-        self.0 & bit(category) != 0
-    }
-}
-
-impl FromIterator<TraceCategory> for Categories {
-    fn from_iter<I: IntoIterator<Item = TraceCategory>>(categories: I) -> Self {
-        Self(
-            categories
-                .into_iter()
-                .fold(0, |bits, category| bits | bit(category)),
-        )
-    }
-}
-
-/// `category`'s bit in [`Categories`].
-const fn bit(category: TraceCategory) -> u8 {
-    match category {
-        TraceCategory::Readings => 1,
-        TraceCategory::Changes => 2,
-        TraceCategory::Rules => 4,
-        TraceCategory::Actions => 8,
-        TraceCategory::Lifecycle => 16,
-    }
-}
 
 /// What a trace row says happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,7 +126,7 @@ impl Record {
 pub(crate) struct Tracer {
     /// The trace's number, which tells one trace from the next.
     id: u64,
-    categories: Categories,
+    categories: BTreeSet<TraceCategory>,
     /// The writer's buffer.
     entries: SyncSender<writer::Entry>,
     /// How many records this handle dropped since one last got through.
@@ -166,8 +135,7 @@ pub(crate) struct Tracer {
 
 /// The trace as a thread holds it: off, or a [`Tracer`].
 ///
-/// Two are equal when both are off, or both record the same categories of
-/// the same trace, so a thread is given a new one only when that changes.
+/// Two are equal when both are off or both record to the same trace.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Trace(Option<Tracer>);
 
@@ -177,7 +145,7 @@ impl Trace {
     pub(crate) fn wants(&self, category: TraceCategory) -> bool {
         self.0
             .as_ref()
-            .is_some_and(|tracer| tracer.categories.contains(category))
+            .is_some_and(|tracer| tracer.categories.contains(&category))
     }
 
     /// Records `what` when its category is recorded: `fill` completes the
@@ -188,7 +156,7 @@ impl Trace {
         let Some(tracer) = self
             .0
             .as_mut()
-            .filter(|tracer| tracer.categories.contains(what.category()))
+            .filter(|tracer| tracer.categories.contains(&what.category()))
         else {
             return;
         };
@@ -208,11 +176,8 @@ impl Trace {
 
 impl PartialEq for Trace {
     fn eq(&self, other: &Self) -> bool {
-        match (&self.0, &other.0) {
-            (None, None) => true,
-            (Some(one), Some(other)) => one.id == other.id && one.categories == other.categories,
-            _ => false,
-        }
+        let id = |trace: &Self| trace.0.as_ref().map(|tracer| tracer.id);
+        id(self) == id(other)
     }
 }
 
@@ -348,35 +313,8 @@ mod tests {
     }
 
     #[test]
-    fn traces_are_equal_when_they_record_the_same_categories_of_one_trace() {
-        let (one, _one) = Trace::with_room(1, &[TraceCategory::Rules], 1);
-        let (same, _same) = Trace::with_room(1, &[TraceCategory::Rules], 1);
-        let (more, _more) = Trace::with_room(1, &[TraceCategory::Rules, TraceCategory::Actions], 1);
-        let (next, _next) = Trace::with_room(2, &[TraceCategory::Rules], 1);
-        assert_eq!(one, same);
-        assert_ne!(one, more);
-        assert_ne!(one, next);
-        assert_ne!(one, Trace::OFF);
-        assert_eq!(Trace::OFF, Trace::default());
-    }
-
-    #[test]
     fn every_reading_and_a_reload_have_their_own_categories() {
         assert_eq!(What::Read.category(), TraceCategory::Readings);
         assert_eq!(What::Reloaded.category(), TraceCategory::Lifecycle);
-    }
-
-    #[test]
-    fn a_category_named_twice_stays_in_the_set() {
-        let twice: Categories = [
-            TraceCategory::Rules,
-            TraceCategory::Actions,
-            TraceCategory::Rules,
-        ]
-        .into_iter()
-        .collect();
-        assert!(twice.contains(TraceCategory::Rules));
-        assert!(twice.contains(TraceCategory::Actions));
-        assert!(!twice.contains(TraceCategory::Readings));
     }
 }
