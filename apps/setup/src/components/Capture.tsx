@@ -74,7 +74,6 @@ import {
   captureMissing,
   keptForReference,
   referenceForValue,
-  refreshedEditing,
   restoreSetup,
   regionOnStage,
   shownOnStep,
@@ -241,21 +240,6 @@ export function Capture({
   const { file } = appFile;
   const [step, setStep] = useState<Step>(opening.setup.step);
   const [editing, setEditing] = useState<Editing | null>(start.editing);
-  // A draft that kept the reference editor open copied the reference as it was saved then. Once the application's
-  // file is read, the editor goes on from the reference as it is saved now, which is also what leaving loses
-  // nothing of.
-  const savedNow = useRef((restored?.screenshots ?? null) === null);
-  useEffect(() => {
-    if (file === null || savedNow.current) {
-      return;
-    }
-    savedNow.current = true;
-    setEditing((current) => refreshedEditing(current, file.references));
-    setStart((began) => ({
-      ...began,
-      editing: refreshedEditing(began.editing, file.references),
-    }));
-  }, [file]);
   const [picking, setPicking] = useState<ColorTarget | null>(null);
   const [tool, setTool] = useState<SelectTool>('box');
   const [valueName, setValueName] = useState(start.valueName);

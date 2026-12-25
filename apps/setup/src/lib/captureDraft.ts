@@ -120,17 +120,6 @@ export function labeledCharacters(setup: CaptureSetup): string {
   return [...new Set(setup.draft.boxes.flatMap(({ text }) => labelCharacters(text)))].join(' ');
 }
 
-/**
- * `editing`, the reference editor a draft kept open, on the reference as `references` have it saved now: what the
- * draft copied may have been taught more, or deleted, since. A reference that is gone is made as a new one.
- */
-export function refreshedEditing(editing: Editing | null, references: readonly ReferenceDef[]): Editing | null {
-  const id = editing?.existing?.id;
-  return editing === null || id === undefined
-    ? editing
-    : { ...editing, existing: references.find((reference) => reference.id === id) ?? null };
-}
-
 /** Whether the fix draft `def` no longer fits `value`, since a fix reads its value the way that was first drawn. */
 export function fixOutdated(def: DraftDef, value: ValueDef): boolean {
   const kept = keptSetup(def)?.draft;
