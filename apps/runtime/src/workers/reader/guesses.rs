@@ -357,7 +357,7 @@ mod tests {
         let (mut guesses, asked, _starts) = guesses();
         let reader = knowing();
         let mut now = Instant::now();
-        for wait in [1, 2, 4, 8, 16, 32, 60, 60].map(Duration::from_secs) {
+        for wait in [1, 2, 4, 8, 16, 30, 30].map(Duration::from_secs) {
             guesses.ask(0, &reader, &bar(true), now);
             // One character for the two marks.
             reply(asked.try_recv().expect("it asks"), Ok("1"));
