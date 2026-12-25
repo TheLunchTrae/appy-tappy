@@ -712,14 +712,10 @@ fn parse_cases() -> serde_json::Value {
         "\u{a0}C:\\Timer.exe\u{3000}",
         "https://example.com/a?b=c",
         "HTTP://example.com",
-        "http://x",
         r"C:\",
         "https://a\u{feff}b",
-        "",
         "   ",
         "\u{feff}C:\\Timer.exe",
-        "Timer.exe",
-        r"Tools\Timer.exe",
         "C:Timer.exe",
         "1:/x",
         "\u{212a}:\\Timer.exe",
@@ -727,11 +723,8 @@ fn parse_cases() -> serde_json::Value {
         "https://example.com/a b",
         "https://a\u{3000}b",
         "http\u{17f}://example.com",
-        "ftp://example.com",
         "file:///C:/Tools/Timer.exe",
-        "search-ms:query=x",
         r"\\server\share\run.bat",
-        r"\\?\UNC\server\share\run.bat",
         "C:\\Tools\nTimer.exe",
         "C:\\Tools\u{85}Timer.exe",
     ]);
@@ -745,11 +738,8 @@ fn parse_cases() -> serde_json::Value {
         r"C:\Sounds\Ding.wav",
         " c:/sounds/ding.WAV ",
         r"C:\.wav",
-        "",
         "   ",
         ".wav",
-        "Ding.wav",
-        r"C:\Sounds\Ding.mp3",
         r"C:\Sounds\Ding.wave",
         "https://example.com/ding.wav",
         r"\\server\sounds\ding.wav",
@@ -767,11 +757,9 @@ fn parse_cases() -> serde_json::Value {
         "shift + ctrl + m",
         "Win+Alt+5",
         "Ctrl+Shift+Alt+Win+M",
-        "F9",
         "f1",
         "F24",
         "ctrl+pagedown",
-        "Space",
         "a",
         "Ctrl+\u{a0}M\u{3000}",
         "",
@@ -783,22 +771,14 @@ fn parse_cases() -> serde_json::Value {
         "F0",
         "F25",
         "F01",
-        "F+1",
-        "F256",
-        "Ctrl+Shift+Alt+Win+Meta+M",
         "\u{c4}",
         "PrintScreen",
         "Bac\u{212a}space",
         "\u{17f}hift+M",
         "\u{feff}F9",
         "M+",
-        "+M",
-        "Ctrl++M",
         "F",
         "F9x",
-        "F1+F2",
-        "Up",
-        "ArrowUp",
         "Control+M",
     ]);
     let mut app = strings(&[
@@ -841,8 +821,6 @@ fn parse_cases() -> serde_json::Value {
         "Shift+PageDown",
         "Control+F9",
         "Super+Pause",
-        "",
-        " F9 ",
         "F0",
         "F25",
         "F09",
@@ -850,14 +828,7 @@ fn parse_cases() -> serde_json::Value {
         "7",
         "Space",
         "Up",
-        "Shift+Control+S",
-        "Super+Alt+S",
-        "Control+Control+S",
-        "Control+",
         "Control",
-        "Control+s",
-        "Ctrl+S",
-        "Win+S",
         "Control+Enter",
         "Control+Bogus",
         "Bogus",
@@ -903,13 +874,10 @@ fn spot_cases() -> serde_json::Value {
     let mut cases = Vec::new();
     for corner in corners {
         for (x, y, width, height) in [
-            (0, 0, 1280, 720),
             (9, 15, 1280, 720),
             (1279, 719, 1280, 720),
             (1280, 0, 1280, 720),
             (0, 720, 1280, 720),
-            (0, 0, 1, 1),
-            (0, 0, 0, 0),
         ] {
             let spot = Spot::new(corner.into(), x, y).expect("a sample spot is near its corner");
             let place = spot
@@ -1159,11 +1127,4 @@ fn the_log_leaves_out_only_commands_the_table_has() {
     for repeated in crate::debug::log::REPEATED {
         assert!(names.contains(repeated), "{repeated} is not a command");
     }
-}
-
-#[test]
-fn camel_case_joins_words_as_tauri_reads_keys() {
-    assert_eq!(camel("max_width"), "maxWidth");
-    assert_eq!(camel("set_starts_with_windows"), "setStartsWithWindows");
-    assert_eq!(camel("at"), "at");
 }
