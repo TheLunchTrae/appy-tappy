@@ -532,7 +532,21 @@ read. A shorter wait keeps the throttle, so a value that moves does not change
 the setting on every read. Windows is expected to hold back a change drawn
 inside the interval and deliver it once the interval passes; the footprint
 check's settle check tests that. Between reads the capture keeps only the newest
-frame and copies nothing. When a read is due, the graphics card copies just the
+frame and copies nothing.
+
+For each frame, the system copies the window into one of two textures, which take
+graphics memory all the time a capture runs. It clips a window larger than the
+textures to them, from the window's top left corner. So a capture of some values
+makes them only as large as it takes to reach the values' regions from that
+corner, with some room for a title bar that appears (`first_frames`). A value
+near the top left corner of a large window costs little; one at the bottom right
+costs as much as the whole window, which is what the setup app's live view
+copies. A window that changes size keeps the same textures while they still hold
+every region. A window too small for its regions gets textures as large as they
+need once it grows, which is larger than the window itself, so that its first
+frame after it grows is whole.
+
+When a read is due, the graphics card copies just the
 values' regions into a small texture the CPU can read, stacked one under another
 as the capture's `Layout` places them, and those rows land in a buffer that is
 reused for every frame. When the window closes, the capture tells its handler
