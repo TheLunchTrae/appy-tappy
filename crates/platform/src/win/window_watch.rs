@@ -185,14 +185,20 @@ impl Drop for Hook {
     }
 }
 
-/// The next message in this thread's queue, or `None` when it is empty. The
-/// hooks' callbacks run inside this call.
-fn next_message(remove: PEEK_MESSAGE_REMOVE_TYPE) -> Option<MSG> {
+/// Looks at this thread's message queue once, and gives the next message.
+fn peek(remove: PEEK_MESSAGE_REMOVE_TYPE) -> Option<MSG> {
     let mut message = MSG::default();
     #[expect(unsafe_code, reason = "a Win32 call")]
     // SAFETY: `message` is a writable MSG.
     let found = unsafe { PeekMessageW(&raw mut message, None, 0, 0, remove) };
     found.as_bool().then_some(message)
+}
+
+/// Takes the next message out of this thread's queue, or gives `None` when no
+/// message and no hook's event is left. A look that finds no message runs the
+/// hooks' callbacks and misses what they post, so a second look follows it.
+fn next_message() -> Option<MSG> {
+    peek(PM_REMOVE).or_else(|| peek(PM_REMOVE))
 }
 
 /// Waits until this thread has a message or a hook's event to look at.
@@ -216,7 +222,7 @@ fn watch_windows<E: From<WindowChanges>>(
 ) -> io::Result<()> {
     // Peeking makes sure this thread has a message queue before its ID is
     // published for `stop` to post to.
-    next_message(PM_NOREMOVE);
+    peek(PM_NOREMOVE);
     let _created = match Hook::install(EVENT_OBJECT_CREATE, EVERY_PROCESS) {
         Ok(hook) => hook,
         Err(error) => return ready.send(Err(error)).map_err(io::Error::other),
@@ -234,10 +240,7 @@ fn watch_windows<E: From<WindowChanges>>(
             destroyed: false,
         };
         thread::sleep(BATCH);
-        // The look that runs the callbacks can miss what they post, so one
-        // look runs them and the ones after it take the messages.
-        next_message(PM_NOREMOVE);
-        while let Some(message) = next_message(PM_REMOVE) {
+        while let Some(message) = next_message() {
             let process = u32::try_from(message.wParam.0).unwrap_or_default();
             match message.message {
                 WM_QUIT => return Ok(()),
