@@ -87,8 +87,7 @@ function Asking({ app, answer, index, busy, onTarget, onName, onClass }: AskingP
             value={answer.into ?? AS_NEW}
             disabled={busy}
             onChange={(event) => {
-              const picked = matches.find((match) => match.id === event.target.value);
-              onTarget(picked === undefined ? null : picked.id);
+              onTarget(event.target.value === AS_NEW ? null : event.target.value);
             }}
           >
             {matches.map((match) => (
