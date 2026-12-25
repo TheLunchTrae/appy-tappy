@@ -273,6 +273,10 @@ export function Capture({
   const [newReference, setNewReference] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // What was refused is said until the value changes or is sent again.
+  useEffect(() => {
+    setSaveError(null);
+  }, [draft, valueName, mayMove]);
   const stage = useScreenshotStage(opening.shots);
   const { screenshots, liveSize, liveError, shownPicture } = stage;
   const { shots, full, selected, setSelected, position } = screenshots;
@@ -659,6 +663,7 @@ export function Capture({
       return;
     }
     setSaving(true);
+    setSaveError(null);
     try {
       const made = await send();
       await drafting.finished();
@@ -775,6 +780,7 @@ export function Capture({
       return;
     }
     setSaving(true);
+    setSaveError(null);
     try {
       const saved = await saveBeside(reference, drafting.save);
       if (saved !== null) {
