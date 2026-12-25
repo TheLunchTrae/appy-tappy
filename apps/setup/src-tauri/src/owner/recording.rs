@@ -90,12 +90,18 @@ impl<H: Host> Owner<H> {
         let Some(current) = self.readings_mut() else {
             return;
         };
-        let abandoned = current.look_abandoned();
         let new = current.looked(at, seen, Instant::now());
         self.read_new(new);
-        // The look that was out held back the newest frame when the user
-        // recorded more, and a still window sends no other.
-        if abandoned {
+        self.look_over_skipped();
+    }
+
+    /// Looks over the newest frame when it was skipped and a look is due.
+    fn look_over_skipped(&mut self) {
+        let now = self.host.now();
+        if self
+            .readings()
+            .is_some_and(|recording| recording.owes_look(now))
+        {
             self.record_newest();
         }
     }
@@ -331,7 +337,8 @@ impl<H: Host> Owner<H> {
     /// without one. A window size that settled since the last frame places
     /// the recording there first, so a window that stopped drawing is
     /// placed too, and the newest frame, which shows that size, is then
-    /// recorded once.
+    /// recorded once. A frame that came too soon after the last look is
+    /// looked over once it is due.
     pub(crate) fn recording_state(&mut self) -> Option<RecordingView> {
         let now = self.host.now();
         let placed = self
@@ -349,6 +356,7 @@ impl<H: Host> Owner<H> {
                 picked.latest = Some((frame, arrived));
             }
         }
+        self.look_over_skipped();
         self.readings()
             .map(|recording| recording.view(Instant::now()))
     }
@@ -385,6 +393,7 @@ impl<H: Host> Owner<H> {
 mod tests {
     use std::io;
     use std::sync::mpsc;
+    use std::time::Duration;
 
     use appytappy_config::app_file::SizeChangesDef;
     use appytappy_sources::screen::settle::SETTLE;
@@ -396,10 +405,12 @@ mod tests {
         with_example_app,
     };
     use crate::pixels;
-    use crate::recording::RecordingView;
+    use crate::recording::{RecordingView, SCAN_EVERY};
     use crate::ticket::Ticket;
 
     use super::*;
+
+    const TICK: Duration = Duration::from_millis(1);
 
     /// A 6 by 4 gray frame whose middle, 4 by 2, has its left `red`
     /// columns red.
@@ -794,12 +805,9 @@ mod tests {
         assert!(harness.owner.handle(stale).is_continue());
         assert_eq!(harness.recording().expect("a recording").spots, []);
         assert_eq!(harness.jobs.try_iter().count(), 0);
-        // An answer that comes once the next look is due sends the frame it
-        // looked over no second time.
-        harness.wait(crate::recording::SCAN_EVERY);
         assert!(harness.owner.handle(looked(job.recording)).is_continue());
         assert_eq!(harness.jobs.try_iter().count(), 1, "read as text");
-        assert_eq!(harness.looks.try_iter().count(), 0);
+        assert_eq!(harness.looks.try_iter().count(), 0, "none is due yet");
         let view = harness.recording().expect("a recording");
         assert_eq!(view.settings.scope, Scope::Window);
         assert_eq!(view.spots.len(), 1, "where it found the text");
@@ -833,15 +841,74 @@ mod tests {
         assert_eq!(harness.looks.try_iter().count(), 0, "the look is still out");
         // The old look's answer is dropped, and the still window's frame
         // goes to be looked over in its place.
-        let answer = Message::Sent {
+        assert!(harness.owner.handle(looked(&job)).is_continue());
+        assert_eq!(harness.looks.try_iter().count(), 1);
+        std::fs::remove_dir_all(root).expect("clean up");
+    }
+
+    /// The answer to `job`, as the look's thread sends it.
+    fn looked(job: &look::Job) -> Message<FakeHost> {
+        Message::Sent {
             ticket: job.recording,
             event: Event::Looked {
                 at: job.at,
-                seen: Some(look::look(&job)),
+                seen: Some(look::look(job)),
             },
-        };
-        assert!(harness.owner.handle(answer).is_continue());
-        assert_eq!(harness.looks.try_iter().count(), 1);
+        }
+    }
+
+    #[test]
+    fn a_whole_window_recording_looks_over_the_frame_a_still_window_skipped_once_a_look_is_due() {
+        let (mut harness, root) = with_example_app("rec-window-skipped");
+        let mut handler = harness.pick();
+        harness.deliver(&mut handler, Ok(&red_columns(2)));
+        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        harness
+            .ask(start_window_recording(0, false))
+            .expect("records");
+        let first = harness.looks.try_iter().next().expect("a look goes out");
+        // The window changes while the look is out, then holds still.
+        harness.deliver(&mut handler, Ok(&red_columns(3)));
+        assert!(harness.owner.handle(looked(&first)).is_continue());
+        harness.wait(SCAN_EVERY.checked_sub(TICK).expect("longer than a tick"));
+        harness.recording();
+        assert_eq!(harness.looks.try_iter().count(), 0, "none is due yet");
+        harness.wait(TICK);
+        harness.recording();
+        let second = harness
+            .looks
+            .try_iter()
+            .next()
+            .expect("the skipped frame goes out");
+        assert_eq!(second.frame, red_columns(3));
+        // The window changes again, and the answer comes only once the next
+        // look is due.
+        harness.deliver(&mut handler, Ok(&red_columns(1)));
+        harness.wait(SCAN_EVERY);
+        assert!(harness.owner.handle(looked(&second)).is_continue());
+        let third = harness
+            .looks
+            .try_iter()
+            .next()
+            .expect("the skipped frame goes out");
+        assert_eq!(third.frame, red_columns(1));
+        harness.wait(SCAN_EVERY);
+        assert!(harness.owner.handle(looked(&third)).is_continue());
+        harness.recording();
+        assert_eq!(
+            harness.looks.try_iter().count(),
+            0,
+            "no frame is looked over twice"
+        );
+        // A recording that stopped looks over nothing.
+        harness.deliver(&mut handler, Ok(&red_columns(2)));
+        let fourth = harness.looks.try_iter().next().expect("a look goes out");
+        harness.deliver(&mut handler, Ok(&red_columns(3)));
+        harness.stop_recording();
+        harness.wait(SCAN_EVERY);
+        assert!(harness.owner.handle(looked(&fourth)).is_continue());
+        harness.recording();
+        assert_eq!(harness.looks.try_iter().count(), 0);
         std::fs::remove_dir_all(root).expect("clean up");
     }
 

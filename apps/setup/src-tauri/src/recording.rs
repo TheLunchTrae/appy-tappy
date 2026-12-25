@@ -29,7 +29,8 @@
 //! is. Looking over a whole frame costs far more than cropping one region,
 //! so a thread of its own does it ([`look`]), one frame at a time: the
 //! owner sends a frame at most once every [`SCAN_EVERY`], and none while a
-//! look is out, and skips the frames between.
+//! look is out, and skips the frames between. The newest of those is looked
+//! over once a look is due again.
 //!
 //! A recording is drawn on a screenshot of one window size. It follows the
 //! window to another size the way [`follow`] says, the one place that rule
@@ -236,6 +237,9 @@ struct Scan {
     tone: Tone,
     /// Whether a look is out, and when the last went out.
     gate: Gate,
+    /// Whether the newest frame was skipped because a look was out or not
+    /// due. A window that holds still sends no other frame.
+    skipped: bool,
     /// Where the last look found text, while it records.
     spots: Vec<Region>,
 }
@@ -254,6 +258,18 @@ enum Gate {
     /// another size than the recording is placed at. Every frame is skipped
     /// until it is answered.
     Abandoned,
+}
+
+impl Gate {
+    /// Whether a frame that arrives at `at` may go out.
+    fn is_due(self, at: Instant) -> bool {
+        match self {
+            Self::Out | Self::Abandoned => false,
+            Self::Idle(last) => {
+                last.is_none_or(|last| at.saturating_duration_since(last) >= SCAN_EVERY)
+            },
+        }
+    }
 }
 
 /// A recording of the readings one region shows.
@@ -322,6 +338,7 @@ impl Recording {
             sizes: Sizes::of(sample),
             tone,
             gate: Gate::Idle(None),
+            skipped: false,
             spots: Vec::new(),
         });
         self
@@ -423,9 +440,11 @@ impl Recording {
         None
     }
 
-    /// Whether the look that is out has an answer that will be dropped.
-    pub(crate) fn look_abandoned(&self) -> bool {
-        matches!(&self.looking, Looking::Window(scan) if scan.gate == Gate::Abandoned)
+    /// Whether the newest frame was skipped and may be looked over at
+    /// `now`.
+    pub(crate) fn owes_look(&self, now: Instant) -> bool {
+        self.life.is_recording()
+            && matches!(&self.looking, Looking::Window(scan) if scan.skipped && scan.gate.is_due(now))
     }
 
     /// Forgets the places the last look found text, and drops the answer
@@ -433,6 +452,7 @@ impl Recording {
     fn drop_look(&mut self) {
         if let Looking::Window(scan) = &mut self.looking {
             scan.spots.clear();
+            scan.skipped = false;
             if scan.gate == Gate::Out {
                 scan.gate = Gate::Abandoned;
             }
@@ -494,12 +514,9 @@ impl Recording {
             return None;
         };
         self.life.set_problem(None);
-        match scan.gate {
-            Gate::Out | Gate::Abandoned => return None,
-            Gate::Idle(Some(last)) if at.saturating_duration_since(last) < SCAN_EVERY => {
-                return None;
-            },
-            Gate::Idle(_) => {},
+        scan.skipped = !scan.gate.is_due(at);
+        if scan.skipped {
+            return None;
         }
         scan.gate = Gate::Out;
         Some(look::Job {
