@@ -56,7 +56,6 @@ interface Shared {
   /** Whether the answer is under way, which locks the buttons. */
   readonly busy?: boolean;
   readonly onKeep: () => void;
-
   /** The warning, read with the question. */
   readonly children: ReactNode;
 }

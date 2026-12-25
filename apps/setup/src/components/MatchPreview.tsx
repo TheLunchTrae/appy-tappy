@@ -30,7 +30,7 @@ const SWITCHES = {
 
 function Key({ tint }: { readonly tint: Tint | null }) {
   if (tint === null) {
-    return <span className="swatch match-key clear" />;
+    return <span className="swatch" />;
   }
   return (
     <span
