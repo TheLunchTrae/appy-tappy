@@ -26,9 +26,7 @@ pub struct Placement {
 /// each region then sits in the image it lends its handler.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
-    /// The packed image's size.
     size: Size,
-    /// The copies that fill it.
     copies: Box<[Placement]>,
     /// Each region given, in order, as it sits in the packed image, or
     /// `None` where none was given.
@@ -91,7 +89,6 @@ impl Layout {
         })
     }
 
-    /// The one rectangle around every region.
     fn bounded(regions: &[Option<Region>], bounds: Region) -> Self {
         Self {
             size: bounds.size(),
@@ -123,7 +120,6 @@ impl Layout {
     }
 }
 
-/// The smallest region that holds both.
 fn union(one: Region, other: Region) -> Region {
     let left = one.x().min(other.x());
     let top = one.y().min(other.y());

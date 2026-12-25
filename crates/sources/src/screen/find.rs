@@ -36,7 +36,6 @@ struct RowSums {
 }
 
 impl RowSums {
-    /// The running sums of `image`.
     fn new(image: &Image) -> Option<Self> {
         let width = usize::try_from(image.size().width).ok()?;
         let stride = width.checked_add(1)?;
@@ -223,7 +222,6 @@ mod tests {
         image(3, 2, gray_of)
     }
 
-    /// The picture's gray at (`x`, `y`).
     fn gray_of(x: u32, y: u32) -> u8 {
         let index = y.checked_mul(3).and_then(|row| row.checked_add(x)).unwrap();
         GRAYS[usize::try_from(index).unwrap()]
@@ -244,7 +242,6 @@ mod tests {
         })
     }
 
-    /// Where `search` finds its picture in `image`.
     fn place(search: &PictureSearch, image: &Image) -> Option<(u32, u32)> {
         search.find(image).map(|found| (found.x, found.y))
     }

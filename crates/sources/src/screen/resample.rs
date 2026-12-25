@@ -51,7 +51,7 @@ pub(crate) fn resample(picture: &Image, kept: &[bool], size: Size) -> Option<(Im
 }
 
 /// For each of `to` new pixels along an axis, the old pixels of the `from`
-/// it covers: the nearest one when growing, or every one it overlaps when
+/// it takes: the nearest one when growing, or those that end inside it when
 /// shrinking. `None` when either length is zero.
 fn spans(from: u32, to: u32) -> Option<Vec<Range<usize>>> {
     if from == 0 || to == 0 {
@@ -80,7 +80,6 @@ fn spans(from: u32, to: u32) -> Option<Vec<Range<usize>>> {
         .collect()
 }
 
-/// The running total of some pixels' blue, green and red.
 #[derive(Debug, Default, Clone, Copy)]
 struct Sum {
     channels: [u64; 3],
@@ -95,7 +94,6 @@ impl Sum {
         self.count = self.count.saturating_add(1);
     }
 
-    /// Adds `pixel` when `keep` says to.
     fn add_if(&mut self, keep: bool, pixel: [u8; 4]) {
         if keep {
             self.add(pixel);

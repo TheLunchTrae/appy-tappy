@@ -14,11 +14,6 @@ use std::time::UNIX_EPOCH;
 use appytappy_config::app_file::BuildDef;
 
 /// The build of the executable at `path`, whose file version is `version`.
-///
-/// # Errors
-///
-/// Returns the error from reading the file's size or the time it was
-/// written.
 pub(crate) fn read(path: &Path, version: Option<String>) -> io::Result<BuildDef> {
     let metadata = fs::metadata(path)?;
     // A file written before 1970 counts as written at its start.

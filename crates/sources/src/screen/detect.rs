@@ -4,26 +4,7 @@
 //! wherever they are, so it reads any bar that shows two flat colors.
 //! [`detect_bar`] finds those two colors instead of having the user click
 //! them, and refuses a region rather than propose colors the reader would
-//! read wrongly.
-//!
-//! It looks for one plain color from the start of the region's long side,
-//! the left of a wide region or the bottom of a tall one, and another plain
-//! color after it, with nothing between them but an edge and nothing around
-//! them but a border. It takes the color at the start as the filled one: the
-//! reader has no direction, so that is a convention the user can turn
-//! around.
-//!
-//! A label, an icon, or what lies beside a loosely drawn bar hides that
-//! layout in the columns it covers, though the reader leaves its pixels out
-//! and reads the bar all the same. So where the whole region shows no bar,
-//! the detector looks again over only the lanes that each show the bar from
-//! end to end on their own.
-//!
-//! The colors come from one screenshot's layout. Every other screenshot of
-//! the region then has to show the same two colors the same way, at any
-//! fill, or neither of them, and on each one [`BarFill::percent`] has to read
-//! as full as the layout looks. A bar whose colors change between
-//! screenshots is refused, because no two colors read it.
+//! read wrongly. `wiki/Screen-regions.md` explains how.
 
 use std::error::Error;
 use std::fmt;
@@ -210,8 +191,6 @@ pub fn detect_bar(first: &Image, others: &[Image]) -> Result<BarProposal, NoBar>
         },
         Err(reason) => reason,
     };
-    // A reason about a bar that was found says more than why the whole
-    // region shows none.
     Err(if clear.tells() { clear } else { whole })
 }
 
@@ -300,8 +279,7 @@ fn propose(images: &[(usize, &Image)], kept: &[bool]) -> Result<BarProposal, NoB
         }
     });
     let Some((found_on, bar)) = found else {
-        // A reason about a bar that one image shows says more than why the
-        // first shows none. No image at all shows no bar.
+        // No image at all shows no bar.
         let telling = reasons.iter().find(|reason| reason.tells());
         let reason = telling.or_else(|| reasons.first()).copied();
         return Err(reason.unwrap_or(NoBar::NotABar));
@@ -520,7 +498,6 @@ enum Verdict {
     Differs,
 }
 
-/// How `image`, whose columns are `columns`, stands to `bar`.
 fn verdict(image: &Image, columns: &[Rgb], bar: BarFill) -> Verdict {
     let Some((shown, extent)) = laid_out(columns, bar) else {
         let either = columns
@@ -599,14 +576,12 @@ impl<'a> Strip<'a> {
         }
     }
 
-    /// How many columns the strip has.
     fn length(self) -> usize {
         let size = self.image.size();
         let length = if self.tall { size.height } else { size.width };
         usize::try_from(length).unwrap_or(usize::MAX)
     }
 
-    /// How many lanes the strip has.
     fn lanes(self) -> usize {
         let size = self.image.size();
         let lanes = if self.tall { size.width } else { size.height };
@@ -670,7 +645,6 @@ impl<'a> Strip<'a> {
         counted
     }
 
-    /// The colors of lane `lane`, from the start.
     fn lane(self, lane: usize) -> impl Iterator<Item = Rgb> + Clone + 'a {
         (0..self.length()).filter_map(move |column| self.at(column, lane))
     }
@@ -713,7 +687,6 @@ struct Class {
 }
 
 impl Class {
-    /// The average of the class's colors.
     fn mean(&self) -> Rgb {
         let count = u64::try_from(self.count).unwrap_or(u64::MAX);
         let [red, green, blue] = self.sums.map(|sum| {

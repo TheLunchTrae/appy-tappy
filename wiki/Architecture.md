@@ -88,7 +88,7 @@ itself lives in the setup app, such as selecting the thing a state check
 looks for (`apps/setup/src-tauri/src/selection/select.rs`). A setup-only
 item stays in `sources` when it is the other half of something the runtime
 uses: writing the PNG files the runtime decodes, and the shapes and ink a
-number read decides with. Its crate documentation lists them.
+number read decides with.
 
 The design uses the [`windows`](https://github.com/microsoft/windows-rs) crate
 rather than `windows-sys`. Media sessions and Core Audio are WinRT and COM

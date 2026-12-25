@@ -125,8 +125,7 @@ impl Frame<'_> {
 /// It returns what it wants next, [`NextFrame`], and runs on the capture's
 /// own thread. A panic in it unwinds that thread, so the capture stops and
 /// tells nobody until it is closed: a handler whose owner must hear of a
-/// panic catches its own. A panic elsewhere in the capture's frame loop
-/// reaches the handler as the capture's end, as [`run_capture`] says.
+/// panic catches its own.
 pub type FrameHandler = Box<dyn FnMut(io::Result<Frame<'_>>) -> NextFrame + Send>;
 
 /// Runs `work`, which hands a capture's frames to `handler` on the
@@ -172,7 +171,6 @@ pub fn run_capture(
     let _next = handler(Err(ended));
 }
 
-/// The message a panic left.
 fn panic_reason(payload: &(dyn Any + Send)) -> &str {
     payload
         .downcast_ref::<&str>()
@@ -240,8 +238,6 @@ pub fn grab<C: Capture>(
     let (sender, frames) = mpsc::sync_channel(1);
     let handler: FrameHandler = Box::new(move |frame| {
         let copied = frame.map(|frame| (frame.window_size, frame.image.clone()));
-        // Only the first frame is wanted: the channel holds one, and once
-        // the grab has it, nothing reads the rest.
         #[expect(
             clippy::let_underscore_must_use,
             reason = "a frame after the first, or after the grab stopped waiting, is not wanted"

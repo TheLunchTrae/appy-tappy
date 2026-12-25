@@ -289,10 +289,6 @@ impl ImageMatch {
     /// How far `image` is from the picture over the compared pixels when
     /// that is within the tolerance, and `None` when it is not. The
     /// comparison stops as soon as the difference passes the tolerance.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CheckError::SizeMismatch`] when the sizes differ.
     fn within(&self, image: &Image) -> Result<Option<Difference>, CheckError> {
         let channels = self.picture.channels();
         let limit = most_within(channels, self.tolerance);
@@ -304,10 +300,6 @@ impl ImageMatch {
     }
 
     /// How far `image` is from the picture over the compared pixels.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CheckError::SizeMismatch`] when the sizes differ.
     pub(super) fn difference(&self, image: &Image) -> Result<Difference, CheckError> {
         self.same_size(image)?;
         Ok(Difference {
@@ -321,7 +313,6 @@ impl ImageMatch {
         })
     }
 
-    /// Checks that `image` has the picture's size.
     fn same_size(&self, image: &Image) -> Result<(), CheckError> {
         if image.size() == self.picture.size() {
             Ok(())
@@ -449,7 +440,6 @@ impl fmt::Display for CheckError {
                 formatter,
                 "the region is {found} but its saved picture is {expected}"
             ),
-            // The read's own error says which stage failed, in full.
             Self::Number(error) => write!(formatter, "{error}"),
         }
     }
@@ -490,8 +480,6 @@ mod tests {
         );
         assert_eq!(mismatch.stage(), mismatch.to_string());
         assert_eq!(CheckError::NoBar.stage(), CheckError::NoBar.to_string());
-        // A number's error is its read's, so the reason shows wherever the
-        // check's error does.
         // One white pixel amid black ones: a character no reader knows.
         let bgra = (0..9)
             .flat_map(|pixel| if pixel == 4 { [255; 4] } else { [0, 0, 0, 255] })

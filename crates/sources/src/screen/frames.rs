@@ -416,10 +416,6 @@ impl FrameLoop {
 }
 
 /// The least time between frames a capture asks the system for.
-///
-/// After a read that asked to wait `wait`, it is the wait itself, cut to
-/// [`LONGEST_WAIT`] and never below `throttle`, or just `throttle` for a wait
-/// under [`SHORTEST_PACED_WAIT`].
 fn frame_interval(wait: Duration, throttle: Duration) -> Duration {
     if wait < SHORTEST_PACED_WAIT {
         return throttle;
@@ -453,7 +449,6 @@ mod tests {
         Duration::from_millis(value)
     }
 
-    /// The next frame once `ms` milliseconds have passed.
     const fn after(ms: u64) -> NextFrame {
         NextFrame::After(millis(ms))
     }
@@ -527,7 +522,6 @@ mod tests {
             }
         }
 
-        /// Lets `time` pass.
         fn pass(&mut self, time: Duration) {
             self.now = self
                 .now
@@ -545,7 +539,6 @@ mod tests {
                 .collect()
         }
 
-        /// The calls other than waits.
         fn did(&self) -> Vec<&Call> {
             self.calls
                 .iter()

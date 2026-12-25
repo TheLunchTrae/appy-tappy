@@ -99,9 +99,7 @@ pub fn scaled_length(length: u32, drawn: Size, now: Size) -> Option<u32> {
 }
 
 /// Where a span from `start` that is `length` long, along a side that was
-/// `sides.0` long and is now `sides.1`, starts and how long it is. Both its
-/// edges are placed and rounded, and its length is their difference, at
-/// least 1, so a span that touches its side's end still touches it.
+/// `sides.0` long and is now `sides.1`, starts and how long it is, at least 1.
 fn span(
     along: Along,
     start: u32,
@@ -142,8 +140,6 @@ struct Factor {
 }
 
 impl Factor {
-    /// The factor from a window of `drawn` to one of `now`: the new height
-    /// over the old.
     fn between(drawn: Size, now: Size) -> Self {
         Self {
             new: i128::from(now.height),
@@ -151,7 +147,6 @@ impl Factor {
         }
     }
 
-    /// `length` scaled and rounded, or `None` when the factor has no `old`.
     fn of(self, length: i128) -> Option<i128> {
         rounded(length.checked_mul(self.new)?, self.old)
     }

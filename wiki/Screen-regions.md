@@ -90,8 +90,8 @@ Each color is a layer, and the characters are in one of them. The typed text
 chooses the layer a lesson learns from, so a box whose text is typed as it
 shows always teaches when one layer splits into that many characters. Where
 two layers the reference knows about as much of read as different text, the
-read fails rather than choose (`ReadError::ColorsDisagree`). The module docs
-of `screen/digits.rs` and `layers.rs` hold the rest.
+read fails rather than choose (`ReadError::ColorsDisagree`). The docs of
+`DigitReader` in `screen/digits.rs` and of `layers.rs` hold the rest.
 
 ### Matching
 
