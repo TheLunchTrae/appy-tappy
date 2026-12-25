@@ -10,7 +10,7 @@ import {
   addBlocked,
   askable,
   asLabels,
-  flaggedFinds,
+  whyFlagged,
   foundRows,
   keepAll,
   keptFound,
@@ -22,6 +22,7 @@ import type { Picture } from './pixels.ts';
 import type { Rect } from './region.ts';
 import { background, useRepeat } from './repeat.ts';
 import { ask, useNewest } from './request.ts';
+import { type Crops, NO_CROPS, withCrop } from './review.ts';
 
 /** How long the search's state waits between reads while text is still being read. */
 const FOUND_PAUSE_MS = 250;
@@ -82,10 +83,7 @@ export function useFound(
   const [searching, setSearching] = useState(false);
   // Each search and dismissal begins a turn, so an answer sent before one is ignored.
   const turn = useNewest();
-  const [crops, setCrops] = useState<{ readonly id: number; readonly pictures: ReadonlyMap<number, Picture> }>({
-    id: -1,
-    pictures: new Map(),
-  });
+  const [crops, setCrops] = useState<Crops>(NO_CROPS);
   const [problems, setProblems] = useState<{ readonly key: string; readonly found: ReadonlyMap<number, string> }>({
     key: '',
     found: new Map(),
@@ -127,10 +125,7 @@ export function useFound(
           if (picture === null) {
             return;
           }
-          setCrops((current) => {
-            const pictures = current.id === searchId ? new Map(current.pictures) : new Map<number, Picture>();
-            return { id: searchId, pictures: pictures.set(index, picture) };
-          });
+          setCrops((current) => withCrop(current, searchId, searchId, index, picture));
         },
         (error) => {
           console.error(error);
@@ -163,7 +158,13 @@ export function useFound(
     return ask(
       async () => foundProblems(toCheck, toLearn),
       (answers) => {
-        setProblems({ key, found: flaggedFinds(rowsAsked, answers) });
+        setProblems({
+          key,
+          found: whyFlagged(
+            rowsAsked.map((row) => row.index),
+            answers,
+          ),
+        });
         setError(null);
       },
       (error) => {

@@ -11,7 +11,6 @@ import {
   clock,
   disagreements,
   editAll,
-  flaggedReadings,
   keepBlocked,
   keptAdditions,
   keptLabels,
@@ -445,11 +444,6 @@ describe('reviewing the kept readings', () => {
     { reading: 1, text: '1' },
     { reading: 4, text: '4' },
   ];
-
-  test('flags each reading by its index, from answers in the order of the kept ones', () => {
-    expect([...flaggedReadings(kept, [null, 'Its 4 has another shape.'])]).toEqual([[4, 'Its 4 has another shape.']]);
-    expect(flaggedReadings(kept, [null, null, 'Extra.']).size).toBe(0);
-  });
 
   test('Keep waits for the check, and for every flagged reading to be fixed or left out', () => {
     expect(keepBlocked(kept, new Map(), false)).toBe('Checking the readings…');

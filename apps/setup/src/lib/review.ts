@@ -417,21 +417,6 @@ export function tileNote(
   }
 }
 
-/** The kept readings the check cannot learn, each by its index with why, from `answers` in the order of `recorded`. */
-export function flaggedReadings(
-  recorded: readonly RecordedLabel[],
-  answers: readonly (string | null)[],
-): ReadonlyMap<number, string> {
-  const found = new Map<number, string>();
-  answers.forEach((answer, position) => {
-    const label = recorded[position];
-    if (answer !== null && label !== undefined) {
-      found.set(label.reading, answer);
-    }
-  });
-  return found;
-}
-
 /**
  * `edits` after Keep all or Keep none: each reading kept with its text, or left out. A reading still being read
  * gets no edit, so its text and keep come from the reader once it answers.

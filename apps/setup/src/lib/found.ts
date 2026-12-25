@@ -122,19 +122,19 @@ export function asLabels(screenshot: number, rows: readonly FoundRow[]): readonl
   return rows.map((row) => ({ screenshot, region: row.region, text: row.text.trim() }));
 }
 
-/** Why each of `asked` cannot be learned, by its index, from `answers`, the reference's answers in the same order. */
-export function flaggedFinds(
-  asked: readonly FoundRow[],
+/** Why each find or reading cannot be learned, by its index: `answers` holds one for each of `indexes`, null when it can. */
+export function whyFlagged(
+  indexes: readonly number[],
   answers: readonly (string | null)[],
 ): ReadonlyMap<number, string> {
-  const flagged = new Map<number, string>();
-  asked.forEach((row, position) => {
+  const why = new Map<number, string>();
+  indexes.forEach((index, position) => {
     const answer = answers[position];
     if (answer !== null && answer !== undefined) {
-      flagged.set(row.index, answer);
+      why.set(index, answer);
     }
   });
-  return flagged;
+  return why;
 }
 
 export function rowFlags(
@@ -168,9 +168,9 @@ export function addBlocked(
   if (kept.some((row) => row.reading)) {
     return 'Reading the text…';
   }
-  const flagged = kept.filter((row) => flags.has(row.index)).length;
-  if (flagged > 0) {
-    return flagged === 1
+  const toFix = kept.filter((row) => flags.has(row.index)).length;
+  if (toFix > 0) {
+    return toFix === 1
       ? 'Fix or leave out the flagged one to add them.'
       : 'Fix or leave out the flagged ones to add them.';
   }

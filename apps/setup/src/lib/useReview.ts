@@ -3,6 +3,7 @@ import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo,
 import type { RecordedLabel, RecordingView, ReferenceRef } from './bindings.ts';
 import { errorText, reviewProblems } from './api.ts';
 import { type Draft, reviewSpec } from './check.ts';
+import { whyFlagged } from './found.ts';
 import { ask } from './request.ts';
 import {
   type ReviewEntry,
@@ -12,7 +13,6 @@ import {
   disagreements,
   editAll,
   entries,
-  flaggedReadings,
   keepBlocked,
   keptAdditions,
   keptLabels,
@@ -128,7 +128,13 @@ export function useReview(
     return ask(
       async () => reviewProblems(toReview),
       (answers) => {
-        setProblems({ spec: reviewKey, found: flaggedReadings(toReview.recorded, answers) });
+        setProblems({
+          spec: reviewKey,
+          found: whyFlagged(
+            toReview.recorded.map((label) => label.reading),
+            answers,
+          ),
+        });
         setError(null);
       },
       (error) => {
