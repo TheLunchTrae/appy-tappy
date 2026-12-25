@@ -64,8 +64,8 @@ export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, draf
     ));
   // Before the applications are read, nothing says that a draft's own is gone.
   const orphans = apps === null ? [] : draftsOfApp(null);
-  const withReferences = (apps ?? []).filter(
-    (app) => app.file !== null && (app.file.references.length > 0 || draftsOfApp(app.id).length > 0),
+  const withReferences = (apps ?? []).flatMap(({ id, file }) =>
+    file !== null && (file.references.length > 0 || draftsOfApp(id).length > 0) ? [{ id, file }] : [],
   );
 
   return (
@@ -119,87 +119,81 @@ export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, draf
               </th>
             </tr>
           </thead>
-          {withReferences.map((app) => {
-            const { file } = app;
-            if (file === null) {
-              return null;
-            }
-            return (
-              <tbody key={app.id}>
-                <tr className="group">
-                  <th colSpan={4} scope="rowgroup">
-                    {file.name}
-                  </th>
-                </tr>
-                {file.references.map((reference) => {
-                  const key = `${app.id}/${reference.id}`;
-                  const used = readers(file, reference.id);
-                  const changes = draftOfSaved(drafts, 'reference', reference.id, app.id);
-                  const changesProblem = changes === null ? null : draftProblem(changes.def, apps ?? []);
-                  return (
-                    <tr key={key}>
-                      <td>
-                        {reference.name}
-                        <RiskMark app={app.id} file={file} reference={reference} />
-                        {changes === null ? null : <DraftChanges problem={changesProblem} />}
-                        {reference.origin.kind === 'byHand' ? null : (
-                          <span className="note origin">{originText(reference.origin)}</span>
-                        )}
-                      </td>
-                      <td>
-                        <CharacterChips characters={referenceCharacters(reference)} />
-                      </td>
-                      <td className="note">{used.length === 0 ? 'No values yet' : andList(used)}</td>
-                      <td className="end">
-                        <DeleteActions
-                          name={reference.name}
-                          actLabel="Delete reference"
-                          blocked={keptByReaders(used)}
-                          confirming={confirming === key}
-                          onConfirm={(asking) => {
-                            setConfirming(asking ? key : null);
-                          }}
-                          onDelete={() => remove(key, () => deleteReference(app.id, reference.id))}
-                        >
-                          {changes === null ? (
-                            <button
-                              type="button"
-                              className="btn small"
-                              onClick={() => {
-                                onEdit({ app: app.id, reference });
-                              }}
-                            >
-                              Edit<span className="visually-hidden"> {reference.name}</span>
-                            </button>
-                          ) : (
-                            <DraftChangesAction
-                              name={reference.name}
-                              problem={changesProblem}
-                              onFinish={() => {
-                                onFinish(changes);
-                              }}
-                              onDelete={() => removeDraft(changes.id)}
-                            />
-                          )}
+          {withReferences.map(({ id, file }) => (
+            <tbody key={id}>
+              <tr className="group">
+                <th colSpan={4} scope="rowgroup">
+                  {file.name}
+                </th>
+              </tr>
+              {file.references.map((reference) => {
+                const key = `${id}/${reference.id}`;
+                const used = readers(file, reference.id);
+                const changes = draftOfSaved(drafts, 'reference', reference.id, id);
+                const changesProblem = changes === null ? null : draftProblem(changes.def, apps ?? []);
+                return (
+                  <tr key={key}>
+                    <td>
+                      {reference.name}
+                      <RiskMark app={id} file={file} reference={reference} />
+                      {changes === null ? null : <DraftChanges problem={changesProblem} />}
+                      {reference.origin.kind === 'byHand' ? null : (
+                        <span className="note origin">{originText(reference.origin)}</span>
+                      )}
+                    </td>
+                    <td>
+                      <CharacterChips characters={referenceCharacters(reference)} />
+                    </td>
+                    <td className="note">{used.length === 0 ? 'No values yet' : andList(used)}</td>
+                    <td className="end">
+                      <DeleteActions
+                        name={reference.name}
+                        actLabel="Delete reference"
+                        blocked={keptByReaders(used)}
+                        confirming={confirming === key}
+                        onConfirm={(asking) => {
+                          setConfirming(asking ? key : null);
+                        }}
+                        onDelete={() => remove(key, () => deleteReference(id, reference.id))}
+                      >
+                        {changes === null ? (
                           <button
                             type="button"
                             className="btn small"
-                            aria-label={`Export ${reference.name}`}
                             onClick={() => {
-                              setExporting({ ref: { app: app.id, reference }, app: file.name });
+                              onEdit({ app: id, reference });
                             }}
                           >
-                            Export
+                            Edit<span className="visually-hidden"> {reference.name}</span>
                           </button>
-                        </DeleteActions>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {draftRows(draftsOfApp(app.id))}
-              </tbody>
-            );
-          })}
+                        ) : (
+                          <DraftChangesAction
+                            name={reference.name}
+                            problem={changesProblem}
+                            onFinish={() => {
+                              onFinish(changes);
+                            }}
+                            onDelete={() => removeDraft(changes.id)}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          className="btn small"
+                          aria-label={`Export ${reference.name}`}
+                          onClick={() => {
+                            setExporting({ ref: { app: id, reference }, app: file.name });
+                          }}
+                        >
+                          Export
+                        </button>
+                      </DeleteActions>
+                    </td>
+                  </tr>
+                );
+              })}
+              {draftRows(draftsOfApp(id))}
+            </tbody>
+          ))}
           {orphans.length === 0 ? null : (
             <tbody>
               <tr className="group">
