@@ -6,9 +6,7 @@ import { useAppWindows } from '../lib/useAppWindows.ts';
 import { Trail } from './Trail.tsx';
 
 interface Props {
-  /** The page's heading, such as New value. */
   readonly heading: string;
-  /** The way to the picker's flow, for its breadcrumb. */
   readonly trail: readonly string[];
   /** Whether the picker shows because another flow opened its flow or ended, so the focus has to land somewhere. */
   readonly continued: boolean;

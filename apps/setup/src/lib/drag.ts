@@ -51,14 +51,12 @@ export type Drag =
   | (Held & {
       readonly kind: 'resizing';
       readonly corner: Corner;
-      /** The region as it was when the pointer went down. */
       readonly rect: Rect;
       readonly box: Rect;
     });
 
 export const IDLE: Drag = { kind: 'idle' };
 
-/** What the surface tells the drag of. */
 export type DragInput =
   | {
       /** The main button went down on the surface with a tool that drags. */
@@ -70,7 +68,6 @@ export type DragInput =
       readonly corner: Corner | null;
       readonly tool: 'box' | 'snap';
       readonly combine: Combine;
-      /** The region as it is. */
       readonly region: Rect | null;
       readonly bounds: Size;
       /** How far the pointer must travel before the press becomes a drag, so a click changes nothing. */
@@ -97,7 +94,6 @@ export type DragInput =
   /** The surface shows another picture, or takes presses another way. */
   | { readonly type: 'changed' };
 
-/** What the surface does for the drag. */
 export type DragEffect =
   | { readonly type: 'capture'; readonly pointer: number }
   | { readonly type: 'uncapture'; readonly pointer: number }
@@ -133,10 +129,8 @@ function press(event: DragInput & { readonly type: 'press' }): Step {
   };
 }
 
-/** A drag that is under way. */
 type Dragging = Exclude<Drag, { readonly kind: 'idle' }>;
 
-/** `state` with the pointer at `point`. */
 function move(state: Dragging, point: Point): Dragging {
   const dx = point.x - state.pressed.x;
   const dy = point.y - state.pressed.y;
@@ -158,7 +152,6 @@ function move(state: Dragging, point: Point): Dragging {
   }
 }
 
-/** What `state` hands over when it is let go. */
 function made(state: Dragging): readonly DragEffect[] {
   if (state.kind !== 'drawing') {
     return sameRect(state.box, state.rect) ? [] : [{ type: 'region', region: state.box, made: 'adjusted' }];

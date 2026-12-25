@@ -5,7 +5,6 @@ import type { Rect } from './region.ts';
 
 /** A part of a screenshot that shows characters, and what it shows as typed. */
 export interface Box {
-  /** Its own ID, which no other box of the draft has. */
   readonly id: number;
   readonly screenshot: number;
   readonly region: Rect;
@@ -39,7 +38,6 @@ function retyped({ guessed: _guessed, ...box }: Box, text: string): Box {
   return { ...box, text };
 }
 
-/** The boxes on screenshot `screenshot`. */
 export function boxesOn(boxes: readonly Box[], screenshot: number | null): readonly Box[] {
   return boxes.filter((box) => box.screenshot === screenshot);
 }
@@ -64,7 +62,6 @@ export function boxLabels(boxes: readonly Box[]): readonly Label[] {
 /** A reference's boxes and the selected one, which the stage moves and Find more like it samples. */
 export interface BoxState {
   readonly boxes: readonly Box[];
-  /** The selected box's ID, or null when none is selected. */
   readonly selectedId: number | null;
   /**
    * The ID of the box the stopped recording read at, which Use its settings puts back, or null when there is no
@@ -73,7 +70,6 @@ export interface BoxState {
   readonly recordedId: number | null;
 }
 
-/** What changes a reference's boxes or which one is selected. */
 export type BoxEvent =
   /**
    * A drag on screenshot `shown`, or on the live view when that is null, made `region`: a box drawn anew, or the

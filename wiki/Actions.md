@@ -128,13 +128,12 @@ A click also says how it reaches the window, its delivery:
 
 The owner decided that the delivery is each click's own choice and that the
 cursor stays the default. `automations.json` keeps it on the click action as
-`delivery`, `cursor` or `message`, and a click that names none clicks with the
-cursor. Giving the focus back belongs to a click with the cursor alone:
-`ClickDelivery` in `appytappy-config` holds it only in its `Cursor` variant, so
-a click sent as messages cannot carry one, and the file's `returnFocus` is not
-read for it. The setup app calls the two **Move the cursor** and **Send to the
-window**, and shows **Go back to the window that was in front** only for the
-first.
+`delivery`, `cursor` or `message`. Giving the focus back belongs to a click
+with the cursor alone: `ClickDelivery` in `appytappy-config` holds it only in
+its `Cursor` variant, so a click sent as messages cannot carry one, and the
+file's `returnFocus` is not read for it. The setup app calls the two **Move the
+cursor** and **Send to the window**, and shows **Go back to the window that was
+in front** only for the first.
 
 The runtime places a click just before it runs, on the action thread, because
 where it lands depends on where the window is now. It takes the target's
@@ -287,8 +286,9 @@ another window while the icon shows puts the volume back but keeps the music
 paused.
 
 A rule that does not put back makes a permanent change: no earlier rule's
-release undoes it. So does each action of an undo. If an action fails partway, such as on the second of two
-audio sessions, what it changed before the failure is still restored.
+release undoes it. So does each action of an undo. If an action fails on one of
+several sessions, it still reaches the others, and what it changed is still
+restored.
 
 A restore that fails is kept and tried again, and the log says so:
 
@@ -323,7 +323,7 @@ needs it, with the same growing wait as below, because each request can take
 If the controls cannot be made at all, the log says so, and each automation
 that fires meanwhile logs that its actions did not run. The worker makes the
 controls again a second after the first failure and twice as long after each
-one after it, up to a minute, or when an automation fires after that wait.
+one after it, up to half a minute, or when an automation fires after that wait.
 The worker tells the owner when actions cannot run and when they can again,
 and the [tray](Architecture.md#tray) shows it; the log says so too. An
 automation that fired while the controls were missing changed nothing, so its

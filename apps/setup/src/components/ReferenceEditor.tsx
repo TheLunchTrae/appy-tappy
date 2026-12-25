@@ -4,16 +4,17 @@ import type { Coverage } from '../lib/expected.ts';
 import { andList, knownCharacters } from '../lib/reference.ts';
 import { GUESSES_HINT, LOOKALIKE_HINT } from '../lib/hints.ts';
 import { lookalikeWarning } from '../lib/useReadingRisks.ts';
+import { plural } from '../lib/words.ts';
 import { CharacterChips, MissingChips } from './CharacterChips.tsx';
 import { ExpectedCharacters } from './ExpectedCharacters.tsx';
 import { Hint } from './Hint.tsx';
+import { Toggle } from './Toggle.tsx';
 
 interface Props {
   readonly name: string;
   readonly appName: string;
   /** What the saved reference learned from already. */
   readonly saved: readonly string[];
-  /** The labeled boxes' texts. */
   readonly labeled: readonly string[];
   readonly recorded: readonly string[];
   /** The characters it reads, each once; none for every character it learns. What it learned is compared with these. */
@@ -34,31 +35,23 @@ interface Props {
   readonly finding: readonly string[];
   /** The values that read with the saved reference. */
   readonly readers: readonly string[];
-  /** The list of boxes the reference learns from. */
   readonly boxes: ReactNode;
-  /** The panel that finds more text like the selected box. */
   readonly findPanel: ReactNode;
-  /** The recording panel. */
   readonly record: ReactNode;
   /** The saved pictures it can't learn, with a way to leave them out. */
   readonly unlearned: ReactNode;
   readonly onName: (name: string) => void;
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 function learnedNote(saved: number, labeled: number, recorded: number): string {
   const parts = [
-    saved === 0 ? null : plural(saved, 'saved picture', 'saved pictures'),
+    saved === 0 ? null : plural(saved, 'saved picture'),
     labeled === 0 ? null : plural(labeled, 'labeled box', 'labeled boxes'),
-    recorded === 0 ? null : plural(recorded, 'recorded reading', 'recorded readings'),
+    recorded === 0 ? null : plural(recorded, 'recorded reading'),
   ].filter((part) => part !== null);
   return parts.length === 0 ? 'Nothing learned yet.' : `Learned from ${andList(parts)}.`;
 }
 
-/** The inspector of a reference: its name, the characters it reads, and the ones it learns. */
 export function ReferenceEditor(props: Props) {
   const { name, appName, saved, labeled, recorded, finding } = props;
   const { coverage, readers } = props;
@@ -103,18 +96,9 @@ export function ReferenceEditor(props: Props) {
       )}
       <div className="field">
         <span className="name">
-          <label className="toggle">
-            <input
-              type="checkbox"
-              className="switch"
-              aria-describedby="hint-guesses"
-              checked={props.guesses}
-              onChange={(event) => {
-                props.onGuesses(event.target.checked);
-              }}
-            />
+          <Toggle checked={props.guesses} describedBy="hint-guesses" onChange={props.onGuesses}>
             Guess characters it has not learned
-          </label>
+          </Toggle>
           <Hint topic="Guess characters it has not learned" id="hint-guesses">
             {GUESSES_HINT}
           </Hint>

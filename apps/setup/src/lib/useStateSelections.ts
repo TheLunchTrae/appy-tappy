@@ -5,8 +5,18 @@ import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useStat
 import { LIMITS, type SelectStep } from './bindings.ts';
 import { errorText, select } from './api.ts';
 import { type Draft, stateOn, withStateStep } from './check.ts';
+import { pinChoiceAfterSelection } from './pin.ts';
 import { ask } from './request.ts';
-import { type Fitted, type Masking, type Selection, ignoredPixels, keptCount, madeFor, refit } from './selection.ts';
+import {
+  type Fitted,
+  type Masking,
+  type Selection,
+  ignoredPixels,
+  keptCount,
+  madeFor,
+  openingFit,
+  refit,
+} from './selection.ts';
 
 /** How long a selection waits after the last change before it is made, so a dragged slider asks once. */
 const SELECT_DELAY_MS = 80;
@@ -37,15 +47,17 @@ export function useStateSelections(
   // The box the region was last fitted to, and the steps it came from, so a
   // new color match refits a region the user has not changed by hand, and new
   // steps refit it either way.
-  const fitted = useRef<Fitted | null>(null);
+  const [opening] = useState(() => openingFit(draft.region, states));
+  const fitted = useRef<Fitted | null>(opening);
   const shownRegion = useRef(draft.region);
   shownRegion.current = draft.region;
   useEffect(() => {
-    if (draft.kind !== 'state') {
-      return undefined;
-    }
-    const stale = states.filter((state) => state.steps.length > 0 && madeFor(selections, state, colorMatch) === null);
+    const stale =
+      draft.kind === 'state'
+        ? states.filter((state) => state.steps.length > 0 && madeFor(selections, state, colorMatch) === null)
+        : [];
     if (stale.length === 0) {
+      setError(null);
       return undefined;
     }
     return ask(
@@ -72,7 +84,12 @@ export function useStateSelections(
         const { region } = fit;
         if (region !== null) {
           const on = made[0]?.state.screenshot ?? null;
-          setDraft((latest) => ({ ...latest, region, drawnOn: latest.drawnOn ?? on }));
+          setDraft((latest) => ({
+            ...latest,
+            region,
+            drawnOn: latest.drawnOn ?? on,
+            pin: pinChoiceAfterSelection(latest.pin, latest.region, region),
+          }));
         }
       },
       (error) => {

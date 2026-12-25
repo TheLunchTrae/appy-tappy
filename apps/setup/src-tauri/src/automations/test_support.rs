@@ -1,20 +1,17 @@
 //! Saved stores and automations the automations' tests share.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use appytappy_config::app_file::{
-    AppFile, CheckDef, ColorDef, FORMAT, OriginDef, RegionDef, ScreenDef, SizeChangesDef, SizeDef,
-    ValueDef, WindowDef,
-};
+use appytappy_config::app_file::{AppFile, CheckDef, ColorDef, RegionDef, SizeDef, ValueDef};
 
 use appytappy_config::action::MediaCommand;
 use appytappy_config::anti_cheat::AntiCheatClass;
 use appytappy_config::automation_file::{
-    ActionDef, AutomationDef, ClickAtDef, ClickButtonDef, ClickDeliveryDef, PointDef, TargetDef,
-    WhenDef,
+    ActionDef, AutomationDef, ClickAtDef, ClickDeliveryDef, PointDef, TargetDef, WhenDef,
 };
+use appytappy_config::click::ClickButton;
+use appytappy_config::examples;
 use appytappy_config::rule::Comparison;
-use appytappy_config::window_match::WindowFacts;
 use appytappy_sources::screen::{Image, Size};
 
 use crate::stores::{self, Stores};
@@ -23,45 +20,12 @@ use crate::stores::{self, Stores};
 /// yes-or-no value `icon_visible` and a number value `health`.
 pub(super) fn stores(name: &str) -> (Stores, PathBuf) {
     let (stores, folder) = stores::scratch(&format!("automations-{name}"));
-    let white = ColorDef {
-        red: 255,
-        green: 255,
-        blue: 255,
-    };
+    let white = ColorDef::new(255, 255, 255);
     let value = |id: &str, name: &str, check| ValueDef {
-        id: id.to_owned(),
         name: name.to_owned(),
-        origin: OriginDef::ByHand,
-        screen: ScreenDef {
-            window_size: SizeDef {
-                width: 100,
-                height: 50,
-            },
-            region: RegionDef {
-                x: 0,
-                y: 0,
-                width: 10,
-                height: 10,
-            },
-            check,
-            pin: None,
-            reading_area: false,
-            fixes: Vec::new(),
-        },
+        ..examples::value(id, check)
     };
     let app = AppFile {
-        format: FORMAT,
-        name: "Example App".to_owned(),
-        window: WindowDef::exact(WindowFacts {
-            title: "Example App",
-            class: "ExampleWindow",
-            executable: "Example.exe",
-        }),
-        size_changes: SizeChangesDef::Often,
-        anti_cheat: AntiCheatClass::Unknown,
-        overlay: None,
-        checked: None,
-        references: Vec::new(),
         values: vec![
             value(
                 "icon_visible",
@@ -76,20 +40,17 @@ pub(super) fn stores(name: &str) -> (Stores, PathBuf) {
                 "Health",
                 CheckDef::BarFill {
                     filled: white,
-                    empty: ColorDef {
-                        red: 0,
-                        green: 0,
-                        blue: 0,
-                    },
+                    empty: ColorDef::new(0, 0, 0),
                 },
             ),
         ],
+        ..examples::app()
     };
     stores.apps.save("example", &app, &[]).expect("saves");
     (stores, folder)
 }
 
-pub(super) fn draft(name: &str) -> AutomationDef {
+pub(crate) fn draft(name: &str) -> AutomationDef {
     AutomationDef {
         id: String::new(),
         name: name.to_owned(),
@@ -110,11 +71,6 @@ pub(super) fn draft(name: &str) -> AutomationDef {
     }
 }
 
-/// The automations' file of the stores in `folder`.
-pub(super) fn automations_file(folder: &Path) -> PathBuf {
-    folder.join("AppyTappy").join("automations.json")
-}
-
 /// A draft that clicks on the click picture `image` in `example`, whose
 /// anti-cheat is set to none so it can click.
 pub(super) fn clicking(stores: &Stores, name: &str, image: &str) -> AutomationDef {
@@ -125,21 +81,13 @@ pub(super) fn clicking(stores: &Stores, name: &str, image: &str) -> AutomationDe
     clicking.undo.clear();
     clicking.actions = vec![ActionDef::Click {
         app: "example".to_owned(),
-        button: ClickButtonDef::Left,
+        button: ClickButton::Left,
         delivery: ClickDeliveryDef::Cursor,
         return_focus: true,
         at: ClickAtDef::Picture {
             image: image.to_owned(),
-            window_size: SizeDef {
-                width: 100,
-                height: 50,
-            },
-            search: RegionDef {
-                x: 0,
-                y: 0,
-                width: 20,
-                height: 20,
-            },
+            window_size: SizeDef::new(100, 50),
+            search: RegionDef::new(0, 0, 20, 20),
             press: PointDef { x: 1, y: 1 },
             tolerance: 20,
         },
@@ -149,10 +97,7 @@ pub(super) fn clicking(stores: &Stores, name: &str, image: &str) -> AutomationDe
 
 /// A 4 by 4 picture's PNG bytes, every pixel `shade`.
 pub(super) fn png(shade: u8) -> Vec<u8> {
-    let size = Size {
-        width: 4,
-        height: 4,
-    };
+    let size = Size::new(4, 4);
     Image::new(size, [shade, shade, shade, 255].repeat(16))
         .expect("fits")
         .encode_png()

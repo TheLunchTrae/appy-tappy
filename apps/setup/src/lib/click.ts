@@ -12,26 +12,21 @@ import {
 } from './bindings.ts';
 import type { Point, Rect, Size } from './region.ts';
 
-/** What each button choice is called on screen. */
 export const BUTTON_NAMES: Readonly<Record<ClickButtonDef, string>> = {
   left: 'Left',
   right: 'Right',
   double: 'Double',
 };
 
-/** The button choices, in the order the target screen offers them. */
 export const BUTTONS: readonly ClickButtonDef[] = ['left', 'right', 'double'];
 
-/** The ways a click reaches its window, in the order the target screen offers them. */
 export const DELIVERIES: readonly ClickDeliveryDef[] = ['cursor', 'message'];
 
-/** What each way a click reaches its window is called on screen. */
 export const DELIVERY_NAMES: Readonly<Record<ClickDeliveryDef, string>> = {
   cursor: 'Move the cursor',
   message: 'Send to the window',
 };
 
-/** Each way in a few words, under its name. */
 export const DELIVERY_WORDS: Readonly<Record<ClickDeliveryDef, string>> = {
   cursor: 'Presses like a real mouse',
   message: 'Leaves the cursor alone',
@@ -58,10 +53,8 @@ export function returnsFocus(
 }
 
 /**
- * What the target screen says once Click it now sent a click in `app`: that it was sent, never that it worked, since
- * nothing reports whether the application acted on it. It names the window by `title`, which tells the application's
- * windows apart, and says so when that is another window than the one the screen shows (`elsewhere`): the click goes
- * to the window the application's window rules find at that moment, as the automation's will.
+ * What the target screen says once Click it now sent a click: never that it worked, since nothing reports whether the
+ * application acted on it, and which window it went to when that is another than the one shown (`elsewhere`).
  */
 export function sentText(delivery: ClickDeliveryDef, app: string, title: string, elsewhere: boolean): string {
   const window = title === '' ? `${app}'s window` : `${app}'s window “${title}”`;
@@ -127,17 +120,14 @@ export function searchArea(picture: Rect, size: Size): Rect | null {
   return picture;
 }
 
-/** The middle pixel of a picture `size`, where a click on it presses unless the user picks another place. */
 export function middle(size: Size): Point {
   return { x: Math.floor(size.width / 2), y: Math.floor(size.height / 2) };
 }
 
-/** A button choice as a click's name, such as `Left click`. */
 export function clickName(button: ClickButtonDef): string {
   return `${BUTTON_NAMES[button]} click`;
 }
 
-/** How far from which corner a spot is, such as `40 px from the right, 12 px from the top`. */
 function spotWords(at: Extract<ClickAtDef, { kind: 'spot' }>): string {
   const across = at.corner === 'topRight' || at.corner === 'bottomRight' ? 'right' : 'left';
   const down = at.corner === 'bottomLeft' || at.corner === 'bottomRight' ? 'bottom' : 'top';
@@ -156,8 +146,13 @@ export function targetSummary(button: ClickButtonDef, at: ClickAtDef | null, del
   return delivery === 'cursor' ? `${clickName(button)} ${where}` : `${clickName(button)}, sent to the window, ${where}`;
 }
 
-/** The saved applications a click can click in: those whose files read fine. */
-export function clickApps(apps: readonly AppSummary[]): readonly (Guarded & { readonly id: string })[] {
+/** A saved application whose file reads. */
+export interface SavedApp extends Guarded {
+  readonly id: string;
+}
+
+/** The saved applications whose files read, in the order they are listed. */
+export function savedApps(apps: readonly AppSummary[]): readonly SavedApp[] {
   return apps.flatMap((app) =>
     app.file === null ? [] : [{ id: app.id, name: app.file.name, antiCheat: app.file.antiCheat }],
   );

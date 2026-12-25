@@ -2,6 +2,7 @@
 
 import type { FoundView, Label } from './bindings.ts';
 import type { NewBox } from './boxes.ts';
+import { labelCharacters } from './reference.ts';
 import type { Rect } from './region.ts';
 
 /** The user's choice for one find: whether to add it, and the text the user typed, which `typed` says is theirs. */
@@ -11,7 +12,6 @@ export interface FoundEntry {
   readonly typed: boolean;
 }
 
-/** One find as the panel lists it. */
 export interface FoundRow {
   readonly index: number;
   readonly region: Rect;
@@ -19,7 +19,6 @@ export interface FoundRow {
   readonly otherSize: number | null;
   readonly keep: boolean;
   readonly text: string;
-  /** Whether the user typed its text, rather than keeping the text reader's guess. */
   readonly typed: boolean;
   /** Whether the text reader has not read it yet and the user typed nothing. */
   readonly reading: boolean;
@@ -57,20 +56,15 @@ const LOOKALIKES: Readonly<Record<string, string>> = {
   q: '9',
 };
 
-/** Whether `character` may be one of `needs`: one of them, or a lookalike of a digit among them. */
 export function mayBeNeeded(character: string, needs: readonly string[]): boolean {
   const digit = LOOKALIKES[character];
   return needs.includes(character) || (digit !== undefined && needs.includes(digit));
 }
 
-/** Whether `text` may show only characters among `needs`, a character or its lookalike digit; any does when it is empty. */
 export function fitsNeeds(text: string, needs: readonly string[]): boolean {
-  return (
-    needs.length === 0 || Array.from(text.replaceAll(/\s/gu, '')).every((character) => mayBeNeeded(character, needs))
-  );
+  return needs.length === 0 || labelCharacters(text).every((character) => mayBeNeeded(character, needs));
 }
 
-/** The first letter in `text`, or null. */
 function firstLetter(text: string): string | null {
   return /\p{L}/u.exec(text)?.[0] ?? null;
 }
@@ -120,32 +114,29 @@ export function foundRows(
   });
 }
 
-/** The kept rows whose text the reference is asked about: read, typed, and not flagged already. */
 export function askable(rows: readonly FoundRow[]): readonly FoundRow[] {
   return rows.filter((row) => row.keep && !row.reading && row.flag === null);
 }
 
-/** `rows` as labels of screenshot `screenshot`, each at its own region. */
 export function asLabels(screenshot: number, rows: readonly FoundRow[]): readonly Label[] {
   return rows.map((row) => ({ screenshot, region: row.region, text: row.text.trim() }));
 }
 
-/** Why each of `asked` cannot be learned, by its index, from `answers`, the reference's answers in the same order. */
-export function flaggedFinds(
-  asked: readonly FoundRow[],
+/** Why each find or reading cannot be learned, by its index: `answers` holds one for each of `indexes`, null when it can. */
+export function whyFlagged(
+  indexes: readonly number[],
   answers: readonly (string | null)[],
 ): ReadonlyMap<number, string> {
-  const flagged = new Map<number, string>();
-  asked.forEach((row, position) => {
+  const why = new Map<number, string>();
+  indexes.forEach((index, position) => {
     const answer = answers[position];
     if (answer !== null && answer !== undefined) {
-      flagged.set(row.index, answer);
+      why.set(index, answer);
     }
   });
-  return flagged;
+  return why;
 }
 
-/** Each row's flag: its own, or else why the reference cannot learn it. */
 export function rowFlags(
   rows: readonly FoundRow[],
   learnProblems: ReadonlyMap<number, string>,
@@ -160,7 +151,6 @@ export function rowFlags(
   return flags;
 }
 
-/** What the button that adds the `kept` ticked finds says: how many it adds, or no number while none is ticked. */
 export function addLabel(kept: number): string {
   return kept === 0 ? 'Add to the reference' : `Add ${kept} to the reference`;
 }
@@ -178,9 +168,9 @@ export function addBlocked(
   if (kept.some((row) => row.reading)) {
     return 'Reading the text…';
   }
-  const flagged = kept.filter((row) => flags.has(row.index)).length;
-  if (flagged > 0) {
-    return flagged === 1
+  const toFix = kept.filter((row) => flags.has(row.index)).length;
+  if (toFix > 0) {
+    return toFix === 1
       ? 'Fix or leave out the flagged one to add them.'
       : 'Fix or leave out the flagged ones to add them.';
   }
@@ -202,24 +192,20 @@ export function keptFound(screenshot: number, rows: readonly FoundRow[]): readon
     }));
 }
 
-/** The rows of `rows` the panel lists and the screenshot outlines: those that may show only characters the reference needs. */
 export function listed(rows: readonly FoundRow[]): readonly FoundRow[] {
   return rows.filter((row) => row.fits);
 }
 
-/** The edits that keep every listed row of `rows`, or with `keep` false leave each out, each with its own text. */
 export function keepAll(rows: readonly FoundRow[], keep: boolean): ReadonlyMap<number, FoundEntry> {
   return new Map(listed(rows).map((row) => [row.index, { keep, text: row.text, typed: row.typed }] as const));
 }
 
-/** Whether the listed rows of `rows` are all kept, some, or none, for the box that keeps or leaves out them all. */
 export function keptState(rows: readonly FoundRow[]): 'all' | 'some' | 'none' {
   const shown = listed(rows);
   const kept = shown.filter((row) => row.keep).length;
   return kept === 0 ? 'none' : kept === shown.length ? 'all' : 'some';
 }
 
-/** The edits that leave out every kept row of `rows` that `flags` flags, each with its own text. */
 export function withoutFlagged(
   rows: readonly FoundRow[],
   flags: ReadonlyMap<number, string>,

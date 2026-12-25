@@ -1,9 +1,4 @@
-//! What the tray icon shows and what its menu does.
-//!
-//! The menu has an Enabled check mark, an Active automations submenu that
-//! lists the automations that run now, and Quit. While actions cannot run,
-//! a grayed line above them and the tooltip say so. The platform crate
-//! draws it; this module decides what it says.
+//! What the tray icon shows and what its menu does; the platform crate draws it.
 
 use std::num::NonZeroU16;
 
@@ -19,22 +14,10 @@ pub(crate) const ENABLE: NonZeroU16 = NonZeroU16::MIN;
 /// pick from a menu that was out of date cannot undo the change it showed.
 pub(crate) const DISABLE: NonZeroU16 = NonZeroU16::MIN.saturating_add(1);
 
-/// The Quit item.
 pub(crate) const QUIT: NonZeroU16 = NonZeroU16::MIN.saturating_add(2);
 
-/// What the user asked for from the tray menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Command {
-    /// Let rules fire, or stop them.
-    SetEnabled(bool),
-    /// Stop the runtime.
-    Quit,
-}
-
-/// What the tray says while the action thread cannot run actions.
 const CANNOT_RUN: &str = "Actions cannot run yet";
 
-/// The tooltip and menu for `model`.
 pub(crate) fn menu(model: &Model) -> TrayMenu {
     let tooltip = match (model.enabled(), model.actions_can_run()) {
         (false, _) => "AppyTappy: disabled".to_owned(),
@@ -77,16 +60,6 @@ pub(crate) fn menu(model: &Model) -> TrayMenu {
         },
     ]);
     TrayMenu { tooltip, items }
-}
-
-/// What the menu item `id` asks for.
-pub(crate) fn command(id: NonZeroU16) -> Option<Command> {
-    match id {
-        ENABLE => Some(Command::SetEnabled(true)),
-        DISABLE => Some(Command::SetEnabled(false)),
-        QUIT => Some(Command::Quit),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -177,13 +150,5 @@ mod tests {
         model.set_enabled(true);
         model.set_actions_can_run(true);
         assert_eq!(menu(&model), menu(&Model::default()), "the line goes again");
-    }
-
-    #[test]
-    fn picks_enable_disable_or_quit() {
-        assert_eq!(command(ENABLE), Some(Command::SetEnabled(true)));
-        assert_eq!(command(DISABLE), Some(Command::SetEnabled(false)));
-        assert_eq!(command(QUIT), Some(Command::Quit));
-        assert_eq!(command(NonZeroU16::MAX), None);
     }
 }

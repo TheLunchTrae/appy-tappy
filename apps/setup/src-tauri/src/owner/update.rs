@@ -20,11 +20,7 @@ impl<H: Host> Owner<H> {
     /// Saves where each panel is, closes the overlays, and stops the capture,
     /// since the installer ends the process before the app's own end runs.
     pub(crate) fn close_for_update(&mut self) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the installer runs either way, and the process ends the capture with it"
-        )]
-        let _ = self.shut_down();
+        self.shut_down();
     }
 }
 
@@ -32,7 +28,6 @@ impl<H: Host> Owner<H> {
 mod tests {
     use serde_json::json;
 
-    use crate::owner::Owner;
     use crate::owner::test_support::{frame_image, harness};
     use crate::updates::Downloaded;
 
@@ -47,13 +42,13 @@ mod tests {
     #[test]
     fn keeps_the_newest_download_until_it_is_taken() {
         let mut harness = harness(false);
-        assert!(harness.ask(Owner::take_update).is_none());
-        harness.ask(|owner| owner.keep_update(downloaded("0.2.0")));
-        harness.ask(|owner| owner.keep_update(downloaded("0.3.0")));
-        let taken = harness.ask(Owner::take_update).expect("a kept download");
+        assert!(harness.owner.take_update().is_none());
+        harness.owner.keep_update(downloaded("0.2.0"));
+        harness.owner.keep_update(downloaded("0.3.0"));
+        let taken = harness.owner.take_update().expect("a kept download");
         assert_eq!(taken.version, "0.3.0");
         assert_eq!(taken.installer, [1, 2, 3]);
-        assert!(harness.ask(Owner::take_update).is_none(), "taken once");
+        assert!(harness.owner.take_update().is_none(), "taken once");
     }
 
     #[test]
@@ -61,7 +56,7 @@ mod tests {
         let mut harness = harness(false);
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&frame_image()));
-        harness.ask(Owner::close_for_update);
+        harness.owner.close_for_update();
         assert_eq!(harness.closed.try_recv(), Ok(7));
     }
 }

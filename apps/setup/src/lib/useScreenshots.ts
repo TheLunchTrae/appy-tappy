@@ -64,7 +64,7 @@ export interface Taken {
 }
 
 /** A screenshot's pixels: small for its thumbnail, and at its own size. */
-export interface Pixels {
+interface Pixels {
   readonly thumb: Picture;
   readonly picture: Picture;
 }
@@ -78,7 +78,7 @@ async function fetchShot(index: number): Promise<readonly [Picture | null, Pictu
  * The pixels of the screenshot `index`, as `fetch` gets them. Rejects when either does not arrive, so a screenshot
  * is listed only once it has them.
  */
-export async function arrive(
+async function arrive(
   index: number,
   fetch: (index: number) => Promise<readonly [Picture | null, Picture | null]> = fetchShot,
 ): Promise<Pixels> {
@@ -151,8 +151,6 @@ export function useScreenshots(restored: readonly DraftShot[] = []): Strip & {
   readonly adopt: (index: number) => void;
   /** Removes the screenshots `indexes` and releases their pixels; the live view shows if one of them was shown. */
   readonly remove: (indexes: readonly number[]) => Promise<void>;
-  /** The screenshot's number as the strip shows it, which it keeps when another is removed. */
-  readonly position: (index: number) => number;
 } {
   const mounted = useMounted();
   const [strip, setStrip] = useState<Strip>(() => ({
@@ -276,6 +274,5 @@ export function useScreenshots(restored: readonly DraftShot[] = []): Strip & {
     [setError],
   );
 
-  const position = (index: number): number => index + 1;
-  return { ...strip, selected, setSelected, take, adopt, remove, position };
+  return { ...strip, selected, setSelected, take, adopt, remove };
 }

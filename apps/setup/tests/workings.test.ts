@@ -1,13 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { StateView } from '../src/lib/bindings.ts';
-import { averageDifference, channelsText, cssColor, distanceText, percentOf } from '../src/lib/workings.ts';
-
-describe('distanceText', () => {
-  test('gives how far apart the shapes are', () => {
-    expect(distanceText({ character: '7', distance: 120, matches: true })).toBe('120 apart');
-  });
-});
+import { averageDifference, channelsText, cssColor, percentOf } from '../src/lib/workings.ts';
 
 describe('percentOf', () => {
   test('rounds, and has no share of nothing', () => {

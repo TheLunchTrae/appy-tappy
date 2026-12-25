@@ -7,29 +7,24 @@ import type { useReview } from '../../lib/useReview.ts';
 import { Question, useQuestion } from '../Question.tsx';
 import { DiscardRecording } from '../Recording.tsx';
 
-/** What the stage shows now, for the bar's pill. */
 type StageStatus =
   | { readonly kind: 'recording'; readonly elapsedMs: number }
   | { readonly kind: 'reviewing'; readonly recording: RecordingView }
   /** The check of the characters is open, at step `step` of `of`, or past its steps. */
   | { readonly kind: 'checking'; readonly step: { readonly step: number; readonly of: number } | null }
   | { readonly kind: 'live'; readonly appName: string }
-  /** No window is captured yet. */
   | { readonly kind: 'absent' };
 
 interface BarProps {
   /** The flows the current one is under, outermost first. */
   readonly path: readonly string[];
-  /** What the stage works on now. */
   readonly current: string;
   readonly status: StageStatus;
   /** The size of the picture the region shows over, or null to show none. */
   readonly size: Size | null;
-  /** The bar's buttons. */
   readonly children: ReactNode;
 }
 
-/** The stage's bar: where the user is, what the stage shows, and its buttons. */
 export function StageBar({ path, current, status, size, children }: BarProps) {
   return (
     <div className="bar">
@@ -37,8 +32,8 @@ export function StageBar({ path, current, status, size, children }: BarProps) {
         {path.join(' / ')} / <b>{current}</b>
       </span>
       {status.kind === 'recording' ? (
-        <span className="pill recording">
-          <span className="dot" />
+        <span className="pill">
+          <span className="dot live" />
           Recording {clock(status.elapsedMs)}
         </span>
       ) : status.kind === 'checking' ? (
@@ -86,7 +81,6 @@ interface ReviewProps {
   readonly onRecordMore: () => void;
 }
 
-/** The bar's buttons while a recording's readings are reviewed. */
 export function ReviewActions({
   review,
   settingsChanged,

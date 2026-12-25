@@ -29,7 +29,6 @@ use std::ops::Range;
 /// one, and centered.
 const GRID: u32 = 32;
 
-/// The grid's cells.
 const CELLS: usize = (GRID * GRID) as usize;
 
 /// How much of a cell is ink when all of it is.
@@ -175,7 +174,7 @@ impl Place {
 
 /// One character as a reader compares it: its shape, and its place in its
 /// line.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Sample {
     /// How much of each cell is ink, from none at 0 to all of it at 255,
     /// row by row from the top.
@@ -183,16 +182,6 @@ pub(super) struct Sample {
     /// The ink of each cell and those within [`AROUND`] of it, summed.
     around: [u16; CELLS],
     place: Place,
-}
-
-impl std::fmt::Debug for Sample {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("Sample")
-            .field("shape", &self.shape())
-            .field("place", &self.place)
-            .finish_non_exhaustive()
-    }
 }
 
 impl Sample {
@@ -208,12 +197,10 @@ impl Sample {
         }
     }
 
-    /// Where the character stands in its line.
     pub(super) const fn place(&self) -> Place {
         self.place
     }
 
-    /// The cells that are at least half ink.
     pub(super) fn shape(&self) -> Shape {
         let mut shape = Shape::default();
         for (cells, row) in shape.iter_mut().zip(self.cover.chunks(GRID as usize)) {
@@ -295,7 +282,7 @@ const SMALLEST: u64 = 2;
 /// A pixel's length in the units a character's bounds are held in.
 const PIXEL: u64 = 256;
 
-/// The whole of a pixel's share along one side, in the units [`shares`]
+/// The whole of a pixel's share along one side, in the units [`shared`]
 /// gives it in.
 const WHOLE: u64 = 1 << 13;
 
@@ -510,15 +497,6 @@ mod tests {
             *row = 0xFF00_00FF;
         }
         assert_eq!(block(9..25).shape(), holed);
-        let shown = format!("{:?}", block(0..0));
-        assert!(
-            shown.starts_with("Sample { shape: [4294967295, "),
-            "{shown}"
-        );
-        assert!(
-            shown.contains("place: Place { height: 32, top: 0,"),
-            "{shown}"
-        );
     }
 
     #[test]

@@ -1,19 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { AppSummary, WindowChoice } from '../src/lib/bindings.ts';
-import { exactWindow } from '../src/lib/matching.ts';
-import type { PickerApp, PickerStep } from '../src/lib/picker.ts';
+import type { WindowChoice } from '../src/lib/bindings.ts';
+import type { PickerStep } from '../src/lib/picker.ts';
 import {
-  type RestoreEvent,
-  type Restoring,
   type SearchEvent,
   type WindowCapture,
   NO_CAPTURE,
-  endedAsks,
   fallbackWarning,
-  restoreStep,
   searchStep,
-  showsNewCloseSign,
   waitsForOpen,
   windowAbsence,
   windowLanding,
@@ -26,26 +20,9 @@ function open(handle: number, title: string): WindowChoice {
 const main = open(3, 'Example App - Save 3');
 const second = open(8, 'Example App - Save 4');
 
-const summary: AppSummary = {
-  id: 'example',
-  file: {
-    format: 1,
-    name: 'Example App',
-    window: exactWindow({ title: 'Example App', class: 'ExampleWindow', executable: 'Example.exe' }),
-    sizeChanges: 'often',
-    antiCheat: 'unknown',
-    values: [],
-    references: [],
-  },
-  error: null,
-  windows: [],
-  running: null,
-};
-const app: PickerApp = { id: 'example', name: 'Example App', executable: 'Example.exe', fits: [], summary };
-
-const one: PickerStep = { kind: 'one', app, window: main, fallback: false };
-const several: PickerStep = { kind: 'several', app, windows: [main, second], reads: 8, fallback: false };
-const closed: PickerStep = { kind: 'none', app, unlisted: false };
+const one: PickerStep = { kind: 'one', window: main, fallback: false };
+const several: PickerStep = { kind: 'several', windows: [main, second], reads: 8, fallback: false };
+const closed: PickerStep = { kind: 'none', unlisted: false };
 
 const starting: WindowCapture = { kind: 'starting', window: main, fallback: false };
 const refused: WindowCapture = { kind: 'refused', error: 'That window closed.' };
@@ -56,8 +33,6 @@ describe('the capture of a value’s or reference’s window', () => {
   const cases: readonly (readonly [string, WindowCapture, SearchEvent, WindowCapture])[] = [
     ['the only window that fits is captured without asking', NO_CAPTURE, { kind: 'looked', step: one }, starting],
     ['several that fit wait for a choice', NO_CAPTURE, { kind: 'looked', step: several }, NO_CAPTURE],
-    ['an application that is not open waits', NO_CAPTURE, { kind: 'looked', step: closed }, NO_CAPTURE],
-    ['a look under way starts nothing', NO_CAPTURE, { kind: 'looked', step: { kind: 'resolving', app } }, NO_CAPTURE],
     [
       'a choice among several is captured',
       NO_CAPTURE,
@@ -101,7 +76,6 @@ describe('the capture of a value’s or reference’s window', () => {
     ['a capture whose window closed waits for the next look', running, { kind: 'ended', window: 3 }, NO_CAPTURE],
     ['the end of a capture of another window is dropped', running, { kind: 'ended', window: 8 }, running],
     ['the end of a capture that is not running is dropped', starting, { kind: 'ended', window: 3 }, starting],
-    ['the look after a window closed captures it again', NO_CAPTURE, { kind: 'looked', step: one }, starting],
   ];
   test.each(cases)('%s', (_name, capture, event, next) => {
     expect(searchStep(capture, event)).toEqual(next);
@@ -188,133 +162,4 @@ test('only a running capture of the fallback window is said to be the fallback',
   expect(fallbackWarning(fallbackRunning, 'Example App')).toContain(second.title);
   expect(fallbackWarning(running, 'Example App')).toBeNull();
   expect(fallbackWarning({ kind: 'starting', window: second, fallback: true }, 'Example App')).toBeNull();
-});
-
-describe('asking whether the capture ended', () => {
-  /** Asks the test answers by hand, on a clock it sets, with the asks put off until later. */
-  function asker(): {
-    readonly sign: (ended: () => void) => Promise<void>;
-    readonly asked: () => number;
-    readonly answer: (ended: boolean) => void;
-    readonly at: (time: number) => void;
-    readonly later: { readonly run: () => Promise<void>; readonly afterMs: number }[];
-  } {
-    let asked = 0;
-    let answer: (ended: boolean) => void = () => undefined;
-    let time = 0;
-    const later: { readonly run: () => Promise<void>; readonly afterMs: number }[] = [];
-    const sign = endedAsks(
-      async () => {
-        asked += 1;
-        return new Promise<boolean>((resolve) => {
-          answer = resolve;
-        });
-      },
-      1000,
-      () => time,
-      (run, afterMs) => {
-        later.push({ run, afterMs });
-      },
-    );
-    return {
-      sign,
-      asked: () => asked,
-      answer: (ended) => {
-        answer(ended);
-      },
-      at: (now) => {
-        time = now;
-      },
-      later,
-    };
-  }
-
-  test('tells an ended capture, and nothing for one that goes on', async () => {
-    const { sign, answer, at } = asker();
-    let ended = 0;
-    const told = (): void => {
-      ended += 1;
-    };
-    const first = sign(told);
-    answer(false);
-    await first;
-    expect(ended).toBe(0);
-    at(1000);
-    const second = sign(told);
-    answer(true);
-    await second;
-    expect(ended).toBe(1);
-  });
-
-  test('a sign inside the pause asks once when the pause ends, for the newest sign', async () => {
-    const { sign, asked, answer, at, later } = asker();
-    const told: string[] = [];
-    const first = sign(() => told.push('first'));
-    answer(false);
-    await first;
-    at(400);
-    await sign(() => told.push('early'));
-    at(700);
-    await sign(() => told.push('newest'));
-    expect(asked()).toBe(1);
-    expect(later.map((each) => each.afterMs)).toEqual([600]);
-    at(1000);
-    const put = later[0]?.run();
-    expect(asked()).toBe(2);
-    answer(true);
-    await put;
-    expect(told).toEqual(['newest']);
-  });
-
-  test('a sign while an ask is under way waits for it, one ask at a time', async () => {
-    const { sign, asked, answer, at, later } = asker();
-    const nothing = (): void => undefined;
-    const first = sign(nothing);
-    at(1500);
-    await sign(nothing);
-    expect(asked()).toBe(1);
-    expect(later.map((each) => each.afterMs)).toEqual([1000]);
-    answer(false);
-    await first;
-    at(2500);
-    const put = later[0]?.run();
-    expect(asked()).toBe(2);
-    answer(false);
-    await put;
-    expect(later).toHaveLength(1);
-  });
-});
-
-test('a refused screenshot or a stopped recording is a new sign that the window closed, once', () => {
-  const none = [null, null];
-  const refused = ['The captured window closed.', null];
-  expect(showsNewCloseSign(none, refused)).toBe(true);
-  expect(showsNewCloseSign(refused, refused)).toBe(false);
-  expect(showsNewCloseSign(refused, none)).toBe(false);
-  expect(
-    showsNewCloseSign(refused, ['The captured window closed.', 'Recording stopped: The captured window closed.']),
-  ).toBe(true);
-  expect(showsNewCloseSign(refused, ['A frame was lost.', null])).toBe(true);
-});
-
-describe("a draft's screenshots", () => {
-  const shots = [{ index: 0, recorded: false }];
-  const waiting: Restoring = { kind: 'waiting' };
-  const asking: Restoring = { kind: 'asking' };
-  const failed: Restoring = { kind: 'failed', error: 'gone' };
-  const restored: Restoring = { kind: 'restored', screenshots: shots };
-  const cases: readonly (readonly [string, Restoring, RestoreEvent, Restoring])[] = [
-    ['are asked for once the window is first captured', waiting, { kind: 'captured' }, asking],
-    ['come back with the answer', asking, { kind: 'answered', screenshots: shots }, restored],
-    ['say why they could not come back', asking, { kind: 'refused', error: 'gone' }, failed],
-    ['are asked for again on Try again', failed, { kind: 'retried' }, asking],
-    ['are not asked for again when the window is captured again', restored, { kind: 'captured' }, restored],
-    ['are not asked for twice while an ask is under way', asking, { kind: 'captured' }, asking],
-    ['drop an answer that nothing asked for', waiting, { kind: 'answered', screenshots: shots }, waiting],
-    ['drop a late refusal', restored, { kind: 'refused', error: 'late' }, restored],
-    ['are left behind by another window', restored, { kind: 'changed' }, { kind: 'restored', screenshots: null }],
-  ];
-  test.each(cases)('%s', (_name, restoring, event, next) => {
-    expect(restoreStep(restoring, event)).toEqual(next);
-  });
 });

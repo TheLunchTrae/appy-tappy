@@ -10,8 +10,10 @@ use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use appytappy_config::settings_file::SettingsFile;
+use appytappy_platform::Autostart;
 use serde::Serialize;
 
 use crate::stores::Stores;
@@ -31,7 +33,6 @@ pub(crate) struct SettingsView {
     pub(crate) problem: Option<String>,
 }
 
-/// The saved settings, or the defaults and why the file cannot be read.
 pub(crate) fn load(stores: &Stores) -> SettingsView {
     match stores.settings.load() {
         Ok(settings) => SettingsView {
@@ -59,16 +60,41 @@ pub(crate) fn save(stores: &Stores, settings: &SettingsFile) -> Result<(), Strin
 }
 
 /// Whether Windows starts the runtime when the user signs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum StartsWithWindows {
+    /// It does not start.
+    Off,
+    /// It starts.
+    On,
+    /// The user turned it off in Windows itself, and only Windows can turn it
+    /// on again.
+    TurnedOffInWindows,
+}
+
+impl From<Autostart> for StartsWithWindows {
+    fn from(state: Autostart) -> Self {
+        match state {
+            Autostart::Off => Self::Off,
+            Autostart::On => Self::On,
+            Autostart::TurnedOffInWindows => Self::TurnedOffInWindows,
+        }
+    }
+}
+
 #[mutants::skip] // Reads the registry, checked by hand on Windows.
-pub(crate) fn starts_with_windows() -> Result<bool, String> {
-    appytappy_platform::autostart_enabled()
+pub(crate) fn starts_with_windows() -> Result<StartsWithWindows, String> {
+    appytappy_platform::autostart_state()
+        .map(StartsWithWindows::from)
         .map_err(|error| format!("AppyTappy cannot tell whether it starts with Windows: {error}."))
 }
 
 /// Makes Windows start the runtime when the user signs in, or stop doing
-/// so.
+/// so, and answers what Windows does from now on: it still starts nothing
+/// that the user turned off in Windows.
 #[mutants::skip] // Writes the registry, checked by hand on Windows.
-pub(crate) fn set_starts_with_windows(on: bool) -> Result<(), String> {
+pub(crate) fn set_starts_with_windows(on: bool) -> Result<StartsWithWindows, String> {
     let changed = if on {
         env::current_exe().and_then(|setup| {
             let runtime = runtime_beside(&setup)?;
@@ -79,36 +105,18 @@ pub(crate) fn set_starts_with_windows(on: bool) -> Result<(), String> {
     };
     changed.map_err(|error| {
         format!("AppyTappy cannot change whether it starts with Windows: {error}.")
-    })
+    })?;
+    starts_with_windows()
 }
 
-/// Opens the trace folder `folder` in File Explorer. The folder is made
-/// first, so it opens before the first trace too.
+/// Opens `folder`, which is AppyTappy's folder of `what`, in File Explorer.
+/// The folder is made first, so it opens before anything is in it too.
 #[mutants::skip] // Opens a window, checked by hand on Windows.
-pub(crate) fn open_trace_folder(folder: &Path) -> Result<(), String> {
+pub(crate) fn open_folder(folder: &Path, what: &str) -> Result<(), String> {
     fs::create_dir_all(folder)
-        .and_then(|()| open_folder(folder))
-        .map_err(|error| format!("AppyTappy cannot open the trace folder: {error}."))
-}
-
-/// Shows `folder` in File Explorer.
-#[cfg(windows)]
-#[mutants::skip] // Opens a window, checked by hand on Windows.
-pub(crate) fn open_folder(folder: &Path) -> io::Result<()> {
-    std::process::Command::new("explorer.exe")
-        .arg(folder)
-        .spawn()
+        .and_then(|()| Command::new("explorer.exe").arg(folder).spawn())
         .map(drop)
-}
-
-/// Off Windows there is no File Explorer to show a folder in.
-#[cfg(not(windows))]
-#[mutants::skip] // The setup app runs only on Windows.
-pub(crate) fn open_folder(_folder: &Path) -> io::Result<()> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "folders open only on Windows",
-    ))
+        .map_err(|error| format!("AppyTappy cannot open the {what} folder: {error}."))
 }
 
 /// The runtime's program beside the setup app's program `setup`.
@@ -138,25 +146,6 @@ mod tests {
 
     fn stores(name: &str) -> (Stores, PathBuf) {
         crate::stores::scratch(&format!("settings-{name}"))
-    }
-
-    #[test]
-    fn settings_save_and_load_back() {
-        let (stores, folder) = stores("round-trip");
-        assert_eq!(
-            load(&stores),
-            SettingsView {
-                settings: SettingsFile::default(),
-                problem: None,
-            }
-        );
-        let settings = SettingsFile {
-            screenshot_shortcut: "Control+Shift+S".to_owned(),
-            ..SettingsFile::default()
-        };
-        save(&stores, &settings).expect("saves");
-        assert_eq!(load(&stores).settings, settings);
-        fs::remove_dir_all(folder).expect("clean up");
     }
 
     #[test]

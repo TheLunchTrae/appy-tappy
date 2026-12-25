@@ -7,6 +7,7 @@ import {
   ignoredPixels,
   keptCount,
   madeFor,
+  openingFit,
   refit,
   shade,
   withStep,
@@ -25,20 +26,17 @@ describe('withStep', () => {
   const first = [click(1, 'replace')];
 
   test('adds a step that combines on the same screenshot', () => {
-    expect(withStep(first, 2, 2, click(5, 'add'))).toEqual([click(1, 'replace'), click(5, 'add')]);
-    expect(withStep(first, 2, 2, click(5, 'remove'))).toEqual([click(1, 'replace'), click(5, 'remove')]);
+    expect(withStep(first, click(5, 'add'))).toEqual([click(1, 'replace'), click(5, 'add')]);
+    expect(withStep(first, click(5, 'remove'))).toEqual([click(1, 'replace'), click(5, 'remove')]);
   });
 
-  test('starts over for a plain step or another screenshot', () => {
-    expect(withStep(first, 2, 2, click(5, 'replace'))).toEqual([click(5, 'replace')]);
-    expect(withStep(first, 2, 4, click(5, 'add'))).toEqual([click(5, 'replace')]);
-    expect(withStep([], null, 4, click(5, 'add'))).toEqual([click(5, 'replace')]);
+  test('starts over for a plain step or with none before it', () => {
+    expect(withStep(first, click(5, 'replace'))).toEqual([click(5, 'replace')]);
+    expect(withStep([], click(5, 'add'))).toEqual([click(5, 'replace')]);
   });
 
   test('ignores taking away from nothing', () => {
-    expect(withStep([], null, 4, click(5, 'remove'))).toBeNull();
-    expect(withStep([], 4, 4, click(5, 'remove'))).toBeNull();
-    expect(withStep(first, 2, 4, click(5, 'remove'))).toBeNull();
+    expect(withStep([], click(5, 'remove'))).toBeNull();
   });
 });
 
@@ -120,6 +118,21 @@ describe('selections', () => {
   test('refit a region left as fitted for a new color match', () => {
     const last = { steps: new Set([steps]), region: box(0) };
     expect(refit([made(steps, 4, 30)], last, box(0)).region).toEqual(box(4));
+  });
+
+  test("leave the region a draft kept, until it is again the box around what the draft's steps select", () => {
+    const opening = openingFit(box(5), [{ steps }, { steps: [] }]);
+    const kept = refit([made(steps, 0)], opening, box(5));
+    expect(kept.region).toBeNull();
+    expect(refit([made(steps, 4, 30)], kept.fitted, box(5)).region).toBeNull();
+    // A region the user never changed goes on following the color match.
+    const untouched = refit([made(steps, 0)], openingFit(box(0), [{ steps }]), box(0));
+    expect(refit([made(steps, 4, 30)], untouched.fitted, box(0)).region).toEqual(box(4));
+  });
+
+  test('fit the region of a draft that kept no region, or no steps', () => {
+    expect(openingFit(null, [{ steps }])).toBeNull();
+    expect(openingFit(box(5), [{ steps: [] }])).toBeNull();
   });
 
   test('leave the region before any selection finds something', () => {

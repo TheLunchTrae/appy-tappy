@@ -13,12 +13,6 @@ publish.workspace = true
 # nothing.
 mutants.workspace = true
 
-# Microsoft's Windows API bindings; the features select the APIs the adapter
-# in `win.rs` and `win/` calls: the window event hook and its message loop,
-# the tray icon with its hidden window and menu, holding the end of the
-# session while the runtime undoes its changes, the named mutex behind the
-# single-instance guard, the `Run` registry key, the local clock, and
-# showing a window without activating it.
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
   "Win32_Foundation",

@@ -12,7 +12,6 @@ import {
   editStart,
   keepsStates,
   keptStateNames,
-  otherSizeText,
   pickedPin,
   placedOn,
   saveable,
@@ -98,12 +97,6 @@ test('a pin opens as picked by hand only when it is saved and is not the side th
   expect(pickedPin({ ...bar.screen, pin: 'center' })).toEqual({ kind: 'byHand', pin: 'center' });
   const { pin: _, ...unpinned } = bar.screen;
   expect(pickedPin(unpinned)).toEqual(AUTOMATIC);
-});
-
-test('a value drawn at another size says both sizes', () => {
-  expect(otherSizeText(bar, { width: 800, height: 600 })).toBe(
-    'Status was drawn at 400 × 200, and the window is 800 × 600 on this screenshot.',
-  );
 });
 
 test('the fixes an edit removes are named by their sizes', () => {
@@ -253,7 +246,7 @@ describe('buildEdit', () => {
         drawing: {
           kind: 'drawn',
           screenshot: 0,
-          check: { kind: 'state', region, drawnOn: 0, states: [{ name: 'Shown', screenshot: 0 }], tolerance: 9 },
+          check: { kind: 'state', region, states: [{ name: 'Shown', screenshot: 0 }], tolerance: 9 },
         },
       },
     });

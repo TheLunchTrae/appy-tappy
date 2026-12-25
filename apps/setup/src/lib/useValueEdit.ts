@@ -73,14 +73,14 @@ export function useValueEdit({ value, open, app, draft, setDraft, name, pin, rea
   // The picked window's own size, as the owner's newest frame has it. The live view's size will not do: it is
   // scaled down, and stands still while a screenshot shows.
   const [size, setSize] = useState<SizeDef | null>(null);
-  const measure = useCallback(async (): Promise<void> => {
+  const measure = async (): Promise<void> => {
     try {
       const now = await windowSize();
       setSize((current) => (sameContent(current, now) ? current : now));
     } catch {
       // The live view says why the window cannot be read; the size stays as it was last read.
     }
-  }, []);
+  };
   useRepeat(measure, WINDOW_PAUSE_MS, value !== null);
   const [refusals, setRefusals] = useState(0);
   const refused = useCallback((): void => {

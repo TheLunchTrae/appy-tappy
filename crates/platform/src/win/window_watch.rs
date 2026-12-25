@@ -70,7 +70,6 @@ impl WindowWatch {
         // SAFETY: the call takes a thread ID and two integers, and posting to a
         // thread that has already ended fails without effect.
         let posted = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
-        // A failed post means the thread already ended; joining reports why.
         #[expect(
             clippy::let_underscore_must_use,
             reason = "a failed post means the loop already ended, and the join below reports its result"
@@ -96,8 +95,6 @@ impl Drop for Hook {
     }
 }
 
-/// The window events thread: installs the hook, reports the start, and
-/// forwards events until `WM_QUIT` arrives or nobody receives them.
 fn watch_windows<E: From<WindowEvent>>(
     events: &Sender<E>,
     ready: &SyncSender<io::Result<u32>>,

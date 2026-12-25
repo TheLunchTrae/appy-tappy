@@ -9,15 +9,14 @@ import {
   type TraceFile,
   type TraceMetrics,
   type TraceRange,
+  TRACE_CATEGORIES,
   TRACE_SAMPLES,
-  type TraceRows,
 } from '../lib/bindings.ts';
 import { closeTrace, errorText, traceFiles, traceMetrics, traceRows } from '../lib/api.ts';
 import { durationText, elapsedText, sizeText } from '../lib/debug.ts';
-import { background, useOnChange, useRepeat } from '../lib/repeat.ts';
+import { background, useOnChange, usePolled, useRepeat } from '../lib/repeat.ts';
 import { useNewest } from '../lib/request.ts';
 import {
-  CATEGORIES,
   RANGES,
   barText,
   chartBars,
@@ -29,6 +28,8 @@ import {
   rowsCsv,
   tookOverNs,
 } from '../lib/trace.ts';
+import { Problem } from './Problem.tsx';
+import { CATEGORIES } from './RuntimeTrace.tsx';
 
 /** How often the metrics and rows read the chosen trace on. */
 const REFRESH_MS = 1000;
@@ -51,25 +52,42 @@ async function readAll<T extends { readonly progress: ReadProgress }>(
   return current() ? answer : null;
 }
 
-/** The trace files, read again every few seconds while `active`, and the one picked, the newest at first. */
-export function useTraceFiles(active: boolean): {
+/** What `read` answers and why its last run failed, read again at once when it changes and every second while `active`. */
+function useTraceRead<T extends { readonly progress: ReadProgress }>(
+  read: () => Promise<T>,
+  active: boolean,
+): { readonly answer: T | null; readonly error: string | null } {
+  const [answer, setAnswer] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { begin } = useNewest();
+  const readNow = useCallback(async (): Promise<void> => {
+    const current = begin();
+    try {
+      const latest = await readAll(read, current);
+      if (latest !== null) {
+        setAnswer(latest);
+        setError(null);
+      }
+    } catch (failure: unknown) {
+      if (current()) {
+        setError(errorText(failure));
+      }
+    }
+  }, [begin, read]);
+  useOnChange(readNow);
+  useRepeat(readNow, REFRESH_MS, active);
+  return { answer, error };
+}
+
+/** The trace files, read again every few seconds, and the one picked, the newest at first. */
+export function useTraceFiles(): {
   readonly files: readonly TraceFile[] | null;
   readonly error: string | null;
   readonly file: string | null;
   readonly pick: (file: string) => void;
 } {
-  const [files, setFiles] = useState<readonly TraceFile[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { answer: files, error } = usePolled(traceFiles, 3 * REFRESH_MS);
   const [picked, setPicked] = useState<string | null>(null);
-  const list = useCallback(async (): Promise<void> => {
-    try {
-      setFiles(await traceFiles());
-      setError(null);
-    } catch (failure: unknown) {
-      setError(errorText(failure));
-    }
-  }, []);
-  useRepeat(list, 3 * REFRESH_MS, active);
   // The page lets go of the file it read as it leaves its trace tabs, so a trace it showed is not held.
   useEffect(
     () => () => {
@@ -82,7 +100,6 @@ export function useTraceFiles(active: boolean): {
   return { files, error, file, pick: setPicked };
 }
 
-/** The picker of the trace file and the range, shared by the metrics and the rows. */
 export function TracePicker({
   files,
   file,
@@ -199,7 +216,6 @@ function FrameChart({ chart, spread }: { readonly chart: Chart; readonly spread:
   );
 }
 
-/** The metrics of `metrics`: the tiles, the chart, and each value and automation. */
 function MetricsView({ metrics }: { readonly metrics: TraceMetrics }) {
   const { recorded } = metrics;
   // Reads and check times come from the reading rows, so without them those columns would only hold zeros.
@@ -325,35 +341,12 @@ function Progress({ progress }: { readonly progress: ReadProgress }) {
   );
 }
 
-/** The metrics of the trace file `file` over `range`, read on every second. */
 export function TraceMetricsTab({ file, range }: { readonly file: string; readonly range: TraceRange }) {
-  const [metrics, setMetrics] = useState<TraceMetrics | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const { begin } = useNewest();
-  const read = useCallback(async (): Promise<void> => {
-    const current = begin();
-    try {
-      const answer = await readAll(() => traceMetrics(file, range), current);
-      if (answer !== null) {
-        setMetrics(answer);
-        setError(null);
-      }
-    } catch (failure: unknown) {
-      if (current()) {
-        setError(errorText(failure));
-      }
-    }
-  }, [begin, file, range]);
-  // Another file or range reads at once.
-  useOnChange(read);
-  useRepeat(read, REFRESH_MS, true);
+  const read = useCallback(async () => traceMetrics(file, range), [file, range]);
+  const { answer: metrics, error } = useTraceRead(read, true);
   return (
     <>
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       {metrics === null ? null : (
         <>
           <Progress progress={metrics.progress} />
@@ -368,42 +361,20 @@ export function TraceMetricsTab({ file, range }: { readonly file: string; readon
   );
 }
 
-/** Every kind of row, as the rows start. */
-const EVERY_CATEGORY: readonly TraceCategory[] = CATEGORIES.map((each) => each.category);
-
-/** The trace file `file`'s rows over `range`, filtered as the user picks. */
 export function TraceRowsTab({ file, range }: { readonly file: string; readonly range: TraceRange }) {
-  const [categories, setCategories] = useState<readonly TraceCategory[]>(EVERY_CATEGORY);
+  const [categories, setCategories] = useState<readonly TraceCategory[]>(TRACE_CATEGORIES);
   const [app, setApp] = useState<string | null>(null);
   const [took, setTook] = useState('');
   const [search, setSearch] = useState('');
   const [follow, setFollow] = useState(true);
   const [cause, setCause] = useState<number | null>(null);
-  const [rows, setRows] = useState<TraceRows | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const filter = useMemo<RowFilter>(
     () => ({ range, categories: [...categories], app, tookOverNs: tookOverNs(took), search }),
     [range, categories, app, took, search],
   );
-  const { begin } = useNewest();
-  const read = useCallback(async (): Promise<void> => {
-    const current = begin();
-    try {
-      const answer = await readAll(() => traceRows(file, filter), current);
-      if (answer !== null) {
-        setRows(answer);
-        setError(null);
-      }
-    } catch (failure: unknown) {
-      if (current()) {
-        setError(errorText(failure));
-      }
-    }
-  }, [begin, file, filter]);
-  // A changed file or filter reads at once, even while the rows do not follow the newest.
-  useOnChange(read);
-  useRepeat(read, REFRESH_MS, follow);
+  const read = useCallback(async () => traceRows(file, filter), [file, filter]);
+  const { answer: rows, error } = useTraceRead(read, follow);
   const copy = async (): Promise<void> => {
     if (rows === null) {
       return;
@@ -419,20 +390,20 @@ export function TraceRowsTab({ file, range }: { readonly file: string; readonly 
     <>
       <div className="row-filters">
         <div className="seg kinds" role="group" aria-label="Kinds of row">
-          {CATEGORIES.map((each) => (
+          {TRACE_CATEGORIES.map((kind) => (
             <button
-              key={each.category}
+              key={kind}
               type="button"
-              aria-pressed={categories.includes(each.category)}
+              aria-pressed={categories.includes(kind)}
               onClick={() => {
                 setCategories((current) =>
-                  current.includes(each.category)
-                    ? current.filter((category) => category !== each.category)
-                    : EVERY_CATEGORY.filter((category) => category === each.category || current.includes(category)),
+                  current.includes(kind)
+                    ? current.filter((category) => category !== kind)
+                    : TRACE_CATEGORIES.filter((category) => category === kind || current.includes(category)),
                 );
               }}
             >
-              {each.name}
+              {CATEGORIES[kind].name}
             </button>
           ))}
         </div>
@@ -507,11 +478,7 @@ export function TraceRowsTab({ file, range }: { readonly file: string; readonly 
           </span>
         )}
       </div>
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       {rows === null ? null : (
         <>
           <Progress progress={rows.progress} />
