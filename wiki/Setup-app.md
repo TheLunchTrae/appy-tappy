@@ -236,9 +236,7 @@ This page covers what the user guide leaves out.
   check's kind changes or a state check's states no longer line up with the
   fixes' pictures: each state has to keep its picture or its name, in the same
   place. A fix that stays keeps the reference it reads with, so a fix still
-  names a reference only when it differs from the value's. A value saved
-  without a `pin` keeps none while the edit names the side guessed from its
-  region, so an edit that changes nothing writes nothing. Two values of an
+  names a reference only when it differs from the value's. Two values of an
   application cannot share a name: `AppFile::check` refuses a file in which
   two values, or two references, have names that match with spaces at either
   end trimmed and ASCII letters' case ignored, as automations and applications

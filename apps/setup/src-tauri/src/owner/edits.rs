@@ -264,14 +264,6 @@ impl<H: Host> Owner<H> {
                     .to_owned(),
             );
         }
-        // A value saved without a pin stays at the side guessed from where
-        // its region is, and goes on doing so while the edit names that
-        // side.
-        let pin = if saved.screen.pin.is_none() && spec.pin == PinDef::guess(region, drawn) {
-            None
-        } else {
-            Some(spec.pin)
-        };
         let value = ValueDef {
             id: saved.id.clone(),
             name: name.to_owned(),
@@ -280,7 +272,7 @@ impl<H: Host> Owner<H> {
                 window_size: drawn,
                 region,
                 check,
-                pin,
+                pin: Some(spec.pin),
                 reading_area: spec.reading_area,
                 fixes,
             },
