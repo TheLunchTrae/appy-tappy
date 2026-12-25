@@ -206,7 +206,7 @@ export function ScreenshotStage({
       <ScreenshotStrip
         shots={strip.shots ?? screenshots.shots}
         selected={selected}
-        live={absent === null}
+        live={windowShows}
         position={position}
         hidden={sheeted}
         removal={strip.removal ?? null}

@@ -464,7 +464,7 @@ function TargetStage({
         bar={{
           path: ['Automations', automation],
           current: 'Click target',
-          status: { kind: 'live', appName },
+          status: window.kind === 'picked' ? { kind: 'live', appName } : { kind: 'absent' },
           size: native,
         }}
         actions={
