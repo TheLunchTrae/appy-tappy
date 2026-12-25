@@ -818,6 +818,7 @@ export function Capture({
   // Where to read lists one screenshot, so entering it shows that one.
   const goTo = (next: Step): void => {
     setStep(next);
+    setPicking(null);
     setSelected(shownOnStep(next, draft.drawnOn, selected));
   };
   const stepper = (
