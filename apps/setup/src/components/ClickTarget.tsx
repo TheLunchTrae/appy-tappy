@@ -37,6 +37,7 @@ import { DEFAULT_COLOR_MATCH, type SelectTool } from '../lib/selection.ts';
 import { ScreenshotStage, useScreenshotStage } from './capture/ScreenshotStage.tsx';
 import { SelectFields } from './CheckFields.tsx';
 import { ClickPictureThumb } from './ClickPictureThumb.tsx';
+import { ToleranceRange } from './Fields.tsx';
 import { Hint } from './Hint.tsx';
 import { Marquee, RegionSurface } from './RegionSurface.tsx';
 
@@ -666,37 +667,17 @@ function TargetStage({
                   Lower it if a similar button could be clicked instead.
                 </Hint>
               </span>
-              <div className="range">
-                <input
-                  type="range"
-                  min={0}
-                  max={LIMITS.maxTolerance}
-                  value={tolerance}
-                  disabled={sending}
-                  aria-label="How alike it must look"
-                  onChange={(event) => {
-                    changed();
-                    onTolerance(Number(event.target.value));
-                  }}
-                />
-                <input
-                  id="click-tolerance"
-                  className="input"
-                  type="number"
-                  min={0}
-                  max={LIMITS.maxTolerance}
-                  aria-describedby="hint-click-tolerance"
-                  value={tolerance}
-                  disabled={sending}
-                  onChange={(event) => {
-                    const value = Number.parseInt(event.target.value, 10);
-                    if (Number.isInteger(value) && value >= 0 && value <= LIMITS.maxTolerance) {
-                      changed();
-                      onTolerance(value);
-                    }
-                  }}
-                />
-              </div>
+              <ToleranceRange
+                id="click-tolerance"
+                label="How alike it must look"
+                describedBy="hint-click-tolerance"
+                disabled={sending}
+                value={tolerance}
+                onChange={(value) => {
+                  changed();
+                  onTolerance(value);
+                }}
+              />
             </div>
             <div className="field">
               <span className="name">
