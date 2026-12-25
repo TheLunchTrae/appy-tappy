@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import type { ReferenceDef } from '../../src/lib/bindings.ts';
@@ -8,6 +8,7 @@ import { Capture, type CaptureMode } from '../../src/components/Capture.tsx';
 import { storeSetup } from '../../src/lib/captureDraft.ts';
 import { EMPTY_DRAFT } from '../../src/lib/check.ts';
 import { type Resumed, keep } from '../../src/lib/drafts.ts';
+import { appFile } from '../fixtures.ts';
 
 /** The size the screenshot and the live view show at, which is their own. */
 const SHOWN = { width: 64, height: 48 };
@@ -27,13 +28,6 @@ beforeEach(() => {
       disconnect(): void {}
     },
   });
-});
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
 });
 
 /** A picture of black pixels. */
@@ -108,6 +102,7 @@ async function open(
   render(
     <Capture
       choice={{ app: 'player', name: 'Player' }}
+      file={appFile('Player', { references: [DIGITS] })}
       absent={null}
       windowNotes={null}
       onWindowFailed={() => undefined}
