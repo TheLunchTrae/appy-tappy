@@ -490,9 +490,13 @@ describe('an automation saved as a draft', () => {
   test('a flow that finishes a draft starts from what the draft kept, not from the saved automation', () => {
     const resumed = stored(automationDraft({ existing: pauseMusic }, setup, []));
     const flow: AutomationFlow = { ...automation, existing: pauseMusic, resumed };
-    expect(startOf(flow)).toEqual(setup);
+    // Its switch works while the draft waits, so the saved automation says whether it is on.
+    const resumedDraft = { ...full, enabled: true };
+    expect(startOf(flow)).toEqual({ draft: resumedDraft, app: 'example' });
+    const turnedOff = { ...pauseMusic, enabled: false };
+    expect(startOf({ ...flow, existing: turnedOff }).draft.enabled).toBe(false);
     // Waiting as the draft kept it loses nothing; waiting as the saved automation is, which the draft changed, does.
-    expect(heldInAll(valueFor(waiting(flow, full), 'example'), 'nothing')).toBe('nothing');
+    expect(heldInAll(valueFor(waiting(flow, resumedDraft), 'example'), 'nothing')).toBe('nothing');
     expect(heldInAll(valueFor(waiting(flow, toDraft(pauseMusic)), 'example'), 'nothing')).toBe('unsaved');
     // A draft another version saved is not read: the flow starts from the saved automation.
     const other = { ...resumed, def: { ...resumed.def, state: { format: 0 } } };
