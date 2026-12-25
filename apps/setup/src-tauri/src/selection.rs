@@ -125,23 +125,7 @@ mod tests {
                 bytes.extend_from_slice(&[value, value, value, 0]);
             }
         }
-        Image::new(
-            Size {
-                width: 6,
-                height: 4,
-            },
-            bytes,
-        )
-        .unwrap()
-    }
-
-    fn region(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
+        Image::new(Size::new(6, 4), bytes).unwrap()
     }
 
     fn view(steps: Vec<SelectStep>) -> Option<SelectionView> {
@@ -162,10 +146,7 @@ mod tests {
 
     #[test]
     fn spans_cover_each_run_of_kept_pixels() {
-        let size = Size {
-            width: 3,
-            height: 2,
-        };
+        let size = Size::new(3, 2);
         let mask = |kept: [bool; 6]| Mask::new(size, kept.to_vec()).expect("keeps one");
         assert_eq!(
             spans(&mask([true, false, true, true, false, true])),
@@ -180,12 +161,12 @@ mod tests {
     #[test]
     fn a_snap_or_a_click_selects_the_thing() {
         let square = Some(SelectionView {
-            region: region(1, 1, 2, 2),
+            region: RegionDef::new(1, 1, 2, 2),
             spans: vec![[0, 4]],
         });
         assert_eq!(
             view(vec![SelectStep::Snap {
-                region: region(0, 0, 4, 4),
+                region: RegionDef::new(0, 0, 4, 4),
                 combine: Combine::Replace,
             }]),
             square
@@ -202,7 +183,7 @@ mod tests {
                 click(4, 3, Combine::Replace)
             ]),
             Some(SelectionView {
-                region: region(4, 3, 1, 1),
+                region: RegionDef::new(4, 3, 1, 1),
                 spans: vec![[0, 1]],
             })
         );
@@ -212,7 +193,7 @@ mod tests {
                 click(4, 3, Combine::Add)
             ]),
             Some(SelectionView {
-                region: region(1, 1, 4, 3),
+                region: RegionDef::new(1, 1, 4, 3),
                 spans: vec![[0, 2], [4, 6], [11, 12]],
             })
         );
@@ -223,7 +204,7 @@ mod tests {
                 click(2, 1, Combine::Remove),
             ]),
             Some(SelectionView {
-                region: region(4, 3, 1, 1),
+                region: RegionDef::new(4, 3, 1, 1),
                 spans: vec![[0, 1]],
             })
         );
@@ -271,7 +252,7 @@ mod tests {
                 click(4, 3, Combine::Add)
             ]),
             Some(SelectionView {
-                region: region(4, 3, 1, 1),
+                region: RegionDef::new(4, 3, 1, 1),
                 spans: vec![[0, 1]],
             }),
             "adding to nothing is the pick"

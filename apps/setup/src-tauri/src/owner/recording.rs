@@ -795,7 +795,7 @@ mod tests {
                 if red { [0, 0, 255, 0] } else { [40, 40, 40, 0] }
             })
             .collect();
-        Image::new(Size { width, height: 30 }, pixels).expect("matching length")
+        Image::new(Size::new(width, 30), pixels).expect("matching length")
     }
 
     /// Records the whole window for text like the 4 tall stroke of
@@ -864,7 +864,7 @@ mod tests {
                 }
             })
             .collect();
-        Image::new(Size { width, height: 4 }, pixels).expect("matching length")
+        Image::new(Size::new(width, 4), pixels).expect("matching length")
     }
 
     #[test]

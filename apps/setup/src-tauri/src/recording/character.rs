@@ -71,14 +71,7 @@ mod tests {
                 }
             })
             .collect();
-        Image::new(
-            Size {
-                width: 11,
-                height: 6,
-            },
-            pixels,
-        )
-        .expect("matching length")
+        Image::new(Size::new(11, 6), pixels).expect("matching length")
     }
 
     #[test]

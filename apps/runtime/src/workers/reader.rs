@@ -1072,10 +1072,7 @@ mod tests {
             readings.recv_timeout(PATIENCE),
             Ok(Reading::Frame { .. })
         ));
-        let narrow = Size {
-            width: 400,
-            height: 600,
-        };
+        let narrow = Size::new(400, 600);
         first(Ok(frame(&red, narrow)));
         assert_eq!(readings.recv_timeout(PATIENCE), Ok(UNSEEN));
         // Once the size settles, the reader says why the value is not read,
@@ -1085,10 +1082,7 @@ mod tests {
             readings.recv_timeout(PATIENCE),
             Ok(value_problem(0, OUTSIDE))
         );
-        let narrower = Size {
-            width: 300,
-            height: 600,
-        };
+        let narrower = Size::new(300, 600);
         first(Ok(frame(&red, narrower)));
         assert!(!desk.asks_soon(), "the capture goes on");
         assert_eq!(readings.try_recv(), Err(TryRecvError::Empty));
@@ -1141,10 +1135,7 @@ mod tests {
 
     #[test]
     fn a_framed_size_where_nothing_reads_starts_at_the_drawn_size() {
-        let narrow = Size {
-            width: 400,
-            height: 600,
-        };
+        let narrow = Size::new(400, 600);
         let (system, desk) = FakeSystem::framing(narrow);
         let (reader, readings) =
             started::<Reading>(system, CHECK_AGAIN, vec![red_at("icon", 4, 6)]);

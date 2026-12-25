@@ -20,11 +20,7 @@ use crate::stores::{self, Stores};
 /// yes-or-no value `icon_visible` and a number value `health`.
 pub(super) fn stores(name: &str) -> (Stores, PathBuf) {
     let (stores, folder) = stores::scratch(&format!("automations-{name}"));
-    let white = ColorDef {
-        red: 255,
-        green: 255,
-        blue: 255,
-    };
+    let white = ColorDef::new(255, 255, 255);
     let value = |id: &str, name: &str, check| ValueDef {
         name: name.to_owned(),
         ..examples::value(id, check)
@@ -44,11 +40,7 @@ pub(super) fn stores(name: &str) -> (Stores, PathBuf) {
                 "Health",
                 CheckDef::BarFill {
                     filled: white,
-                    empty: ColorDef {
-                        red: 0,
-                        green: 0,
-                        blue: 0,
-                    },
+                    empty: ColorDef::new(0, 0, 0),
                 },
             ),
         ],
@@ -94,16 +86,8 @@ pub(super) fn clicking(stores: &Stores, name: &str, image: &str) -> AutomationDe
         return_focus: true,
         at: ClickAtDef::Picture {
             image: image.to_owned(),
-            window_size: SizeDef {
-                width: 100,
-                height: 50,
-            },
-            search: RegionDef {
-                x: 0,
-                y: 0,
-                width: 20,
-                height: 20,
-            },
+            window_size: SizeDef::new(100, 50),
+            search: RegionDef::new(0, 0, 20, 20),
             press: PointDef { x: 1, y: 1 },
             tolerance: 20,
         },
@@ -113,10 +97,7 @@ pub(super) fn clicking(stores: &Stores, name: &str, image: &str) -> AutomationDe
 
 /// A 4 by 4 picture's PNG bytes, every pixel `shade`.
 pub(super) fn png(shade: u8) -> Vec<u8> {
-    let size = Size {
-        width: 4,
-        height: 4,
-    };
+    let size = Size::new(4, 4);
     Image::new(size, [shade, shade, shade, 255].repeat(16))
         .expect("fits")
         .encode_png()

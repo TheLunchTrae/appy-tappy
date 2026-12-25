@@ -1318,16 +1318,8 @@ mod tests {
             },
             |image| ClickAtDef::Picture {
                 image: image.to_owned(),
-                window_size: SizeDef {
-                    width: 100,
-                    height: 50,
-                },
-                search: RegionDef {
-                    x: 0,
-                    y: 0,
-                    width: 20,
-                    height: 20,
-                },
+                window_size: SizeDef::new(100, 50),
+                search: RegionDef::new(0, 0, 20, 20),
                 press: PointDef { x: 1, y: 1 },
                 tolerance: 20,
             },
@@ -1427,10 +1419,7 @@ mod tests {
             .expect("sets the class");
         let bar = value_id(&harness, "example", "Progress bar");
         let button = Image::new(
-            appytappy_sources::screen::Size {
-                width: 4,
-                height: 4,
-            },
+            appytappy_sources::screen::Size::new(4, 4),
             [9, 9, 9, 255].repeat(16),
         )
         .expect("fits")

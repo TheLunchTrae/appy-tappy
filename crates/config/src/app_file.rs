@@ -1119,11 +1119,7 @@ mod tests {
     use crate::names::sample_name;
     use crate::signal::MAX_STATE_NAME_LEN;
 
-    const RED: ColorDef = ColorDef {
-        red: 255,
-        green: 0,
-        blue: 0,
-    };
+    const RED: ColorDef = ColorDef::new(255, 0, 0);
 
     fn states(states: &[(&str, &str)]) -> CheckDef {
         CheckDef::State {
@@ -1156,16 +1152,8 @@ mod tests {
                 name: "Progress".to_owned(),
                 origin: OriginDef::ByHand,
                 screen: ScreenDef {
-                    window_size: SizeDef {
-                        width: 1920,
-                        height: 1080,
-                    },
-                    region: RegionDef {
-                        x: 1146,
-                        y: 8,
-                        width: 74,
-                        height: 38,
-                    },
+                    window_size: SizeDef::new(1920, 1080),
+                    region: RegionDef::new(1146, 8, 74, 38),
                     check: CheckDef::Number {
                         reference: "percent".to_owned(),
                         whole: true,
@@ -1326,11 +1314,7 @@ mod tests {
         let json = file.to_json();
         assert!(!json.contains("readingArea"), "{json}");
         assert_eq!(AppFile::parse(&json), Ok(file.clone()));
-        let black = ColorDef {
-            red: 0,
-            green: 0,
-            blue: 0,
-        };
+        let black = ColorDef::new(0, 0, 0);
         let bar = CheckDef::BarFill {
             filled: RED,
             empty: black,
@@ -1364,16 +1348,8 @@ mod tests {
 
     fn fix(images: &[&str]) -> FixDef {
         FixDef {
-            window_size: SizeDef {
-                width: 3440,
-                height: 1440,
-            },
-            region: RegionDef {
-                x: 1500,
-                y: 10,
-                width: 98,
-                height: 50,
-            },
+            window_size: SizeDef::new(3440, 1440),
+            region: RegionDef::new(1500, 10, 98, 50),
             images: images.iter().map(|&image| image.to_owned()).collect(),
             reference: None,
         }
@@ -1439,21 +1415,8 @@ mod tests {
 
     #[test]
     fn a_pin_guess_takes_the_third_the_regions_center_is_in() {
-        let window = SizeDef {
-            width: 300,
-            height: 90,
-        };
-        let at = |x, y| {
-            PinDef::guess(
-                RegionDef {
-                    x,
-                    y,
-                    width: 2,
-                    height: 2,
-                },
-                window,
-            )
-        };
+        let window = SizeDef::new(300, 90);
+        let at = |x, y| PinDef::guess(RegionDef::new(x, y, 2, 2), window);
         // A center at 99 across is in the first third, at 100 in the second,
         // at 199 still in the second, and at 200 in the last; down, 29, 30,
         // 59 and 60 split the same way.
@@ -1573,11 +1536,7 @@ mod tests {
         let checks = [
             CheckDef::BarFill {
                 filled: RED,
-                empty: ColorDef {
-                    red: 40,
-                    green: 40,
-                    blue: 40,
-                },
+                empty: ColorDef::new(40, 40, 40),
             },
             CheckDef::Color {
                 color: RED,

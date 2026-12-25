@@ -358,7 +358,7 @@ fn red_where(width: u32, height: u32, red: impl Fn(u32, u32) -> bool) -> Image {
             }
         })
         .collect();
-    Image::new(Size { width, height }, pixels).expect("matching length")
+    Image::new(Size::new(width, height), pixels).expect("matching length")
 }
 
 /// A 76 by 34 frame with three marks of red on a gray background, each
@@ -381,12 +381,7 @@ pub(super) fn text_frame() -> Image {
 }
 
 pub(super) fn region(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-    RegionDef {
-        x,
-        y,
-        width,
-        height,
-    }
+    RegionDef::new(x, y, width, height)
 }
 
 /// A 4 by 2 frame: its left half red and its right half gray.
@@ -394,16 +389,13 @@ pub(super) fn frame_image() -> Image {
     red_where(4, 2, |x, _| x < 2)
 }
 
-pub(super) const LARGER: SizeDef = SizeDef {
-    width: 8,
-    height: 4,
-};
+pub(super) const LARGER: SizeDef = SizeDef::new(8, 4);
 
 /// A frame of `size`, all red.
 pub(super) fn red_image(size: SizeDef) -> Image {
     let (width, height) = (size.width, size.height);
     let pixels = usize::try_from(width.checked_mul(height).expect("small")).expect("fits");
-    Image::new(Size { width, height }, [0, 0, 255, 0].repeat(pixels)).expect("matching length")
+    Image::new(Size::new(width, height), [0, 0, 255, 0].repeat(pixels)).expect("matching length")
 }
 
 /// An 8 by 4 frame, twice the size of [`frame_image`], all red.
@@ -663,10 +655,7 @@ pub(super) fn with_saved_bar(name: &str) -> (Harness, std::path::PathBuf) {
     (harness, root)
 }
 
-pub(super) const WINDOW: Size = Size {
-    width: 4,
-    height: 2,
-};
+pub(super) const WINDOW: Size = Size::new(4, 2);
 
 /// Saves `Other App`, on the same window as `Example App`, as the
 /// application `example-2`, with the bar `Progress bar` of its own.

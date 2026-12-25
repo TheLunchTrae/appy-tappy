@@ -75,11 +75,8 @@ mod tests {
             .expect("a small frame")
             .checked_mul(2)
             .expect("a small frame");
-        Image::new(
-            Size { width, height: 2 },
-            [shade, shade, shade, 0].repeat(pixels),
-        )
-        .expect("matching length")
+        Image::new(Size::new(width, 2), [shade, shade, shade, 0].repeat(pixels))
+            .expect("matching length")
     }
 
     fn shade(shade: u8) -> Image {

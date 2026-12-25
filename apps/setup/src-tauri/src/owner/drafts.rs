@@ -197,14 +197,7 @@ mod tests {
             .expect("records");
         // The right half is red here and gray on screenshot 0, so the
         // recording keeps this frame as screenshot 1.
-        let red = Image::new(
-            Size {
-                width: 4,
-                height: 2,
-            },
-            [0, 0, 255, 0].repeat(8),
-        )
-        .expect("matching length");
+        let red = Image::new(Size::new(4, 2), [0, 0, 255, 0].repeat(8)).expect("matching length");
         harness.deliver(&mut handler, Ok(&red));
         harness.stop_recording();
         let id = harness
@@ -246,10 +239,7 @@ mod tests {
     fn a_screenshot_too_large_to_keep_is_left_out_and_the_draft_says_so() {
         let (mut harness, mut handler, root) = capturing("owner-drafts-large");
         // One pixel wider than AppyTappy reads.
-        let wide = Size {
-            width: 8193,
-            height: 1,
-        };
+        let wide = Size::new(8193, 1);
         let large = Image::new(wide, vec![0; 32_772]).expect("matching length");
         harness.deliver(&mut handler, Ok(&large));
         assert_eq!(harness.owner.screenshot(), Ok(1));

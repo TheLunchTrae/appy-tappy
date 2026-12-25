@@ -101,17 +101,14 @@ fn legible(scaled: u32, drawn: u32) -> Result<(), Unplaced> {
 mod tests {
     use super::*;
 
-    const DRAWN: Size = Size {
-        width: 200,
-        height: 100,
-    };
+    const DRAWN: Size = Size::new(200, 100);
 
     fn region(x: u32, y: u32, width: u32, height: u32) -> Region {
         Region::new(x, y, width, height).expect("not empty")
     }
 
     fn tall(width: u32, height: u32) -> Size {
-        Size { width, height }
+        Size::new(width, height)
     }
 
     #[test]

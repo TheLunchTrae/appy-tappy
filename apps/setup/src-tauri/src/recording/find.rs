@@ -586,15 +586,11 @@ mod tests {
                 })
             })
             .collect();
-        Image::new(Size { width, height }, pixels).expect("matching length")
+        Image::new(Size::new(width, height), pixels).expect("matching length")
     }
 
     /// Text of the color of [`INK`].
-    const RED: Tone = Tone::Color(Rgb {
-        red: 255,
-        green: 0,
-        blue: 0,
-    });
+    const RED: Tone = Tone::Color(Rgb::new(255, 0, 0));
 
     /// How tall the characters are that each of `regions` of `image`
     /// shows.
@@ -674,14 +670,7 @@ mod tests {
                 }
             })
             .collect();
-        let image = Image::new(
-            Size {
-                width: 60,
-                height: 40,
-            },
-            pixels,
-        )
-        .expect("matching length");
+        let image = Image::new(Size::new(60, 40), pixels).expect("matching length");
         let place = region(0, 0, 12, 12);
         let search = like(&image, place, &[], &[]).expect("the sample has ink");
         assert_eq!(

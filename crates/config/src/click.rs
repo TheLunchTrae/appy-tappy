@@ -270,15 +270,6 @@ impl Error for InvalidClick {}
 mod tests {
     use super::*;
 
-    fn area(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
     #[test]
     fn a_spot_is_measured_from_its_corner() {
         let place = |corner, x, y| Spot::new(corner, x, y).unwrap().place(100, 50);
@@ -327,23 +318,23 @@ mod tests {
     fn a_picture_s_area_lies_inside_its_window() {
         let picture =
             |window, search| ClickPicture::new("button-1.png", window, search, (1, 1), 20);
-        let made = picture((200, 100), area(150, 60, 50, 40)).unwrap();
+        let made = picture((200, 100), RegionDef::new(150, 60, 50, 40)).unwrap();
         assert_eq!(made.image, "button-1.png");
         assert_eq!((made.window_width, made.window_height), (200, 100));
-        assert_eq!(made.search, area(150, 60, 50, 40));
+        assert_eq!(made.search, RegionDef::new(150, 60, 50, 40));
         assert_eq!(made.press, (1, 1));
         assert_eq!(made.tolerance, 20);
         for (window, search) in [
-            ((200, 100), area(151, 60, 50, 40)),
-            ((200, 100), area(150, 61, 50, 40)),
-            ((200, 100), area(0, 0, 0, 10)),
-            ((200, 100), area(0, 0, 10, 0)),
-            ((200, 100), area(u32::MAX, 0, 1, 1)),
-            ((200, 100), area(0, u32::MAX, 1, 1)),
-            ((0, 100), area(0, 0, 1, 1)),
-            ((200, 0), area(0, 0, 1, 1)),
-            ((MAX_CLICK_DISTANCE + 1, 100), area(0, 0, 1, 1)),
-            ((200, MAX_CLICK_DISTANCE + 1), area(0, 0, 1, 1)),
+            ((200, 100), RegionDef::new(151, 60, 50, 40)),
+            ((200, 100), RegionDef::new(150, 61, 50, 40)),
+            ((200, 100), RegionDef::new(0, 0, 0, 10)),
+            ((200, 100), RegionDef::new(0, 0, 10, 0)),
+            ((200, 100), RegionDef::new(u32::MAX, 0, 1, 1)),
+            ((200, 100), RegionDef::new(0, u32::MAX, 1, 1)),
+            ((0, 100), RegionDef::new(0, 0, 1, 1)),
+            ((200, 0), RegionDef::new(0, 0, 1, 1)),
+            ((MAX_CLICK_DISTANCE + 1, 100), RegionDef::new(0, 0, 1, 1)),
+            ((200, MAX_CLICK_DISTANCE + 1), RegionDef::new(0, 0, 1, 1)),
         ] {
             assert_eq!(
                 picture(window, search),
@@ -351,9 +342,18 @@ mod tests {
                 "{window:?} {search:?}"
             );
         }
-        assert!(picture((MAX_CLICK_DISTANCE, MAX_CLICK_DISTANCE), area(0, 0, 1, 1)).is_ok());
-        assert!(picture((1000, 1000), area(0, 0, 400, 400)).is_ok());
-        for search in [area(0, 0, 400, 401), area(0, 0, 401, 400)] {
+        assert!(
+            picture(
+                (MAX_CLICK_DISTANCE, MAX_CLICK_DISTANCE),
+                RegionDef::new(0, 0, 1, 1)
+            )
+            .is_ok()
+        );
+        assert!(picture((1000, 1000), RegionDef::new(0, 0, 400, 400)).is_ok());
+        for search in [
+            RegionDef::new(0, 0, 400, 401),
+            RegionDef::new(0, 0, 401, 400),
+        ] {
             assert_eq!(
                 picture((1000, 1000), search),
                 Err(InvalidClick::LargeArea),
@@ -364,8 +364,14 @@ mod tests {
 
     #[test]
     fn a_picture_fits_its_area_and_holds_its_press() {
-        let made =
-            ClickPicture::new("button-1.png", (200, 100), area(0, 0, 30, 20), (9, 4), 20).unwrap();
+        let made = ClickPicture::new(
+            "button-1.png",
+            (200, 100),
+            RegionDef::new(0, 0, 30, 20),
+            (9, 4),
+            20,
+        )
+        .unwrap();
         assert_eq!(made.fits_picture(30, 20), Ok(()));
         assert_eq!(made.fits_picture(10, 5), Ok(()));
         assert_eq!(made.fits_picture(31, 20), Err(InvalidClick::LargePicture));
@@ -377,7 +383,13 @@ mod tests {
     #[test]
     fn a_picture_needs_a_picture_file_name() {
         assert_eq!(
-            ClickPicture::new("Button.PNG", (10, 10), area(0, 0, 1, 1), (0, 0), 20),
+            ClickPicture::new(
+                "Button.PNG",
+                (10, 10),
+                RegionDef::new(0, 0, 1, 1),
+                (0, 0),
+                20
+            ),
             Err(InvalidClick::Image)
         );
     }

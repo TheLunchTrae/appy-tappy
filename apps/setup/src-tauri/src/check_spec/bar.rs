@@ -230,21 +230,9 @@ mod tests {
 
     use super::*;
 
-    const GREEN: Rgb = Rgb {
-        red: 40,
-        green: 210,
-        blue: 60,
-    };
-    const GRAY: Rgb = Rgb {
-        red: 55,
-        green: 55,
-        blue: 70,
-    };
-    const WHITE: Rgb = Rgb {
-        red: 255,
-        green: 255,
-        blue: 255,
-    };
+    const GREEN: Rgb = Rgb::new(40, 210, 60);
+    const GRAY: Rgb = Rgb::new(55, 55, 70);
+    const WHITE: Rgb = Rgb::new(255, 255, 255);
 
     /// A screenshot `width` wide and 4 high: white, but for a bar in the
     /// 20 by 2 region at (2, 1), `fill` in its first `filled` columns and
@@ -261,7 +249,7 @@ mod tests {
                 bgra.extend([color.blue, color.green, color.red, 0]);
             }
         }
-        Image::new(Size { width, height: 4 }, bgra).ok()
+        Image::new(Size::new(width, 4), bgra).ok()
     }
 
     /// A screenshot whose bar is green.
@@ -280,12 +268,7 @@ mod tests {
         Image::new(screenshot.size(), bgra).ok()
     }
 
-    const BAR: RegionDef = RegionDef {
-        x: 2,
-        y: 1,
-        width: 20,
-        height: 2,
-    };
+    const BAR: RegionDef = RegionDef::new(2, 1, 20, 2);
 
     fn found(detection: Result<BarDetection, SpecError>) -> serde_json::Value {
         serde_json::to_value(detection.expect("a region to look at")).expect("plain data")
@@ -361,11 +344,7 @@ mod tests {
 
     #[test]
     fn a_bar_that_changes_color_is_declined_by_the_screenshots_names() {
-        let red = Rgb {
-            red: 220,
-            green: 30,
-            blue: 30,
-        };
+        let red = Rgb::new(220, 30, 30);
         let screenshots = [screenshot(30, 15), screenshot(40, 10), shot(30, 5, red)];
         assert_eq!(
             declined(detect(&screenshots, BAR, 2)),
@@ -503,12 +482,7 @@ mod tests {
     fn two_colors_are_read_on_each_screenshot_of_the_regions_window_size() {
         let screenshots = [screenshot(30, 5), screenshot(40, 10), screenshot(30, 15)];
         // One pixel wider and taller than the bar, so it holds white too.
-        let region = RegionDef {
-            x: 2,
-            y: 1,
-            width: 21,
-            height: 3,
-        };
+        let region = RegionDef::new(2, 1, 21, 3);
         let read = |filled: Rgb, empty: Rgb, region| {
             let measured =
                 measure(&screenshots, region, 0, filled.into(), empty.into()).expect("a region");
@@ -533,12 +507,7 @@ mod tests {
             ])
         );
         // A region with neither color reads nothing.
-        let corner = RegionDef {
-            x: 0,
-            y: 0,
-            width: 2,
-            height: 1,
-        };
+        let corner = RegionDef::new(0, 0, 2, 1);
         assert_eq!(
             read(GREEN, GRAY, corner)["readings"],
             json!([

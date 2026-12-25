@@ -143,10 +143,10 @@ mod tests {
     /// for each `.`, with a black pixel all around them.
     fn image(rows: &[&str]) -> Image {
         let width = rows[0].len().checked_add(2).expect("small");
-        let size = Size {
-            width: u32::try_from(width).expect("small"),
-            height: u32::try_from(rows.len().checked_add(2).expect("small")).expect("small"),
-        };
+        let size = Size::new(
+            u32::try_from(width).expect("small"),
+            u32::try_from(rows.len().checked_add(2).expect("small")).expect("small"),
+        );
         let blank = ".".repeat(width);
         let framed: Vec<String> = std::iter::once(blank.clone())
             .chain(rows.iter().map(|row| format!(".{row}.")))

@@ -103,26 +103,10 @@ mod tests {
 
     use super::*;
 
-    const WINDOW: Size = Size {
-        width: 100,
-        height: 50,
-    };
-
-    fn region(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
+    const WINDOW: Size = Size::new(100, 50);
 
     fn value(id: &str, at: RegionDef) -> ValueDef {
-        let white = ColorDef {
-            red: 255,
-            green: 255,
-            blue: 255,
-        };
+        let white = ColorDef::new(255, 255, 255);
         let check = CheckDef::Color {
             color: white,
             tolerance: 10,
@@ -163,19 +147,22 @@ mod tests {
         let file = app(
             SizeChangesDef::Rarely,
             vec![
-                value("left", region(0, 0, 4, 4)),
-                value("right", region(90, 40, 4, 4)),
-                value("middle", region(40, 20, 4, 4)),
+                value("left", RegionDef::new(0, 0, 4, 4)),
+                value("right", RegionDef::new(90, 40, 4, 4)),
+                value("middle", RegionDef::new(40, 20, 4, 4)),
             ],
         );
         let outline = outline(&file, &watching(&["left", "right"]), WINDOW, no_pictures);
-        assert_eq!(outline.copies, [region(0, 0, 4, 4), region(90, 40, 4, 4)]);
+        assert_eq!(
+            outline.copies,
+            [RegionDef::new(0, 0, 4, 4), RegionDef::new(90, 40, 4, 4)]
+        );
         assert_eq!(
             regions(&outline),
             [
-                (true, Some(region(0, 0, 4, 4))),
-                (true, Some(region(90, 40, 4, 4))),
-                (false, Some(region(40, 20, 4, 4))),
+                (true, Some(RegionDef::new(0, 0, 4, 4))),
+                (true, Some(RegionDef::new(90, 40, 4, 4))),
+                (false, Some(RegionDef::new(40, 20, 4, 4))),
             ]
         );
         assert_eq!(outline.values[1].id, "right");
@@ -188,30 +175,30 @@ mod tests {
         let file = app(
             SizeChangesDef::Rarely,
             vec![
-                value("a", region(10, 10, 20, 20)),
-                value("b", region(12, 12, 18, 18)),
+                value("a", RegionDef::new(10, 10, 20, 20)),
+                value("b", RegionDef::new(12, 12, 18, 18)),
             ],
         );
         let outline = outline(&file, &watching(&["a", "b"]), WINDOW, no_pictures);
-        assert_eq!(outline.copies, [region(10, 10, 20, 20)]);
+        assert_eq!(outline.copies, [RegionDef::new(10, 10, 20, 20)]);
     }
 
     #[test]
     fn a_value_reads_where_its_window_size_puts_it() {
-        let values = vec![value("a", region(10, 10, 4, 4))];
+        let values = vec![value("a", RegionDef::new(10, 10, 4, 4))];
         let watched = watching(&["a"]);
-        let doubled = Size {
-            width: 200,
-            height: 100,
-        };
+        let doubled = Size::new(200, 100);
         let scaled = outline(
             &app(SizeChangesDef::Often, values.clone()),
             &watched,
             doubled,
             no_pictures,
         );
-        assert_eq!(scaled.copies, [region(20, 20, 8, 8)]);
-        assert_eq!(regions(&scaled), [(true, Some(region(20, 20, 8, 8)))]);
+        assert_eq!(scaled.copies, [RegionDef::new(20, 20, 8, 8)]);
+        assert_eq!(
+            regions(&scaled),
+            [(true, Some(RegionDef::new(20, 20, 8, 8)))]
+        );
         let unread = outline(
             &app(SizeChangesDef::Rarely, values),
             &watched,
@@ -230,7 +217,7 @@ mod tests {
     fn a_value_that_cannot_be_built_says_why() {
         let file = app(
             SizeChangesDef::Rarely,
-            vec![value("a", region(98, 0, 4, 4))],
+            vec![value("a", RegionDef::new(98, 0, 4, 4))],
         );
         let outline = outline(&file, &watching(&["a"]), WINDOW, no_pictures);
         assert_eq!(outline.copies, []);

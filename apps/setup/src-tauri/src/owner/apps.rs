@@ -315,14 +315,7 @@ mod tests {
         assert_eq!(harness.owner.screenshot(), Ok(0));
         // The window shrinks after the screenshot, and the value keeps the
         // size of the screenshot its region was drawn on.
-        let shrunk = Image::new(
-            Size {
-                width: 2,
-                height: 1,
-            },
-            vec![0; 8],
-        )
-        .expect("matching length");
+        let shrunk = Image::new(Size::new(2, 1), vec![0; 8]).expect("matching length");
         harness.deliver(&mut handler, Ok(&shrunk));
         assert_eq!(harness.owner.screenshot(), Ok(1));
         assert_eq!(
@@ -393,13 +386,7 @@ mod tests {
             .map(|value| value.screen.reading_area)
             .collect();
         assert_eq!(areas, [false, true], "a value keeps what its save said");
-        assert_eq!(
-            file.values[0].screen.window_size,
-            SizeDef {
-                width: 4,
-                height: 2
-            }
-        );
+        assert_eq!(file.values[0].screen.window_size, SizeDef::new(4, 2));
         let folder = apps_root.join("example");
         assert!(folder.join("icon_visible-1-1.png").exists());
 

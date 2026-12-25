@@ -19,25 +19,14 @@ use super::*;
 use crate::recording::Recording;
 use crate::recording::follow::Follows;
 
-const RED: ColorDef = ColorDef {
-    red: 255,
-    green: 0,
-    blue: 0,
-};
+const RED: ColorDef = ColorDef::new(255, 0, 0);
 
 /// A 4 by 2 image: its left half red and its right half gray.
 fn screenshot() -> Image {
     let red = [0, 0, 255, 0];
     let gray = [40, 40, 40, 0];
     let row = [red, red, gray, gray].concat();
-    Image::new(
-        Size {
-            width: 4,
-            height: 2,
-        },
-        [row.clone(), row].concat(),
-    )
-    .expect("matching length")
+    Image::new(Size::new(4, 2), [row.clone(), row].concat()).expect("matching length")
 }
 
 fn state(name: &str, screenshot: usize) -> StateSpec {
@@ -57,21 +46,11 @@ fn states(region: RegionDef, states: Vec<StateSpec>, tolerance: u8) -> CheckSpec
 }
 
 fn whole() -> RegionDef {
-    RegionDef {
-        x: 0,
-        y: 0,
-        width: 4,
-        height: 2,
-    }
+    RegionDef::new(0, 0, 4, 2)
 }
 
 fn left() -> RegionDef {
-    RegionDef {
-        x: 0,
-        y: 0,
-        width: 2,
-        height: 2,
-    }
+    RegionDef::new(0, 0, 2, 2)
 }
 
 /// An 8 by 6 gray image with two red strokes, each 2 wide and 4 tall with
@@ -82,10 +61,7 @@ fn page() -> Image {
     let blank = [gray; 8].concat();
     let strokes = [gray, red, red, gray, gray, red, red, gray].concat();
     Image::new(
-        Size {
-            width: 8,
-            height: 6,
-        },
+        Size::new(8, 6),
         [
             blank.clone(),
             strokes.clone(),
@@ -101,22 +77,12 @@ fn page() -> Image {
 
 /// The half of [`page`] with its first stroke.
 fn first() -> RegionDef {
-    RegionDef {
-        x: 0,
-        y: 0,
-        width: 4,
-        height: 6,
-    }
+    RegionDef::new(0, 0, 4, 6)
 }
 
 /// The half of [`page`] with its second stroke.
 fn second() -> RegionDef {
-    RegionDef {
-        x: 4,
-        y: 0,
-        width: 4,
-        height: 6,
-    }
+    RegionDef::new(4, 0, 4, 6)
 }
 
 /// The first half of [`page`] on its own, a narrower window.
@@ -210,10 +176,7 @@ fn read_back(spec: &CheckSpec, screenshots: &dyn Shots) -> Result<saved::SavedVa
     let size = drawn_size(spec, screenshots, 0)?;
     let saved = to_saved(spec, screenshots, "tried", None)?;
     let screen = ScreenDef {
-        window_size: SizeDef {
-            width: size.width,
-            height: size.height,
-        },
+        window_size: SizeDef::new(size.width, size.height),
         region: saved.region,
         check: saved.check,
         pin: None,
@@ -348,12 +311,7 @@ fn what_the_saved_form_breaks_comes_back_in_the_pages_words() {
         "Pick a filled color and an empty color that differ."
     );
     let outside = CheckSpec::Color {
-        region: RegionDef {
-            x: 3,
-            y: 0,
-            width: 2,
-            height: 2,
-        },
+        region: RegionDef::new(3, 0, 2, 2),
         color: RED,
         tolerance: 0,
     };
@@ -397,12 +355,7 @@ fn a_selected_image_keeps_only_what_was_selected() {
         [true, true, false, false, true, true, false, false]
     );
 
-    let gray_half = RegionDef {
-        x: 2,
-        y: 0,
-        width: 2,
-        height: 2,
-    };
+    let gray_half = RegionDef::new(2, 0, 2, 2);
     assert_eq!(
         to_saved(&spec(gray_half), &[screenshot()], "icon", None).err(),
         Some(SpecError::NothingSelected("Shown".to_owned())),
@@ -513,12 +466,7 @@ fn characters_being_taught_read_as_their_saved_reference_does() {
         None,
         vec![Label {
             screenshot: 0,
-            region: Some(RegionDef {
-                x: 1,
-                y: 1,
-                width: 2,
-                height: 4,
-            }),
+            region: Some(RegionDef::new(1, 1, 2, 4)),
             text: "1".to_owned(),
         }],
         Vec::new(),
@@ -531,10 +479,7 @@ fn characters_being_taught_read_as_their_saved_reference_does() {
         Image::decode_png(picture)
             .ok()
             .map(|picture| picture.size()),
-        Some(Size {
-            width: 4,
-            height: 6
-        })
+        Some(Size::new(4, 6))
     );
 }
 
@@ -778,18 +723,8 @@ fn a_saved_sample_without_its_picture_says_how_to_recover() {
 
 #[test]
 fn mistakes_come_back_as_errors_the_user_can_fix() {
-    let empty = RegionDef {
-        x: 0,
-        y: 0,
-        width: 0,
-        height: 2,
-    };
-    let outside = RegionDef {
-        x: 3,
-        y: 0,
-        width: 2,
-        height: 2,
-    };
+    let empty = RegionDef::new(0, 0, 0, 2);
+    let outside = RegionDef::new(3, 0, 2, 2);
     let screenshots = [screenshot()];
     let checks = [
         (

@@ -128,14 +128,7 @@ mod tests {
 
     /// A one-pixel image of `shade`.
     fn pixel(shade: u8) -> Image {
-        Image::new(
-            Size {
-                width: 1,
-                height: 1,
-            },
-            vec![shade, shade, shade, 0],
-        )
-        .expect("matching length")
+        Image::new(Size::new(1, 1), vec![shade, shade, shade, 0]).expect("matching length")
     }
 
     #[test]

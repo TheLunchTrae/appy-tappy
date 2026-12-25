@@ -626,10 +626,7 @@ mod tests {
 
     use super::*;
 
-    const DRAWN: Size = Size {
-        width: 4,
-        height: 2,
-    };
+    const DRAWN: Size = Size::new(4, 2);
 
     /// A state value drawn on the whole of a 4 by 2 window whose one
     /// picture keeps one pixel of eight, so at half the size it keeps none.
