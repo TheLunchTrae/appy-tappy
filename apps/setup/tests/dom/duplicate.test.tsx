@@ -1,7 +1,7 @@
-import { afterEach, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { ReactElement } from 'react';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import type { AppSummary, AutomationSummary } from '../../src/lib/bindings.ts';
 import { AutomationsPage } from '../../src/pages/AutomationsPage.tsx';
@@ -90,13 +90,6 @@ const PAGES: readonly (readonly [
     ),
   ],
 ];
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 test.each(PAGES)('a saved %s is copied once while its copy is on its way', async (_kind, command, args, page) => {
   const pending = Promise.withResolvers<undefined>();

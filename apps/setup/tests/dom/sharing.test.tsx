@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import type { AppFile, AppSummary, SharedView } from '../../src/lib/bindings.ts';
 import { ExportShared } from '../../src/components/ExportShared.tsx';
@@ -35,13 +35,6 @@ const file: AppFile = {
   ],
 };
 const app: AppSummary = { id: 'player', error: null, running: null, windows: [], file };
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 test("a value's Export opens the dialog for that value, which says which automations go with it", async () => {
   mockIPC((called) =>

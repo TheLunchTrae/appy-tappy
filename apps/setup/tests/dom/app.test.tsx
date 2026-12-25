@@ -1,17 +1,10 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
+import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import { App } from '../../src/App.tsx';
 import { DEFAULT_SETTINGS } from '../../src/lib/bindings.ts';
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 /** What the commands App calls answer, with `answers` in place of the usual ones. */
 function mockApp(answers: Readonly<Record<string, () => unknown>>): void {

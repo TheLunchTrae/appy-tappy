@@ -1,13 +1,11 @@
-import { afterEach, expect, test } from 'bun:test';
-import { cleanup, render, screen } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import type { AppFile } from '../../src/lib/bindings.ts';
 import { ReferenceEditor } from '../../src/components/ReferenceEditor.tsx';
 import { ReferencePicker } from '../../src/components/ReferencePicker.tsx';
 import { coverage } from '../../src/lib/expected.ts';
-
-afterEach(cleanup);
 
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 

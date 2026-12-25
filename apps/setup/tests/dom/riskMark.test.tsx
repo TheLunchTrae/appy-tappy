@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import type { AppFile, ReadingRisks, ReferenceDef } from '../../src/lib/bindings.ts';
@@ -28,11 +28,6 @@ const file: AppFile = {
   references: [font],
   values: [],
 };
-
-afterEach(() => {
-  cleanup();
-  clearMocks();
-});
 
 test('a saved reference is marked once its risks answer, and an answer for what it was before is dropped', async () => {
   const answers: PromiseWithResolvers<ReadingRisks>[] = [];

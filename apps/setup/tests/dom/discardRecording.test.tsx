@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { useState } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import type { RecordedReading, RecordingView } from '../../src/lib/bindings.ts';
@@ -57,12 +57,6 @@ function panel(view: RecordingView, onDiscard: () => Promise<void>, error: strin
     />
   );
 }
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-});
 
 test.each([
   ['under way', true],

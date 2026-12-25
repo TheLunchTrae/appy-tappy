@@ -1,6 +1,6 @@
-import { afterEach, expect, jest, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
+import { expect, jest, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import type { AppSummary, AppWindows, WindowChoice } from '../../src/lib/bindings.ts';
@@ -53,13 +53,6 @@ function windows(apps: readonly AppSummary[], open: boolean): AppWindows {
 function native(look: () => AppWindows): void {
   mockIPC((command) => (command === 'list_app_windows' ? look() : null));
 }
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 const nothing = (): void => undefined;
 

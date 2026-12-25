@@ -1,11 +1,9 @@
-import { afterEach, expect, mock, test } from 'bun:test';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { expect, mock, test } from 'bun:test';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { SavedStates } from '../../src/components/ValueEdit.tsx';
 import type { ValueDef } from '../../src/lib/bindings.ts';
 import { EMPTY_DRAFT } from '../../src/lib/check.ts';
-
-afterEach(cleanup);
 
 /** The text of the notes that describe the button called `name`. */
 function described(name: string): string {

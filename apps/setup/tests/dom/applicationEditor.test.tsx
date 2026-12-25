@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import type { AppSummary } from '../../src/lib/bindings.ts';
@@ -27,13 +27,6 @@ const app: AppSummary = {
     values: [],
   },
 };
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 test('a failed save says why until something changes, and never hides why a draft failed', async () => {
   mockIPC(async (command) => {

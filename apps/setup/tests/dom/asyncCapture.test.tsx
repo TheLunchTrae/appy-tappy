@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 
 import type { RecordingView, SelectionView } from '../../src/lib/bindings.ts';
@@ -11,11 +11,6 @@ import { useScreenshots } from '../../src/lib/useScreenshots.ts';
 import { useStateSelections } from '../../src/lib/useStateSelections.ts';
 
 // Deferred IPC makes each race deterministic: the test controls when the old work answers.
-afterEach(() => {
-  cleanup();
-  clearMocks();
-});
-
 test('a state selection cannot move a different kind of check after switching kinds', async () => {
   const pending = Promise.withResolvers<SelectionView>();
   let asked = false;

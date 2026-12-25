@@ -1,7 +1,7 @@
-import { afterEach, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { type ReactElement, useState } from 'react';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import { DeleteActions } from '../../src/components/DeleteActions.tsx';
@@ -126,13 +126,6 @@ function Deleting({ page }: { readonly page: Page }) {
     setGone(true);
   });
 }
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 const NO_RISKS = { lookalikes: [] };
 

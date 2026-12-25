@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, render, screen, waitFor } from '@testing-library/react';
 
 import type { AppSummary, OverlayView } from '../../src/lib/bindings.ts';
 import { ValuesPage } from '../../src/pages/ValuesPage.tsx';
@@ -57,13 +57,6 @@ function Page({ apps }: { readonly apps: readonly AppSummary[] }) {
     />
   );
 }
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 test('closing the last window removes its live reading and leaves the saved value and the column', async () => {
   mockIPC((command, args) => {

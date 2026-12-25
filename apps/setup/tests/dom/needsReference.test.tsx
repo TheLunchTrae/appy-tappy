@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import type { AppSummary, DraftSummary, ReferenceDef } from '../../src/lib/bindings.ts';
@@ -63,13 +63,6 @@ const percent: ReferenceDef = {
   guesses: false,
   samples: [{ image: 'percent.png', text: '1%' }],
 };
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 function page(references: readonly ReferenceDef[], onFinish: (resumed: Resumed) => void) {
   return (

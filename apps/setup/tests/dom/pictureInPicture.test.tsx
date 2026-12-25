@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import type { AppSummary, OverlayDef } from '../../src/lib/bindings.ts';
@@ -31,11 +31,6 @@ function player(overlay?: OverlayDef): AppSummary {
     },
   };
 }
-
-afterEach(() => {
-  cleanup();
-  clearMocks();
-});
 
 test('the picture-in-picture button turns the panel on and off and keeps its label while it saves', async () => {
   const saving: { application: string; enabled: boolean }[] = [];

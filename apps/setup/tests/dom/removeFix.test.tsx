@@ -1,7 +1,7 @@
-import { afterEach, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { useState } from 'react';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import type { AppSummary, OverlayView, ValueDef } from '../../src/lib/bindings.ts';
@@ -72,13 +72,6 @@ function Page({ saved = fixed }: { readonly saved?: ValueDef }) {
     />
   );
 }
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 test('Remove fix asks first, removes once, and leaves the focus in the row', async () => {
   const pending = Promise.withResolvers<undefined>();
