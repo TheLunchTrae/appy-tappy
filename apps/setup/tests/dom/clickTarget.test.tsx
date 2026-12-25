@@ -111,6 +111,8 @@ test('a new screenshot asks for the picture again, whatever the one before it wa
     await act(async () => {});
   };
   await press(/^Take screenshot/u);
+  // A box drawn by hand can still be adjusted, so it takes the press point only once that is selected.
+  expect(screen.getByText(/^Drag a box around the button\..*select Where to click on it/u)).toBeDefined();
   await press(/^Click ?Click the thing/u);
   await act(async () => {
     fireEvent.pointerDown(document.querySelector('.surface.clicking') ?? document.body, { button: 0 });

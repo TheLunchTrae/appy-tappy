@@ -101,7 +101,7 @@ function hintText(
   if (tool === 'click') {
     return 'Click the button to select it. Then click inside it where the click should land.';
   }
-  return 'Drag a box around the button. Then click inside it where the click should land.';
+  return 'Drag a box around the button. The click lands in its middle; select Where to click on it to move it.';
 }
 
 interface StageProps {
