@@ -383,9 +383,9 @@ session's end off, so a later end that something else holds does not name the
 runtime. A critical shutdown, or a user who ends the session anyway, can still
 end the runtime before the wait is over. The restore journal lives only in memory: a forced
 end, a crash, or a wait that runs out loses what it had not undone.
-Without the tray window, such as when it cannot be made or someone destroys
-it, nothing hears the end of the session, and Windows ends the runtime
-without an undo.
+Without the tray window, such as when it cannot be made or another program
+ends its message loop, nothing hears the end of the session, and Windows ends
+the runtime without an undo.
 
 The Enabled item names what a pick does, enable or disable, rather than
 flipping the current setting, so a pick from a menu that was out of date
