@@ -6,12 +6,6 @@
 //! checks compare against. Each names its pictures by file name within that
 //! folder.
 //! The file is JSON, so a person can read it and a text diff shows a change.
-//!
-//! [`AppFile::parse`] checks the rules for the file as a whole: names, IDs,
-//! picture file names, references, the window match, and each check's states
-//! and bar colors. Whether each value can be read is up to `saved::build` in
-//! `appytappy-sources`, which reads the pictures the file names, so a value
-//! that cannot be read stops only itself.
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -456,14 +450,8 @@ pub struct ScreenDef {
     pub pin: Option<PinDef>,
     /// Whether the user drew the region as a reading area: larger than what
     /// it reads, to cover every place content that moves inside the window
-    /// can show. Left out of the file when it is not.
-    ///
-    /// Setup guidance only. The setup app shows the region as a reading
-    /// area when the value is listed or drawn again. Nothing that places
-    /// or reads the region looks at it, so the value reads the same with
-    /// and without it. Only a check that
-    /// [reads anywhere in its region](CheckDef::reads_anywhere) may have
-    /// one.
+    /// can show. It only guides the setup app, and only a check that
+    /// [reads anywhere in its region](CheckDef::reads_anywhere) has one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reading_area: bool,
     /// The value drawn again at other window sizes, each read exactly at its
@@ -799,11 +787,7 @@ impl CheckDef {
                 || self.states().iter().any(|state| state.name == name))
     }
 
-    /// Checks the rules the check's own settings can break: that a state
-    /// check has at least one and at most [`MAX_STATES`] states, each named
-    /// as [`StateName::new`] allows and no two alike, that a bar's two
-    /// colors differ, and that a number check told which characters to read
-    /// reads at least one.
+    /// Checks the rules the check's own settings can break.
     ///
     /// # Errors
     ///
@@ -824,9 +808,8 @@ impl CheckDef {
     }
 }
 
-/// Checks a state check's state `names`: at least one and at most
-/// [`MAX_STATES`], each a valid [`StateName`], and no name twice. Names that
-/// differ only in case count as the same, since they read alike.
+/// Checks a state check's state `names`. Names that differ only in case
+/// count as the same, since they read alike.
 fn check_states(names: &[&str]) -> Result<(), CheckDefError> {
     if names.is_empty() {
         return Err(CheckDefError::NoStates);
@@ -985,16 +968,9 @@ impl AppFile {
         self.references.iter().find(|reference| reference.id == id)
     }
 
-    /// Checks the rules JSON alone cannot: the format version, a name for
-    /// the application and each value and reference, a window match that
-    /// passes [`WindowDef::check`], valid and unique IDs, no two values and
-    /// no two references whose names match with spaces at either end trimmed
-    /// and the capitals of ASCII letters ignored, picture file names,
-    /// at least one sample for a reference, checks that pass
-    /// [`CheckDef::check`], and a reading area only for a check that reads
-    /// anywhere in its region. Whether a value's pictures and region can be
-    /// read is up to `appytappy-sources`' `saved::build`, so a value that
-    /// cannot be read stops only itself.
+    /// Checks the rules JSON alone cannot. Whether a value can be read is up
+    /// to `appytappy-sources`' `saved::build`, so a value that cannot be read
+    /// stops only itself.
     ///
     /// # Errors
     ///
@@ -1043,7 +1019,6 @@ impl AppFile {
     }
 }
 
-/// Checks one reference's rules, answering the problem as a sentence.
 fn check_reference(reference: &ReferenceDef) -> Result<(), String> {
     if reference.name.trim().is_empty() {
         return Err("it has no name".to_owned());
@@ -1069,11 +1044,6 @@ pub fn is_label_character(character: char) -> bool {
     !character.is_whitespace()
 }
 
-/// Checks one value's part of the file's rules, answering the problem as a
-/// sentence: a name, a check that passes [`CheckDef::check`], a reading
-/// area only for a check that
-/// [reads anywhere in its region](CheckDef::reads_anywhere), and picture
-/// names the folder can hold.
 fn check_value(value: &ValueDef) -> Result<(), String> {
     if value.name.trim().is_empty() {
         return Err("it has no name".to_owned());
@@ -1092,7 +1062,6 @@ fn check_value(value: &ValueDef) -> Result<(), String> {
     value.screen.images().try_for_each(check_image)
 }
 
-/// Checks that `image` is a picture name the folder can hold.
 fn check_image(image: &str) -> Result<(), String> {
     if is_image_name(image) {
         Ok(())
@@ -1366,14 +1335,12 @@ mod tests {
             tolerance: 9,
         };
         let state = states(&[("Paused", "status-1.png")]);
-        // A number or a bar is read wherever it is in its region.
         file.values[0].screen.reading_area = true;
         let json = file.to_json();
         assert!(json.contains("\"readingArea\": true"), "{json}");
         assert_eq!(AppFile::parse(&json), Ok(file.clone()));
         file.values[0].screen.check = bar;
         assert_eq!(file.check(), Ok(()));
-        // A color or a state needs its content to stay put.
         for check in [color, state] {
             file.values[0].screen.check = check;
             assert_eq!(

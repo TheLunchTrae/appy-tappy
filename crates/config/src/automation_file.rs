@@ -9,11 +9,7 @@
 //!
 //! [`AutomationsFile::parse`] checks the file as a whole, and
 //! [`AutomationDef::compile`] one automation against the saved applications,
-//! so one broken automation leaves the others usable. Both the setup app's
-//! save and the runtime ask `appytappy_sources::automation::Runnable`, which
-//! calls `compile` and also reads the value and the click pictures, so an
-//! automation that saves is one the runtime can run, as long as its
-//! application's files do not change.
+//! so one broken automation leaves the others usable.
 
 use std::error::Error;
 use std::fmt;
@@ -499,20 +495,14 @@ impl ActionDef {
 impl AutomationDef {
     /// Checks the automation against the saved applications `apps`, those
     /// whose files read, by ID, and makes the rule the runtime runs for it.
-    /// These are the file's rules for whether an automation can run;
     /// `appytappy_sources::automation::Runnable` adds the value's check and
-    /// the click pictures, and the setup app's save and the runtime both ask
-    /// it, so an application whose files change stops running an automation
-    /// that does not fit them.
+    /// the click pictures.
     ///
     /// The automation needs a name, a valid rule, a value that is still
     /// saved, and a target of the kind that value reads. It may press keys
     /// or click only when its application's anti-cheat class is none, as the
     /// policy in [`allows_input`] says, and a click also needs the
-    /// application it clicks in among `apps` with the class none. Its own ID
-    /// is not checked: the runtime never reads it, and the setup app keeps
-    /// it as its own key. An application whose file does not read is not
-    /// among `apps`, and whoever read it says why.
+    /// application it clicks in among `apps` with the class none.
     ///
     /// The rule reads the value as the signal named by the value's ID, which
     /// is unique within its application.
@@ -918,7 +908,6 @@ mod tests {
         }
     }
 
-    /// Whether `automation` can run with the example application.
     fn check(automation: &AutomationDef) -> Result<(), String> {
         automation.compile(&[("example", &app())]).map(drop)
     }
