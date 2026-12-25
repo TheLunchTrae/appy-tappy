@@ -1,4 +1,4 @@
-import { type Dispatch, type SetStateAction, useMemo, useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react';
 
 import type { RecordingScope, ReferenceRef, SampleDef } from './bindings.ts';
 import { errorText, saveReference, saveReferenceSettings } from './api.ts';
@@ -80,6 +80,9 @@ export function useReferenceTeaching({
   // Where the next new recording looks for characters. Record more goes on with the recording's own.
   const [recordScope, setRecordScope] = useState<RecordingScope>('place');
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setError(null);
+  }, [draft, editing]);
   // The characters what it learns is compared with, the ones it reads; none filters no find.
   const needs = editing?.reads ?? NO_NEEDS;
   const focus = useRecordFocus();
@@ -200,6 +203,7 @@ export function useReferenceTeaching({
     const { spec } = saving;
     const named = { referenceName: editing.name.trim() };
     onSaving(true);
+    setError(null);
     try {
       const saved = await (spec.kind === 'taught'
         ? saveReference({ ...named, app, characters: spec.characters })
@@ -210,7 +214,6 @@ export function useReferenceTeaching({
             guesses: spec.guesses,
             ...(spec.characters === undefined ? {} : { characters: spec.characters }),
           }));
-      setError(null);
       await onSaved(saved);
     } catch (failed: unknown) {
       setError(errorText(failed));

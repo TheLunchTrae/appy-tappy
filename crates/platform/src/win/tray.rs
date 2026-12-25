@@ -545,6 +545,7 @@ fn with_closing(window: HWND, act: impl FnOnce(&Closing<'_>)) {
     }
 }
 
+/// It never panics, because it runs inside a Windows call.
 extern "system" fn on_tray_message(
     window: HWND,
     message: u32,
