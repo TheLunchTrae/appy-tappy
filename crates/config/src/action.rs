@@ -673,36 +673,39 @@ mod tests {
     }
 
     #[test]
-    fn only_key_presses_and_clicks_inject_input() {
-        let keys = Action::PressKeys(KeyChord::parse("F9").expect("valid"));
-        assert!(keys.injects_input());
-        assert_eq!(keys.input_sent(), Some("presses keys"));
-        assert!(!keys.restorable());
-        let spot = Spot::new(Corner::TopLeft, 0, 0).expect("valid");
-        for delivery in [
-            ClickDelivery::Cursor { return_focus: true },
-            ClickDelivery::Message,
+    fn each_action_says_what_input_it_sends_and_whether_it_can_be_put_back() {
+        let media = |command| Action::Media {
+            target: MediaTarget::Current,
+            command,
+        };
+        let click = |delivery| {
+            let at = ClickAt::Spot(Spot::new(Corner::TopLeft, 0, 0).expect("valid"));
+            let click = Click::new("target_app", ClickButton::Left, delivery, at);
+            Action::Click(click.expect("valid"))
+        };
+        let volume = Action::SetVolume {
+            target: VolumeTarget::System,
+            level: VolumeLevel::from_percent(20).expect("valid"),
+        };
+        let keys = KeyChord::parse("F9").expect("valid");
+        let link = OpenTarget::parse("https://example.com").expect("valid");
+        let sound = SoundFile::parse(r"C:\Ding.wav").expect("valid");
+        let cursor = ClickDelivery::Cursor { return_focus: true };
+        for (action, input_sent, restorable) in [
+            (media(MediaCommand::Play), None, true),
+            (media(MediaCommand::Pause), None, true),
+            (media(MediaCommand::Next), None, false),
+            (media(MediaCommand::Previous), None, false),
+            (volume, None, true),
+            (Action::PressKeys(keys), Some("presses keys"), false),
+            (click(cursor), Some("clicks"), false),
+            (click(ClickDelivery::Message), Some("clicks"), false),
+            (Action::Open(link), None, false),
+            (Action::PlaySound(sound), None, false),
         ] {
-            let click = Action::Click(
-                Click::new(
-                    "streaming_app",
-                    ClickButton::Left,
-                    delivery,
-                    ClickAt::Spot(spot),
-                )
-                .expect("valid"),
-            );
-            assert!(click.injects_input(), "{delivery:?}");
-            assert_eq!(click.input_sent(), Some("clicks"));
-            assert!(!click.restorable());
+            assert_eq!(action.input_sent(), input_sent, "{action:?}");
+            assert_eq!(action.restorable(), restorable, "{action:?}");
         }
-        assert!(
-            !Action::Media {
-                target: MediaTarget::Current,
-                command: MediaCommand::Pause,
-            }
-            .injects_input()
-        );
     }
 
     #[test]
@@ -792,37 +795,5 @@ mod tests {
             assert_eq!(SoundFile::parse(text), Err(InvalidSoundFile), "{text:?}");
         }
         assert!(InvalidSoundFile.to_string().contains("WAV"));
-    }
-
-    #[test]
-    fn opening_and_playing_neither_inject_input_nor_restore() {
-        for action in [
-            Action::Open(OpenTarget::parse("https://example.com").expect("valid")),
-            Action::PlaySound(SoundFile::parse(r"C:\Ding.wav").expect("valid")),
-        ] {
-            assert!(!action.injects_input(), "{action:?}");
-            assert_eq!(action.input_sent(), None, "{action:?}");
-            assert!(!action.restorable(), "{action:?}");
-        }
-    }
-
-    #[test]
-    fn only_skips_cannot_be_restored() {
-        let media = |command| Action::Media {
-            target: MediaTarget::Current,
-            command,
-        };
-        assert!(media(MediaCommand::Play).restorable());
-        assert!(media(MediaCommand::Pause).restorable());
-        assert!(!media(MediaCommand::Next).restorable());
-        assert!(!media(MediaCommand::Previous).restorable());
-        let level = VolumeLevel::from_percent(20).expect("valid");
-        assert!(
-            Action::SetVolume {
-                target: VolumeTarget::System,
-                level
-            }
-            .restorable()
-        );
     }
 }
