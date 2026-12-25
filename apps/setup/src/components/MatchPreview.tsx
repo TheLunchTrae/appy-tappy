@@ -28,7 +28,6 @@ const SWITCHES = {
   },
 } as const;
 
-/** A tint as its legend shows it. */
 function Key({ tint }: { readonly tint: Tint | null }) {
   if (tint === null) {
     return <span className="swatch match-key clear" />;
@@ -115,7 +114,6 @@ function Results({ updating, children }: { readonly updating: boolean; readonly 
   );
 }
 
-/** The preview's switch, and under it what the tint shows or why there is none. */
 export function MatchPreviewField({ preview }: { readonly preview: MatchPreview }) {
   const { target, on, plan, tint, updating, error } = preview;
   if (target === null) {

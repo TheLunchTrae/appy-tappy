@@ -42,11 +42,8 @@ export function useScreenshotStage(restored: readonly DraftShot[] = []) {
 
 interface Props {
   readonly stage: ReturnType<typeof useScreenshotStage>;
-  /** What a screen reader calls the stage. */
   readonly label: string;
-  /** Where the user is and what the stage shows, for its bar. */
   readonly bar: Omit<ComponentProps<typeof StageBar>, 'children'>;
-  /** The screen's own buttons, before the stage's. */
   readonly actions?: ReactNode;
   /** What Take screenshot and the shortcut do: take one and show it, unless the screen does more. */
   readonly onTake?: () => Promise<unknown>;
@@ -64,13 +61,11 @@ interface Props {
    * content. The picture is hidden rather than removed, so the view keeps its measured size.
    */
   readonly sheet?: { readonly actions: ReactNode; readonly content: ReactNode } | null;
-  /** The screen's own warnings, under the stage's. */
   readonly notes?: ReactNode;
   /** A press over the live view: whether its frame holds still, and the screenshot it took, which shows in its place. */
   readonly held?: { readonly frozen: boolean; readonly picture: Picture | null };
   /** What the user can do on the picture now, given the screenshot shortcut as its key shows it. */
   readonly hint: (shortcut: string) => string;
-  /** What the screen draws over the picture. */
   readonly children: ComponentProps<typeof ZoomView>['children'];
   /** What the strip offers and says; the stage selects what it shows. */
   readonly strip: Pick<ComponentProps<typeof ScreenshotStrip>, 'note'> & {
@@ -81,7 +76,6 @@ interface Props {
     /** Hears what the strip showed, after it shows. */
     readonly onSelect?: (index: number | null) => void;
   };
-  /** What shows under the strip. */
   readonly foot?: ReactNode;
 }
 

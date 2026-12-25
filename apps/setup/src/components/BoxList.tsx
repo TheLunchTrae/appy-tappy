@@ -11,7 +11,6 @@ interface Props {
   readonly selected: number | null;
   /** Each screenshot at its own pixels, once they arrive. */
   readonly full: ReadonlyMap<number, Picture>;
-  /** The screenshot's number as the strip shows it. */
   readonly position: (screenshot: number) => number;
   /** Why no box can be drawn on the screenshot shown, or null when one can. */
   readonly blocked: string | null;
@@ -20,19 +19,16 @@ interface Props {
   readonly onDelete: (id: number) => void;
 }
 
-/** The id of the field that holds what box `id` shows, which takes focus once the box is drawn. */
 export function boxTextId(id: number): string {
   return `box-${id}-text`;
 }
 
-/** A box's pixels, or an empty space until its screenshot's pixels arrive. */
 function Crop({ box, full }: { readonly box: Box; readonly full: ReadonlyMap<number, Picture> }) {
   const picture = full.get(box.screenshot);
   const crop = useMemo(() => (picture === undefined ? null : cropPicture(picture, box.region)), [picture, box.region]);
   return <span className="crop">{crop === null ? null : <PictureCanvas picture={crop} label="" />}</span>;
 }
 
-/** The boxes a reference learns from: each one's pixels, what it shows, and a way to select or delete it. */
 export function BoxList({ boxes, selected, full, position, blocked, onSelect, onText, onDelete }: Props) {
   return (
     <div className="field">

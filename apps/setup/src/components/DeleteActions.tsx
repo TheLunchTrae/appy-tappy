@@ -6,11 +6,9 @@ import { background } from '../lib/repeat.ts';
 import { Question, useQuestion } from './Question.tsx';
 
 interface Props {
-  /** The item's name, which the question asks about. */
   readonly name: string;
   /** What else goes with the item, said in the question. */
   readonly loses?: string | undefined;
-  /** The label of the answer that deletes, such as `Delete value`. */
   readonly actLabel: string;
   /** Why it cannot be deleted while something uses it, which Delete says in place of the question. */
   readonly blocked?: string | undefined;
@@ -21,7 +19,6 @@ interface Props {
    * answer deletes once.
    */
   readonly onDelete: () => Promise<void>;
-  /** The row's other buttons, which show before Delete. */
   readonly children: ReactNode;
 }
 

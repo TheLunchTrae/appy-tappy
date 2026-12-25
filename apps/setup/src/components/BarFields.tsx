@@ -1,5 +1,3 @@
-// The bar fill check's own fields: finding the bar's colors, and showing what two colors measure.
-
 import { type PickedColors, detectingText, readingLine } from '../lib/detect.ts';
 import { hex } from '../lib/pixels.ts';
 import type { BarSetup } from '../lib/useBarSetup.ts';
@@ -7,7 +5,6 @@ import { Question, useQuestion } from './Question.tsx';
 
 interface Props {
   readonly bar: BarSetup;
-  /** A screenshot's number in the strip. */
   readonly position: (index: number) => number;
 }
 
@@ -59,7 +56,6 @@ export function BarDetect({
   );
 }
 
-/** What the bar's two colors read on each screenshot the detection looks at, and a way to swap them. */
 export function BarReadings({ bar, position }: Props) {
   if (bar.colors === null) {
     return null;
@@ -70,7 +66,6 @@ export function BarReadings({ bar, position }: Props) {
       Swap colors
     </button>
   );
-  // No screenshot holds the region yet, so there is nothing to read.
   if (!bar.canDetect) {
     return swap === null ? null : <div className="field">{swap}</div>;
   }

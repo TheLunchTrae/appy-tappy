@@ -27,7 +27,6 @@ export function DraftNote({
 }
 
 interface ActionsProps {
-  /** The draft's name, which the buttons name for screen readers. */
   readonly name: string;
   /** Why it cannot be finished, which leaves only Delete, or null. */
   readonly problem: string | null;
@@ -90,7 +89,6 @@ export function DraftActions({ name, problem, onFinish, onDelete }: ActionsProps
 interface DeleteProps {
   /** Whether the draft changes a saved item, which deleting it leaves as it was. */
   readonly changes: boolean;
-  /** Whether the flow is saving, which holds the button. */
   readonly disabled: boolean;
   /** Deletes the draft and closes the flow; the flow shows why when it fails. */
   readonly onDelete: () => Promise<void>;

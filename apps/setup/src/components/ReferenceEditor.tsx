@@ -13,7 +13,6 @@ interface Props {
   readonly appName: string;
   /** What the saved reference learned from already. */
   readonly saved: readonly string[];
-  /** The labeled boxes' texts. */
   readonly labeled: readonly string[];
   readonly recorded: readonly string[];
   /** The characters it reads, each once; none for every character it learns. What it learned is compared with these. */
@@ -34,11 +33,8 @@ interface Props {
   readonly finding: readonly string[];
   /** The values that read with the saved reference. */
   readonly readers: readonly string[];
-  /** The list of boxes the reference learns from. */
   readonly boxes: ReactNode;
-  /** The panel that finds more text like the selected box. */
   readonly findPanel: ReactNode;
-  /** The recording panel. */
   readonly record: ReactNode;
   /** The saved pictures it can't learn, with a way to leave them out. */
   readonly unlearned: ReactNode;
@@ -58,7 +54,6 @@ function learnedNote(saved: number, labeled: number, recorded: number): string {
   return parts.length === 0 ? 'Nothing learned yet.' : `Learned from ${andList(parts)}.`;
 }
 
-/** The inspector of a reference: its name, the characters it reads, and the ones it learns. */
 export function ReferenceEditor(props: Props) {
   const { name, appName, saved, labeled, recorded, finding } = props;
   const { coverage, readers } = props;

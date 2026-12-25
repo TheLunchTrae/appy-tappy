@@ -2,13 +2,11 @@ import type { useScreenshots } from '../../lib/useScreenshots.ts';
 import { PictureCanvas } from '../canvas.tsx';
 
 interface Props {
-  /** The screenshots listed. */
   readonly shots: ReturnType<typeof useScreenshots>['shots'];
   /** The screenshot shown, or null while the live window shows. */
   readonly selected: number | null;
   /** Whether a window is captured, which the first tile shows live; without one the tile shows why there is none. */
   readonly live: boolean;
-  /** The screenshot's number as the strip shows it. */
   readonly position: (index: number) => number;
   readonly hidden: boolean;
   /**
@@ -21,7 +19,6 @@ interface Props {
   readonly onSelect: (index: number | null) => void;
 }
 
-/** The live window and the screenshots, to pick what the stage shows, and the way to remove the one shown. */
 export function ScreenshotStrip({ shots, selected, live, position, hidden, removal, note, onSelect }: Props) {
   const unremovable = removal?.unremovable ?? null;
   return (

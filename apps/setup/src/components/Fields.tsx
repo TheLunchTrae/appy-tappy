@@ -101,7 +101,6 @@ export function ColorField({ label, hint, color, picking, canPick, onPick }: Col
   );
 }
 
-/** A tolerance, set with the slider or typed in. */
 export function ToleranceField({
   help,
   hint = TOLERANCE_HINT,

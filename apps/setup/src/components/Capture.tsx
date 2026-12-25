@@ -112,7 +112,6 @@ const NO_REFERENCE_SAVE: Built<ReferenceSaving> = { ok: false, next: '' };
 /** The characters outside a reference's capture, which reads none. */
 const NO_CHARACTERS: readonly string[] = [];
 
-/** The name a draft of the capture lists under: what was typed, or else what it makes or fixes. */
 function draftName(mode: Exclude<CaptureMode, { readonly kind: 'edit' }>, setup: CaptureSetup): string {
   switch (mode.kind) {
     case 'fix':
@@ -135,7 +134,6 @@ interface Restored {
   readonly screenshots: readonly DraftShot[] | null;
 }
 
-/** What the capture starts with: what the draft `resumed` kept, when `restored` brought it back, or what `mode` makes. */
 function startSetup(mode: CaptureMode, resumed: Resumed | null, restored: Restored | null): CaptureSetup {
   const kept = (restored?.screenshots ?? null) === null ? null : (resumed?.def.state ?? null);
   if (kept !== null && mode.kind !== 'edit' && isKept<CaptureKept>(kept, mode.kind)) {
@@ -162,7 +160,6 @@ interface Props {
    * is captured. Everything that needs no window goes on without it.
    */
   readonly absent: { readonly panel: ReactNode; readonly reason: string } | null;
-  /** What the flow says about the window, above the picture. */
   readonly windowNotes: ReactNode;
   /**
    * Hears each sign that the window may have closed: a failure of its live view, a refused screenshot, and a
@@ -175,7 +172,6 @@ interface Props {
    */
   readonly landing: { readonly owed: boolean; readonly target: string | null };
   readonly mode: CaptureMode;
-  /** The draft the flow finishes, or null. */
   readonly resumed: Resumed | null;
   /** What came back from that draft with the window, or null when nothing did. */
   readonly restored: Restored | null;
@@ -184,7 +180,6 @@ interface Props {
   readonly onCancel: () => void;
   /** Starts over on another window, or null while no other window fits as well. */
   readonly onChangeWindow: (() => void) | null;
-  /** Hears what the flow saved: where a value is, or the application of a reference. */
   readonly onSaved: (made: Made) => void;
   /** Closes the flow once its draft is saved or deleted. */
   readonly onDrafted: () => void;
@@ -195,7 +190,6 @@ interface Props {
   readonly onMakeReference: ((reference: Resumed, value: Resumed) => void) | null;
   /** Hears what leaving the capture would lose. */
   readonly onHeld: (held: Held) => void;
-  /** Hears how to save the capture's draft. */
   readonly onDraft: ReportDraft;
 }
 
@@ -267,9 +261,7 @@ export function Capture({
     () => (mode.kind === 'fix' || mode.kind === 'edit' ? savedNeeds(mode.value.screen.check) : null),
     [mode],
   );
-  // Whether the user said the value's content may move around inside the window.
   const [mayMove, setMayMove] = useState(start.mayMove);
-  // Whether **New reference** is picked in place of a saved reference.
   const [newReference, setNewReference] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -348,7 +340,6 @@ export function Capture({
     shots.map((each) => each.index),
     step === 'how' && editing === null && fixing === null,
   );
-  // The window size the region's pixels refer to.
   const drawnPicture = draft.drawnOn === null ? undefined : full.get(draft.drawnOn);
   const drawnSize = drawnPicture === undefined ? null : { width: drawnPicture.width, height: drawnPicture.height };
   // An edit's region keeps to the size the value was drawn at while no screenshot of that size holds it.
@@ -599,27 +590,22 @@ export function Capture({
     edited !== null && editing === null && native !== undefined && !sameSize(native, edited.screen.windowSize)
       ? native
       : null;
-  // The preview is for the color fields the inspector shows now.
   const colorFields = step === 'how' && fixing === null && (draft.kind === 'barFill' || draft.kind === 'color');
-  // While a reference is taught, the box the screenshot shown has selected.
   const chosenOnShown = editing === null ? null : boxes.onShown;
   const preview = useMatchPreview(
     colorFields ? draft.kind : null,
     draft,
     selected,
-    // An edited value's region is in the pixels of the size it was drawn at, and shows on no other.
     otherSize === null || edited === null
       ? null
       : `Select a screenshot at ${sizeText(edited.screen.windowSize)} to see the matching pixels of its region.`,
   );
   const previewField = <MatchPreviewField preview={preview} />;
-  // An edited value's region sits on a screenshot of the size it was drawn at, and a bar is looked for on those.
   const detectBlocked =
     windowless ??
     (edited !== null && draft.drawnOn === null
       ? `Take a screenshot with the window at ${sizeText(edited.screen.windowSize)} to detect the bar: its region was drawn at that size.`
       : null);
-  // Color match is in the inspector while a state's thing is selected with Snap or Click.
   const colorMatched = editing === null && step === 'where' && draft.kind === 'state' && tool !== 'box';
   const selectedPreview = useSelectedPreview(
     colorMatched,
@@ -629,7 +615,6 @@ export function Capture({
     selection.error !== null,
   );
 
-  // What Save sends, or null while something is missing.
   const sends = (): (() => Promise<Made>) | null => {
     const changes = edit.built;
     if (changes !== null) {
@@ -646,7 +631,6 @@ export function Capture({
         reference: null,
       });
     }
-    // A new value saves only with a side.
     if (pin === null) {
       return null;
     }
@@ -676,7 +660,6 @@ export function Capture({
     }
   };
 
-  // Records the looks the value's region shows, in place of any recording.
   const recordLooks = async (): Promise<void> => {
     const { region, drawnOn } = draft;
     if (region === null || drawnOn === null) {
@@ -689,7 +672,6 @@ export function Capture({
     });
   };
 
-  // Stops recording looks, to review what it kept in the strip.
   const stopLooks = async (): Promise<void> => {
     const stopped = await looks.stop();
     if (stopped !== null && stopped.kept.length > 0) {
@@ -697,7 +679,6 @@ export function Capture({
     }
   };
 
-  // Why the screenshot shown cannot be removed, or null when it can or the live view shows.
   const unremovable =
     selected === null
       ? null
@@ -708,7 +689,6 @@ export function Capture({
   const removable = removableRecorded(shots, draft).filter((index) => index !== finder.view?.screenshot);
   // A bar's and a color's fix read with the colors of the first drawing, so they need no more screenshots.
   const offersLooks = draft.kind === 'state' || (fixing === null && draft.kind !== 'number');
-  // What the value reads on the live window now, with what it was set up with.
   const reading =
     check.state.kind === 'set' && check.preview !== null && check.preview.unread !== null ? (
       <p className="reading note">{check.preview.unread}</p>
@@ -767,8 +747,6 @@ export function Capture({
   // A new number that needs nothing but a reference saves as a draft, which the Values page lists until its
   // application has a reference it can read with.
   const keepsWithoutReference = mode.kind === 'value' && keptForReference(hasSide, draft.drawnOn, missing);
-  // Whether **New reference** is picked where it is offered, which makes the step's Next make the reference.
-  // A number that is not a fix picks its reference and characters in its second step, Characters.
   const picksReference = draft.kind === 'number' && fixing === null;
   // New reference stays picked while the check is another kind, and offers nothing then.
   const makesNew = picksReference && onMakeReference !== null && newReference;
@@ -795,7 +773,6 @@ export function Capture({
   const whereDone = named && draft.region !== null;
   const fixName = fixing === null ? null : `Fix ${fixing.name}`;
   const flowName = fixName ?? (edited === null ? 'New value' : `Edit ${edited.name}`);
-  // The saved reference a fix of a number shares with its first drawing.
   const fixedCheck = fixing?.screen.check;
   const sharedReference = fixedCheck?.kind === 'number' ? fixedCheck.reference : null;
   // The value's place, or a reference's box, is drawn over the live window, and the press takes the screenshot it
@@ -835,7 +812,6 @@ export function Capture({
       onStep={goTo}
     />
   );
-  // A number reads with one of its application's saved references, which its second step picks.
   const referencePicker = (
     <ReferencePicker
       appName={choice.name}

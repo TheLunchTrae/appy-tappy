@@ -22,7 +22,6 @@ import {
 import { Dialog } from './Dialog.tsx';
 import { Hint } from './Hint.tsx';
 
-/** `names` as a count and a list, such as `2: Progress, Status`, or `None`. */
 function listed(names: readonly string[]): string {
   return names.length === 0 ? 'None' : `${names.length}: ${names.join(', ')}`;
 }
@@ -230,7 +229,6 @@ function counted(count: number, one: string): string {
   return `${count} ${one}${count === 1 ? '' : 's'}`;
 }
 
-/** What the file `file` holds, as the dialog's first sentence says it. */
 function holds(file: string, apps: readonly SharedAppView[]): string {
   const [only] = apps;
   if (apps.length !== 1 || only === undefined) {
@@ -248,7 +246,6 @@ function holds(file: string, apps: readonly SharedAppView[]): string {
 }
 
 interface Props {
-  /** Called once an application was imported, to list it. */
   readonly onImported: () => Promise<void>;
 }
 

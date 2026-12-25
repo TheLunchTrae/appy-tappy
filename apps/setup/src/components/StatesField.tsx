@@ -1,5 +1,3 @@
-// A state check's looks: each one's name, the screenshot it is taken from, and how much of it is compared.
-
 import { useId, useMemo } from 'react';
 
 import { LIMITS } from '../lib/bindings.ts';
@@ -32,7 +30,6 @@ interface Props {
   /** The screenshot's number as the strip shows it. */
   readonly position: (index: number) => number;
   readonly onDraft: (update: (draft: Draft) => Draft) => void;
-  /** Shows the screenshot a state is taken from. */
   readonly onShow: (screenshot: number) => void;
   /** Whether this draws a fix, which compares with the tolerance of the value's first drawing, so it has none. */
   readonly fix: boolean;
@@ -50,7 +47,6 @@ function addBlocked(draft: Draft, selected: number | null): string | null {
 }
 
 interface NameProps {
-  /** What the input is called for a screen reader. */
   readonly label: string;
   readonly name: string;
   /** Why the name cannot be saved, shown under it, or null when it can. */
@@ -58,7 +54,6 @@ interface NameProps {
   readonly onName: (name: string) => void;
 }
 
-/** A state's name as the user types it, and why it cannot be saved when it cannot. */
 export function StateNameInput({ label, name, problem, onName }: NameProps) {
   const problemId = useId();
   return (

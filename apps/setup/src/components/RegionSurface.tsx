@@ -23,7 +23,6 @@ const DRAG_SLOP = 3;
 /** The room a region's label needs beside its box, in drawn pixels. */
 const TAG_ROOM = 26;
 
-/** The corner handle that `target` is, or null when it is anything else. */
 function cornerOf(target: EventTarget): Corner | null {
   const name = target instanceof HTMLElement ? target.dataset['corner'] : undefined;
   return CORNERS.find((corner) => corner === name) ?? null;
@@ -33,7 +32,6 @@ function cornerOf(target: EventTarget): Corner | null {
 interface OtherBox {
   readonly id: number;
   readonly rect: Rect;
-  /** What its tag says, such as its number. */
   readonly label: string;
 }
 
@@ -45,7 +43,6 @@ interface Props {
   /** The screenshot shown, or null for the live view. A drag ends when it changes. */
   readonly screenshot: number | null;
   readonly region: Rect | null;
-  /** Whether the region is being recorded. */
   readonly recording?: boolean;
   /** Whether the region is a reading area, larger than what it reads, which shows dashed. */
   readonly area?: boolean;
@@ -72,7 +69,6 @@ interface Props {
   readonly onPointer?: (phase: 'down' | 'up') => void;
   /** Called with the region a finished drag made, drawn anew or adjusted. A drag that is interrupted calls nothing. */
   readonly onRegion: (region: Rect, made: 'drawn' | 'adjusted') => void;
-  /** Called with the rough box dragged with the snap tool. */
   readonly onSnap?: (rough: Rect, combine: Combine) => void;
   /** Called with the pixel clicked with the click tool. */
   readonly onSelectAt?: (point: Point, combine: Combine) => void;
@@ -144,7 +140,6 @@ function Shade({ ignored, width }: { readonly ignored: Uint8Array; readonly widt
   return <canvas ref={canvas} className="shade" width={width} height={height} aria-hidden="true" />;
 }
 
-/** The region over a picture, drawn and adjusted with the pointer. */
 export function RegionSurface({
   size,
   shown,

@@ -2,11 +2,8 @@ import { useRef, useState } from 'react';
 
 import { background } from '../lib/repeat.ts';
 
-/** What {@link useCopies} gives a page. */
 interface Copies {
-  /** Whether the copy of the item `key` names is on its way. */
   readonly copying: (key: string) => boolean;
-  /** Copies the item `key` names with `copy`, unless its copy is on its way already. */
   readonly duplicate: (key: string, copy: () => Promise<void>) => void;
 }
 
@@ -41,9 +38,7 @@ export function useCopies(): Copies {
 }
 
 interface Props {
-  /** The item's name, which the button's label names for screen readers. */
   readonly name: string;
-  /** Whether its copy is on its way, when the button takes no press. */
   readonly busy: boolean;
   readonly onDuplicate: () => void;
 }

@@ -1,6 +1,3 @@
-// What the capture screen adds while it edits a saved value: what an edit is, the states that keep their saved
-// pictures, and what saving the edit would do.
-
 import type { EditPreview, SizeDef, ValueDef } from '../lib/bindings.ts';
 import { type Draft, stateNameProblems } from '../lib/check.ts';
 import { droppedFixesText, keptStateNames, otherSizeText } from '../lib/edit.ts';
@@ -122,7 +119,6 @@ interface OutcomeProps {
   readonly preview: EditPreview;
   /** Whether the user agreed to lose the fixes the edit removes. */
   readonly agreed: boolean;
-  /** Agrees, or not, to lose the fixes at these window sizes. */
   readonly onAgree: (dropped: readonly SizeDef[]) => void;
 }
 

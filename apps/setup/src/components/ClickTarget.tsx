@@ -40,7 +40,6 @@ import { ClickPictureThumb } from './ClickPictureThumb.tsx';
 import { Hint } from './Hint.tsx';
 import { Marquee, RegionSurface } from './RegionSurface.tsx';
 
-/** A click's target as the automation editor keeps it. */
 interface ClickTargetValue {
   readonly app: string;
   readonly button: ClickButtonDef;
@@ -48,7 +47,6 @@ interface ClickTargetValue {
   readonly at: ClickAtDef;
 }
 
-/** Where a click looks: the same spot every time, or wherever its picture is. */
 type Mode = 'spot' | 'picture';
 
 /**
@@ -66,7 +64,6 @@ interface Drawn {
 /** What the picture step does with a press on the screenshot: mark the picture, or the place on it to press. */
 type PictureStep = 'picture' | 'press';
 
-/** Finding the picked window of the application the click is for. */
 type Window =
   | { readonly kind: 'looking' }
   | { readonly kind: 'picked'; readonly handle: number }
@@ -118,9 +115,7 @@ interface StageProps {
   /** The ID of the application whose value the automation watches, or null before it watches one. */
   readonly watched: string | null;
   readonly tolerance: number;
-  /** Picks the application the click happens in, which opens the screen again on it. */
   readonly onApp: (app: string) => void;
-  /** Opens the screen again on the application, to find its window anew. */
   readonly onLookAgain: () => void;
   readonly onButton: (button: ClickButtonDef) => void;
   readonly onDelivery: (delivery: ClickDeliveryDef) => void;
@@ -295,7 +290,6 @@ function TargetStage({
     );
   };
 
-  // A press on the screenshot while a spot or the place on the picture is picked.
   const pointAt = (event: PointerEvent<HTMLDivElement>): Point | null => {
     if (pictureSize === null || event.button !== 0) {
       return null;
@@ -367,7 +361,6 @@ function TargetStage({
     return base.kind === 'picture' ? { ...base, search, press: drawn.press, tolerance } : base;
   };
 
-  /** Runs `task` on the target as set up now, and hands `problem` why when there is no target to run it on. */
   const run = (task: (at: ClickAtDef) => Promise<void> | void, problem: (message: string) => void = setError): void => {
     setBusy(true);
     setError(null);
@@ -860,11 +853,8 @@ function TargetStage({
 
 interface Props {
   readonly apps: readonly AppSummary[];
-  /** The automation's name, for the breadcrumb. */
   readonly automation: string;
-  /** The ID of the application whose value the automation watches, or null before it watches one. */
   readonly watched: string | null;
-  /** The target the click has, or null before it has one. */
   readonly initial: {
     readonly app: string;
     readonly button: ClickButtonDef;
@@ -876,7 +866,6 @@ interface Props {
   readonly onUse: (target: ClickTargetValue) => void;
 }
 
-/** Setting up where a click lands: on a spot, or on a picture wherever it shows near where it was. */
 export function ClickTarget({ apps, automation, watched, initial, onCancel, onUse }: Props) {
   const choices = clickApps(apps);
   const [app, setApp] = useState(() => (initial.app === '' ? (choices[0]?.id ?? '') : initial.app));
@@ -886,7 +875,6 @@ export function ClickTarget({ apps, automation, watched, initial, onCancel, onUs
     initial.at?.kind === 'picture' ? initial.at.tolerance : DEFAULT_TOLERANCE,
   );
   const chosen = choices.find((choice) => choice.id === app) ?? null;
-  // Each look again opens a new stage, which picks the window afresh and forgets the screenshots.
   const [round, setRound] = useState(0);
 
   return (

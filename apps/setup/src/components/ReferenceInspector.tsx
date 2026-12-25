@@ -28,7 +28,6 @@ import { UnlearnedPictures } from './UnlearnedPictures.tsx';
 const SETTINGS_ONLY =
   'Saving keeps its samples as they are. Draw a box around some characters on a screenshot to teach it more and see what it reads.';
 
-/** The id of the note that says why Save reference waits, which the button points at. */
 const SAVE_WAITS_ID = 'save-reference-waits';
 
 /** What shows in place of the window's picture while a reference is taught, with its buttons, or null. */
@@ -95,7 +94,6 @@ export function teachingSheet(teaching: Teaching): { readonly actions: ReactNode
 
 interface Props {
   readonly teaching: Teaching;
-  /** The reference the editor teaches. */
   readonly editing: Editing;
   readonly setEditing: Dispatch<SetStateAction<Editing | null>>;
   readonly draft: Draft;
@@ -110,18 +108,15 @@ interface Props {
   readonly setSelected: (index: number | null) => void;
   /** What saving the reference sends, or what it still needs. */
   readonly saving: Built<ReferenceSaving>;
-  /** The try of the characters on the live window. */
   readonly check: LiveCheck;
   /** Why there is no live window to read, or null while one is captured. */
   readonly windowless: string | null;
   readonly busy: boolean;
   readonly draftError: ReactNode;
   readonly draftButton: ReactNode;
-  /** Leaves the editor without saving. */
   readonly onDiscard: () => void;
 }
 
-/** The capture screen's inspector while a reference is taught: its editor, what it reads now, and its save. */
 export function ReferenceInspector({
   teaching,
   editing,

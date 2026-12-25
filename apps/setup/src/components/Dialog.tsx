@@ -1,9 +1,7 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 
 interface Props {
-  /** The id of the heading that names the dialog. */
   readonly titleId: string;
-  /** The id of the text that says what the dialog does. */
   readonly describedBy: string;
   /** Whether the dialog waits for an answer to what it started, so it stays open until that ends. */
   readonly busy: boolean;
