@@ -1,17 +1,5 @@
-//! How a recording follows its window's size.
-//!
-//! A recording is started on a screenshot: its region, and the heights of
-//! the text a look over the whole window searches for, are in that
-//! window's pixels. This module is the one place that says what they are
-//! on a window of another size, so the rule changes here alone. It adds no
-//! size rule of its own. An application's saved values read at another
-//! size as its user answered ([`SizeChangesDef`]), and a recording follows
-//! the same answer with the same arithmetic ([`scale`]): where the window
-//! changes size often, the region keeps its scaled distance from the side
-//! it stays at and a height scales by the same factor, and where it rarely
-//! does, nothing is guessed and the recording waits for the size it was
-//! drawn at. It also says why a recording is not placed at a size
-//! ([`Unplaced`]), which the recording tells the user.
+//! How a recording follows its window's size: as its application's saved
+//! values do ([`SizeChangesDef`]), with the same arithmetic ([`scale`]).
 
 use appytappy_config::app_file::{PinDef, SizeChangesDef};
 use appytappy_sources::screen::{Region, Size, scale};
@@ -37,11 +25,9 @@ impl Follows {
         }
     }
 
-    /// Where `region`, drawn on a window of `drawn`, is recorded on a
-    /// window of `now`, or why it is not recorded there. A scaled region
-    /// that reaches outside the window is not, since its pixels are what
-    /// is recorded, and neither is one scaled down to fewer rows than
-    /// [`MIN_TEXT_HEIGHT`], which holds no text that tall.
+    /// Where `region`, drawn on a window of `drawn`, is recorded on a window
+    /// of `now`. One that scales outside the window is refused, since its
+    /// pixels are what is recorded.
     pub(crate) fn region(self, region: Region, drawn: Size, now: Size) -> Result<Region, Unplaced> {
         match self {
             Self::Drawn if drawn == now => Ok(region),
@@ -54,12 +40,9 @@ impl Follows {
         }
     }
 
-    /// The part of a window of `now` that a look over the whole window
-    /// searches near, for a recording whose `region` was drawn on a window
-    /// of `drawn`, or why the window is not looked over at that size. The
-    /// look only orders what it finds by how near it is, so a region that
-    /// scales outside the window is moved and cut to lie inside it rather
-    /// than refused.
+    /// The part of a window of `now` that a look over it searches near. The
+    /// look only orders what it finds by it, so a region that scales outside
+    /// the window is moved inside rather than refused.
     pub(crate) fn near(self, region: Region, drawn: Size, now: Size) -> Result<Region, Unplaced> {
         match self {
             Self::Drawn if drawn == now => Ok(region),
@@ -71,9 +54,7 @@ impl Follows {
     }
 
     /// How tall text `height` pixels tall on a window of `drawn` is on a
-    /// window of `now`, or why text of that size is not looked for there:
-    /// the recording does not follow the window to that size, or scaling
-    /// made the text shorter than [`MIN_TEXT_HEIGHT`].
+    /// window of `now`, or why text that tall is not looked for there.
     pub(crate) fn height(self, height: u32, drawn: Size, now: Size) -> Result<u32, Unplaced> {
         match self {
             Self::Drawn if drawn == now => Ok(height),

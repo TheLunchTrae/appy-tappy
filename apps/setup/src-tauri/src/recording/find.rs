@@ -417,9 +417,7 @@ fn with_margin(run: Bounds, height: u32, ink: &Ink) -> Option<Region> {
 }
 
 /// What tells text like that in `region` of `image` from the rest of a
-/// frame, as `reader` finds it, and how tall its characters are: what
-/// [`lines`] looks for, and one of the sizes it looks for. `None` for a
-/// region that holds no ink or lies outside `image`.
+/// frame, and how tall its characters are, or `None` without ink there.
 pub(crate) fn sample(image: &Image, region: Region, reader: &DigitReader) -> Option<(Tone, u32)> {
     let tone = reader.tone(image, region)?;
     let ink = tone.ink(image);
@@ -488,14 +486,9 @@ fn sized_runs<T: Copy>(mut blobs: Vec<Bounds>, sizes: &[Sought<T>]) -> Vec<(Run,
     found
 }
 
-/// Where `image` shows text with characters as tall as one of `sizes`,
-/// within [`SIZE_PERCENT`], in the ink of `tone`: each run [`sized_runs`]
-/// finds, with a margin around its
-/// ink and the size it has, the run nearest the middle of `near` first, and
-/// of runs as near the higher one, then the one further left. It looks for
-/// the smallest size first, so small text beside larger text is a run of
-/// its own. A recording of the whole window reads these, so it takes the
-/// text beside its examples too, wherever the window shows it. It takes the
+/// Where `image` shows text as tall as one of `sizes` in the ink of `tone`,
+/// nearest the middle of `near` first. It looks for the smallest size first,
+/// so small text beside larger text is a run of its own. It takes the
 /// [`MAX_LINES`] nearest, so a window full of such text does not crowd out
 /// the text around the region.
 pub(crate) fn lines(image: &Image, sizes: &Sizes, near: Region, tone: Tone) -> Vec<Spot> {
@@ -519,15 +512,10 @@ pub(crate) fn lines(image: &Image, sizes: &Sizes, near: Region, tone: Tone) -> V
 }
 
 /// The sizes of text a search with the sample height `sample` looks for
-/// among `blobs`, in the order it looks for them: the sample's, then one
-/// for each other height a blob has from [`SHORTEST_OTHER_SIZE`] up, so
-/// every blob that tall is as tall as one of them, largest first.
-///
-/// The sample's size comes first, so the look for another size takes no
-/// ink from text of the sample's size. A larger size comes before a smaller one, so
-/// the marks and parts of large characters, such as a comma or the rings
-/// of a percent sign, stay with their text and are no small text of their
-/// own.
+/// among `blobs`, in order: the sample's first, so no other size takes ink
+/// from its text, then the others from [`SHORTEST_OTHER_SIZE`] up, largest
+/// first, so the marks and parts of large characters, such as a comma or the
+/// rings of a percent sign, are no small text of their own.
 fn sizes_among(blobs: &[Bounds], sample: u32) -> Vec<u32> {
     let mut heights: Vec<u32> = blobs
         .iter()
@@ -546,20 +534,14 @@ fn sizes_among(blobs: &[Bounds], sample: u32) -> Vec<u32> {
         .collect()
 }
 
-/// The text on `image` like the sample in `region`: in the ink `reader`
-/// tells from the sample's background, at the sample's size and at each
-/// other size the ink has ([`sizes_among`]), up to characters as tall as
-/// one part in [`TALLEST_PART`] of the image, or twice the sample's line
-/// where that is taller. It leaves out text that meets any of `skip`, such
-/// as finds added already, and each find at one of `passed`, such as the
-/// finds an earlier search offered and the user left out. Only a find at
-/// exactly such a region is left out, so passing over a large find does
-/// not hide the text it covers. A find's margin is a quarter of the height
-/// of its own characters, not of the size the search took them for, which
-/// follows the sample: a search from a sample of another size leaves out
-/// a run it joins from the same ink. Which ink joins a run follows
-/// the sample, so such a search can offer the text again as another run.
-/// `None` when `region` holds no ink or lies outside `image`.
+/// The text on `image` like the sample in `region`, at the sample's size and
+/// at each other size the ink has, or `None` without a sample. Text that
+/// meets any of `skip` is left out, but of `passed`, only a find at exactly
+/// such a region is, so passing over a large find does not hide the text it
+/// covers. A find's margin is a quarter of the height of its own characters,
+/// not of the size the search took them for, so a search from a sample of
+/// another size leaves it out too. Which ink joins a run follows the sample,
+/// so such a search can offer the text again as another run.
 pub(crate) fn like(
     image: &Image,
     region: Region,

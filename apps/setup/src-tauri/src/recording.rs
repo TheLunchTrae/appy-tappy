@@ -5,42 +5,11 @@
 //! screenshot ([`looks`]). Both share when they record and why they stop
 //! ([`Lifecycle`]).
 //!
-//! The preview capture's frames arrive about 30 times a second. For
-//! readings, each one is cropped to the region and its characters sampled
-//! the way the number check samples them, each scaled onto a small grid of
-//! cells set where at least half the pixels are ink. A crop that shows a
-//! shape no kept reading has is kept, since a reference learns one glyph
-//! for each different shape, and so is one more for a shape whose kept
-//! readings all hold a shape seen nowhere else, which no text may be able
-//! to name. Any other crop would teach the check nothing new, so it only
-//! counts toward how often each of its shapes showed. Only kept readings
-//! are read as text, so the text reader runs a few times a recording rather
-//! than on every frame. A crop with no ink, such as while a menu covers the
-//! region, is skipped.
-//!
-//! A recording of the whole window collects the same way from every place
-//! the window shows text like the region's: ink as the region's is, as
-//! tall as the characters the region showed when it started, or as those of
-//! another example the user drew ([`find`]), so text at each size the
-//! application draws the characters in is collected. A shape is a character
-//! scaled onto one grid, whatever its size, so a shape that shows at two
-//! sizes is still kept and counted once.
-//! Each such run of text is cropped and counted as the region's own crop
-//! is. Looking over a whole frame costs far more than cropping one region,
-//! so a thread of its own does it ([`look`]), one frame at a time: the
-//! owner sends a frame at most once every [`SCAN_EVERY`], and none while a
-//! look is out, and skips the frames between. The newest of those is looked
-//! over once a look is due again.
-//!
-//! A recording is drawn on a screenshot of one window size. It follows the
-//! window to another size the way [`follow`] says, the one place that rule
-//! lives: once frames have kept a new size for a while, its region and the
-//! sizes of text it looks for are placed there, or it waits with a problem
-//! where it is not recorded at that size. The same grid makes a shape that
-//! shows at two window sizes one shape.
-//!
-//! A digit, a `%`, and a `.` are all shapes the same way: whatever the
-//! check's own sampling makes one character is one shape here.
+//! For readings, each frame is cropped to the region, or, when the whole
+//! window is recorded, to each run of text like the region's ([`find`]),
+//! which a thread of its own looks for ([`look`]). [`Sightings`] says which
+//! crops are worth keeping, and [`follow`] how a recording follows its
+//! window to another size.
 
 pub(crate) mod character;
 pub(crate) mod find;
@@ -75,15 +44,12 @@ use self::sightings::{Full, MAX_SHAPES, ShapeView, Sightings};
 #[cfg_attr(test, ts(rename = "RecordedText"))]
 #[serde(tag = "kind", content = "text", rename_all = "camelCase")]
 pub(crate) enum Text {
-    /// Not read yet.
     Pending,
     /// The text it read, which may be empty when it found none.
     Read(String),
-    /// It could not read it, and why.
     Failed(String),
 }
 
-/// A reading the recording kept.
 #[derive(Debug, Clone)]
 pub(crate) struct Kept {
     /// The region's pixels when it first showed this reading.
@@ -101,14 +67,11 @@ pub(crate) struct Kept {
     /// The size of text a look over the whole window took it for when it
     /// first showed. `None` for a reading of the region itself.
     size: Option<TextSize>,
-    /// What the text reader made of it.
     pub(crate) text: Text,
 }
 
-/// A new reading for the text reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NewReading {
-    /// Its index in the recording.
     pub(crate) index: usize,
     /// Its ink, as the text reader takes it.
     pub(crate) line: Line,
@@ -118,14 +81,11 @@ pub(crate) struct NewReading {
 /// and one of looks never run together.
 #[derive(Debug)]
 pub(crate) enum Recorder {
-    /// The readings a number's region shows, for a reference to learn.
     Readings(Recording),
-    /// The looks a value's region shows, each kept as a screenshot.
     Looks(LookRecording),
 }
 
 impl Recorder {
-    /// The recording's ticket, whose number names it to the UI.
     pub(crate) const fn id(&self) -> Ticket {
         match self {
             Self::Readings(recording) => recording.id,
@@ -142,7 +102,6 @@ impl Recorder {
         }
     }
 
-    /// Stops recording at `at`, keeping what it recorded.
     pub(crate) fn stop(&mut self, at: Instant) {
         match self {
             Self::Readings(recording) => recording.stop(at),
@@ -150,7 +109,6 @@ impl Recorder {
         }
     }
 
-    /// When it records and why it stops, which both kinds share.
     pub(crate) const fn life_mut(&mut self) -> &mut Lifecycle {
         match self {
             Self::Readings(recording) => &mut recording.life,
@@ -216,16 +174,12 @@ pub(crate) enum Scope {
     Window,
 }
 
-/// Where a recording looks for characters, and what looking there needs.
 #[derive(Debug)]
 enum Looking {
-    /// In its region alone, on every frame.
     Place,
-    /// Wherever the window shows text like its region's.
     Window(Scan),
 }
 
-/// Looking over the whole window for text like a region's.
 #[derive(Debug)]
 struct Scan {
     /// The sizes of text it looks for: how tall the characters were that
@@ -278,14 +232,12 @@ pub(crate) struct Recording {
     /// Its number in the session, so the UI and the text reader tell it
     /// from one it replaced.
     pub(crate) id: Ticket,
-    /// The region of the window it records.
     pub(crate) region: Region,
     /// Splits each frame's text into characters. It learns none, so every
     /// recording splits the same pixels the same way.
     reader: DigitReader,
     /// The window's size when the region was drawn.
     window_size: Size,
-    /// How it follows the window to another size.
     follows: Follows,
     /// The window size frames show, settled.
     settle: Settle,
@@ -296,7 +248,6 @@ pub(crate) struct Recording {
     /// When it records, and why the latest frame could not be recorded or
     /// why it stopped by itself.
     pub(crate) life: Lifecycle,
-    /// Where it looks for characters.
     looking: Looking,
     /// The readings it kept, each for a shape none before it showed or
     /// carried cleanly.
@@ -358,7 +309,6 @@ impl Recording {
         self.put_here(self.placed.0);
     }
 
-    /// Where it looks for characters.
     pub(crate) const fn scope(&self) -> Scope {
         match self.looking {
             Looking::Place => Scope::Place,
@@ -460,13 +410,9 @@ impl Recording {
     }
 
     /// Records `frame`, a whole window's frame that arrived at `at`, in its
-    /// region, where that is at the window's size. Answers the reading to
-    /// read as text when the frame shows one that is worth keeping, since
-    /// it shows a shape no kept reading has, or carries cleanly one that
-    /// none carries so. Of several such readings for a shape, the first is
-    /// kept. A full recording keeps and counts no more. A recording of the
-    /// whole window keeps nothing from a frame here: [`Self::look`] sends
-    /// the frame to be looked over.
+    /// region, and answers the reading to read as text when it is worth
+    /// keeping. A recording of the whole window keeps nothing here:
+    /// [`Self::look`] sends the frame to be looked over.
     pub(crate) fn offer(&mut self, frame: &Image, at: Instant) -> Option<NewReading> {
         if !self.life.is_recording() || matches!(self.looking, Looking::Window(_)) {
             return None;
@@ -494,14 +440,8 @@ impl Recording {
     }
 
     /// The look to send for `frame`, a whole window's frame that arrived at
-    /// `at`, when it records the whole window and a look is due: none is
-    /// out, and the last was of a frame at least [`SCAN_EVERY`] before
-    /// this one. The look is then out until [`Self::looked`] answers it, so
-    /// a look that takes long holds one frame and not a queue of them. A
-    /// frame that is not recorded at its size ([`Self::place`]) is not
-    /// looked over. The look searches near where the region is at the
-    /// frame's size, moved inside the window where it scales outside, for
-    /// text of each example's height scaled to that size.
+    /// `at`, when it records the whole window and a look is due. The look is
+    /// then out until [`Self::looked`] answers it.
     pub(crate) fn look(&mut self, frame: &Image, at: Instant) -> Option<look::Job> {
         if !self.life.is_recording() {
             return None;
@@ -535,12 +475,8 @@ impl Recording {
 
     /// Takes the answer to the look of the frame that arrived at `at`:
     /// counts each run of text it `seen`, and answers each reading to read
-    /// as text, as [`Self::offer`] does for the region. The next look may go
-    /// out [`SCAN_EVERY`] after `at`. An answer that comes once it stopped
-    /// is dropped, and so is the answer to a look from before the user
-    /// recorded more or the window changed size, after which the next look
-    /// may go out at once. `None` is a look that failed, which stops the
-    /// recording at `now` with a reason.
+    /// as text. `None` is a look that failed, which stops the recording at
+    /// `now` with a reason.
     pub(crate) fn looked(
         &mut self,
         at: Instant,
@@ -645,7 +581,6 @@ impl Recording {
         Some(NewReading { index, line })
     }
 
-    /// Keeps what the text reader made of reading `index`.
     pub(crate) fn read(&mut self, index: usize, text: Text) {
         if let Some(kept) = self.readings.get_mut(index) {
             kept.text = text;
@@ -658,17 +593,14 @@ impl Recording {
         self.region == region && self.scope() == scope && self.window_size == window_size
     }
 
-    /// The window's size when the region was drawn.
     pub(crate) const fn window_size(&self) -> Size {
         self.window_size
     }
 
-    /// The readings it kept, in the order they first showed.
     pub(crate) fn readings(&self) -> &[Kept] {
         &self.readings
     }
 
-    /// What the UI shows of it at `now`.
     pub(crate) fn view(&self, now: Instant) -> RecordingView {
         RecordingView {
             id: self.id.number(),
@@ -738,7 +670,6 @@ fn full_message(full: Full, scope: Scope) -> String {
     }
 }
 
-/// Whole milliseconds in `duration`, for the UI.
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
@@ -748,10 +679,8 @@ fn millis(duration: Duration) -> u64 {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecordingView {
-    /// Its number in the session.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) id: u64,
-    /// Whether it still records.
     pub(crate) recording: bool,
     /// How long it has recorded, or recorded in all once stopped.
     #[cfg_attr(test, ts(type = "number"))]
@@ -791,15 +720,12 @@ pub(crate) struct RecordingView {
 #[cfg_attr(test, ts(rename = "RecordingSettings"))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Settings {
-    /// The region of the window.
     pub(crate) region: RegionDef,
     /// The window's size when the region was drawn.
     pub(crate) window_size: SizeDef,
-    /// Where it looks for characters.
     pub(crate) scope: Scope,
 }
 
-/// One reading as the UI shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(rename = "RecordedReading"))]
@@ -808,12 +734,10 @@ pub(crate) struct ReadingView {
     /// When it first showed, from the start of the recording.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) first_ms: u64,
-    /// How many frames showed exactly this reading.
     pub(crate) seen: u32,
     /// The size of text a recording of the whole window took it for when
     /// it first showed. `None` for a reading of the region itself.
     pub(crate) size: Option<SizeTaken>,
-    /// What the text reader made of it.
     pub(crate) text: Text,
     /// Each of its characters' shapes, left to right, as an index into the
     /// recording's shapes.
