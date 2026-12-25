@@ -125,7 +125,7 @@ fn with_everything_saved(name: &str) -> (Harness, FrameHandler, Stores, PathBuf,
         .ask(|owner| owner.save_reference(&digits))
         .expect("saves the reference");
     let count = r#"{"kind":"number","region":{"x":0,"y":0,"width":4,"height":6},
-        "reference":{"app":"example","id":"digits"},"whole":true}"#;
+        "reference":"digits","whole":true}"#;
     harness
         .ask(|owner| owner.save(&spec("example", "Count", count)))
         .expect("saves the number");

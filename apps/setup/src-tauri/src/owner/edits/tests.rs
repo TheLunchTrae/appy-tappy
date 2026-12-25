@@ -703,7 +703,7 @@ fn the_user_s_word_names_exactly_the_fixes_the_edit_removes() {
 fn number(region: &str, reference: &str) -> String {
     format!(
         r#"{{"kind":"number","region":{region},
-            "reference":{{"app":"example","id":"{reference}"}},"whole":true}}"#
+            "reference":"{reference}","whole":true}}"#
     )
 }
 

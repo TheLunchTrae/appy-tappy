@@ -358,7 +358,7 @@ fn a_bar_fix_keeps_only_its_region_and_the_flow_starts_from_it() {
 fn number(region: &str, reference: &str) -> String {
     format!(
         r#"{{"kind":"number","region":{region},
-            "reference":{{"app":"example","id":"{reference}"}},"whole":true}}"#
+            "reference":"{reference}","whole":true}}"#
     )
 }
 

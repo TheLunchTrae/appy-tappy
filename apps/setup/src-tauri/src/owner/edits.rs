@@ -235,7 +235,6 @@ impl<H: Host> Owner<H> {
                 let built = check_spec::to_saved(
                     check,
                     self.capture.screenshots(),
-                    &spec.app,
                     &saved.id,
                     Some(number),
                 )

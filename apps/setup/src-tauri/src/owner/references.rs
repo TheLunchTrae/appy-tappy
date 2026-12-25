@@ -368,7 +368,7 @@ mod tests {
     }
 
     const NUMBER: &str = r#"{"kind":"number","region":{"x":0,"y":0,"width":2,"height":2},
-        "reference":{"app":"example","id":"digits"},"whole":true}"#;
+        "reference":"digits","whole":true}"#;
 
     #[test]
     fn a_reference_is_saved_read_with_and_deleted_once_unused() {

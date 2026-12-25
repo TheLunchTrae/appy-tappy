@@ -884,7 +884,7 @@ mod tests {
     /// A number that reads the first stroke of [`text_frame`] with the
     /// reference `digits`.
     const COUNT: &str = r#"{"kind":"number","region":{"x":0,"y":0,"width":4,"height":6},
-        "reference":{"app":"example","id":"digits"},"whole":true}"#;
+        "reference":"digits","whole":true}"#;
 
     /// The names of the values and of the references of each application
     /// the shared file `bytes` holds.

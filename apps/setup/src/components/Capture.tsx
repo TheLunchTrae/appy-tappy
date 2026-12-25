@@ -304,7 +304,7 @@ export function Capture({
     () => (isEditing ? buildCharacters(draft, editingRef, chosen) : null),
     [isEditing, draft, editingRef, chosen],
   );
-  const valueCheck = useMemo(() => buildSpec(draft, appId), [draft, appId]);
+  const valueCheck = useMemo(() => buildSpec(draft), [draft]);
   const referenceSave = useMemo(
     () => (isEditing ? buildReferenceSave(draft, editingRef, chosen) : null),
     [isEditing, draft, editingRef, chosen],
