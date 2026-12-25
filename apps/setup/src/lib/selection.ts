@@ -51,7 +51,14 @@ export function madeFor(
 /** The box the region was last fitted to, and the steps it came from. */
 export interface Fitted {
   readonly steps: ReadonlySet<readonly SelectStep[]>;
-  readonly region: Rect;
+  /** Null until the steps a draft kept are selected again, since the draft keeps only the region. */
+  readonly region: Rect | null;
+}
+
+/** The fit a draft opens with: a region it kept stays when the steps it kept are selected again. */
+export function openingFit(region: Rect | null, states: readonly Pick<Selecting, 'steps'>[]): Fitted | null {
+  const steps = states.map((state) => state.steps).filter((taken) => taken.length > 0);
+  return region === null || steps.length === 0 ? null : { steps: new Set(steps), region: null };
 }
 
 /**
@@ -75,7 +82,7 @@ export function refit(
   }
   // The region stays, but these steps are no longer new to it.
   const steps = new Set([...last.steps, ...made.map((selection) => selection.steps)]);
-  return { fitted: { steps, region: last.region }, region: null };
+  return { fitted: { steps, region: last.region ?? region }, region: null };
 }
 
 /** The color match a selection starts with. */
