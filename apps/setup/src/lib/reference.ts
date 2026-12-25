@@ -100,6 +100,12 @@ export function readersNeed(file: AppFile, id: string): readonly string[] {
   return both.length === 0 ? reads : both;
 }
 
+/** The character `text` names for each of `count` shapes, or null unless it has one for each: only then can a reference learn it. */
+export function named(text: string, count: number): readonly string[] | null {
+  const characters = labelCharacters(text);
+  return characters.length > 0 && characters.length === count ? characters : null;
+}
+
 /** `names` as a sentence's list: `A`, `A and B`, or `A, B and C`. */
 export function andList(names: readonly string[]): string {
   if (names.length <= 1) {

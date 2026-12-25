@@ -39,7 +39,7 @@ import {
   valueChoices,
   withSource,
 } from '../lib/automation.ts';
-import { clickApps, returnsFocus, targetSummary } from '../lib/click.ts';
+import { savedApps, returnsFocus, targetSummary } from '../lib/click.ts';
 import { type AutomationFlow, automationDraft, startOf } from '../lib/flow.ts';
 import { ACTIONS_HINT, COOLDOWN_HINT, DRAFT_HINT, RELEASE_HINT, UNDO_HINT, WHEN_HINT } from '../lib/hints.ts';
 import { editorLanding, useLanding } from '../lib/landing.ts';
@@ -57,7 +57,7 @@ import { ReadingDetailsBox } from '../components/ReadingDetails.tsx';
 import { type Held, held, useReportHeld } from '../lib/unsaved.ts';
 import { type ReportDraft, useDraft } from '../lib/drafts.ts';
 import { actionKeys } from '../lib/shortcut.ts';
-import { arrived, returned, watchApps, watchGuide, watchStep, watching } from '../lib/watch.ts';
+import { arrived, returned, watchGuide, watchStep, watching } from '../lib/watch.ts';
 
 interface KeysFieldProps {
   readonly label: string;
@@ -198,7 +198,7 @@ interface ClickFieldsProps {
 }
 
 function ClickFields({ action, label, apps, onChange, onTarget }: ClickFieldsProps) {
-  const choices = clickApps(apps);
+  const choices = savedApps(apps);
   const known = choices.some((choice) => choice.id === action.clickApp);
   const hintApp = `hint-click-app-${action.key}`;
   const hintTarget = `hint-click-target-${action.key}`;
@@ -560,7 +560,7 @@ export function AutomationEditor({
   );
 
   const choices = useMemo(() => valueChoices(apps), [apps]);
-  const saved = useMemo(() => watchApps(apps), [apps]);
+  const saved = useMemo(() => savedApps(apps), [apps]);
   // The value a flow just saved is picked as soon as the saved values list it. The state is set while rendering,
   // so no frame shows the card between the two.
   const landed = arrived({ choices, chosen: chosenApp, handed });

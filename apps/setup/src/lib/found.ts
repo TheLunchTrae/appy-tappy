@@ -2,6 +2,7 @@
 
 import type { FoundView, Label } from './bindings.ts';
 import type { NewBox } from './boxes.ts';
+import { labelCharacters } from './reference.ts';
 import type { Rect } from './region.ts';
 
 /** The user's choice for one find: whether to add it, and the text the user typed, which `typed` says is theirs. */
@@ -61,9 +62,7 @@ export function mayBeNeeded(character: string, needs: readonly string[]): boolea
 }
 
 export function fitsNeeds(text: string, needs: readonly string[]): boolean {
-  return (
-    needs.length === 0 || Array.from(text.replaceAll(/\s/gu, '')).every((character) => mayBeNeeded(character, needs))
-  );
+  return needs.length === 0 || labelCharacters(text).every((character) => mayBeNeeded(character, needs));
 }
 
 function firstLetter(text: string): string | null {

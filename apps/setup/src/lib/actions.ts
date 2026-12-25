@@ -12,7 +12,9 @@ import {
   type UndoDef,
 } from './bindings.ts';
 import { type Guarded, clickBlocked, keysBlocked } from './antiCheat.ts';
-import { clickApps, clickName } from './click.ts';
+import { clickName, savedApps } from './click.ts';
+import { andList } from './reference.ts';
+import { keysOf } from './tables.ts';
 import {
   appName,
   hasControl,
@@ -85,11 +87,6 @@ export function newAction(key: number, kind: ActionKind = 'media'): ActionDraft 
 /** A key no row of `actions` has, for a row added to them. */
 export function unusedKey(actions: readonly ActionDraft[]): number {
   return actions.reduce((next, action) => Math.max(next, action.key + 1), 0);
-}
-
-/** The keys of `table` in its order, with their type, which `Object.keys` leaves as `string`. */
-function keysOf<Key extends string>(table: Readonly<Record<Key, unknown>>): readonly Key[] {
-  return Object.keys(table).filter((key): key is Key => key in table);
 }
 
 /** What each media command does, as an action's name, in the order the action menu offers them. */
@@ -263,7 +260,7 @@ const ACTION_KINDS: { readonly [Kind in ActionKind]: ActionEntry<Kind> & InputPo
     blocked: (draft, watched, apps) =>
       draft.clickApp === ''
         ? null
-        : clickBlocked(watched, clickApps(apps).find((app) => app.id === draft.clickApp) ?? null),
+        : clickBlocked(watched, savedApps(apps).find((app) => app.id === draft.clickApp) ?? null),
   },
 };
 
@@ -367,19 +364,14 @@ function undoClauses(keys: readonly UndoKey[], undoable: boolean): readonly stri
   ];
 }
 
-/** `clauses` as a sentence's list of what undo puts back, such as `a, b and c`. */
-function putBack(clauses: readonly string[]): string {
-  return clauses.length < 2 ? clauses.join('') : `${clauses.slice(0, -1).join(', ')} and ${clauses.at(-1) ?? ''}`;
-}
-
 /** What undo does for `actions`, as a sentence, or null when none of them can be undone. */
 export function undoText(actions: readonly ActionDef[]): string | null {
-  const joined = putBack(undoClauses(actions.map(undoKey), true));
+  const joined = andList(undoClauses(actions.map(undoKey), true));
   return joined === '' ? null : `${joined.charAt(0).toUpperCase()}${joined.slice(1)}.`;
 }
 
 /** Everything putting back puts back, as a sentence, for an automation whose actions are not all filled in. */
-export const UNDO_PUTS_BACK = `Putting back puts back what it can: ${putBack(undoClauses(keysOf(UNDO_WORDS), true))}.`;
+export const UNDO_PUTS_BACK = `Putting back puts back what it can: ${andList(undoClauses(keysOf(UNDO_WORDS), true))}.`;
 
 /** The undo step that puts back what the actions changed, as the undo's menu names it. */
 export const PUT_BACK = 'Put back what it changed';

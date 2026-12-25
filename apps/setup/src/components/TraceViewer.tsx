@@ -9,6 +9,7 @@ import {
   type TraceFile,
   type TraceMetrics,
   type TraceRange,
+  TRACE_CATEGORIES,
   TRACE_SAMPLES,
   type TraceRows,
 } from '../lib/bindings.ts';
@@ -17,7 +18,6 @@ import { durationText, elapsedText, sizeText } from '../lib/debug.ts';
 import { background, useOnChange, useRepeat } from '../lib/repeat.ts';
 import { useNewest } from '../lib/request.ts';
 import {
-  CATEGORIES,
   RANGES,
   barText,
   chartBars,
@@ -29,6 +29,7 @@ import {
   rowsCsv,
   tookOverNs,
 } from '../lib/trace.ts';
+import { CATEGORIES } from './RuntimeTrace.tsx';
 
 /** How often the metrics and rows read the chosen trace on. */
 const REFRESH_MS = 1000;
@@ -368,12 +369,9 @@ export function TraceMetricsTab({ file, range }: { readonly file: string; readon
   );
 }
 
-/** Every kind of row, as the rows start. */
-const EVERY_CATEGORY: readonly TraceCategory[] = CATEGORIES.map((each) => each.category);
-
 /** The trace file `file`'s rows over `range`, filtered as the user picks. */
 export function TraceRowsTab({ file, range }: { readonly file: string; readonly range: TraceRange }) {
-  const [categories, setCategories] = useState<readonly TraceCategory[]>(EVERY_CATEGORY);
+  const [categories, setCategories] = useState<readonly TraceCategory[]>(TRACE_CATEGORIES);
   const [app, setApp] = useState<string | null>(null);
   const [took, setTook] = useState('');
   const [search, setSearch] = useState('');
@@ -419,20 +417,20 @@ export function TraceRowsTab({ file, range }: { readonly file: string; readonly 
     <>
       <div className="row-filters">
         <div className="seg kinds" role="group" aria-label="Kinds of row">
-          {CATEGORIES.map((each) => (
+          {TRACE_CATEGORIES.map((kind) => (
             <button
-              key={each.category}
+              key={kind}
               type="button"
-              aria-pressed={categories.includes(each.category)}
+              aria-pressed={categories.includes(kind)}
               onClick={() => {
                 setCategories((current) =>
-                  current.includes(each.category)
-                    ? current.filter((category) => category !== each.category)
-                    : EVERY_CATEGORY.filter((category) => category === each.category || current.includes(category)),
+                  current.includes(kind)
+                    ? current.filter((category) => category !== kind)
+                    : TRACE_CATEGORIES.filter((category) => category === kind || current.includes(category)),
                 );
               }}
             >
-              {each.name}
+              {CATEGORIES[kind].name}
             </button>
           ))}
         </div>

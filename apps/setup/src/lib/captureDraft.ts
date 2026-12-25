@@ -4,7 +4,7 @@ import type { AppSummary, DraftDef, ReferenceDef, ValueDef } from './bindings.ts
 import { type Built, type CheckKind, type Draft, EMPTY_DRAFT, NEEDS_REFERENCE, fixDraft } from './check.ts';
 import { type Kept, type Resumed, draftProblem, isKept, keep } from './drafts.ts';
 import { DIGITS, expectedSet } from './expected.ts';
-import { referenceCharacters } from './reference.ts';
+import { labelCharacters, referenceCharacters } from './reference.ts';
 import { NAME_THE_REFERENCE } from './teaching.ts';
 import { sameContent } from './unsaved.ts';
 
@@ -117,13 +117,7 @@ export function keptSetup(def: DraftDef): CaptureSetup | null {
 
 /** The characters a reference draft has labeled so far, each once, in the order its boxes list them. */
 export function labeledCharacters(setup: CaptureSetup): string {
-  const seen = new Set<string>();
-  for (const { text } of setup.draft.boxes) {
-    for (const character of text.replaceAll(/\s/gu, '')) {
-      seen.add(character);
-    }
-  }
-  return [...seen].join(' ');
+  return [...new Set(setup.draft.boxes.flatMap(({ text }) => labelCharacters(text)))].join(' ');
 }
 
 /**

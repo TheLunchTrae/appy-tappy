@@ -4,6 +4,7 @@ import type { Coverage } from '../lib/expected.ts';
 import { andList, knownCharacters } from '../lib/reference.ts';
 import { GUESSES_HINT, LOOKALIKE_HINT } from '../lib/hints.ts';
 import { lookalikeWarning } from '../lib/useReadingRisks.ts';
+import { plural } from '../lib/words.ts';
 import { CharacterChips, MissingChips } from './CharacterChips.tsx';
 import { ExpectedCharacters } from './ExpectedCharacters.tsx';
 import { Hint } from './Hint.tsx';
@@ -45,15 +46,11 @@ interface Props {
   readonly onName: (name: string) => void;
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 function learnedNote(saved: number, labeled: number, recorded: number): string {
   const parts = [
-    saved === 0 ? null : plural(saved, 'saved picture', 'saved pictures'),
+    saved === 0 ? null : plural(saved, 'saved picture'),
     labeled === 0 ? null : plural(labeled, 'labeled box', 'labeled boxes'),
-    recorded === 0 ? null : plural(recorded, 'recorded reading', 'recorded readings'),
+    recorded === 0 ? null : plural(recorded, 'recorded reading'),
   ].filter((part) => part !== null);
   return parts.length === 0 ? 'Nothing learned yet.' : `Learned from ${andList(parts)}.`;
 }

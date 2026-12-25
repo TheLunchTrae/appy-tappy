@@ -6,6 +6,7 @@ import type { Picture } from '../lib/pixels.ts';
 import { background } from '../lib/repeat.ts';
 import type { Finder } from '../lib/useFound.ts';
 import type { Size } from '../lib/region.ts';
+import { plural } from '../lib/words.ts';
 import { PictureCanvas } from './canvas.tsx';
 import { Hint } from './Hint.tsx';
 
@@ -17,10 +18,6 @@ interface PanelProps {
   readonly onFind: () => void;
   /** Opens the check of the finds' characters, or null while it is open. */
   readonly onCheck: (() => void) | null;
-}
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 /** A find's pixels, or an empty box until they arrive. */

@@ -115,15 +115,7 @@ export function detectStep(
   }
 }
 
-/** `numbers` as words, such as `1`, `1 and 2`, or `1, 2, and 3`. */
-function listed(numbers: readonly number[]): string {
-  const last = numbers.at(-1);
-  if (last === undefined || numbers.length === 1) {
-    return numbers.join('');
-  }
-  const before = numbers.slice(0, -1).join(', ');
-  return numbers.length === 2 ? `${before} and ${last}` : `${before}, and ${last}`;
-}
+const NUMBER_LIST = new Intl.ListFormat('en', { type: 'conjunction' });
 
 const ONE_FILL =
   'One fill cannot tell a bar from a picture in two colors: compare the readings below with what you see, or take a screenshot at another fill and detect again.';
@@ -151,7 +143,7 @@ function foundText(proposal: Proposal, position: (index: number) => number): str
   const said: (string | null)[] = [];
   if (proposal.moves) {
     said.push(
-      `Screenshots ${listed(proposal.shownOn.map(position))} show the bar in these two colors, at different fills.`,
+      `Screenshots ${NUMBER_LIST.format(proposal.shownOn.map((index) => String(position(index))))} show the bar in these two colors, at different fills.`,
     );
   } else if (looked === 1) {
     said.push(`Found on screenshot ${found} alone. ${ONE_FILL}`);
@@ -159,7 +151,7 @@ function foundText(proposal: Proposal, position: (index: number) => number): str
     said.push(`Found on screenshot ${found}. No other screenshot shows both colors at another fill. ${ONE_FILL}`);
   }
   if (proposal.without.length > 0) {
-    const numbers = listed(proposal.without.map(position));
+    const numbers = NUMBER_LIST.format(proposal.without.map((index) => String(position(index))));
     said.push(
       counted(
         proposal.without.length,

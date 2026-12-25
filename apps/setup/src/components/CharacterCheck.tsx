@@ -21,6 +21,7 @@ import { CHECK_KEYS_HINT } from '../lib/hints.ts';
 import type { Picture } from '../lib/pixels.ts';
 import { andList, labelCharacters } from '../lib/reference.ts';
 import type { ReviewEntry } from '../lib/review.ts';
+import { plural } from '../lib/words.ts';
 import { PictureCanvas } from './canvas.tsx';
 import { Hint } from './Hint.tsx';
 
@@ -36,10 +37,6 @@ interface Props {
   readonly onTurn: (event: Turn) => void;
   readonly onEdit: (place: Place, entry: ReviewEntry) => void;
   readonly onClose: () => void;
-}
-
-function plural(count: number, one: string, many: string): string {
-  return count === 1 ? `1 ${one}` : `${count} ${many}`;
 }
 
 const SOURCE_NAMES = { box: 'Box', find: 'Find', reading: 'Reading' } as const;
@@ -210,7 +207,7 @@ function ShapeTile({
       />
       <span id={noteId} className="meta">
         {state}
-        Shows in {plural(use.spots.length, 'place', 'places')}.
+        Shows in {plural(use.spots.length, 'place')}.
         {use.also.length === 0 || use.aside ? '' : ` The text of some has it as ${use.also.join(', ')}.`}
         {boxes.length === 0
           ? ''
@@ -401,8 +398,8 @@ function CharacterStep({ step, ...props }: Props & { readonly step: Step }) {
           </h2>
           <p>
             {several
-              ? `The text has ${step.character} drawn ${step.shapes.length} ways, in ${plural(count, 'place', 'places')}. `
-              : `It shows in ${plural(count, 'place', 'places')}. `}
+              ? `The text has ${step.character} drawn ${step.shapes.length} ways, in ${plural(count, 'place')}. `
+              : `It shows in ${plural(count, 'place')}. `}
             Your answer fixes every place that shows it. If a shape is another character, type that character under it
             and press Enter.
           </p>
@@ -517,8 +514,8 @@ function UnfittedStep({ guide, places, picture, onTurn, onEdit }: Props) {
                 {place.characters.length === 0
                   ? 'No characters were found in its picture.'
                   : labelCharacters(place.text).length === place.characters.length
-                    ? `Its text has the ${plural(place.characters.length, 'character', 'characters')} its picture shows.`
-                    : `Its picture shows ${plural(place.characters.length, 'character', 'characters')}, and its text has ${labelCharacters(place.text).length}.`}
+                    ? `Its text has the ${plural(place.characters.length, 'character')} its picture shows.`
+                    : `Its picture shows ${plural(place.characters.length, 'character')}, and its text has ${labelCharacters(place.text).length}.`}
               </span>
             </li>
           );
@@ -593,7 +590,7 @@ export function CharacterCheckSheet(props: Props) {
                       : `${plural(unread, 'place is', 'places are')} still being read, and ${unread === 1 ? 'its' : 'their'} characters are asked about once the text arrives.`,
                     earlier === 0
                       ? null
-                      : `${plural(earlier, 'character', 'characters')} you answered for in an earlier check ${earlier === 1 ? 'was' : 'were'} not asked about again.`,
+                      : `${plural(earlier, 'character')} you answered for in an earlier check ${earlier === 1 ? 'was' : 'were'} not asked about again.`,
                   ]
                     .filter((part) => part !== null)
                     .join(' ')}

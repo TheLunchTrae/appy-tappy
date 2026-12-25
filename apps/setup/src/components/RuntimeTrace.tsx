@@ -10,7 +10,7 @@ import { Hint } from './Hint.tsx';
 import { NumberSetting } from './NumberSetting.tsx';
 
 /** Each category's name and what it records. */
-const CATEGORIES: Readonly<Record<TraceCategory, { readonly name: string; readonly note: string }>> = {
+export const CATEGORIES: Readonly<Record<TraceCategory, { readonly name: string; readonly note: string }>> = {
   readings: {
     name: 'Each read',
     note: 'Every read of every value and how long it took. Makes large files quickly.',

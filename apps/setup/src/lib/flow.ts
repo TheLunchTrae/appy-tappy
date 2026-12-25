@@ -256,7 +256,7 @@ const PAGE_NAMES: Readonly<Record<Flow['kind'], string>> = {
   application: 'Applications',
 };
 
-function changeName(changing: Changing | null): string {
+export function changeName(changing: Changing | null): string {
   if (changing === null) {
     return 'New value';
   }
