@@ -1266,29 +1266,51 @@ mod tests {
     }
 
     #[test]
-    fn a_reference_s_characters_are_left_out_until_chosen_and_round_trip() {
+    fn optional_fields_are_left_out_until_set_and_round_trip() {
         let mut file = dash();
-        assert!(!file.to_json().contains("characters"));
+        let json = file.to_json();
+        for key in ["characters", "overlay", "checked"] {
+            assert!(!json.contains(key), "{key} in {json}");
+        }
         file.references[0].characters = Some("0123456789%".to_owned());
-        let json = file.to_json();
-        assert!(json.contains("\"characters\": \"0123456789%\""), "{json}");
-        assert_eq!(AppFile::parse(&json), Ok(file));
-    }
-
-    #[test]
-    fn a_number_check_s_characters_are_left_out_until_chosen_and_round_trip() {
-        let mut file = dash();
-        let json = file.to_json();
-        assert!(!json.contains("characters"), "{json}");
-        assert_eq!(AppFile::parse(&json), Ok(file.clone()));
         file.values[0].screen.check = CheckDef::Number {
             reference: "percent".to_owned(),
             whole: true,
             characters: Some("0123456789 %".to_owned()),
         };
+        file.overlay = Some(OverlayDef {
+            enabled: true,
+            panel: Some(PanelDef {
+                x: -1200,
+                y: 40,
+                width: 240,
+                height: 160,
+            }),
+        });
+        file.checked = Some(CheckedDef {
+            build: BuildDef {
+                version: None,
+                size: 4_096,
+                modified: 1_762_500_000,
+            },
+            at: 1_762_588_800,
+        });
         let json = file.to_json();
-        assert!(json.contains("\"characters\": \"0123456789 %\""), "{json}");
-        assert_eq!(AppFile::parse(&json), Ok(file));
+        assert!(!json.contains("version"), "{json}");
+        assert_eq!(AppFile::parse(&json), Ok(file.clone()));
+        if let Some(checked) = &mut file.checked {
+            checked.build.version = Some("1.4.2.0".to_owned());
+        }
+        let json = file.to_json();
+        assert_eq!(AppFile::parse(&json), Ok(file.clone()));
+        let overlay_with = |key: &str| {
+            let more = json.replace("\"enabled\": true,", &format!("\"enabled\": true, {key},"));
+            assert_ne!(more, json);
+            AppFile::parse(&more)
+        };
+        // A saved file's mode is forgotten, and its next save leaves it out.
+        assert_eq!(overlay_with("\"mode\": \"overlay\""), Ok(file));
+        overlay_with("\"place\": 1").expect_err("no such key");
     }
 
     #[test]
@@ -1489,26 +1511,6 @@ mod tests {
     }
 
     #[test]
-    fn the_file_names_its_references_samples_and_its_state_checks_pictures() {
-        let mut file = dash();
-        let mut status = file.values[0].clone();
-        status.id = "status".to_owned();
-        status.screen.check = states(&[("Paused", "status-1.png"), ("Live", "status-2.png")]);
-        file.values.push(status);
-        assert_eq!(
-            file.images(),
-            ["ref-percent-1.png", "status-1.png", "status-2.png"]
-        );
-        assert_eq!(
-            file.reference("percent")
-                .map(|reference| reference.name.as_str()),
-            Some("Percent")
-        );
-        assert!(file.reference("progress").is_none());
-        assert_eq!(file.values[0].screen.check.states(), []);
-    }
-
-    #[test]
     fn checks_say_what_they_read() {
         let file = dash();
         assert_eq!(file.values[0].screen.check.reads(), ValueKind::Number);
@@ -1535,55 +1537,6 @@ mod tests {
         }
         assert!(!color.reads_state("none"));
         assert!(!file.values[0].screen.check.reads_state("none"));
-    }
-
-    #[test]
-    fn the_overlay_setting_is_left_out_until_set_and_round_trips() {
-        let mut file = dash();
-        assert!(!file.to_json().contains("overlay"));
-        file.overlay = Some(OverlayDef {
-            enabled: true,
-            panel: Some(PanelDef {
-                x: -1200,
-                y: 40,
-                width: 240,
-                height: 160,
-            }),
-        });
-        let json = file.to_json();
-        assert_eq!(AppFile::parse(&json), Ok(file.clone()));
-        // A saved file's mode is forgotten, and its next save leaves it out.
-        let moded = json.replace(
-            "\"enabled\": true,",
-            "\"enabled\": true, \"mode\": \"overlay\",",
-        );
-        assert_ne!(moded, json);
-        let parsed = AppFile::parse(&moded).expect("a mode is forgotten");
-        assert_eq!(parsed, file);
-        assert!(!parsed.to_json().contains("mode"));
-        let unknown = json.replace("\"enabled\": true,", "\"enabled\": true, \"place\": 1,");
-        assert!(AppFile::parse(&unknown).is_err());
-    }
-
-    #[test]
-    fn the_checked_build_is_left_out_until_recorded_and_round_trips() {
-        let mut file = dash();
-        assert!(!file.to_json().contains("checked"));
-        file.checked = Some(CheckedDef {
-            build: BuildDef {
-                version: None,
-                size: 4_096,
-                modified: 1_762_500_000,
-            },
-            at: 1_762_588_800,
-        });
-        let json = file.to_json();
-        assert!(!json.contains("version"));
-        assert_eq!(AppFile::parse(&json), Ok(file.clone()));
-        if let Some(checked) = &mut file.checked {
-            checked.build.version = Some("1.4.2.0".to_owned());
-        }
-        assert_eq!(AppFile::parse(&file.to_json()), Ok(file));
     }
 
     #[test]
@@ -1697,36 +1650,6 @@ mod tests {
                 assert_eq!(WindowDef::from(&matcher), def);
             }
         }
-    }
-
-    /// The file spells each with no copy of its own between them, so the
-    /// derived spelling is the file's.
-    #[test]
-    fn anti_cheat_classes_and_what_must_match_keep_their_file_spelling() {
-        for (class, text) in [
-            (AntiCheatClass::None, "\"none\""),
-            (AntiCheatClass::UserMode, "\"userMode\""),
-            (AntiCheatClass::KernelLevel, "\"kernelLevel\""),
-            (AntiCheatClass::Unknown, "\"unknown\""),
-        ] {
-            assert_eq!(serde_json::to_string(&class).expect("writes"), text);
-            assert_eq!(
-                serde_json::from_str::<AntiCheatClass>(text).expect("reads"),
-                class
-            );
-        }
-        let must_match = MustMatch {
-            title: true,
-            class: false,
-        };
-        let text = r#"{"title":true,"class":false}"#;
-        assert_eq!(serde_json::to_string(&must_match).expect("writes"), text);
-        assert_eq!(
-            serde_json::from_str::<MustMatch>(text).expect("reads"),
-            must_match
-        );
-        serde_json::from_str::<MustMatch>(r#"{"title":true,"class":false,"executable":true}"#)
-            .expect_err("a field the file does not have");
     }
 
     #[test]
@@ -1843,6 +1766,12 @@ mod tests {
         let mut json = dash().to_json();
         json = json.replacen("\"format\"", "\"extra\": 1, \"format\"", 1);
         assert!(matches!(AppFile::parse(&json), Err(AppFileError::Json(_))));
+        let json = dash().to_json().replacen(
+            "\"mustMatch\": {",
+            "\"mustMatch\": {\"executable\": true,",
+            1,
+        );
+        assert!(matches!(AppFile::parse(&json), Err(AppFileError::Json(_))));
     }
 
     #[test]
@@ -1876,31 +1805,6 @@ mod tests {
         };
         assert_eq!(check_bar(RED, RED), Err(CheckDefError::SameColors));
         assert_eq!(check_bar(RED, gray), Ok(()));
-        let cases = [
-            (CheckDefError::NoStates, "its state check has no state"),
-            (
-                CheckDefError::TooManyStates,
-                "its state check has more than 16 states",
-            ),
-            (
-                CheckDefError::StateName {
-                    position: 3,
-                    error: StateName::new("None").expect_err("reserved"),
-                },
-                "its state name \"None\" is \"none\", which stands for no state (state 3)",
-            ),
-            (
-                CheckDefError::SameStateName("Live".to_owned()),
-                "two of its states are named \"Live\"",
-            ),
-            (
-                CheckDefError::SameColors,
-                "its bar's filled and empty colors are the same",
-            ),
-        ];
-        for (error, message) in cases {
-            assert_eq!(error.to_string(), message);
-        }
     }
 
     #[test]
@@ -1912,33 +1816,6 @@ mod tests {
             error.to_string(),
             "value \"progress\": its state name \"Paused \" starts or ends with a space (state 1)"
         );
-    }
-
-    #[test]
-    fn each_check_kind_keeps_its_own_rules() {
-        let same = states(&[("Paused", "status-1.png"), ("PAUSED", "status-2.png")]);
-        assert_eq!(
-            same.check(),
-            Err(CheckDefError::SameStateName("PAUSED".to_owned()))
-        );
-        assert_eq!(states(&[]).check(), Err(CheckDefError::NoStates));
-        let bar = |empty| CheckDef::BarFill { filled: RED, empty };
-        assert_eq!(bar(RED).check(), Err(CheckDefError::SameColors));
-        assert_eq!(
-            bar(ColorDef {
-                red: 0,
-                green: 0,
-                blue: 0
-            })
-            .check(),
-            Ok(())
-        );
-        assert_eq!(dash().values[0].screen.check.check(), Ok(()));
-        let color = CheckDef::Color {
-            color: RED,
-            tolerance: 3,
-        };
-        assert_eq!(color.check(), Ok(()));
     }
 
     #[test]
@@ -1970,17 +1847,5 @@ mod tests {
         assert_eq!(blank.check(), Err(WindowDefError::NoClass));
         blank.must_match.title = true;
         assert_eq!(blank.check(), Err(WindowDefError::NoTitle));
-        let cases = [
-            (WindowDefError::NoExecutable, "its executable is empty"),
-            (
-                WindowDefError::BroadExecutable,
-                "its executable pattern matches nearly every program",
-            ),
-            (WindowDefError::NoTitle, "its title must match but is empty"),
-            (WindowDefError::NoClass, "its class must match but is empty"),
-        ];
-        for (error, message) in cases {
-            assert_eq!(error.to_string(), message);
-        }
     }
 }

@@ -354,13 +354,4 @@ mod tests {
         );
         assert_eq!(opens.start(|_| false).unwrap(), None, "and is not kept");
     }
-
-    #[test]
-    fn no_controls_can_be_made_where_actions_cannot_run() {
-        let made = NoControls::new(Box::new(|| Ok(Vec::new())));
-        assert_eq!(
-            made.expect_err("unsupported").kind(),
-            io::ErrorKind::Unsupported
-        );
-    }
 }

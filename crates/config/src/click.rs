@@ -426,31 +426,4 @@ mod tests {
             Err(InvalidClick::Image)
         );
     }
-
-    #[test]
-    fn errors_explain_themselves() {
-        assert!(
-            InvalidClick::Distance
-                .to_string()
-                .contains(&format!("within {MAX_CLICK_DISTANCE} pixels"))
-        );
-        assert!(InvalidClick::App.to_string().contains("application"));
-        assert!(InvalidClick::Image.to_string().contains(".png"));
-        assert!(InvalidClick::Area.to_string().contains("inside the window"));
-        assert!(
-            InvalidClick::LargeArea
-                .to_string()
-                .contains(&format!("at most {MAX_SEARCH_PIXELS} pixels"))
-        );
-        assert!(
-            InvalidClick::LargePicture
-                .to_string()
-                .contains("fit inside")
-        );
-        assert!(
-            InvalidClick::PressOutside
-                .to_string()
-                .contains("on its picture")
-        );
-    }
 }

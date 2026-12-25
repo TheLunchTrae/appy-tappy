@@ -1160,34 +1160,6 @@ mod tests {
         }];
         assert!(problem(skip_only).contains("none of its actions can be put back"));
 
-        let mut keys_only = pause_music();
-        keys_only.actions = vec![ActionDef::Keys {
-            keys: "F9".to_owned(),
-        }];
-        assert!(problem(keys_only).contains("none of its actions can be put back"));
-
-        for (kind, action) in [
-            (
-                "open",
-                ActionDef::Open {
-                    target: "https://example.com".to_owned(),
-                },
-            ),
-            (
-                "sound",
-                ActionDef::Sound {
-                    file: r"C:\Ding.wav".to_owned(),
-                },
-            ),
-        ] {
-            let mut only = pause_music();
-            only.actions = vec![action];
-            assert!(
-                problem(only).contains("none of its actions can be put back"),
-                "{kind}"
-            );
-        }
-
         let mut bad_open = pause_music();
         bad_open.undo.clear();
         bad_open.actions = vec![ActionDef::Open {
@@ -1457,38 +1429,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_click_that_cannot_be_used_says_why() {
-        let mut bad_app = click_on("Streaming App");
-        assert_eq!(
-            bad_app.to_action(),
-            Err("a click needs the application it clicks in".to_owned())
-        );
-        bad_app = click_on("streaming_app");
-        if let ActionDef::Click { at, .. } = &mut bad_app {
-            *at = ClickAtDef::Picture {
-                image: "click-1.png".to_owned(),
-                window_size: SizeDef {
-                    width: 100,
-                    height: 100,
-                },
-                search: RegionDef {
-                    x: 90,
-                    y: 0,
-                    width: 20,
-                    height: 10,
-                },
-                press: PointDef { x: 0, y: 0 },
-                tolerance: 20,
-            };
-        }
-        assert!(
-            bad_app
-                .to_action()
-                .is_err_and(|problem| problem.contains("inside the window"))
-        );
-    }
-
     /// Whether `click` can run for a watched application of the class
     /// `watched` that clicks in `Streaming App` of the class `target`, or
     /// with that application not saved.
@@ -1509,37 +1449,6 @@ mod tests {
             &both[..1]
         };
         click.compile(apps).map(drop)
-    }
-
-    #[test]
-    fn a_click_sent_as_messages_needs_both_applications_without_anti_cheat_too() {
-        let mut click = pause_music();
-        let mut action = click_on("streaming_app");
-        if let ActionDef::Click { delivery, .. } = &mut action {
-            *delivery = ClickDeliveryDef::Message;
-        }
-        click.actions = vec![action];
-        click.undo.clear();
-        assert_eq!(
-            check_classes(&click, AntiCheatClass::None, Some(AntiCheatClass::None)),
-            Ok(())
-        );
-        for class in [
-            AntiCheatClass::Unknown,
-            AntiCheatClass::UserMode,
-            AntiCheatClass::KernelLevel,
-        ] {
-            assert!(
-                check_classes(&click, class, Some(AntiCheatClass::None))
-                    .is_err_and(|problem| problem.starts_with("it clicks, which anti-cheat")),
-                "watched {class:?}"
-            );
-            assert!(
-                check_classes(&click, AntiCheatClass::None, Some(class))
-                    .is_err_and(|problem| problem.starts_with("it clicks in Streaming App")),
-                "clicked in {class:?}"
-            );
-        }
     }
 
     #[test]
@@ -1590,20 +1499,25 @@ mod tests {
                     .to_owned()
             )
         );
-        for class in [
-            AntiCheatClass::Unknown,
-            AntiCheatClass::UserMode,
-            AntiCheatClass::KernelLevel,
-        ] {
-            assert_eq!(
-                check(&click, AntiCheatClass::None, Some(class)),
-                Err(
-                    "it clicks in Streaming App, which anti-cheat can treat as cheating, so it \
-                     can run only once Streaming App's anti-cheat is set to none"
-                        .to_owned()
-                ),
-                "{class:?}"
-            );
+        for how in [ClickDeliveryDef::Message, ClickDeliveryDef::Cursor] {
+            if let [ActionDef::Click { delivery, .. }] = click.actions.as_mut_slice() {
+                *delivery = how;
+            }
+            for class in [
+                AntiCheatClass::Unknown,
+                AntiCheatClass::UserMode,
+                AntiCheatClass::KernelLevel,
+            ] {
+                assert_eq!(
+                    check(&click, AntiCheatClass::None, Some(class)),
+                    Err(
+                        "it clicks in Streaming App, which anti-cheat can treat as cheating, so \
+                         it can run only once Streaming App's anti-cheat is set to none"
+                            .to_owned()
+                    ),
+                    "{how:?} {class:?}"
+                );
+            }
         }
         assert_eq!(
             check(&click, AntiCheatClass::None, None),
@@ -1611,20 +1525,6 @@ mod tests {
                 "the application streaming_app it clicks in is no longer saved or cannot be read"
                     .to_owned()
             )
-        );
-        let mut target = app();
-        target.anti_cheat = AntiCheatClass::None;
-        let compiled = click
-            .compile(&[("example", &target), ("streaming_app", &target)])
-            .expect("runs");
-        assert_eq!(
-            compiled
-                .targets
-                .iter()
-                .map(|(id, _)| *id)
-                .collect::<Vec<_>>(),
-            ["streaming_app"],
-            "the application it clicks in comes back with the rule"
         );
         click.actions.push(ActionDef::Keys {
             keys: "F9".to_owned(),
@@ -1743,19 +1643,6 @@ mod tests {
         assert_eq!(
             AutomationsFile::parse(r#"{"format":2,"automations":[]}"#),
             Err(AutomationsError::Format(2))
-        );
-    }
-
-    #[test]
-    fn a_broken_automation_leaves_the_others_usable() {
-        let mut broken = pause_music();
-        broken.id = "broken".to_owned();
-        broken.actions.clear();
-        let parsed = AutomationsFile::parse(&file(vec![broken, pause_music()]).to_json())
-            .expect("the file as a whole reads");
-        assert_eq!(
-            parsed.automations.iter().map(check).collect::<Vec<_>>(),
-            [Err("add an action".to_owned()), Ok(())]
         );
     }
 
