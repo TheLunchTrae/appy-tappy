@@ -332,24 +332,13 @@ pub(crate) mod examples {
     /// The value `signal`, read as the fill of a bar at the top left of an
     /// 800 by 600 window.
     pub(crate) fn value(signal: SignalName) -> ValuePlan {
-        let black = Rgb {
-            red: 0,
-            green: 0,
-            blue: 0,
-        };
-        let white = Rgb {
-            red: 255,
-            green: 255,
-            blue: 255,
-        };
+        let black = Rgb::new(0, 0, 0);
+        let white = Rgb::new(255, 255, 255);
         ValuePlan {
             signal,
             check: SavedValue {
                 drawn: SavedCheck {
-                    window_size: Size {
-                        width: 800,
-                        height: 600,
-                    },
+                    window_size: Size::new(800, 600),
                     region: Region::new(0, 0, 10, 2).expect("not empty"),
                     check: Check::BarFill(BarFill::new(white, black).expect("different")),
                 },
@@ -377,11 +366,7 @@ mod tests {
 
     use super::*;
 
-    const RED: ColorDef = ColorDef {
-        red: 255,
-        green: 0,
-        blue: 0,
-    };
+    const RED: ColorDef = ColorDef::new(255, 0, 0);
 
     fn value(id: &str, check: CheckDef) -> ValueDef {
         let mut value = saved::value(id, check);
@@ -412,11 +397,7 @@ mod tests {
     fn bar() -> CheckDef {
         CheckDef::BarFill {
             filled: RED,
-            empty: ColorDef {
-                red: 0,
-                green: 0,
-                blue: 0,
-            },
+            empty: ColorDef::new(0, 0, 0),
         }
     }
 
@@ -594,29 +575,15 @@ mod tests {
         };
         let picture = |image: &str| ClickAtDef::Picture {
             image: image.to_owned(),
-            window_size: SizeDef {
-                width: 800,
-                height: 600,
-            },
-            search: RegionDef {
-                x: 0,
-                y: 0,
-                width: 10,
-                height: 10,
-            },
+            window_size: SizeDef::new(800, 600),
+            search: RegionDef::new(0, 0, 10, 10),
             press: PointDef { x: 0, y: 0 },
             tolerance: 10,
         };
-        let png = Image::new(
-            Size {
-                width: 2,
-                height: 2,
-            },
-            vec![9; 16],
-        )
-        .expect("matching length")
-        .encode_png()
-        .expect("encodes");
+        let png = Image::new(Size::new(2, 2), vec![9; 16])
+            .expect("matching length")
+            .encode_png()
+            .expect("encodes");
         let automations = file(vec![
             click("spot", spot),
             click("picture", picture("button-1.png")),

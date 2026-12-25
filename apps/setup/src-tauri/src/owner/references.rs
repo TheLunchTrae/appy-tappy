@@ -486,10 +486,7 @@ mod tests {
             characters: None,
         };
         screen.fixes = vec![FixDef {
-            window_size: SizeDef {
-                width: 20,
-                height: 20,
-            },
+            window_size: SizeDef::new(20, 20),
             region: screen.region,
             images: Vec::new(),
             reference: Some("digits".to_owned()),

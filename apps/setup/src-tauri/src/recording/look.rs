@@ -93,18 +93,11 @@ mod tests {
 
     use super::*;
 
-    const RED: Tone = Tone::Color(Rgb {
-        red: 255,
-        green: 0,
-        blue: 0,
-    });
+    const RED: Tone = Tone::Color(Rgb::new(255, 0, 0));
 
     #[test]
     fn a_look_that_panics_answers_that_it_failed_and_the_next_is_looked_over() {
-        let size = appytappy_sources::screen::Size {
-            width: 2,
-            height: 2,
-        };
+        let size = appytappy_sources::screen::Size::new(2, 2);
         let at = Instant::now();
         let job = |recording| Job {
             recording: Ticket::numbered(recording),

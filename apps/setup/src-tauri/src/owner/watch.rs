@@ -450,10 +450,7 @@ mod tests {
     }
 
     /// The size of [`larger_image`].
-    const LARGE: Size = Size {
-        width: 8,
-        height: 4,
-    };
+    const LARGE: Size = Size::new(8, 4);
 
     /// The condition that `value` of `example` is at least `target`.
     fn at_least(value: &str, target: f64) -> WhenDef {
@@ -570,10 +567,7 @@ mod tests {
 
         // As wide again but as tall, the bar pinned left reads where it was
         // drawn, so the capture goes on.
-        let wider = Size {
-            width: 6,
-            height: 2,
-        };
+        let wider = Size::new(6, 2);
         harness.deliver_at(&mut handler, Ok((wider, &frame_image())), WATCH_INTERVAL);
         assert_eq!(
             watched(&mut harness.owner, watch, None),
@@ -588,10 +582,7 @@ mod tests {
         harness.wait(SETTLE);
         assert_eq!(watched(&mut harness.owner, watch, None), read(None));
         assert!(harness.closed.try_recv().is_err(), "the capture goes on");
-        let narrower = Size {
-            width: 3,
-            height: 2,
-        };
+        let narrower = Size::new(3, 2);
         harness.deliver_at(
             &mut handler,
             Err(OutsideWindow {
@@ -677,10 +668,7 @@ mod tests {
         // A drag passes another size, which starts the wait again; the
         // editor's poll places the value once it settled, with no frame.
         harness.wait(SETTLE / 2);
-        let between = Size {
-            width: 6,
-            height: 3,
-        };
+        let between = Size::new(6, 3);
         harness.deliver_at(&mut handler, Ok((between, &red)), WATCH_INTERVAL);
         harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         harness.wait(SETTLE / 2);

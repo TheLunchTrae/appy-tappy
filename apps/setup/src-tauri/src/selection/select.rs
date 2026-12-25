@@ -280,7 +280,7 @@ mod tests {
                 [blue, green, red, 255]
             })
             .collect();
-        Image::new(Size { width, height }, bgra).unwrap()
+        Image::new(Size::new(width, height), bgra).unwrap()
     }
 
     /// The selection as rows of `#` for selected and `.` for not, over its
@@ -358,7 +358,7 @@ mod tests {
                 bgra.extend_from_slice(&[blue, green, red, 255]);
             }
         }
-        let image = Image::new(Size { width, height }, bgra).unwrap();
+        let image = Image::new(Size::new(width, height), bgra).unwrap();
         let selection = snap(&image, Region::whole(image.size()).unwrap(), 0).unwrap();
         // Colors past the first 256 are the thing, on the edge or inside;
         // the 201st is background.
@@ -371,10 +371,7 @@ mod tests {
 
     #[test]
     fn neighbors_stay_inside_the_picture() {
-        let size = Size {
-            width: 3,
-            height: 2,
-        };
+        let size = Size::new(3, 2);
         assert_eq!(
             neighbors(1, 0, size).collect::<Vec<_>>(),
             [(0, 0), (2, 0), (1, 1)]

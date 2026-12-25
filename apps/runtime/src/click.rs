@@ -184,12 +184,7 @@ pub(crate) mod tests {
     }
 
     fn picture(search_from: u32) -> ClickPicture {
-        let search = RegionDef {
-            x: search_from,
-            y: 40,
-            width: 100,
-            height: 60,
-        };
+        let search = RegionDef::new(search_from, 40, 100, 60);
         ClickPicture::new("patch-1.png", (200, 100), search, (3, 1), 0).unwrap()
     }
 
@@ -206,10 +201,7 @@ pub(crate) mod tests {
     /// gray.
     pub(crate) fn targets(clicks: &[Click]) -> ClickTargets {
         let file = app_file("Target App");
-        let size = Size {
-            width: 4,
-            height: 2,
-        };
+        let size = Size::new(4, 2);
         let png = Image::new(size, vec![90; 32])
             .unwrap()
             .encode_png()

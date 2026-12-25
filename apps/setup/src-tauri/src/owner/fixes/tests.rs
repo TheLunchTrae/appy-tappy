@@ -88,16 +88,10 @@ fn state_picture_writes_preserve_names_owned_by_other_saved_items() {
         tolerance: 0,
     };
     file.values.push(other);
-    let png = Image::new(
-        Size {
-            width: 2,
-            height: 2,
-        },
-        [40, 40, 40, 255].repeat(4),
-    )
-    .unwrap()
-    .encode_png()
-    .unwrap();
+    let png = Image::new(Size::new(2, 2), [40, 40, 40, 255].repeat(4))
+        .unwrap()
+        .encode_png()
+        .unwrap();
     let pictures = names.map(|name| (name.to_owned(), png.clone()));
     stores
         .apps
@@ -153,12 +147,7 @@ fn a_fix_saves_its_own_pictures_replaces_the_one_at_its_size_and_can_be_removed(
     );
     let first = FixDef {
         window_size: LARGER,
-        region: RegionDef {
-            x: 2,
-            y: 0,
-            width: 4,
-            height: 4,
-        },
+        region: RegionDef::new(2, 0, 4, 4),
         images: vec!["icon_visible-2-1.png".to_owned()],
         reference: None,
     };
@@ -247,12 +236,7 @@ fn a_bar_fix_keeps_only_its_region_and_the_flow_starts_from_it() {
     // Twice the height, the bar drawn on the whole window doubles.
     assert_eq!(
         place(&mut harness.owner),
-        Ok(Some(RegionDef {
-            x: 0,
-            y: 0,
-            width: 8,
-            height: 4,
-        }))
+        Ok(Some(RegionDef::new(0, 0, 8, 4)))
     );
     let mut handler = harness.pick();
     harness.deliver(&mut handler, Ok(&larger_image()));
@@ -264,12 +248,7 @@ fn a_bar_fix_keeps_only_its_region_and_the_flow_starts_from_it() {
             "filled":{"red":0,"green":255,"blue":0},"empty":{"red":0,"green":0,"blue":0}}"#,
     );
     harness.owner.save_fix(&bar).expect("saves");
-    let region = RegionDef {
-        x: 1,
-        y: 1,
-        width: 6,
-        height: 2,
-    };
+    let region = RegionDef::new(1, 1, 6, 2);
     assert_eq!(
         fixes_of(&harness),
         [FixDef {
@@ -282,20 +261,12 @@ fn a_bar_fix_keeps_only_its_region_and_the_flow_starts_from_it() {
     );
     assert_eq!(
         place(&mut harness.owner),
-        Ok(Some(RegionDef {
-            x: 1,
-            y: 1,
-            width: 6,
-            height: 2,
-        })),
+        Ok(Some(RegionDef::new(1, 1, 6, 2))),
         "the fix at this size"
     );
     // Half as wide, a bar pinned left that fills the window passes its
     // right edge.
-    let narrow = SizeDef {
-        width: 2,
-        height: 2,
-    };
+    let narrow = SizeDef::new(2, 2);
     assert_eq!(
         harness.owner.place_value("example", "progress_bar", narrow),
         Ok(None)

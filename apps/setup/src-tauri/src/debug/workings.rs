@@ -210,10 +210,7 @@ mod tests {
                 [value, value, value, 255]
             })
             .collect();
-        let size = Size {
-            width: u32::try_from(cells.len()).expect("fits"),
-            height: 1,
-        };
+        let size = Size::new(u32::try_from(cells.len()).expect("fits"), 1);
         Image::new(size, bgra).expect("matching length")
     }
 
@@ -314,10 +311,7 @@ mod tests {
         let image = |ink| {
             let blank = ".".repeat(5);
             let rows = [blank.as_str(), ink, ink, ink, &blank].concat();
-            let size = Size {
-                width: 5,
-                height: 5,
-            };
+            let size = Size::new(5, 5);
             Image::new(size, row(&rows).pixels().as_flattened().to_vec()).expect("matching length")
         };
         let mut reader = appytappy_sources::screen::digits::DigitReader::new();

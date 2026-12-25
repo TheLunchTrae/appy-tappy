@@ -20,20 +20,10 @@ use super::*;
 
 /// A frame of [`frame_image`]'s size, all gray.
 fn gray_image() -> Image {
-    Image::new(
-        Size {
-            width: 4,
-            height: 2,
-        },
-        [40, 40, 40, 0].repeat(8),
-    )
-    .expect("matching length")
+    Image::new(Size::new(4, 2), [40, 40, 40, 0].repeat(8)).expect("matching length")
 }
 
-const WIDER: SizeDef = SizeDef {
-    width: 12,
-    height: 6,
-};
+const WIDER: SizeDef = SizeDef::new(12, 6);
 
 /// The red square of screenshot 0 as `Shown` and the gray one of screenshot
 /// 1 as `Hidden`.
@@ -188,13 +178,7 @@ fn a_value_says_whether_a_recording_of_looks_kept_a_screenshot_it_is_set_up_on()
         .owner
         .start_look_recording(region, 10, 0)
         .expect("records");
-    harness.deliver(
-        &mut handler,
-        Ok(&red_image(SizeDef {
-            width: 4,
-            height: 2,
-        })),
-    );
+    harness.deliver(&mut handler, Ok(&red_image(SizeDef::new(4, 2))));
     let recorded_state = r#"{"kind":"state","region":{"x":0,"y":0,"width":2,"height":2},
         "states":[{"name":"Shown","screenshot":0},{"name":"Hidden","screenshot":3}],
         "tolerance":0}"#;
@@ -497,15 +481,7 @@ fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
     assert!(save(&mut harness, &moved, &[]).is_ok());
     assert_eq!(fixes_of(&harness), fix);
     let value = saved_file(&harness).values.swap_remove(0);
-    assert_eq!(
-        value.screen.region,
-        RegionDef {
-            x: 1,
-            y: 0,
-            width: 2,
-            height: 2,
-        }
-    );
+    assert_eq!(value.screen.region, RegionDef::new(1, 0, 2, 2));
     assert_eq!(
         value.screen.check.states(),
         [
@@ -612,10 +588,7 @@ fn the_user_s_word_names_exactly_the_fixes_the_edit_removes() {
     let color = edit("progress_bar", "Progress", KEPT_COLOR);
     let both = "This change leaves the fixes of Progress at 8 × 4 and 12 × 6 unusable, so saving \
                 removes them. Agree to exactly that in the editor to save.";
-    let other = SizeDef {
-        width: 1,
-        height: 1,
-    };
+    let other = SizeDef::new(1, 1);
     for agreed in [
         Vec::new(),
         vec![LARGER],
@@ -672,10 +645,7 @@ fn checks_at(harness: &Harness, sizes: &[SizeDef]) -> Vec<Check> {
         .iter()
         .map(|size| {
             let at = value
-                .at(Size {
-                    width: size.width,
-                    height: size.height,
-                })
+                .at(Size::new(size.width, size.height))
                 .expect("reads there");
             value.check(&at).clone()
         })
@@ -685,10 +655,7 @@ fn checks_at(harness: &Harness, sizes: &[SizeDef]) -> Vec<Check> {
 #[test]
 fn a_number_s_fixes_keep_the_reference_they_read_with_when_the_value_s_changes() {
     let (mut harness, mut handler, root) = capturing_text("edit-number-fixes");
-    let widest = SizeDef {
-        width: 16,
-        height: 8,
-    };
+    let widest = SizeDef::new(16, 8);
     for (index, size) in (1..).zip([LARGER, WIDER, widest]) {
         harness.deliver(&mut handler, Ok(&red_image(size)));
         assert_eq!(harness.owner.screenshot(), Ok(index));
@@ -868,27 +835,12 @@ fn the_region_moves_only_on_a_screenshot_of_the_size_the_value_was_drawn_at() {
     let screen = saved_file(&harness).values.swap_remove(0).screen;
     assert_eq!(
         (screen.window_size, screen.region),
-        (
-            SizeDef {
-                width: 4,
-                height: 2
-            },
-            RegionDef {
-                x: 2,
-                y: 0,
-                width: 2,
-                height: 2,
-            }
-        )
+        (SizeDef::new(4, 2), RegionDef::new(2, 0, 2, 2))
     );
     assert_eq!(
         screen.check,
         CheckDef::Color {
-            color: ColorDef {
-                red: 255,
-                green: 0,
-                blue: 0,
-            },
+            color: ColorDef::new(255, 0, 0),
             tolerance: 10,
         }
     );
@@ -954,13 +906,7 @@ fn trying_an_edit_reads_the_live_frame_as_the_runtime_would_and_saves_nothing() 
         Ok(Some(Reading::Flag(false))),
         "the right half of the frame is gray"
     );
-    assert_eq!(
-        harness.owner.window_size(),
-        Some(SizeDef {
-            width: 4,
-            height: 2
-        })
-    );
+    assert_eq!(harness.owner.window_size(), Some(SizeDef::new(4, 2)));
     // An edit that cannot be tried leaves no check from the one before it.
     assert_eq!(
         harness

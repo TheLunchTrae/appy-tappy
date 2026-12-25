@@ -98,12 +98,7 @@ mod tests {
     #[test]
     fn a_click_picture_no_automation_was_saved_with_is_forgotten() {
         let (harness, root) = with_saved_bar("owner-click-pictures");
-        let region = RegionDef {
-            x: 0,
-            y: 0,
-            width: 2,
-            height: 2,
-        };
+        let region = RegionDef::new(0, 0, 2, 2);
         let taken = harness
             .owner
             .add_click_picture(0, region, None)

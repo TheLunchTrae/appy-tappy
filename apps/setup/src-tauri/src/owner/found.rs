@@ -276,14 +276,7 @@ mod tests {
                 })
             })
             .collect();
-        Image::new(
-            Size {
-                width: 20,
-                height: 12,
-            },
-            pixels,
-        )
-        .expect("matching length")
+        Image::new(Size::new(20, 12), pixels).expect("matching length")
     }
 
     /// The numbers of the first and second searches of a [`searchable`]
@@ -336,14 +329,7 @@ mod tests {
                 }
             })
             .collect();
-        Image::new(
-            Size {
-                width: 60,
-                height: 60,
-            },
-            pixels,
-        )
-        .expect("matching length")
+        Image::new(Size::new(60, 60), pixels).expect("matching length")
     }
 
     fn find_like(owner: &mut Owner<FakeHost>, region: RegionDef) -> Result<FoundView, String> {

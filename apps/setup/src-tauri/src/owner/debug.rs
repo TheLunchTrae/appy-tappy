@@ -578,12 +578,7 @@ mod tests {
             .owner
             .capture_outline("example", 4, 2)
             .expect("outline");
-        let whole = RegionDef {
-            x: 0,
-            y: 0,
-            width: 4,
-            height: 2,
-        };
+        let whole = RegionDef::new(0, 0, 4, 2);
         assert_eq!(watched.copies, [whole]);
         assert!(watched.values[0].watched);
         assert_eq!(watched.values[0].region, Some(whole));

@@ -811,7 +811,7 @@ mod tests {
             .flat_map(|_row| 0..width)
             .flat_map(|_column| bgra)
             .collect();
-        Image::new(Size { width, height }, pixels)
+        Image::new(Size::new(width, height), pixels)
             .expect("matching length")
             .encode_png()
             .expect("encodes")
@@ -830,13 +830,8 @@ mod tests {
         };
         let mut value = examples::value(id, check);
         value.name = format!("Value {id}");
-        value.screen.window_size = SizeDef { width, height };
-        value.screen.region = RegionDef {
-            x: 0,
-            y: 0,
-            width,
-            height,
-        };
+        value.screen.window_size = SizeDef::new(width, height);
+        value.screen.region = RegionDef::new(0, 0, width, height);
         (value, image)
     }
 
@@ -872,10 +867,7 @@ mod tests {
         };
         let blank = row([gray; 5]);
         let strokes = row([gray, red, gray, red, gray]);
-        let size = Size {
-            width: scale.saturating_mul(5),
-            height: scale.saturating_mul(4),
-        };
+        let size = Size::new(scale.saturating_mul(5), scale.saturating_mul(4));
         Image::new(size, [blank.clone(), strokes.repeat(2), blank].concat())
             .expect("matching length")
             .encode_png()
@@ -1265,16 +1257,8 @@ mod tests {
         };
         "other-2.png".clone_into(&mut states[0].image);
         file.values[0].screen.fixes.push(FixDef {
-            window_size: SizeDef {
-                width: 4,
-                height: 4,
-            },
-            region: RegionDef {
-                x: 0,
-                y: 0,
-                width: 2,
-                height: 2,
-            },
+            window_size: SizeDef::new(4, 4),
+            region: RegionDef::new(0, 0, 2, 2),
             images: vec!["other-2.png".to_owned()],
             reference: None,
         });
@@ -1443,16 +1427,8 @@ mod tests {
                     return_focus: true,
                     at: ClickAtDef::Picture {
                         image: image.to_owned(),
-                        window_size: SizeDef {
-                            width: 100,
-                            height: 50,
-                        },
-                        search: RegionDef {
-                            x: 0,
-                            y: 0,
-                            width: 20,
-                            height: 20,
-                        },
+                        window_size: SizeDef::new(100, 50),
+                        search: RegionDef::new(0, 0, 20, 20),
                         press: PointDef { x: 1, y: 1 },
                         tolerance: 20,
                     },
@@ -1619,16 +1595,8 @@ mod tests {
             characters: None,
         };
         score.screen.fixes.push(FixDef {
-            window_size: SizeDef {
-                width: 16,
-                height: 8,
-            },
-            region: RegionDef {
-                x: 0,
-                y: 0,
-                width: 8,
-                height: 4,
-            },
+            window_size: SizeDef::new(16, 8),
+            region: RegionDef::new(0, 0, 8, 4),
             images: Vec::new(),
             reference: Some("digits".to_owned()),
         });

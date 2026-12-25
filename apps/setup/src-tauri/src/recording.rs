@@ -737,7 +737,7 @@ mod tests {
             .flat_map(|y| (0..width).map(move |x| (x, y)))
             .flat_map(|(x, y)| if ink(x, y) { INK } else { PAPER })
             .collect();
-        Image::new(Size { width, height }, pixels).expect("matching length")
+        Image::new(Size::new(width, height), pixels).expect("matching length")
     }
 
     fn region() -> Region {
@@ -745,18 +745,11 @@ mod tests {
     }
 
     fn size() -> Size {
-        Size {
-            width: 8,
-            height: 4,
-        }
+        Size::new(8, 4)
     }
 
     /// Text of the color of [`INK`].
-    const RED: Tone = Tone::Color(appytappy_sources::screen::Rgb {
-        red: 255,
-        green: 0,
-        blue: 0,
-    });
+    const RED: Tone = Tone::Color(appytappy_sources::screen::Rgb::new(255, 0, 0));
 
     /// A square of ink, 2 by 2, inside an 8 by 4 frame.
     fn dot(x: u32, y: u32) -> bool {
@@ -769,7 +762,7 @@ mod tests {
         Recording::new(
             Ticket::numbered(1),
             region,
-            (Size { width, height }, Follows::Drawn),
+            (Size::new(width, height), Follows::Drawn),
             started,
         )
     }
@@ -1028,13 +1021,7 @@ mod tests {
                  window to record."
             )
         );
-        assert_eq!(
-            view.at,
-            SizeDef {
-                width: 9,
-                height: 4
-            }
-        );
+        assert_eq!(view.at, SizeDef::new(9, 4));
         assert_eq!(recording.readings().len(), 0);
         // Back at its size, once that has settled, it records again.
         let fits = frame(8, 4, dot);
@@ -1042,23 +1029,14 @@ mod tests {
         assert!(recording.offer(&fits, after(start, 550)).is_some());
         let view = recording.view(after(start, 550));
         assert_eq!(view.problem, None, "a frame it records clears it");
-        assert_eq!(
-            view.at,
-            SizeDef {
-                width: 8,
-                height: 4
-            }
-        );
+        assert_eq!(view.at, SizeDef::new(8, 4));
     }
 
     /// A recording of the 16 by 32 window's left half, which follows the
     /// window to another size from its top-left corner.
     fn following(started: Instant) -> Recording {
         let region = Region::new(0, 0, 8, 32).expect("not empty");
-        let size = Size {
-            width: 16,
-            height: 32,
-        };
+        let size = Size::new(16, 32);
         Recording::new(
             Ticket::numbered(1),
             region,
@@ -1093,25 +1071,13 @@ mod tests {
         assert_eq!(recording.readings()[0].seen, 2);
         let view = recording.view(after(start, 550));
         assert_eq!(view.problem, None);
-        assert_eq!(
-            view.at,
-            SizeDef {
-                width: 32,
-                height: 64
-            }
-        );
+        assert_eq!(view.at, SizeDef::new(32, 64));
         // A new shape there is kept from the scaled region alone, with
         // the column beside it that tells a reader its background.
         let eights = frame(32, 64, larger(2, eight));
         let new = recording.offer(&eights, after(start, 600));
         assert_eq!(new.map(|new| new.index), Some(1));
-        assert_eq!(
-            recording.readings()[1].image.size(),
-            Size {
-                width: 17,
-                height: 64
-            }
-        );
+        assert_eq!(recording.readings()[1].image.size(), Size::new(17, 64));
     }
 
     #[test]
@@ -1127,15 +1093,7 @@ mod tests {
         let view = recording.view(after(start, 250));
         assert_eq!((view.at.width, view.problem), (32, None));
         // The region it records there is the drawn one scaled to the size.
-        assert_eq!(
-            view.place,
-            Some(RegionDef {
-                x: 0,
-                y: 0,
-                width: 16,
-                height: 64
-            })
-        );
+        assert_eq!(view.place, Some(RegionDef::new(0, 0, 16, 64)));
         assert!(!recording.settled(after(start, 300)), "placed once");
         assert!(recording.offer(&twice, after(start, 300)).is_some());
         // Where it does not record, asking says why.
@@ -1180,10 +1138,7 @@ mod tests {
     fn a_region_that_scales_past_the_window_s_edge_says_so_until_the_window_fits_it() {
         let start = Instant::now();
         let region = Region::new(8, 0, 8, 32).expect("not empty");
-        let drawn = Size {
-            width: 16,
-            height: 32,
-        };
+        let drawn = Size::new(16, 32);
         let follows = Follows::Scaled(PinDef::TopLeft);
         let mut recording = Recording::new(Ticket::numbered(1), region, (drawn, follows), start);
         // As tall and narrower: pinned left, the region keeps its place,
@@ -1330,10 +1285,7 @@ mod tests {
         assert!(recording.records(region(), size(), Scope::Place));
         let other_region = Region::new(1, 0, 7, 4).expect("not empty");
         assert!(!recording.records(other_region, size(), Scope::Place));
-        let other_size = Size {
-            width: 9,
-            height: 4,
-        };
+        let other_size = Size::new(9, 4);
         assert!(!recording.records(region(), other_size, Scope::Place));
         assert!(!recording.records(region(), size(), Scope::Window));
         let window = recording.across_window(RED, 4);
@@ -1356,10 +1308,7 @@ mod tests {
     /// like its region's at the top left.
     fn window_recording(started: Instant) -> Recording {
         let region = Region::new(0, 0, 12, 12).expect("not empty");
-        let size = Size {
-            width: 60,
-            height: 40,
-        };
+        let size = Size::new(60, 40);
         Recording::new(Ticket::numbered(1), region, (size, Follows::Drawn), started)
             .across_window(RED, 8)
     }
@@ -1400,23 +1349,12 @@ mod tests {
             .collect();
         assert_eq!(shapes, [&[0][..], &[1]]);
         // Each run with a margin of a quarter of the 8 pixels around it.
-        let spot = |x, y, width, height| RegionDef {
-            x,
-            y,
-            width,
-            height,
-        };
+        let spot = |x, y, width, height| RegionDef::new(x, y, width, height);
         assert_eq!(view.spots, [spot(0, 0, 7, 12), spot(28, 18, 10, 12)]);
         assert_eq!(view.settings.scope, Scope::Window);
         // The kept picture is the run's own with a pixel around it, not
         // the region's.
-        assert_eq!(
-            recording.readings()[1].image.size(),
-            Size {
-                width: 12,
-                height: 14
-            }
-        );
+        assert_eq!(recording.readings()[1].image.size(), Size::new(12, 14));
     }
 
     #[test]
@@ -1688,24 +1626,10 @@ mod tests {
         );
         let view = recording.view(after(start, 750));
         assert_eq!(view.sizes, [8, 16], "as they were drawn");
-        assert_eq!(
-            view.at,
-            SizeDef {
-                width: 120,
-                height: 80
-            }
-        );
+        assert_eq!(view.at, SizeDef::new(120, 80));
         // The stroke with a margin of a quarter of 16 pixels, on the window
         // as it is.
-        assert_eq!(
-            view.spots,
-            [RegionDef {
-                x: 0,
-                y: 0,
-                width: 14,
-                height: 24
-            }]
-        );
+        assert_eq!(view.spots, [RegionDef::new(0, 0, 14, 24)]);
         assert_eq!(recording.readings()[0].seen, 2);
         // A new shape there is of the example it is as tall as, scaled.
         let block = frame(120, 80, |x, y| {
@@ -1730,10 +1654,7 @@ mod tests {
     /// another size from its top-left corner.
     fn following_window(left: u32, sample: u32, started: Instant) -> Recording {
         let region = Region::new(left, 0, 12, 12).expect("not empty");
-        let drawn = Size {
-            width: 60,
-            height: 40,
-        };
+        let drawn = Size::new(60, 40);
         let follows = Follows::Scaled(PinDef::TopLeft);
         Recording::new(Ticket::numbered(1), region, (drawn, follows), started)
             .across_window(RED, sample)

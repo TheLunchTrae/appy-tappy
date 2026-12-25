@@ -341,14 +341,7 @@ mod tests {
         let (mut guesses, asked, starts) = guesses();
         let now = Instant::now();
         guesses.ask(0, &DigitReader::new(), &bar(true), now);
-        let blank = Image::new(
-            Size {
-                width: 1,
-                height: 1,
-            },
-            vec![255; 4],
-        )
-        .expect("one pixel");
+        let blank = Image::new(Size::new(1, 1), vec![255; 4]).expect("one pixel");
         guesses.ask(0, &knowing(), &blank, now);
         // A value the frame reader does not have.
         guesses.ask(1, &knowing(), &bar(true), now);

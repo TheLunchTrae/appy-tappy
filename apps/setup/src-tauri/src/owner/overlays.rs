@@ -166,10 +166,7 @@ mod tests {
         OverlayView {
             name: "Example App".to_owned(),
             message: None,
-            window_size: framed.then_some(SizeDef {
-                width: WINDOW.width,
-                height: WINDOW.height,
-            }),
+            window_size: framed.then_some(SizeDef::new(WINDOW.width, WINDOW.height)),
             values: vec![ValueView {
                 id: "progress_bar".to_owned(),
                 name: "Progress bar".to_owned(),
@@ -250,16 +247,10 @@ mod tests {
 
         // A window of a size no value reads at reads nothing, and the
         // capture goes on.
-        let wider = Size {
-            width: 6,
-            height: 2,
-        };
+        let wider = Size::new(6, 2);
         harness.deliver_at(&mut handler, Ok((wider, &frame_image())), OVERLAY_INTERVAL);
         let mut settling = bar_view(None, None);
-        settling.window_size = Some(SizeDef {
-            width: 6,
-            height: 2,
-        });
+        settling.window_size = Some(SizeDef::new(6, 2));
         assert_eq!(
             overlay_state(&mut harness.owner),
             Ok(settling),
@@ -274,14 +265,11 @@ mod tests {
                      sizes it was drawn at."
                 )),
             );
-            view.window_size = Some(SizeDef { width, height: 2 });
+            view.window_size = Some(SizeDef::new(width, 2));
             Ok(view)
         };
         assert_eq!(overlay_state(&mut harness.owner), resized(6));
-        let narrower = Size {
-            width: 3,
-            height: 2,
-        };
+        let narrower = Size::new(3, 2);
         harness.deliver_at(
             &mut handler,
             Err(OutsideWindow {
@@ -393,10 +381,7 @@ mod tests {
             let mut small = file.values[0].clone();
             small.id = "small".to_owned();
             small.name = "Small".to_owned();
-            small.screen.window_size = SizeDef {
-                width: 8,
-                height: 4,
-            };
+            small.screen.window_size = SizeDef::new(8, 4);
             small.screen.region.x = 4;
             small.screen.region.y = 2;
             let mut icon = file.values[0].clone();
@@ -453,10 +438,7 @@ mod tests {
 
         // At 8x4 the capture starts again with the small value's region,
         // once the size settled.
-        let large = Size {
-            width: 8,
-            height: 4,
-        };
+        let large = Size::new(8, 4);
         harness.deliver_at(&mut handler, Ok((large, &frame_image())), OVERLAY_INTERVAL);
         overlay_state(&mut harness.owner).expect("shows");
         assert!(harness.closed.try_recv().is_err(), "not settled yet");
@@ -491,19 +473,13 @@ mod tests {
         let mut handler = started.handler;
         // Twice the height, the bar it reads doubles, and the capture starts
         // again for its region there.
-        let large = Size {
-            width: 8,
-            height: 4,
-        };
+        let large = Size::new(8, 4);
         let red = Image::new(large, [0, 0, 255, 0].repeat(32)).expect("matching length");
         harness.deliver_at(&mut handler, Ok((large, &red)), OVERLAY_INTERVAL);
         live(&mut harness.owner).expect("shows");
         assert!(harness.closed.try_recv().is_err(), "not settled yet");
         // A drag passes another size first, which starts the wait again.
-        let between = Size {
-            width: 6,
-            height: 3,
-        };
+        let between = Size::new(6, 3);
         harness.wait(SETTLE / 2);
         harness.deliver_at(&mut handler, Ok((between, &red)), OVERLAY_INTERVAL);
         harness.deliver_at(&mut handler, Ok((large, &red)), OVERLAY_INTERVAL);
@@ -523,13 +499,7 @@ mod tests {
         let mut handler = started.handler;
         harness.deliver_at(&mut handler, Ok((large, &red)), OVERLAY_INTERVAL);
         let view = live(&mut harness.owner).expect("shows");
-        assert_eq!(
-            view.window_size,
-            Some(SizeDef {
-                width: 8,
-                height: 4
-            })
-        );
+        assert_eq!(view.window_size, Some(SizeDef::new(8, 4)));
         assert_eq!(view.values[0].reading, Some(Reading::Number(100.0)));
         // The overlay's own captures are apart from the page's.
         assert_eq!(

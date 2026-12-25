@@ -471,10 +471,7 @@ mod tests {
     ];
 
     /// The window's size on the screenshot the percentage is drawn on.
-    const DRAWN: Size = Size {
-        width: 24,
-        height: 12,
-    };
+    const DRAWN: Size = Size::new(24, 12);
 
     /// A frame of a window `scale` times [`DRAWN`] that shows `text` in
     /// white on black, 8 pixels across and 4 down at scale 1, each cell of
@@ -498,10 +495,10 @@ mod tests {
                 .and_then(|rows| rows.get(usize::try_from(row).expect("small")))
                 .is_some_and(|line| line.as_bytes().get(across) == Some(&b'#'))
         };
-        let size = Size {
-            width: DRAWN.width.checked_mul(scale).expect("a small window"),
-            height: DRAWN.height.checked_mul(scale).expect("a small window"),
-        };
+        let size = Size::new(
+            DRAWN.width.checked_mul(scale).expect("a small window"),
+            DRAWN.height.checked_mul(scale).expect("a small window"),
+        );
         let bgra = (0..size.height)
             .flat_map(|y| (0..size.width).map(move |x| (x, y)))
             .flat_map(|(x, y)| {
@@ -668,10 +665,7 @@ mod tests {
     /// `frame`, of a window of [`DRAWN`], with its last column once more.
     fn a_column_wider(frame: &Image) -> Image {
         Image::new(
-            Size {
-                width: DRAWN.width + 1,
-                height: DRAWN.height,
-            },
+            Size::new(DRAWN.width + 1, DRAWN.height),
             frame
                 .pixels()
                 .chunks(24)
@@ -780,7 +774,7 @@ mod tests {
         use appytappy_sources::screen::saved::SavedFix;
         use appytappy_sources::screen::{Region, Rgb};
 
-        let size = |width| Size { width, height: 4 };
+        let size = |width| Size::new(width, 4);
         let (drawn, fixed, unread) = (size(8), size(10), size(12));
         let region = Region::new(0, 0, 2, 2).expect("not empty");
         let value = SavedValue {
@@ -788,11 +782,7 @@ mod tests {
                 window_size: drawn,
                 region,
                 check: Check::Color(ColorMatch {
-                    color: Rgb {
-                        red: 0,
-                        green: 0,
-                        blue: 0,
-                    },
+                    color: Rgb::new(0, 0, 0),
                     tolerance: 0,
                 }),
             },

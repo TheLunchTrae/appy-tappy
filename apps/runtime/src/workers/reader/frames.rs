@@ -760,10 +760,7 @@ mod tests {
         said.send(vec![Vec::new(), Vec::new()])
             .expect("the handler listens");
         frames.handle(Ok(frame(&red, SMALL)));
-        let other = Size {
-            width: 320,
-            height: 240,
-        };
+        let other = Size::new(320, 240);
         frames.handle(Ok(frame(&red, other)));
         frames.handle(Ok(frame(&red, WINDOW)));
         assert_eq!(

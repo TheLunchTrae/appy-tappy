@@ -678,11 +678,7 @@ mod tests {
     }
 
     fn app() -> AppFile {
-        let white = ColorDef {
-            red: 255,
-            green: 255,
-            blue: 255,
-        };
+        let white = ColorDef::new(255, 255, 255);
         AppFile {
             values: vec![
                 value(
@@ -699,11 +695,7 @@ mod tests {
                     "Health",
                     CheckDef::BarFill {
                         filled: white,
-                        empty: ColorDef {
-                            red: 0,
-                            green: 0,
-                            blue: 0,
-                        },
+                        empty: ColorDef::new(0, 0, 0),
                     },
                 ),
                 value(
@@ -1079,16 +1071,8 @@ mod tests {
             return_focus: true,
             at: ClickAtDef::Picture {
                 image: image.to_owned(),
-                window_size: SizeDef {
-                    width: 100,
-                    height: 100,
-                },
-                search: RegionDef {
-                    x: 0,
-                    y: 0,
-                    width: 10,
-                    height: 10,
-                },
+                window_size: SizeDef::new(100, 100),
+                search: RegionDef::new(0, 0, 10, 10),
                 press: PointDef { x: 1, y: 1 },
                 tolerance: 20,
             },
@@ -1222,12 +1206,7 @@ mod tests {
                 ClickPicture::new(
                     "click-1.png",
                     (1920, 1080),
-                    RegionDef {
-                        x: 1500,
-                        y: 60,
-                        width: 180,
-                        height: 120,
-                    },
+                    RegionDef::new(1500, 60, 180, 120),
                     (40, 20),
                     20,
                 )

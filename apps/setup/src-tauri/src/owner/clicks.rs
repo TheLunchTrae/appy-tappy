@@ -287,16 +287,8 @@ mod tests {
     ) -> ClickAtDef {
         ClickAtDef::Picture {
             image: image.to_owned(),
-            window_size: SizeDef {
-                width: window.0,
-                height: window.1,
-            },
-            search: RegionDef {
-                x: search.0,
-                y: search.1,
-                width: search.2,
-                height: search.3,
-            },
+            window_size: SizeDef::new(window.0, window.1),
+            search: RegionDef::new(search.0, search.1, search.2, search.3),
             press: PointDef { x: 0, y: 1 },
             tolerance,
         }
