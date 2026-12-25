@@ -1,328 +1,72 @@
 name: Quality
-
+# Temporary: measures number values on Windows. Never merged.
 on:
-  pull_request:
-  push:
-    branches:
-      - main
   workflow_dispatch:
-  merge_group:
-
+    inputs:
+      runs:
+        default: '[1]'
+      only:
+        default: '.'
+      seconds:
+        default: '30'
+      bench:
+        type: boolean
+        default: false
 permissions:
   contents: read
-
-# Each push to main gets its own group, so a newer merge never replaces a push
-# whose diff is still waiting to be mutation-tested.
-concurrency:
-  group: quality-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  # The mandatory gate: every check but the mutation lane, which the mutants
-  # jobs run in shards.
-  quality:
-    name: quality
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    env:
-      MISE_LOCKED: '1'
-      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-      # CI builds once, so incremental data only fills the build cache.
-      CARGO_INCREMENTAL: '0'
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install pinned tools
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          version: '2026.12.10'
-          install: true
-          cache: true
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
-      # Tauri builds the setup app against the Linux webview stack here, so
-      # the workspace lints and tests on this runner too.
-      - name: Install the webview build libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev
-      # Restores main's build, so the job reuses its dependency builds; the
-      # workspace's own crates always rebuild, since the checkout is newer.
-      # Only pushes to main save it, once for each set of manifests, lockfile
-      # and toolchain, and from a clean build: a push to main never starts
-      # from an older cache, so old dependency versions don't pile up. Pull
-      # requests read main's cache and never fill it or read one another's.
-      # mise installs the tools, so Cargo's bin directory stays out.
-      - name: Restore the Rust build cache
-        id: rust-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: rust-${{ runner.os }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
-          restore-keys: ${{ github.event_name != 'push' && format('rust-{0}-{1}-', runner.os, github.job) || '' }}
-      # The model the setup app's tests read, which `ocr:model` downloads only
-      # when it is missing. The key follows installer.toml, which pins the
-      # model's hash, so a new model downloads once.
-      - name: Cache the text reader model
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/setup/src-tauri/models/
-          key: text-reader-model-${{ runner.os }}-${{ hashFiles('.config/mise/conf.d/installer.toml') }}
-      - name: Run the mandatory gate
-        run: mise run standards:check:base
-      - name: Drop build output the cache leaves out
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: rm -rf target/doc target/lint-wall-probe target/tmp
-      - name: Save the Rust build cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
-
-  # The diff mutation lane, one shard of the selected mutants on each runner;
-  # wiki/Rust-standards.md#mutation-testing says why. The lane mutation-tests
-  # only the code each event changes. The PR merge commit's first parent
-  # is the exact base GitHub tested, even if the base branch has since moved.
-  # A push compares with its previous tip, a merge group with its base SHA,
-  # and a manual run with origin/main. Those events can need older history.
-  mutants:
-    name: mutants ${{ strategy.job-index }}/${{ strategy.job-total }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
+  footprint:
+    name: measure ${{ matrix.run }}
+    runs-on: windows-2025
+    timeout-minutes: 100
     strategy:
       fail-fast: false
-      # The list's length sets the shard count; its values are not read.
-      # GitHub's free plan runs at most 20 of the account's jobs at once, and
-      # this workflow's other three jobs start beside the shards, so 17
-      # shards all start at once; a shard past that would wait for a runner
-      # longer than it saves. wiki/Rust-standards.md#mutation-testing says
-      # how the count follows from that limit and each runner's setup time.
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    env:
-      MISE_LOCKED: '1'
-      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-      CARGO_INCREMENTAL: '0'
-      # Tasks would otherwise install every tool, not only install_args.
-      MISE_TASK_RUN_AUTO_INSTALL: 'false'
-      MUTANTS_COPY_TARGET: 'true'
-      MUTANTS_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
-      MUTANTS_BASE_REF: >-
-        ${{ github.event_name == 'pull_request' && 'HEAD^1'
-        || github.event_name == 'merge_group' && github.event.merge_group.base_sha
-        || github.event_name == 'push' && (github.event.before != '0000000000000000000000000000000000000000' && github.event.before || 'HEAD^')
-        || '' }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
-          persist-credentials: false
-      - name: Install pinned tools
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          version: '2026.12.10'
-          install: true
-          install_args: rust github:sourcefrog/cargo-mutants bun
-          cache: true
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
-      - name: Select this shard's mutants
-        id: selection
-        shell: bash
-        run: |
-          selected=$(sh scripts/select-mutants.sh "$RUNNER_TEMP/mutants.diff")
-          if [[ -n "$selected" ]]; then
-            echo 'build=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'No mutants selected for this shard.'
-          fi
-      # A mutant that grows memory without end should die by the kernel's
-      # out-of-memory killer, which fails its tests, rather than push the
-      # runner into swap, where it slows until the job's limit cancels the
-      # shard and loses its log.
-      - name: Turn off swap
-        if: steps.selection.outputs.build == 'true'
-        run: sudo swapoff -a
-      - name: Install the webview build libraries
-        if: steps.selection.outputs.build == 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev
-      # Reads the quality job's cache, which holds the same Linux builds. The
-      # shards never save a cache, so they can always start from an older one.
-      - name: Restore the Rust build cache
-        if: steps.selection.outputs.build == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: rust-${{ runner.os }}-quality-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
-          restore-keys: rust-${{ runner.os }}-quality-
-      # The quality job's copy of the text reader model; the shards never save
-      # one.
-      - name: Restore the text reader model
-        if: steps.selection.outputs.build == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/setup/src-tauri/models/
-          key: text-reader-model-${{ runner.os }}-${{ hashFiles('.config/mise/conf.d/installer.toml') }}
-      # The setup app's Rust side embeds the built UI, so the UI builds first.
-      - name: Build the setup UI
-        if: steps.selection.outputs.build == 'true'
-        run: mise run ui:build
-      # Stops before the job's limit, which would cancel the job and lose its
-      # logs, so a shard that runs too long still shows which mutants it
-      # tested and its report says how long each took.
-      - name: Mutation-test the changed code
-        if: steps.selection.outputs.build == 'true'
-        timeout-minutes: 50
-        run: mise run rust:mutants:diff
-      - name: Upload the mutation report
-        if: failure() && steps.selection.outputs.build == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mutants-${{ strategy.job-index }}
-          path: mutants.out/
-          retention-days: 14
-          overwrite: true
-
-  # AppyTappy ships for Windows only. This job proves the Rust workspace
-  # lints, documents, and passes its tests on the target platform, where the
-  # Windows adapters' tests run.
-  windows:
-    name: windows
-    runs-on: windows-2025
-    timeout-minutes: 60
-    env:
-      MISE_LOCKED: '1'
-      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-      CARGO_INCREMENTAL: '0'
-      # Tasks would otherwise install every tool, not only install_args.
-      MISE_TASK_RUN_AUTO_INSTALL: 'false'
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install pinned tools
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          version: '2026.12.10'
-          install: true
-          install_args: rust github:nextest-rs/nextest bun
-          cache: true
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
-      # The same build cache setup as the quality job, kept per job.
-      - name: Restore the Rust build cache
-        id: rust-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: rust-${{ runner.os }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
-          restore-keys: ${{ github.event_name != 'push' && format('rust-{0}-{1}-', runner.os, github.job) || '' }}
-      # The setup app's Rust side embeds the built UI, so the UI builds first.
-      - name: Build the setup UI
-        run: mise run ui:build
-      - name: Lint
-        run: mise run rust:lint
-      - name: Build documentation
-        run: mise run rust:doc
-      # The text reader model, as in the quality job.
-      - name: Cache the text reader model
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/setup/src-tauri/models/
-          key: text-reader-model-${{ runner.os }}-${{ hashFiles('.config/mise/conf.d/installer.toml') }}
-      - name: Test
-        run: mise run rust:test
-      # Saved before the benchmarks, whose release build pull requests never
-      # reuse.
-      - name: Drop build output the cache leaves out
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: rm -rf target/doc target/lint-wall-probe target/tmp
-      - name: Save the Rust build cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
-      # Prints the screen checks' timings on a Windows runner; it fails only
-      # if a benchmark errors, never on a slow time. Lint already compiles the
-      # benchmarks, so pull requests skip the run and main keeps the timings;
-      # a benchmark that errors when it runs first shows up on main.
-      - name: Benchmark
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        run: mise run rust:bench
-
-  # Builds the runtime the installer ships and checks it against its
-  # footprint targets. It runs on a runner of its own, so no build beside it
-  # skews the CPU it measures.
-  footprint:
-    name: footprint
-    runs-on: windows-2025
-    timeout-minutes: 30
+        run: ${{ fromJSON(inputs.runs) }}
     env:
       MISE_LOCKED: '1'
       MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
       CARGO_INCREMENTAL: '0'
       MISE_TASK_RUN_AUTO_INSTALL: 'false'
     steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install pinned tools
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+          fetch-depth: 0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: '2026.12.10'
           install: true
           install_args: rust
           cache: true
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
-      # The same build cache setup as the quality job, kept per job.
-      - name: Restore the Rust build cache
-        id: rust-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: rust-${{ runner.os }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
-          restore-keys: ${{ github.event_name != 'push' && format('rust-{0}-{1}-', runner.os, github.job) || '' }}
-      - name: Check the runtime's footprint
-        run: mise run rust:footprint
-      - name: Save the Rust build cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+          cache_save: false
+      - name: Build both
+        shell: bash
+        run: |
+          set -eu
+          cargo build --profile dist --locked -p appytappy-runtime
+          cp target/dist/appytappy-runtime.exe after.exe
+          git worktree add ../base origin/main
+          (cd ../base && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --profile dist --locked -p appytappy-runtime)
+          cp target/dist/appytappy-runtime.exe before.exe
+          sha256sum before.exe after.exe
+      - name: Numbers
+        shell: pwsh
+        env:
+          ONLY: ${{ inputs.only }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/footprint-numbers.ps1 -Before before.exe -After after.exe -Only $env:ONLY -Seconds ${{ inputs.seconds }}
+      - name: Benchmarks
+        if: ${{ !cancelled() && inputs.bench }}
+        shell: bash
+        env:
+          CARGO_PROFILE_BENCH_LTO: 'true'
+          CARGO_PROFILE_BENCH_CODEGEN_UNITS: '1'
+        run: |
+          set -eu
+          cp crates/sources/benches/screen.rs ../base/crates/sources/benches/screen.rs
+          for turn in 1 2 3; do
+            echo "BENCH before $turn"
+            (cd ../base && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target-base" cargo bench --locked -p appytappy-sources --bench screen)
+            echo "BENCH after $turn"
+            cargo bench --locked -p appytappy-sources --bench screen
+          done
