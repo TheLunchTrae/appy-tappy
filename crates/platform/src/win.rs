@@ -23,7 +23,7 @@ pub(crate) use autostart::{
     autostart_registered, disable_autostart, enable_autostart, startup_approval,
 };
 pub use instance::{InstanceGuard, process_runs_in_session};
-pub use reload::{ReloadWatch, request_reload};
+pub use reload::{request_reload, watch_reload_requests};
 pub use tray::Tray;
 pub use window_watch::WindowWatch;
 

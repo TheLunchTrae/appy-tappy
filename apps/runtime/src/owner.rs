@@ -17,7 +17,9 @@ use appytappy_config::settings_file::{ReadInterval, SettingsFile, TraceCategory}
 use appytappy_config::store::{
     AppStore, AutomationStore, EnabledStore, RunOnceStore, SettingsStore,
 };
-use appytappy_platform::{Log, ReloadRequest, ReloadWatch, Tray, TrayEvent, TrayMenu, WindowWatch};
+use appytappy_platform::{
+    Log, ReloadRequest, Tray, TrayEvent, TrayMenu, WindowWatch, watch_reload_requests,
+};
 use appytappy_sources::HostSystem;
 use appytappy_sources::system::{System, shows};
 
@@ -368,14 +370,12 @@ pub(crate) fn watch(locations: &Locations, log: &mut Log) -> io::Result<()> {
         .inspect_err(|error| note(log, &format!("no tray icon: {error}")))
         .ok();
     // Without the reload event the runtime still runs what it read at start.
-    let reload = ReloadWatch::start(sender.clone())
-        .inspect_err(|error| {
-            note(
-                log,
-                &format!("saving in the setup app cannot reach the runtime: {error}"),
-            );
-        })
-        .ok();
+    if let Err(error) = watch_reload_requests(sender.clone()) {
+        note(
+            log,
+            &format!("saving in the setup app cannot reach the runtime: {error}"),
+        );
+    }
     let mut reloads = Reloads::default();
     let mut tracing = Switch::new(locations.traces());
     // No app is attached yet, so the first read starts no reader.
@@ -414,11 +414,7 @@ pub(crate) fn watch(locations: &Locations, log: &mut Log) -> io::Result<()> {
                 clippy::let_underscore_must_use,
                 reason = "the spawn error is the one to report; the threads only need to end"
             )]
-            let _ = (
-                tray.map(Tray::stop),
-                reload.map(ReloadWatch::stop),
-                windows.stop(),
-            );
+            let _ = (tray.map(Tray::stop), windows.stop());
             return Err(detector
                 .and(actor)
                 .err()
@@ -528,7 +524,6 @@ pub(crate) fn watch(locations: &Locations, log: &mut Log) -> io::Result<()> {
     let acted = actor.stop();
     let tray_stopped = tray.map_or(Ok(()), Tray::stop);
     // Dropping the inputs ends detection, so its join below returns.
-    let reload_stopped = reload.map_or(Ok(()), ReloadWatch::stop);
     let windows_stopped = windows.stop();
     drop(inputs);
     // Every reader is stopped, and the first that stopped badly says how.
@@ -543,7 +538,6 @@ pub(crate) fn watch(locations: &Locations, log: &mut Log) -> io::Result<()> {
         .and(acted)
         .and(read)
         .and(tray_stopped)
-        .and(reload_stopped)
         .and(windows_stopped)
         .and(traced)
 }
