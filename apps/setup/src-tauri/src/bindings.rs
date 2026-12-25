@@ -1032,6 +1032,10 @@ fn bindings_match_the_rust_types() {
 
 #[test]
 fn the_command_table_names_each_argument_as_its_command_does() {
+    let rows = fs::read_to_string(source().join("src/commands.rs"))
+        .expect("the commands' module can be read");
+    // The `commands!` macro writes every row's function from this one.
+    written_out(&rows, "$name");
     for command in commands(&typescript()) {
         let table: Vec<&str> = command.args.iter().map(|arg| arg.name).collect();
         assert_eq!(
