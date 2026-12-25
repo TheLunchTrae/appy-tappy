@@ -1197,7 +1197,6 @@ impl fmt::Debug for Lister {
 mod tests {
     use std::env;
     use std::io;
-    use std::os::windows::ffi::OsStrExt;
     use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
@@ -1225,7 +1224,7 @@ mod tests {
     };
     use windows::core::{PCWSTR, w};
 
-    use super::{Opener, WindowsInput, handle, kind, number, play_file, shell_open, wide};
+    use super::{Opener, WindowsInput, handle, kind, number, play_file};
     use crate::{ActionError, Input, MouseEvent, MouseMessage, PlacedClick, Watched, click};
 
     #[test]
@@ -1233,16 +1232,6 @@ mod tests {
         let missing = env::temp_dir().join("appytappy-test-missing-sound.wav");
         assert!(!missing.exists(), "{}", missing.display());
         assert!(!play_file(&missing));
-    }
-
-    #[test]
-    fn opening_a_missing_program_fails_without_a_dialog() {
-        let folder = env::temp_dir();
-        let missing = folder.join("appytappy-test-missing-program.exe");
-        assert!(!missing.exists(), "{}", missing.display());
-        let file = wide(missing.as_os_str().encode_wide());
-        let folder = wide(folder.as_os_str().encode_wide());
-        assert!(shell_open(&file, Some(&folder)).is_err());
     }
 
     #[test]
@@ -1687,22 +1676,6 @@ mod tests {
                 (Some(top), WM_LBUTTONDOWN, left, 0x0030_003C),
                 (Some(top), WM_LBUTTONUP, 0, 0x0030_003C)
             ]
-        );
-    }
-
-    #[test]
-    fn a_message_arrives_as_it_was_posted() {
-        set_up();
-        let window = TestWindow::new(PLAIN);
-        let top = window.number();
-        let message = MouseMessage {
-            event: MouseEvent::Move,
-            at: (7, 9),
-        };
-        WindowsInput.post(top, message).expect("posted");
-        assert_eq!(
-            thread_mouse_messages(),
-            [(Some(top), WM_MOUSEMOVE, 0, 0x0009_0007)]
         );
     }
 

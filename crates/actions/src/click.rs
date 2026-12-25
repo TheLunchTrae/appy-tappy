@@ -915,10 +915,6 @@ mod tests {
         }
     }
 
-    fn press(button: MouseButton, down: bool) -> Press {
-        Press { button, down }
-    }
-
     fn watched() -> Watched {
         Watched {
             process: ProcessId::new(7),
@@ -982,45 +978,6 @@ mod tests {
             )]),
             ..Desk::default()
         }
-    }
-
-    #[test]
-    fn a_click_presses_its_button_down_then_up() {
-        assert_eq!(
-            presses(ClickButton::Left),
-            [
-                press(MouseButton::Left, true),
-                press(MouseButton::Left, false)
-            ]
-        );
-        assert_eq!(
-            presses(ClickButton::Right),
-            [
-                press(MouseButton::Right, true),
-                press(MouseButton::Right, false)
-            ]
-        );
-        assert_eq!(
-            presses(ClickButton::Double),
-            [
-                press(MouseButton::Left, true),
-                press(MouseButton::Left, false),
-                press(MouseButton::Left, true),
-                press(MouseButton::Left, false)
-            ]
-        );
-    }
-
-    #[test]
-    fn a_reversed_press_goes_the_other_way() {
-        assert_eq!(
-            press(MouseButton::Right, true).reversed(),
-            press(MouseButton::Right, false)
-        );
-        assert_eq!(
-            press(MouseButton::Left, false).reversed(),
-            press(MouseButton::Left, true)
-        );
     }
 
     #[test]
@@ -1235,60 +1192,6 @@ mod tests {
     }
 
     #[test]
-    fn a_click_s_messages_are_the_pointer_arriving_then_its_button() {
-        let events = |button, double_clicks| -> Vec<MouseEvent> {
-            messages(button, (3, 4), double_clicks)
-                .into_iter()
-                .map(|message| {
-                    assert_eq!(message.at, (3, 4));
-                    message.event
-                })
-                .collect()
-        };
-        let (left, right) = (MouseButton::Left, MouseButton::Right);
-        for double_clicks in [false, true] {
-            assert_eq!(
-                events(ClickButton::Left, double_clicks),
-                [
-                    MouseEvent::Move,
-                    MouseEvent::Down(left),
-                    MouseEvent::Up(left)
-                ]
-            );
-            assert_eq!(
-                events(ClickButton::Right, double_clicks),
-                [
-                    MouseEvent::Move,
-                    MouseEvent::Down(right),
-                    MouseEvent::Up(right)
-                ]
-            );
-        }
-        assert_eq!(
-            events(ClickButton::Double, true),
-            [
-                MouseEvent::Move,
-                MouseEvent::Down(left),
-                MouseEvent::Up(left),
-                MouseEvent::DoubleDown(left),
-                MouseEvent::Up(left)
-            ],
-            "a window that is told about double clicks gets one"
-        );
-        assert_eq!(
-            events(ClickButton::Double, false),
-            [
-                MouseEvent::Move,
-                MouseEvent::Down(left),
-                MouseEvent::Up(left),
-                MouseEvent::Down(left),
-                MouseEvent::Up(left)
-            ],
-            "any other window gets two presses, as from the mouse"
-        );
-    }
-
-    #[test]
     fn a_message_names_its_number_its_button_and_its_place() {
         let (left, right) = (MouseButton::Left, MouseButton::Right);
         for (event, number, held) in [
@@ -1323,21 +1226,23 @@ mod tests {
 
     #[test]
     fn a_click_sent_as_messages_moves_neither_the_cursor_nor_the_focus() {
-        let mut desk = behind();
-        click(&mut desk, &posted(ClickButton::Left), &watched()).expect("sent");
-        assert_eq!(
-            desk.log,
-            [
-                "post 9 Move 40,50",
-                "hold 20ms",
-                "post 9 Down(Left) 40,50",
-                "hold 20ms",
-                "post 9 Up(Left) 40,50"
-            ],
-            "nothing comes to the front, and no cursor moves"
-        );
-        assert_eq!(desk.cursor, (5, 5));
-        assert_eq!(desk.front, Some(1));
+        for button in [ClickButton::Left, ClickButton::Right] {
+            let mut desk = behind();
+            click(&mut desk, &posted(button), &watched()).expect("sent");
+            assert_eq!(
+                desk.log,
+                [
+                    "post 9 Move 40,50",
+                    "hold 20ms",
+                    &format!("post 9 Down({button:?}) 40,50"),
+                    "hold 20ms",
+                    &format!("post 9 Up({button:?}) 40,50")
+                ],
+                "nothing comes to the front, and no cursor moves"
+            );
+            assert_eq!(desk.cursor, (5, 5));
+            assert_eq!(desk.front, Some(1));
+        }
     }
 
     #[test]

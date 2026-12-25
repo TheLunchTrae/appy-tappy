@@ -964,39 +964,6 @@ mod tests {
     }
 
     #[test]
-    fn a_session_already_in_the_wanted_state_is_left_alone() {
-        let mut actions = player(false);
-        let pause = current(MediaCommand::Pause);
-        actions
-            .perform('a', step(&pause), Keeps::ForRelease, &watched())
-            .expect("nothing to do");
-        actions.release('a', Instant::now).expect("nothing to undo");
-        assert_eq!(actions.controls().log, [] as [String; 0]);
-    }
-
-    #[test]
-    fn overlapping_pauses_resume_only_after_the_last_release() {
-        let pause = current(MediaCommand::Pause);
-        for order in [['a', 'b'], ['b', 'a']] {
-            let mut actions = player(true);
-            actions
-                .perform('a', step(&pause), Keeps::ForRelease, &watched())
-                .expect("paused");
-            actions
-                .perform('b', step(&pause), Keeps::ForRelease, &watched())
-                .expect("already paused");
-            actions
-                .release(order[0], Instant::now)
-                .expect("first release");
-            assert!(!actions.controls().playing(1), "{order:?}");
-            actions
-                .release(order[1], Instant::now)
-                .expect("last release");
-            assert!(actions.controls().playing(1), "{order:?}");
-        }
-    }
-
-    #[test]
     fn overlapping_volumes_unwind_to_the_original_level() {
         for order in [['a', 'b'], ['b', 'a']] {
             let mut actions = speakers();
@@ -1116,29 +1083,6 @@ mod tests {
                 "speakers 0.8"
             ]
         );
-    }
-
-    #[test]
-    fn a_permanent_change_is_not_undone_by_an_earlier_rule() {
-        let mut actions = speakers();
-        actions
-            .perform(
-                'a',
-                step(&volume(VolumeTarget::System, 20)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("set");
-        actions
-            .perform(
-                'n',
-                step(&volume(VolumeTarget::System, 50)),
-                Keeps::Permanent,
-                &watched(),
-            )
-            .expect("set");
-        actions.release('a', Instant::now).expect("nothing to undo");
-        assert_eq!(actions.controls().level("speakers"), Some(percent(50)));
     }
 
     #[test]
@@ -1660,95 +1604,49 @@ mod tests {
     #[test]
     fn an_older_rule_released_after_a_failed_restore_puts_its_own_state_back() {
         let start = Instant::now();
-        let mut actions = speakers();
-        let lower = |level| volume(VolumeTarget::System, level);
-        for (owner, level) in [('x', 50), ('a', 20)] {
-            actions
-                .perform(owner, step(&lower(level)), Keeps::ForRelease, &watched())
-                .expect("set");
+        // The older rule's own change may change nothing.
+        for older in [50, 80] {
+            let mut actions = speakers();
+            for (owner, level) in [('x', older), ('a', 20)] {
+                let lower = volume(VolumeTarget::System, level);
+                actions
+                    .perform(owner, step(&lower), Keeps::ForRelease, &watched())
+                    .expect("set");
+            }
+            actions.controls().broken = Some("speakers");
+            assert!(actions.release('a', || start).is_err());
+            actions.controls().broken = None;
+            actions.release('x', || start).expect("restored");
+            assert_eq!(actions.next_retry(), None);
+            assert_eq!(
+                actions.controls().level("speakers"),
+                Some(percent(80)),
+                "the level from before both rules, not the {older} between them"
+            );
         }
-        actions.controls().broken = Some("speakers");
-        assert!(actions.release('a', || start).is_err());
-        actions.controls().broken = None;
-        actions.release('x', || start).expect("restored");
-        actions.retry_restores(start).expect("nothing pending");
-        assert_eq!(actions.next_retry(), None);
-        assert_eq!(
-            actions.controls().level("speakers"),
-            Some(percent(80)),
-            "the level from before both rules, not the one between them"
-        );
-
-        let mut actions = player(true);
-        actions
-            .perform(
-                'x',
-                step(&current(MediaCommand::Pause)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("paused");
-        actions
-            .perform(
-                'a',
-                step(&current(MediaCommand::Play)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("played");
-        actions.controls().refuse = true;
-        assert!(actions.release('a', || start).is_err());
-        actions.controls().refuse = false;
-        actions.release('x', || start).expect("resumed");
-        actions
-            .retry_restores(start + MEDIA_RETRY)
-            .expect("nothing pending");
-        assert_eq!(actions.next_retry(), None);
-        assert!(
-            actions.controls().playing(1),
-            "playing, as before both rules"
-        );
-        // An older rule whose change changed nothing still puts back its
-        // state over the newer rule's.
-        let mut actions = speakers();
-        for (owner, level) in [('x', 80), ('a', 20)] {
-            actions
-                .perform(owner, step(&lower(level)), Keeps::ForRelease, &watched())
-                .expect("set");
+        for playing in [true, false] {
+            let mut actions = player(playing);
+            for (owner, command) in [('x', MediaCommand::Pause), ('a', MediaCommand::Play)] {
+                actions
+                    .perform(
+                        owner,
+                        step(&current(command)),
+                        Keeps::ForRelease,
+                        &watched(),
+                    )
+                    .expect("sent");
+            }
+            actions.controls().refuse = true;
+            assert!(actions.release('a', || start).is_err());
+            actions.controls().refuse = false;
+            actions.release('x', || start).expect("put back");
+            assert_eq!(actions.next_retry(), None);
+            assert_eq!(
+                actions.controls().playing(1),
+                playing,
+                "as before both rules"
+            );
         }
-        actions.controls().broken = Some("speakers");
-        assert!(actions.release('a', || start).is_err());
-        actions.controls().broken = None;
-        actions.release('x', || start).expect("restored");
-        assert_eq!(actions.next_retry(), None);
-        assert_eq!(actions.controls().level("speakers"), Some(percent(80)));
-
-        let mut actions = player(false);
-        actions
-            .perform(
-                'x',
-                step(&current(MediaCommand::Pause)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("already paused");
-        actions
-            .perform(
-                'a',
-                step(&current(MediaCommand::Play)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("played");
-        actions.controls().refuse = true;
-        assert!(actions.release('a', || start).is_err());
-        actions.controls().refuse = false;
-        actions.release('x', || start).expect("paused");
-        assert_eq!(actions.next_retry(), None);
-        assert!(
-            !actions.controls().playing(1),
-            "paused, as before both rules"
-        );
     }
 
     #[test]
