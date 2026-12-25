@@ -1538,6 +1538,10 @@ mod tests {
         assert_eq!(recording.looked(job.at, Some(look::look(&job)), late), []);
         assert_eq!(recording.readings().len(), 1, "what it saw is not kept");
         assert_eq!(recording.view(late).spots, []);
+        assert!(
+            recording.look(&blocks(&[STROKE]), late).is_none(),
+            "a stopped recording looks no more"
+        );
         recording.resume(Follows::Drawn, late);
         assert_eq!(
             looked_over(&mut recording, &blocks(&[STROKE, BLOCK]), late),
