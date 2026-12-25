@@ -362,26 +362,8 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
             );
         };
         tell_end(detecting, &changes, Event::DetectionEnded);
-    });
-    let actor = Actor::start(&system, sender.clone());
-    let (detector, actor) = match (detector, actor) {
-        (Ok(detector), Ok(actor)) => (detector, actor),
-        (detector, actor) => {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the spawn error is the one to report; the threads only need to end"
-            )]
-            let _ = (
-                tray.map(Tray::stop),
-                reload.map(ReloadWatch::stop),
-                windows.stop(),
-            );
-            return Err(detector
-                .and(actor)
-                .err()
-                .unwrap_or_else(|| io::Error::other("no thread")));
-        },
-    };
+    })?;
+    let actor = Actor::start(&system, sender.clone())?;
     let mut crew = Crew {
         system,
         events: sender,
