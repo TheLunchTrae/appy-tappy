@@ -14,7 +14,6 @@ const LEFT_OUT: &str =
     "A screenshot was larger than AppyTappy keeps, so make the window smaller and take it again.";
 
 impl<H: Host> Owner<H> {
-    /// Every saved draft.
     pub(crate) fn list_drafts(&self) -> Result<Vec<DraftSummary>, String> {
         self.stores()?
             .drafts
@@ -83,7 +82,6 @@ impl<H: Host> Owner<H> {
         Ok(shots)
     }
 
-    /// Deletes the draft `id`.
     pub(crate) fn delete_draft(&self, id: &str) -> Result<(), String> {
         self.stores()?
             .drafts

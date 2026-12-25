@@ -37,7 +37,6 @@ const RECENT_S: u64 = 600;
 /// few calls rather than holding the owner thread.
 const WINDOWS: usize = 2;
 
-/// Nanoseconds in a second.
 const NS_PER_S: u64 = 1_000_000_000;
 
 /// How many bars the frame to action chart aims for.
@@ -74,7 +73,6 @@ impl TraceRange {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TraceMetrics {
-    /// How much of the file is read.
     pub(crate) progress: ReadProgress,
     /// The categories the file holds rows of. A number of another category
     /// was not recorded.
@@ -91,10 +89,8 @@ pub(crate) struct TraceMetrics {
     pub(crate) rule_handling: Option<Spread>,
     /// How long each automation's actions took to run.
     pub(crate) action_run: Option<Spread>,
-    /// How many values were read.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) reads: u64,
-    /// How many values changed.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) changes: u64,
     /// How many automations' actions started.
@@ -120,9 +116,7 @@ pub(crate) struct TraceMetrics {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReadProgress {
-    /// The file's name.
     pub(crate) file: String,
-    /// The file's size.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) bytes: u64,
     /// How much of it is read. Less than `bytes` while it is read.
@@ -135,7 +129,6 @@ pub(crate) struct ReadProgress {
     pub(crate) skipped: bool,
 }
 
-/// One value's numbers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -153,7 +146,6 @@ pub(crate) struct ValueMetrics {
     pub(crate) check: Option<Spread>,
 }
 
-/// One automation's numbers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -182,14 +174,12 @@ pub(crate) struct Chart {
     /// `n + 1`.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) bar_ns: u64,
-    /// How many times each bar counts.
     #[cfg_attr(test, ts(type = "number[]"))]
     pub(crate) counts: Vec<u64>,
     /// How many times come after the last bar, as a few far slower times
     /// would leave the rest too thin to read.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) over: u64,
-    /// How many times in all.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) samples: u64,
 }
@@ -218,11 +208,9 @@ pub(crate) struct RowFilter {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TraceRows {
-    /// How much of the file is read.
     pub(crate) progress: ReadProgress,
     /// The newest rows it picks, at most [`SHOWN`], oldest first.
     pub(crate) rows: Vec<TraceRow>,
-    /// How many rows it picks.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) matching: u64,
     /// How many rows are held to pick from, the newest [`ROWS`].
@@ -330,7 +318,6 @@ struct Tally {
 }
 
 impl Tally {
-    /// Adds `count` at `time_ns`.
     fn add(&mut self, time_ns: u64, count: u64) {
         self.total = self.total.saturating_add(count);
         let second = time_ns / NS_PER_S;
@@ -383,7 +370,6 @@ struct Samples {
 }
 
 impl Samples {
-    /// Adds `sample`, from `time_ns`.
     fn add(&mut self, time_ns: u64, sample: u64) {
         if self.kept.len() == SAMPLES {
             self.kept.pop_front();
@@ -411,7 +397,6 @@ impl Samples {
     }
 }
 
-/// One value's counts and times.
 #[derive(Debug, Default)]
 struct ValueStats {
     reads: Tally,
@@ -420,7 +405,6 @@ struct ValueStats {
     checks: Samples,
 }
 
-/// One automation's counts and times.
 #[derive(Debug, Default)]
 struct AutomationStats {
     ran: Tally,
@@ -482,7 +466,6 @@ impl TraceView {
         }
     }
 
-    /// The file this view reads.
     pub(crate) fn path(&self) -> &Path {
         self.reader.path()
     }
@@ -490,10 +473,6 @@ impl TraceView {
     /// Reads on from where the last update stopped, at most [`WINDOWS`]
     /// windows of rows. A file shorter than what was read was replaced, so
     /// it is read again from its start.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from reading the file.
     pub(crate) fn update(&mut self) -> io::Result<()> {
         for _ in 0..WINDOWS {
             let mut rows = Vec::new();
@@ -520,7 +499,6 @@ impl TraceView {
         *self = Self::reading(reader);
     }
 
-    /// Adds `row` to the counts, the times and the held rows.
     fn add(&mut self, row: &TraceRow) {
         let category = category(&row.event);
         let time = row.time_ns;
@@ -629,7 +607,6 @@ impl TraceView {
         }
     }
 
-    /// How much of the file is read.
     fn progress(&self) -> ReadProgress {
         ReadProgress {
             file: self.reader.file_name(),
@@ -647,7 +624,6 @@ impl TraceView {
             .map(|span| self.newest_ns.saturating_sub(span))
     }
 
-    /// The metrics over `range`.
     pub(crate) fn metrics(&self, range: TraceRange) -> TraceMetrics {
         let from = self.from(range);
         let mut sampled = false;
@@ -939,7 +915,6 @@ mod tests {
         }
     }
 
-    /// The items of `rows`, oldest first.
     fn items(rows: &TraceRows) -> Vec<&str> {
         rows.rows.iter().map(|row| row.item.as_str()).collect()
     }

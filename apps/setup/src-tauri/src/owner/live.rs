@@ -2,16 +2,7 @@
 //! setting up, read on the picked window's newest frame the way the
 //! runtime will read it once it is saved.
 //!
-//! The owner builds a check's saved form and reads it back with
-//! `saved::build`, exactly as a save does, so a check that reads here is
-//! one the runtime can read. It then reads the value where
-//! `SavedValue::at` places it at the window's size, as the runtime does:
-//! the drawing made at that size, the first drawing scaled to it while the
-//! application's window changes size often, or nothing, with the reason.
-//! Each frame means to it what it means to the runtime ([`FrameMeaning`]): at
-//! another size nothing is read until the size settles, and the value is
-//! then placed there once. The capture copies the whole window, so it
-//! goes on at every size.
+//! The capture copies the whole window, so it goes on at every size.
 
 use std::time::Instant;
 
@@ -100,7 +91,6 @@ pub(super) struct LiveCheck {
 }
 
 impl LiveCheck {
-    /// `value`, placed at `size`.
     pub(super) fn new(value: SavedValue, size: Size) -> Self {
         let placed = (size, value.at(size));
         Self {
@@ -111,7 +101,6 @@ impl LiveCheck {
         }
     }
 
-    /// Notes that a frame at `now` showed the window at `size`.
     pub(super) fn saw(&mut self, size: Size, now: Instant) {
         self.settle.saw(size, now);
         self.settled(now);

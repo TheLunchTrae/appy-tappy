@@ -18,16 +18,13 @@ use crate::window_list::{self, WindowFit, WindowList};
 use super::host::Host;
 use super::{Changed, Edit, Owner, Write};
 
-/// A saved application, as the Values page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AppSummary {
-    /// The application's ID.
     pub(crate) id: String,
     /// The file, or `None` when it is broken.
     pub(crate) file: Option<AppFile>,
-    /// Why the file is broken.
     pub(crate) error: Option<String>,
     /// The handles of the running windows that match, the best fit first.
     #[cfg_attr(test, ts(type = "Array<number>"))]
@@ -57,12 +54,10 @@ pub(crate) struct AppFits {
 pub(crate) struct AppWindows {
     /// The open windows, which every application's fits are among.
     pub(crate) open: WindowList,
-    /// Each saved application.
     pub(crate) apps: Vec<AppFits>,
 }
 
 impl<H: Host> Owner<H> {
-    /// The saved applications.
     pub(crate) fn apps(&mut self) -> Result<Vec<AppSummary>, String> {
         // The saved files read fine without the running windows, so a
         // failed window listing only leaves each one's windows empty.
@@ -92,7 +87,6 @@ impl<H: Host> Owner<H> {
             .load()
             .map_err(|error| error.to_string())?;
         let open = window_list::list(all.clone(), processes, self.own_process);
-        // Each application with the window a new session would read for it.
         let apps: Vec<_> = stored
             .into_iter()
             .map(|app| {
@@ -252,7 +246,6 @@ impl<H: Host> Owner<H> {
     }
 }
 
-/// `build` as checked now.
 pub(super) fn checked_now(build: BuildDef) -> CheckedDef {
     // A clock set before 1970 counts as its start.
     let at = SystemTime::now()

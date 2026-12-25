@@ -90,15 +90,7 @@ to: AntiCheatClass, }>;
 /**
  * A saved application an import can add to.
  */
-export type AppChoice = DeepReadonly<{
-/**
- * Its ID.
- */
-id: string,
-/**
- * Its name.
- */
-name: string, }>;
+export type AppChoice = DeepReadonly<{ id: string, name: string, }>;
 
 /**
  * One application's authoring file.
@@ -163,11 +155,7 @@ fits: Array<WindowFit>, }>;
 /**
  * What an import does with one application of the file.
  */
-export type AppImport = DeepReadonly<{ "kind": "new",
-/**
- * The application's name.
- */
-name: string,
+export type AppImport = DeepReadonly<{ "kind": "new", name: string,
 /**
  * The anti-cheat class the user confirmed, which is saved whatever
  * the file holds.
@@ -204,22 +192,11 @@ sizeChanges: SizeChangesDef,
  */
 antiCheat: AntiCheatPick | null, }>;
 
-/**
- * A saved application, as the Values page lists it.
- */
-export type AppSummary = DeepReadonly<{
-/**
- * The application's ID.
- */
-id: string,
+export type AppSummary = DeepReadonly<{ id: string,
 /**
  * The file, or `None` when it is broken.
  */
-file: AppFile | null,
-/**
- * Why the file is broken.
- */
-error: string | null,
+file: AppFile | null, error: string | null,
 /**
  * The handles of the running windows that match, the best fit first.
  */
@@ -238,11 +215,7 @@ export type AppWindows = DeepReadonly<{
 /**
  * The open windows, which every application's fits are among.
  */
-open: WindowList,
-/**
- * Each saved application.
- */
-apps: Array<AppFits>, }>;
+open: WindowList, apps: Array<AppFits>, }>;
 
 /**
  * One automation: a condition on a value, the actions to run in order when
@@ -284,9 +257,6 @@ cooldownMs: number,
  */
 releaseMs: number, }>;
 
-/**
- * One automation's numbers.
- */
 export type AutomationMetrics = DeepReadonly<{ app: string, name: string,
 /**
  * How many times its actions started.
@@ -510,20 +480,12 @@ export type Chart = DeepReadonly<{
  * How long each bar spans; bar `n` counts the times from `n` bars to
  * `n + 1`.
  */
-barNs: number,
-/**
- * How many times each bar counts.
- */
-counts: number[],
+barNs: number, counts: number[],
 /**
  * How many times come after the last bar, as a few far slower times
  * would leave the rest too thin to read.
  */
-over: number,
-/**
- * How many times in all.
- */
-samples: number, }>;
+over: number, samples: number, }>;
 
 /**
  * How a value is read from its region.
@@ -915,15 +877,7 @@ drawing: EditDrawing, }>;
  * One more example of the text a recording of the whole window looks for:
  * a box the user drew around some of it.
  */
-export type ExampleSpec = DeepReadonly<{
-/**
- * The box.
- */
-region: RegionDef,
-/**
- * The screenshot it is drawn on.
- */
-screenshot: number, }>;
+export type ExampleSpec = DeepReadonly<{ region: RegionDef, screenshot: number, }>;
 
 /**
  * What the user exports.
@@ -1088,11 +1042,7 @@ passed: number, }>;
 /**
  * How close a character is to one glyph.
  */
-export type GlyphView = DeepReadonly<{
-/**
- * The glyph's character.
- */
-character: string,
+export type GlyphView = DeepReadonly<{ character: string,
 /**
  * How far the character's shape is from the glyph's, from 0 for the
  * same shape to 1000.
@@ -1146,11 +1096,7 @@ spans: Array<[number, number]> | null, }>;
 /**
  * An automation an export leaves out.
  */
-export type LeftOut = DeepReadonly<{
-/**
- * Its name.
- */
-name: string,
+export type LeftOut = DeepReadonly<{ name: string,
 /**
  * Why, as a sentence.
  */
@@ -1160,28 +1106,13 @@ why: string, }>;
  * What a watched value reads on the newest frame, for the automation
  * editor.
  */
-export type Live = DeepReadonly<{ "kind": "waiting" } | { "kind": "read",
-/**
- * What it reads.
- */
-reading: Reading,
+export type Live = DeepReadonly<{ "kind": "waiting" } | { "kind": "read", reading: Reading,
 /**
  * Whether the condition the editor asked about holds for it, or
  * `None` when it asked about none.
  */
-holds: boolean | null, } | { "kind": "problem",
-/**
- * What is wrong, for the user.
- */
-message: string, } | { "kind": "lost",
-/**
- * What happened, for the user.
- */
-message: string, }>;
+holds: boolean | null, } | { "kind": "problem", message: string, } | { "kind": "lost", message: string, }>;
 
-/**
- * One of the two logs.
- */
 export type LogName = DeepReadonly<"runtime" | "setup">;
 
 /**
@@ -1275,18 +1206,7 @@ export type OriginDef = DeepReadonly<{ "kind": "byHand" } | { "kind": "recording
  */
 file: string, }>;
 
-/**
- * One saved value in a [`CaptureOutline`].
- */
-export type OutlinedValue = DeepReadonly<{
-/**
- * The value's ID.
- */
-id: string,
-/**
- * The value's name.
- */
-name: string,
+export type OutlinedValue = DeepReadonly<{ id: string, name: string,
 /**
  * Whether an enabled automation watches it, so the runtime copies it.
  */
@@ -1318,11 +1238,7 @@ panel?: PanelDef, }>;
  * An application's live readings, as its panel or the Values page shows
  * them.
  */
-export type OverlayView = DeepReadonly<{
-/**
- * The application's name.
- */
-name: string,
+export type OverlayView = DeepReadonly<{ name: string,
 /**
  * Why there are no readings, such as that the application is not
  * running, or `None` while there are.
@@ -1396,15 +1312,7 @@ slowestMs: number, }>;
 /**
  * How far a [`TraceView`] has read its file.
  */
-export type ReadProgress = DeepReadonly<{
-/**
- * The file's name.
- */
-file: string,
-/**
- * The file's size.
- */
-bytes: number,
+export type ReadProgress = DeepReadonly<{ file: string, bytes: number,
 /**
  * How much of it is read. Less than `bytes` while it is read.
  */
@@ -1483,11 +1391,7 @@ export type RecordSpec = DeepReadonly<{
  * often its window changes size says whether the recording follows
  * the window to another size.
  */
-app: string,
-/**
- * The region of the window to record.
- */
-region: RegionDef,
+app: string, region: RegionDef,
 /**
  * The screenshot the region was drawn on, whose window size the
  * recording keeps.
@@ -1518,27 +1422,16 @@ reading: number,
  */
 text: string, }>;
 
-/**
- * One reading as the UI shows it.
- */
 export type RecordedReading = DeepReadonly<{
 /**
  * When it first showed, from the start of the recording.
  */
-firstMs: number,
-/**
- * How many frames showed exactly this reading.
- */
-seen: number,
+firstMs: number, seen: number,
 /**
  * The size of text a recording of the whole window took it for when
  * it first showed. `None` for a reading of the region itself.
  */
-size: RecordedSize | null,
-/**
- * What the text reader made of it.
- */
-text: RecordedText,
+size: RecordedSize | null, text: RecordedText,
 /**
  * Each of its characters' shapes, left to right, as an index into the
  * recording's shapes.
@@ -1599,32 +1492,16 @@ export type RecordingScope = DeepReadonly<"place" | "window">;
 /**
  * What a recording records: the region of a window of one size.
  */
-export type RecordingSettings = DeepReadonly<{
-/**
- * The region of the window.
- */
-region: RegionDef,
+export type RecordingSettings = DeepReadonly<{ region: RegionDef,
 /**
  * The window's size when the region was drawn.
  */
-windowSize: SizeDef,
-/**
- * Where it looks for characters.
- */
-scope: RecordingScope, }>;
+windowSize: SizeDef, scope: RecordingScope, }>;
 
 /**
  * A recording as the UI shows it.
  */
-export type RecordingView = DeepReadonly<{
-/**
- * Its number in the session.
- */
-id: number,
-/**
- * Whether it still records.
- */
-recording: boolean,
+export type RecordingView = DeepReadonly<{ id: number, recording: boolean,
 /**
  * How long it has recorded, or recorded in all once stopped.
  */
@@ -1739,15 +1616,7 @@ id: string, }>;
 /**
  * A reference to save, as the UI describes it.
  */
-export type ReferenceSaveSpec = DeepReadonly<{
-/**
- * The saved application to add the reference to.
- */
-app: string,
-/**
- * The reference's name, such as `Percent font`.
- */
-referenceName: string,
+export type ReferenceSaveSpec = DeepReadonly<{ app: string, referenceName: string,
 /**
  * The characters it is taught, which name the reference when it is
  * saved already.
@@ -1758,15 +1627,7 @@ characters: CharactersSpec, }>;
  * A saved reference's name to save, as the UI describes it. Its samples
  * stay as they are saved, but for those it leaves out.
  */
-export type ReferenceSettingsSpec = DeepReadonly<{
-/**
- * The saved reference.
- */
-reference: ReferenceRef,
-/**
- * The reference's name, the one it has or a new one.
- */
-referenceName: string,
+export type ReferenceSettingsSpec = DeepReadonly<{ reference: ReferenceRef, referenceName: string,
 /**
  * The picture file names of the saved samples it leaves out, which
  * saving it removes.
@@ -1858,19 +1719,7 @@ text: string, }>;
 /**
  * A value to save, as the UI describes it.
  */
-export type SaveSpec = DeepReadonly<{
-/**
- * The saved application to add the value to.
- */
-app: string,
-/**
- * The value's name, such as `Progress`.
- */
-valueName: string,
-/**
- * The check, with the session's screenshots it names.
- */
-check: CheckSpec,
+export type SaveSpec = DeepReadonly<{ app: string, valueName: string, check: CheckSpec,
 /**
  * The screenshot the region was drawn on, whose size the value keeps.
  */
@@ -1889,15 +1738,7 @@ readingArea: boolean, }>;
 /**
  * Where a reference was saved.
  */
-export type SavedReference = DeepReadonly<{
-/**
- * The application's ID.
- */
-app: string,
-/**
- * The reference's ID.
- */
-reference: string, }>;
+export type SavedReference = DeepReadonly<{ app: string, reference: string, }>;
 
 /**
  * Where a value was saved.
@@ -2063,11 +1904,7 @@ matches: Array<AppChoice>, }>;
 /**
  * A shared file as the import dialog shows it, before anything is saved.
  */
-export type SharedView = DeepReadonly<{
-/**
- * The file's applications, in its order.
- */
-apps: Array<SharedAppView>,
+export type SharedView = DeepReadonly<{ apps: Array<SharedAppView>,
 /**
  * The file's automations, turned off, each naming an application by its
  * place among `apps`, counted from 1.
@@ -2113,11 +1950,7 @@ height: number, }>;
 /**
  * A middle and a slow time, in nanoseconds.
  */
-export type Spread = DeepReadonly<{
-/**
- * The median.
- */
-medianNs: number,
+export type Spread = DeepReadonly<{ medianNs: number,
 /**
  * The 95th percentile: 1 in 20 took longer.
  */
@@ -2159,11 +1992,7 @@ selection?: SelectionSpec, }>;
 /**
  * How far the region is from one state's picture.
  */
-export type StateView = DeepReadonly<{
-/**
- * The state's name.
- */
-name: string,
+export type StateView = DeepReadonly<{ name: string,
 /**
  * The summed difference of the compared channels.
  */
@@ -2229,26 +2058,14 @@ keepFiles: number, }>;
 /**
  * A trace file, as the Debug page lists it.
  */
-export type TraceFile = DeepReadonly<{
-/**
- * Its name.
- */
-name: string,
-/**
- * Its size.
- */
-bytes: number, }>;
+export type TraceFile = DeepReadonly<{ name: string, bytes: number, }>;
 
 /**
  * The metrics of one trace file over one range. Counts go by whole
  * seconds, so a range's counts can take in up to a second before it, while
  * its times and rows start where it does.
  */
-export type TraceMetrics = DeepReadonly<{
-/**
- * How much of the file is read.
- */
-progress: ReadProgress,
+export type TraceMetrics = DeepReadonly<{ progress: ReadProgress,
 /**
  * The categories the file holds rows of. A number of another category
  * was not recorded.
@@ -2274,15 +2091,7 @@ ruleHandling: Spread | null,
 /**
  * How long each automation's actions took to run.
  */
-actionRun: Spread | null,
-/**
- * How many values were read.
- */
-reads: number,
-/**
- * How many values changed.
- */
-changes: number,
+actionRun: Spread | null, reads: number, changes: number,
 /**
  * How many automations' actions started.
  */
@@ -2334,19 +2143,11 @@ cause: number | null, detail: string, }>;
 /**
  * The rows a [`RowFilter`] picks.
  */
-export type TraceRows = DeepReadonly<{
-/**
- * How much of the file is read.
- */
-progress: ReadProgress,
+export type TraceRows = DeepReadonly<{ progress: ReadProgress,
 /**
  * The newest rows it picks, at most [`SHOWN`], oldest first.
  */
-rows: Array<TraceRow>,
-/**
- * How many rows it picks.
- */
-matching: number,
+rows: Array<TraceRow>, matching: number,
 /**
  * How many rows are held to pick from, the newest [`ROWS`].
  */
@@ -2492,9 +2293,6 @@ origin: OriginDef,
  */
 screen: ScreenDef, }>;
 
-/**
- * One value's numbers.
- */
 export type ValueMetrics = DeepReadonly<{ app: string, name: string, reads: number, changes: number,
 /**
  * When it last changed, in the whole trace.
@@ -2508,19 +2306,7 @@ check: Spread | null, }>;
 /**
  * One value's line in the overlay.
  */
-export type ValueView = DeepReadonly<{
-/**
- * The value's ID.
- */
-id: string,
-/**
- * The value's name.
- */
-name: string,
-/**
- * Its reading, or `None` when there is none.
- */
-reading: Reading | null,
+export type ValueView = DeepReadonly<{ id: string, name: string, reading: Reading | null,
 /**
  * Why it has no reading, or `None` when it has one or no frame has
  * arrived yet.
@@ -2670,27 +2456,7 @@ fit: WindowFit | null, }>;
 /**
  * [`Workings`] as the page reads it.
  */
-export type WorkingsView = DeepReadonly<{ "kind": "number",
-/**
- * The characters.
- */
-characters: Array<CharacterView>, } | { "kind": "barFill",
-/**
- * The pixels nearer the filled color.
- */
-filled: number,
-/**
- * The pixels near either color.
- */
-counted: number, } | { "kind": "color",
-/**
- * The region's average color.
- */
-average: ReadingColor,
-/**
- * The color the check looks for.
- */
-color: ReadingColor,
+export type WorkingsView = DeepReadonly<{ "kind": "number", characters: Array<CharacterView>, } | { "kind": "barFill", filled: number, counted: number, } | { "kind": "color", average: ReadingColor, color: ReadingColor,
 /**
  * How far each of red, green, and blue may be.
  */

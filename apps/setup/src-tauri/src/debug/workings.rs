@@ -35,25 +35,18 @@ pub(crate) struct ReadingDetails {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum WorkingsView {
     /// Each character's closest glyphs, left to right.
-    Number {
-        /// The characters.
-        characters: Vec<CharacterView>,
-    },
+    Number { characters: Vec<CharacterView> },
     /// The bar's pixels near either color, and those nearer the filled one.
     #[serde(rename_all = "camelCase")]
     BarFill {
-        /// The pixels nearer the filled color.
         #[cfg_attr(test, ts(type = "number"))]
         filled: u64,
-        /// The pixels near either color.
         #[cfg_attr(test, ts(type = "number"))]
         counted: u64,
     },
     /// The region's average color, the color looked for, and the tolerance.
     Color {
-        /// The region's average color.
         average: ReadingColor,
-        /// The color the check looks for.
         color: ReadingColor,
         /// How far each of red, green, and blue may be.
         tolerance: u8,
@@ -83,7 +76,6 @@ pub(crate) struct CharacterView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct GlyphView {
-    /// The glyph's character.
     pub(crate) character: String,
     /// How far the character's shape is from the glyph's, from 0 for the
     /// same shape to 1000.
@@ -108,7 +100,6 @@ pub(crate) struct ReadingColor {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct StateView {
-    /// The state's name.
     pub(crate) name: String,
     /// The summed difference of the compared channels.
     #[cfg_attr(test, ts(type = "number"))]

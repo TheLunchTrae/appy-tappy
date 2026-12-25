@@ -22,11 +22,8 @@ use super::{Changed, Edit, Owner};
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SaveSpec {
-    /// The saved application to add the value to.
     pub(crate) app: String,
-    /// The value's name, such as `Progress`.
     pub(crate) value_name: String,
-    /// The check, with the session's screenshots it names.
     pub(crate) check: CheckSpec,
     /// The screenshot the region was drawn on, whose size the value keeps.
     pub(crate) screenshot: usize,
@@ -204,9 +201,7 @@ impl<H: Host> Owner<H> {
 /// Fails when a value of `file` other than `own` already has `name`,
 /// ignoring spaces at either end and the capitals of ASCII letters, as
 /// automations and applications compare names. Two values with one name
-/// could not be told apart where an automation picks one. Their IDs never
-/// clash however alike the names are, since [`new_value_id`] numbers a taken
-/// one.
+/// could not be told apart where an automation picks one.
 pub(super) fn named_apart(file: &AppFile, own: Option<&str>, name: &str) -> Result<(), String> {
     if let Some(other) = file.values.iter().find(|value| {
         Some(value.id.as_str()) != own && value.name.trim().eq_ignore_ascii_case(name.trim())
@@ -225,11 +220,6 @@ pub(super) fn named_apart(file: &AppFile, own: Option<&str>, name: &str) -> Resu
 /// to be saved, and those already in its folder. It is the one judge of a
 /// value's check: one that reads back is one the runtime can read, whether
 /// it is being tried on the live window or saved.
-///
-/// # Errors
-///
-/// Returns what to fix, in the page's words where it has some, as
-/// [`SpecError`] says.
 pub(super) fn read_back(
     screen: &ScreenDef,
     app: &SavedApp,

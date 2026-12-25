@@ -18,7 +18,6 @@ impl<H: Host> Owner<H> {
         self.host.runtime_runs().ok()
     }
 
-    /// The saved automations, as the Automations page lists them.
     pub(crate) fn list_automations(&self) -> Result<Vec<AutomationSummary>, String> {
         self.stores().and_then(automations::list)
     }
@@ -33,7 +32,6 @@ impl<H: Host> Owner<H> {
         self.update_runtime(|stores| automations::save(stores, existing, automation))
     }
 
-    /// Turns the automation `id` on or off.
     pub(crate) fn set_automation_enabled(&self, id: &str, enabled: bool) -> Result<(), String> {
         self.update_runtime(|stores| automations::set_enabled(stores, id, enabled))
     }
@@ -43,7 +41,6 @@ impl<H: Host> Owner<H> {
         self.update_runtime(|stores| automations::duplicate(stores, id))
     }
 
-    /// Deletes the automation `id`.
     pub(crate) fn delete_automation(&self, id: &str) -> Result<(), String> {
         self.update_runtime(|stores| automations::delete(stores, id))
     }
@@ -57,12 +54,6 @@ impl<H: Host> Owner<H> {
     /// The answer says only that the runtime heard the request. Whether
     /// the actions ran is in the runtime's log, because the request's path
     /// brings nothing back.
-    ///
-    /// # Errors
-    ///
-    /// Returns why nothing was asked, for the user: the automation is not
-    /// saved, is turned off or cannot run as saved, the request cannot be
-    /// left, or no runtime heard it.
     pub(crate) fn run_automation_once(&self, id: &str) -> Result<(), String> {
         let stores = self.stores()?;
         automations::runs(stores, id)?;

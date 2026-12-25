@@ -61,7 +61,6 @@ pub(super) struct FakeHost {
     /// Whether a runtime hears that a request to run an automation once
     /// waits, or why it cannot be told.
     pub(super) hears: Result<bool, String>,
-    /// Told each click the owner sends.
     clicks: Sender<SentClick>,
     /// Why sending a click fails, if it does.
     pub(super) unclicked: Option<String>,
@@ -72,7 +71,6 @@ pub(super) struct FakeHost {
 pub(super) struct SentClick {
     /// The name of the application it clicks in.
     pub(super) app: String,
-    /// How that application's window is found.
     pub(super) window: WindowMatch,
     /// Its spot, or `None` for a click on a picture.
     pub(super) spot: Option<Spot>,
@@ -89,7 +87,6 @@ pub(super) fn example_build() -> BuildDef {
     }
 }
 
-/// A capture the fake host started.
 pub(super) struct Started {
     pub(super) window: u64,
     pub(super) crop: Crop,
@@ -272,16 +269,10 @@ pub(super) struct Harness {
     pub(super) messages: Receiver<Message<FakeHost>>,
     pub(super) handlers: Receiver<Started>,
     pub(super) closed: Receiver<u64>,
-    /// What the owner sends the text reader.
     pub(super) jobs: Receiver<ocr::Job>,
-    /// The frames the owner sends to be looked over.
     pub(super) looks: Receiver<look::Job>,
-    /// Each time the owner asked the runtime to read the saved files again.
     reloads: Receiver<()>,
-    /// The overlay windows wanted each time the owner opened and closed
-    /// them to match.
     pub(super) synced: Receiver<Vec<OverlayWindow>>,
-    /// Each click the owner sent.
     pub(super) clicks: Receiver<SentClick>,
 }
 
@@ -554,7 +545,6 @@ pub(super) fn trial(check: &str) -> TrialSpec {
     }
 }
 
-/// The characters `json` describes.
 pub(super) fn characters(json: &str) -> CharactersSpec {
     serde_json::from_str(json).expect("valid JSON")
 }

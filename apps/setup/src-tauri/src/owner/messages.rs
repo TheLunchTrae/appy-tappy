@@ -24,8 +24,6 @@ pub(crate) struct Run<H: Host>(Work<H>);
 type Work<H> = Box<dyn FnOnce(&mut Owner<H>) + Send>;
 
 impl<H: Host> Run<H> {
-    /// Work that runs `work` on the owner and sends what it returns to
-    /// `reply`.
     pub(crate) fn new<T: Send + 'static>(
         reply: Reply<T>,
         work: impl FnOnce(&mut Owner<H>) -> T + Send + 'static,
@@ -47,7 +45,6 @@ impl<H: Host> Run<H> {
         Self(Box::new(work))
     }
 
-    /// Runs the work on `owner`.
     pub(super) fn run(self, owner: &mut Owner<H>) {
         (self.0)(owner);
     }
@@ -65,17 +62,13 @@ impl<H: Host> fmt::Debug for Run<H> {
 /// except in the tests.
 #[derive(Debug)]
 pub(crate) enum Message<H: Host = Desktop> {
-    /// Work from a command or an overlay window.
     Run(Run<H>),
     /// A capture or a worker thread sent `event` about the work `ticket`
     /// names. The owner drops it unless that work still holds the ticket.
     Sent {
-        /// The ticket of the capture, recording, or search it is about.
         ticket: Ticket,
-        /// What happened.
         event: Event,
     },
-    /// The app is closing.
     Shutdown,
 }
 
@@ -85,34 +78,20 @@ pub(crate) enum Event {
     /// The picked window or watched value has a frame waiting in its stream.
     FrameReady,
     /// The text reader read reading `index` of a recording.
-    Recognized {
-        /// The reading's index.
-        index: usize,
-        /// What it read.
-        text: Text,
-    },
+    Recognized { index: usize, text: Text },
     /// The frame that arrived at `at` was looked over for a recording.
     Looked {
-        /// When the frame it looked over arrived.
         at: Instant,
         /// Each run of text it found, or `None` when the look failed.
         seen: Option<Vec<look::Seen>>,
     },
     /// The text reader read find `index` of a search.
-    FoundText {
-        /// The find's index.
-        index: usize,
-        /// What it read.
-        text: Text,
-    },
+    FoundText { index: usize, text: Text },
     /// An application's overlay, or the Values page's reading of its
     /// values, read them, or stopped and why.
     Overlay {
-        /// Who the capture reads for.
         purpose: Purpose,
-        /// The application's ID.
         app: String,
-        /// What the frame read, or why the capture stopped.
         read: Result<FrameRead, String>,
     },
 }

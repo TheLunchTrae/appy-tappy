@@ -124,7 +124,6 @@ impl<H: Host> Owner<H> {
         Some(frame.size().into())
     }
 
-    /// Tries `spec` as [`Owner::try_edit`] describes.
     fn tried(&mut self, spec: &EditSpec) -> Result<EditPreview, String> {
         let found = self.stores()?.app(&spec.app)?;
         let edited = self.edited(spec, &found)?;

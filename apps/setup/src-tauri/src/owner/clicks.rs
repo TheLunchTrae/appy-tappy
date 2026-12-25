@@ -104,14 +104,6 @@ impl<H: Host> Owner<H> {
     /// It needs what an automation's click needs to run: the application it
     /// clicks in, and the watched one when the automation has one, with the
     /// anti-cheat class none.
-    ///
-    /// The click goes to the window that the application's window rules
-    /// find now, as the runtime's does, which with several of the
-    /// application's windows open may be another one than the picked
-    /// window. The answer names it.
-    ///
-    /// `Ok` says the click was sent. Whether its application acted on it,
-    /// nothing reports.
     pub(crate) fn click_now(&self, click: &ClickSpec) -> Result<ClickSent, String> {
         let invalid = |error: appytappy_config::click::InvalidClick| sentence(&error.to_string());
         let at = click.at.to_at().map_err(invalid)?;
@@ -209,7 +201,6 @@ impl<H: Host> Owner<H> {
         })
     }
 
-    /// The click picture `name`'s pixels, at most `max_width` wide.
     pub(crate) fn click_picture_pixels(
         &self,
         name: &str,
@@ -480,8 +471,6 @@ mod tests {
         assert!(!root.exists());
     }
 
-    /// A left click on a spot in the application `app`, for an automation
-    /// that watches `watched`.
     fn spot_click(watched: Option<&str>, app: &str, delivery: ClickDeliveryDef) -> ClickSpec {
         ClickSpec {
             watched: watched.map(str::to_owned),

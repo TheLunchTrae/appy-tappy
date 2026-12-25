@@ -11,9 +11,7 @@
 //!
 //! This file keeps the state and the thread's loop, and the one way each
 //! save of an application reaches the runtime, the overlays and their
-//! windows: [`Owner::update_app`]. The host, the messages and the methods
-//! each command calls live in modules below it, and `test_support` holds the
-//! stand-ins the tests share.
+//! windows: [`Owner::update_app`].
 
 mod apps;
 mod automations;
@@ -130,7 +128,6 @@ pub(crate) struct Owner<H: Host> {
 }
 
 impl<H: Host> Owner<H> {
-    /// An owner with no window picked.
     pub(crate) fn new(
         host: H,
         stores: Result<Stores, String>,
@@ -221,7 +218,6 @@ impl<H: Host> Owner<H> {
         }
     }
 
-    /// The captures that read for `purpose`.
     const fn overlays_for(&self, purpose: Purpose) -> &Overlays<H::Session> {
         match purpose {
             Purpose::Overlay => &self.overlays,
@@ -229,7 +225,6 @@ impl<H: Host> Owner<H> {
         }
     }
 
-    /// The captures that read for `purpose`, to change them.
     const fn overlays_mut(&mut self, purpose: Purpose) -> &mut Overlays<H::Session> {
         match purpose {
             Purpose::Overlay => &mut self.overlays,
@@ -259,8 +254,6 @@ impl<H: Host> Owner<H> {
         self.end_capture()
     }
 
-    /// Where the applications', automations' and settings files live, or
-    /// why that is unknown, as the user reads it.
     pub(crate) fn stores(&self) -> Result<&Stores, String> {
         known(&self.stores)
     }
@@ -362,26 +355,20 @@ impl<H: Host> Owner<H> {
 /// file.
 #[derive(Debug)]
 pub(super) enum Edit<T> {
-    /// The file changed: it is saved, with these new pictures.
     Save(T, Pictures),
     /// The file is as it was, so nothing is saved, no one is told and no
     /// picture is removed.
     Keep(T),
 }
 
-/// What [`Owner::write_app`] writes to an application's folder.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Write<'a> {
-    /// The application's file, with its new pictures.
     Save(&'a AppFile, &'a Pictures),
-    /// The removal of the whole folder, with everything in it.
     Remove,
 }
 
-/// What a saved change answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Saved<T> {
-    /// What the change answered.
     pub(super) answer: T,
     /// Why a picture-in-picture panel could not open or close, if one could
     /// not.
@@ -409,17 +396,14 @@ pub(super) enum Changed {
 }
 
 impl Changed {
-    /// Whether the overlays read it.
     const fn overlays(self) -> bool {
         matches!(self, Self::Values | Self::Overlay | Self::Applications)
     }
 
-    /// Whether the runtime reads it.
     const fn runtime(self) -> bool {
         matches!(self, Self::Runtime | Self::Values | Self::Applications)
     }
 
-    /// Whether it can change which overlay windows show.
     const fn windows(self) -> bool {
         matches!(self, Self::Overlay | Self::Applications)
     }

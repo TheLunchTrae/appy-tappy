@@ -33,19 +33,15 @@ pub(crate) struct DebugOverview {
     pub(crate) trace_problem: Option<String>,
 }
 
-/// One of the two logs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum LogName {
-    /// The runtime's log, `runtime.log`.
     Runtime,
-    /// The setup app's log, `setup.log`.
     Setup,
 }
 
 impl LogName {
-    /// The log's file name.
     pub(crate) const fn file(self) -> &'static str {
         match self {
             Self::Runtime => "runtime.log",
@@ -56,10 +52,6 @@ impl LogName {
 
 /// The end of the log file `path`, whole lines only, or nothing when there
 /// is no file yet.
-///
-/// # Errors
-///
-/// Returns the error from reading the file.
 pub(crate) fn log_tail(path: &Path) -> io::Result<String> {
     let mut file = match File::open(path) {
         Ok(file) => file,
