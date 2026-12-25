@@ -1161,20 +1161,6 @@ pub struct CharacterScore {
     pub left_out: bool,
 }
 
-impl CharacterScore {
-    /// Whether a read takes the character for its closest glyph's: the
-    /// glyph matches, and the closest glyph of another character is
-    /// clearly further off.
-    #[must_use]
-    pub fn reads(&self) -> bool {
-        Ranked {
-            best: self.best,
-            runner_up: self.runner_up,
-        }
-        .reads()
-    }
-}
-
 /// How close a character is to one learned glyph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GlyphScore {
@@ -1198,8 +1184,7 @@ impl GlyphScore {
 
     /// Whether the character is close enough to be this glyph's, by the
     /// same rule as [`DigitReader::read`]. A read also asks that no glyph
-    /// of another character is about as close
-    /// ([`CharacterScore::reads`]).
+    /// of another character is about as close.
     #[must_use]
     pub const fn matches(self) -> bool {
         self.distance <= MATCH_WITHIN
@@ -2864,7 +2849,7 @@ mod tests {
                 .runner_up
                 .is_some_and(|next| next.character == '3' && next.matches())
         );
-        assert!(!score.reads() && !score.left_out);
+        assert!(!score.left_out);
         // A value of 3 alone does not take it for its 3.
         assert_eq!(
             threes.read(&nine, false),
@@ -2886,13 +2871,10 @@ mod tests {
             .iter()
             .map(|score| {
                 let best = score.best.unwrap();
-                (best.character, score.reads(), score.left_out)
+                (best.character, score.left_out)
             })
             .collect();
-        assert_eq!(
-            shown,
-            [('5', true, false), ('3', true, false), ('%', true, true)]
-        );
+        assert_eq!(shown, [('5', false), ('3', false), ('%', true)]);
         // The other glyphs the value leaves out are what it is ranked
         // among.
         assert_eq!(scores[2].runner_up.map(|score| score.character), Some('.'));
@@ -2904,7 +2886,6 @@ mod tests {
         let unread = no_eight.explain(&drawn("8", 28, 3.3)).unwrap();
         assert!(!unread[0].left_out);
         assert!(unread[0].best.is_some_and(|best| !best.matches()));
-        assert!(!unread[0].reads());
         assert_eq!(
             DigitReader::new().explain(&image).unwrap()[0],
             CharacterScore {

@@ -307,7 +307,7 @@ mod tests {
                 .chain(rows.iter().map(|row| format!(".{row}.")))
                 .chain(std::iter::once(blank))
                 .collect();
-            Image::new(size, row(&framed.concat()).as_bgra().to_vec()).unwrap()
+            Image::new(size, row(&framed.concat()).pixels().as_flattened().to_vec()).unwrap()
         };
         let mut reader = appytappy_sources::screen::digits::DigitReader::new();
         reader.learn(&image(&["#", "#", "#"]), "1").unwrap();

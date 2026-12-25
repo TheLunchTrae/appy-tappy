@@ -417,7 +417,7 @@ mod tests {
         // Three pixels of the bar's first row are black, as a label's are:
         // pixels 44 to 46 of the screenshot, in its empty part. Only the
         // bar's second row shows it from end to end.
-        let mut bgra = screenshot(30, 5).as_bgra().to_vec();
+        let mut bgra = screenshot(30, 5).pixels().as_flattened().to_vec();
         bgra[176..188].fill(0);
         let labeled = Image::new(
             Size {
@@ -443,7 +443,7 @@ mod tests {
         // second screenshot: pixels 32 to 37. At the fill it shows, the
         // reader is 4 points off, and a fill that ends after those columns
         // would read 18 for 30.
-        let mut bgra = screenshot(30, 15).as_bgra().to_vec();
+        let mut bgra = screenshot(30, 15).pixels().as_flattened().to_vec();
         bgra[128..152].fill(255);
         let covered = Image::new(
             Size {
@@ -464,7 +464,7 @@ mod tests {
         // Two of the bar's forty pixels, in different columns of its filled
         // part, are white: pixels 32 and 63 of the screenshot. So the reader
         // is 2.6 points off the half that the layout shows.
-        let mut bgra = screenshot(30, 10).as_bgra().to_vec();
+        let mut bgra = screenshot(30, 10).pixels().as_flattened().to_vec();
         for pixel in [128..132, 252..256] {
             bgra[pixel].fill(255);
         }

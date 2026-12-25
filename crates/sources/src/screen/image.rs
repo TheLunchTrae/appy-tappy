@@ -320,12 +320,6 @@ impl Image {
         }
     }
 
-    /// The pixels as blue, green, red, and unused bytes, row by row.
-    #[must_use]
-    pub fn as_bgra(&self) -> &[u8] {
-        &self.bgra
-    }
-
     /// The pixels as `[blue, green, red, unused]`, row by row.
     #[must_use]
     pub fn pixels(&self) -> &[[u8; BYTES_PER_PIXEL]] {
@@ -840,7 +834,7 @@ mod tests {
         writer.write_image_data(&[10, 0, 200, 255]).unwrap();
         writer.finish().unwrap();
         let decoded = Image::decode_png(&file).unwrap();
-        assert_eq!(decoded.as_bgra(), [10, 10, 10, 255, 200, 200, 200, 255]);
+        assert_eq!(decoded.pixels(), [[10, 10, 10, 255], [200, 200, 200, 255]]);
         let (masked, mask) = Image::decode_png_masked(&file).unwrap();
         assert_eq!(masked, decoded);
         assert_eq!(mask.unwrap().kept(), [false, true]);
@@ -1058,9 +1052,15 @@ mod tests {
         // padding after it.
         let source = [1, 2, 3, 4, 0, 0, 5, 6, 7, 8];
         buffer.fill_pitched(size, &source, 6).unwrap();
-        assert_eq!(buffer.image().unwrap().as_bgra(), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(
+            buffer.image().unwrap().pixels(),
+            [[1, 2, 3, 4], [5, 6, 7, 8]]
+        );
         buffer.fill_pitched(size, &source[..8], 4).unwrap();
-        assert_eq!(buffer.image().unwrap().as_bgra(), [1, 2, 3, 4, 0, 0, 5, 6]);
+        assert_eq!(
+            buffer.image().unwrap().pixels(),
+            [[1, 2, 3, 4], [0, 0, 5, 6]]
+        );
         assert!(matches!(
             buffer.fill_pitched(size, &source, 3),
             Err(ImageError::Length { .. })
