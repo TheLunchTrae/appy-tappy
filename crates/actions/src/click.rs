@@ -505,7 +505,7 @@ fn short((x, y): (i32, i32)) -> Option<(i16, i16)> {
 
 /// What a window answered to where a place is on it: the low 32 bits of
 /// its answer, which is all a 32-bit program's window gives.
-const fn hit_code(answer: usize) -> i32 {
+pub(crate) const fn hit_code(answer: usize) -> i32 {
     let [first, second, third, fourth, ..] = answer.to_le_bytes();
     i32::from_le_bytes([first, second, third, fourth])
 }
