@@ -35,7 +35,6 @@ import {
   readsState,
   readsText,
   undoActions,
-  unfinished,
   valueChoices,
   withSource,
 } from '../lib/automation.ts';
@@ -577,7 +576,6 @@ export function AutomationEditor({
   const built = buildAutomation(draft, choices, existing?.id ?? '', apps);
   // While what a flow saved is still read, nothing is saved, whatever the draft would build.
   const arriving = step.kind === 'arriving';
-  const missing = unfinished(draft, choices, apps);
   const typedWhen = choice === null ? null : buildWhen(draft, choice);
   const liveWhen = typeof typedWhen === 'string' ? null : typedWhen;
   const undoWords = built.ok ? undoText(built.automation.actions) : null;
@@ -1122,7 +1120,7 @@ export function AutomationEditor({
               <>
                 <span className="note">Save it as a draft to finish later. Before it can run:</span>
                 <ul>
-                  {missing.map((part) => (
+                  {built.missing.map((part) => (
                     <li key={part} className="warn">
                       {part}
                     </li>

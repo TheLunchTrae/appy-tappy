@@ -204,7 +204,7 @@ describe('saving while a value a flow saved is awaited', () => {
   test('has no value to save, so the old one cannot be saved in its place', () => {
     expect(back.source).toBeNull();
     const built = buildAutomation(back, valueChoices([example]), '', [example]);
-    expect(built).toEqual({ ok: false, next: 'Pick the value to watch.' });
+    expect(built).toEqual({ ok: false, missing: ['Pick the value to watch.'] });
   });
   test('builds with the new value once the saved values list it', () => {
     const choices = valueChoices([withHull]);

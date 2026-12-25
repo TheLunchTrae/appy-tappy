@@ -155,9 +155,9 @@ describe('buildAutomation', () => {
   test('says what to fill in next', () => {
     const next = (draft: Draft): string => {
       const built = buildAutomation(draft, choices, '', apps);
-      return built.ok ? 'ok' : built.next;
+      return built.ok ? 'ok' : built.missing.join(' ');
     };
-    expect(next(EMPTY_DRAFT)).toBe('Name the automation.');
+    expect(next(EMPTY_DRAFT)).toBe('Name the automation. Pick the value to watch.');
     const named = { ...EMPTY_DRAFT, name: '  Pause music ' };
     expect(next(named)).toBe('Pick the value to watch.');
     expect(next({ ...named, source: { app: 'example', value: 'gone' } })).toBe('Pick the value to watch.');
@@ -252,7 +252,7 @@ describe('buildAutomation', () => {
     });
     expect(buildAutomation({ ...picked, is: 'atLeast' }, choices, '', apps)).toEqual({
       ok: false,
-      next: 'Pick how Icon visible is compared.',
+      missing: ['Pick how Icon visible is compared.'],
     });
   });
 
@@ -302,14 +302,18 @@ describe('input', () => {
   test("waits for the watched application's anti-cheat to be set to none, saying the first reason", () => {
     expect(build(toDraft(clicks), withAntiCheat('userMode'))).toEqual({
       ok: false,
-      next: "Anti-cheat can treat pressed keys as cheating, so keys are pressed only once Example App's anti-cheat is set to None, on the Applications page or when you add or edit it.",
+      missing: [
+        "Anti-cheat can treat pressed keys as cheating, so keys are pressed only once Example App's anti-cheat is set to None, on the Applications page or when you add or edit it.",
+      ],
     });
   });
 
   test('cannot be undone, which is said before anti-cheat', () => {
     expect(build({ ...toDraft(clicks), undo: [newUndo(0, true)] }, withAntiCheat('userMode'))).toEqual({
       ok: false,
-      next: 'Take Put back what it changed out of the undo: pressed keys cannot be unpressed, and a click cannot be undone.',
+      missing: [
+        'Take Put back what it changed out of the undo: pressed keys cannot be unpressed, and a click cannot be undone.',
+      ],
     });
   });
 
@@ -330,12 +334,14 @@ describe('input', () => {
     });
     expect(build(undone, withAntiCheat('userMode'))).toEqual({
       ok: false,
-      next: "Anti-cheat can treat pressed keys as cheating, so keys are pressed only once Example App's anti-cheat is set to None, on the Applications page or when you add or edit it.",
+      missing: [
+        "Anti-cheat can treat pressed keys as cheating, so keys are pressed only once Example App's anti-cheat is set to None, on the Applications page or when you add or edit it.",
+      ],
     });
     const gone = { ...undone, undo: undone.undo.map((row) => ({ ...row, clickApp: 'gone' })) };
     expect(build(gone, withAntiCheat('none'))).toEqual({
       ok: false,
-      next: 'The application undo step 2 clicks in is not saved. Pick another.',
+      missing: ['The application undo step 2 clicks in is not saved. Pick another.'],
     });
   });
 
@@ -344,7 +350,7 @@ describe('input', () => {
     const gone = { ...draft, actions: draft.actions.map((action) => ({ ...action, clickApp: 'gone' })) };
     expect(build(gone, withAntiCheat('none'))).toEqual({
       ok: false,
-      next: 'The application action 2 clicks in is not saved. Pick another.',
+      missing: ['The application action 2 clicks in is not saved. Pick another.'],
     });
   });
 });

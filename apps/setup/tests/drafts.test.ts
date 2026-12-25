@@ -2,7 +2,12 @@ import { describe, expect, test } from 'bun:test';
 
 import type { AppSummary, DraftDef, DraftKind, DraftSummary, ReferenceDef } from '../src/lib/bindings.ts';
 import { newAction } from '../src/lib/actions.ts';
-import { EMPTY_DRAFT as EMPTY_AUTOMATION, unfinished, valueChoices } from '../src/lib/automation.ts';
+import {
+  type Draft as AutomationDraft,
+  EMPTY_DRAFT as EMPTY_AUTOMATION,
+  buildAutomation,
+  valueChoices,
+} from '../src/lib/automation.ts';
 import {
   type CaptureSetup,
   captureMissing,
@@ -12,7 +17,6 @@ import {
   keptForReference,
   referenceForValue,
   referenceWait,
-  refreshedEditing,
   startEditing,
   keptSetup,
   labeledCharacters,
@@ -260,22 +264,26 @@ describe('which list a draft shows in', () => {
 });
 
 describe('what an unfinished item still needs', () => {
+  const needs = (draft: AutomationDraft): readonly string[] => {
+    const built = buildAutomation(draft, valueChoices(apps), '', apps);
+    return built.ok ? [] : built.missing;
+  };
+
   test('an automation needs a name, a value, and an action first', () => {
-    const choices = valueChoices(apps);
-    expect(unfinished({ ...EMPTY_AUTOMATION, actions: [] }, choices, apps)).toEqual([
+    expect(needs({ ...EMPTY_AUTOMATION, actions: [] })).toEqual([
       'Name the automation.',
       'Pick the value to watch.',
       'Add an action.',
     ]);
     const named = { ...EMPTY_AUTOMATION, name: 'Pause', source: { app: 'example', value: 'gone' }, actions: [] };
-    expect(unfinished(named, choices, apps)).toEqual(['Pick the value to watch.', 'Add an action.']);
+    expect(needs(named)).toEqual(['Pick the value to watch.', 'Add an action.']);
     const ready = {
       ...named,
       source: { app: 'example', value: 'progress' },
       number: '90',
       actions: [newAction(0)],
     };
-    expect(unfinished(ready, choices, apps)).toEqual([]);
+    expect(needs(ready)).toEqual([]);
   });
 
   test('an application needs a window and a name', () => {
@@ -371,26 +379,6 @@ describe('a draft and what it belongs to', () => {
         true,
       );
     }
-  });
-
-  test('a reference editor a draft kept open goes on from the reference as it is saved now', () => {
-    const saved = {
-      id: 'percent',
-      name: 'Percent',
-      origin: { kind: 'byHand' } as const,
-      ink: { red: 0, green: 0, blue: 0 },
-      tolerance: 0,
-      guesses: false,
-      samples: [],
-    };
-    const taught = { ...saved, tolerance: 12 };
-    const editing = { existing: saved, name: 'Percent', reads: [], guesses: false };
-    expect(refreshedEditing(editing, [taught])).toEqual({ ...editing, existing: taught });
-    // A reference deleted since is made as a new one, and a new one stays new.
-    expect(refreshedEditing(editing, [])).toEqual({ ...editing, existing: null });
-    const fresh = { ...editing, existing: null };
-    expect(refreshedEditing(fresh, [taught])).toBe(fresh);
-    expect(refreshedEditing(null, [taught])).toBeNull();
   });
 
   test('a resumed draft reviews removals again even when picture names and labels were reused', () => {
