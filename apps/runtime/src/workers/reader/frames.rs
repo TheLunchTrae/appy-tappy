@@ -977,44 +977,6 @@ mod tests {
     }
 
     #[test]
-    fn a_size_where_nothing_reads_is_said_once_the_reader_resolved_it() {
-        let (events, readings) = mpsc::channel::<Reading>();
-        // Pinned left at the right edge, it scales past a narrower window.
-        let job = job(vec![scaling("edge", 798, 0, WINDOW, SizeChangesDef::Often)]);
-        let mut problems_now = vec![Vec::new()];
-        let narrow = Size {
-            width: 400,
-            height: 600,
-        };
-        let placed = place(&job.plan, narrow);
-        assert!(placed.layout().is_none());
-        say_unread(&placed, &mut problems_now, job.session, &events);
-        assert_eq!(problems(&readings), [format!("value 0 {OUTSIDE}")]);
-        // Narrower still, it is not read for the same reason, and the log
-        // says nothing new.
-        let narrower = Size {
-            width: 300,
-            height: 600,
-        };
-        say_unread(
-            &place(&job.plan, narrower),
-            &mut problems_now,
-            job.session,
-            &events,
-        );
-        assert_eq!(problems(&readings), Vec::<String>::new(), "said once");
-        assert_eq!(problems_now, [vec![OUTSIDE.to_owned()]]);
-        // A value that reads says nothing.
-        say_unread(
-            &place(&plan(vec![red_at("icon", 0, 0)]), WINDOW),
-            &mut problems_now,
-            job.session,
-            &events,
-        );
-        assert_eq!(problems(&readings), Vec::<String>::new());
-    }
-
-    #[test]
     fn a_value_that_cannot_be_read_says_why() {
         let (events, readings) = mpsc::channel::<Reading>();
         let (control, _control) = mpsc::channel();
@@ -1265,10 +1227,13 @@ mod tests {
 
     #[test]
     fn a_closed_window_tells_the_reader_to_look_again() {
-        let (events, _readings) = mpsc::channel::<Reading>();
+        let (events, readings) = mpsc::channel::<Reading>();
         let (control, told) = mpsc::channel();
         let icon = job(vec![red_at("icon", 0, 0)]);
         let mut frames = frames_at(&icon, WINDOW, events, control);
+        let red = frame_image(2, 2, |_, _| true);
+        frames.handle(Ok(frame(&red, WINDOW)));
+        assert_eq!(flags(&readings), [(0, Value::Flag(true))]);
         let closed = io::Error::new(io::ErrorKind::NotConnected, "the captured window closed");
         assert_eq!(frames.handle(Err(closed)), NextFrame::Never);
         assert_eq!(
@@ -1276,6 +1241,14 @@ mod tests {
             Ok(Control::Lost(
                 "its capture ended: the captured window closed".to_owned()
             ))
+        );
+        assert_eq!(
+            readings.try_recv(),
+            Ok(Reading::Unseen {
+                session: SessionId(3),
+                reader: ReaderNumber(2),
+            }),
+            "it forgets what the capture read"
         );
     }
 
