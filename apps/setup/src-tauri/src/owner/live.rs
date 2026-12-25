@@ -705,6 +705,24 @@ mod tests {
     }
 
     #[test]
+    fn a_reference_being_taught_reads_at_each_size_of_a_window_that_changes_size_often() {
+        let (mut harness, mut handler, root) =
+            with_percent("live-taught-often", SizeChangesDef::Often);
+        let taught = CharactersSpec {
+            labels: vec![serde_json::from_str(r#"{"screenshot":0,"text":"379%"}"#).expect("valid")],
+            ..characters(PERCENT)
+        };
+        harness
+            .owner
+            .set_characters(&teaching(taught))
+            .expect("learns");
+        harness.deliver(&mut handler, Ok(&showing("97%", 2)));
+        harness.wait(SETTLE);
+        assert_eq!(harness.owner.reading(), Ok(Some(Reading::Number(97.0))));
+        fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
     fn a_value_tried_at_a_size_the_runtime_does_not_read_it_at_says_so() {
         let (mut harness, mut handler, root) = with_percent("live-rarely", SizeChangesDef::Rarely);
         harness

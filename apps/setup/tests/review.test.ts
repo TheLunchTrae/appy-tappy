@@ -488,5 +488,3 @@ test("a late picture of a replaced recording leaves the newest recording's pictu
   );
   expect(withCrop(first, 3, 3, 0, picture(5))).toEqual({ id: 3, pictures: new Map([[0, picture(5)]]) });
 });
-
-// Reading 1's ask fails each time: it is asked for again until it was asked for CROP_TRIES times.

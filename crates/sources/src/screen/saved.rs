@@ -1383,8 +1383,9 @@ mod tests {
             Ok(state("Gray"))
         );
         assert_eq!(check.read(&filled(Size::new(8, 4), RED)), Ok(state("Red")));
-        // Only wider, the region keeps its size, so its pictures do too.
+        // Only wider, the region keeps its size, so the drawing reads as it is.
         let wider = value.at(Size::new(1000, 600)).expect("reads");
+        assert_eq!(wider.check, Drawing::First);
         assert_eq!(value.check(&wider).read(&solid(4, GRAY)), Ok(state("Gray")));
         assert_eq!(
             value.drawn_sizes().collect::<Vec<_>>(),

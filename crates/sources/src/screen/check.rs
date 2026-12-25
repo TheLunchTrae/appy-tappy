@@ -56,7 +56,10 @@ impl Check {
 /// The squared distance between two colors. It is at most 3 * 255², so it
 /// never overflows a `u32`.
 pub(super) fn distance(one: Rgb, other: Rgb) -> u32 {
-    let square = |a: u8, b: u8| u32::from(a.abs_diff(b)).wrapping_mul(u32::from(a.abs_diff(b)));
+    let square = |a: u8, b: u8| {
+        let apart = u32::from(a).wrapping_sub(u32::from(b));
+        apart.wrapping_mul(apart)
+    };
     square(one.blue, other.blue)
         .wrapping_add(square(one.green, other.green))
         .wrapping_add(square(one.red, other.red))

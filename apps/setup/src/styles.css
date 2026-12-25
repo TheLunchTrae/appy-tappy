@@ -2684,13 +2684,14 @@ div.match-answer {
   vertical-align: middle;
 }
 
-tr.draft-row > td:not(.end):not(.row-actions) {
+tr.draft-row > td:not(.end) {
   opacity: 0.85;
 }
 
 .draft-missing {
   display: block;
   margin-top: 2px;
+  font-weight: 400;
 }
 
 .missing-list {

@@ -282,7 +282,7 @@ const SMALLEST: u64 = 2;
 /// A pixel's length in the units a character's bounds are held in.
 const PIXEL: u64 = 256;
 
-/// The whole of a pixel's share along one side, in the units [`shares`]
+/// The whole of a pixel's share along one side, in the units [`shared`]
 /// gives it in.
 const WHOLE: u64 = 1 << 13;
 

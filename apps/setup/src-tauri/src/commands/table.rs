@@ -199,7 +199,7 @@ macro_rules! with_commands {
             /// same reference.
             commands::duplicate_value(application: String, value: String) -> SavedValue;
             commands::delete_value(application: String, value: String) -> ();
-            /// Saves a reference, over the one `spec.check.reference` names when it names one.
+            /// Saves a reference, over the one `spec.characters.reference` names when it names one.
             commands::save_reference(spec: ReferenceSaveSpec) -> ReferenceRef;
             /// Saves a saved reference's name, with its samples as they are but for those it leaves
             /// out, so it needs no screenshot.
