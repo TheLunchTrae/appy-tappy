@@ -150,9 +150,33 @@ impl BarFill {
     pub(super) fn count(self, image: &Image) -> (u64, u64) {
         let mut filled = 0_u64;
         let mut counted = 0_u64;
-        for &pixel in image.pixels() {
-            let class = self.classify(pixel);
+        // A bar is mostly pixels like the one before in rows like the one
+        // above, so a repeated row or pixel is not worked out again.
+        let mut above = None;
+        let mut of_row = (0_u64, 0_u64);
+        for row in image.rows() {
+            if above != Some(row) {
+                above = Some(row);
+                of_row = self.count_row(row);
+            }
             // Pixel counts fit in a u64, so these additions never wrap.
+            filled = filled.wrapping_add(of_row.0);
+            counted = counted.wrapping_add(of_row.1);
+        }
+        (filled, counted)
+    }
+
+    /// [`Self::count`] for one row.
+    fn count_row(self, row: &[[u8; 4]]) -> (u64, u64) {
+        let mut filled = 0_u64;
+        let mut counted = 0_u64;
+        let mut before = None;
+        let mut class = BarPixel::Neither;
+        for &pixel in row {
+            if before != Some(pixel) {
+                before = Some(pixel);
+                class = self.classify(pixel);
+            }
             filled = filled.wrapping_add(u64::from(class == BarPixel::Filled));
             counted = counted.wrapping_add(u64::from(class != BarPixel::Neither));
         }
@@ -862,7 +886,7 @@ mod tests {
             unmasked.matches(&row(&[GRAY, GREEN, GREEN, GRAY])),
             Ok(false)
         );
-        assert_eq!(check.picture.picture(), &picture);
+        assert_eq!(check.picture.picture(), &picture.without_unused());
     }
 
     #[test]

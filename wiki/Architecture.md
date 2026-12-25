@@ -156,6 +156,12 @@ Each thread below is a plain `std::thread`, and each channel is a
   ([Window sizes](Screen-regions.md#window-sizes)). A reader sends only changed
   readings, and reads less often while nothing changes.
 
+  A reader also keeps the pixels each value last showed, so on a frame that
+  shows the same ones it keeps the reading and runs no check. One changing
+  value then costs one check a frame, not a check of every value. It keeps at
+  most 1 MB a value (`LARGEST_KEPT`), checks a larger region on every frame,
+  and frees the pixels when its capture ends.
+
   When the window closes or changes size, the reader sends `Unseen`, and the
   owner forgets the application's values, so no rule acts on a value nobody can
   see. Each rule stays as it was, run or not, until the values read next
@@ -163,8 +169,13 @@ Each thread below is a plain `std::thread`, and each channel is a
   device was lost or the capture's own code panicked, also ends in `Unseen` and
   a new search for the window, with a growing wait so a capture that keeps
   failing does not spin; the reader logs why once until the reason changes.
+  A window that the system refuses to capture is asked for again with the same
+  growing wait, at most half a minute, while another window is asked for at
+  once.
   A reader also checks on a timer that its window still shows and that no
   other window fits better, such as the main window opening after a launcher's.
+  It looks only at visible windows and asks for the executable name of each
+  one's process, so a look does not list every process.
   It reads only a window of the process the session follows, picked as
   [Lifecycle](#lifecycle) describes. The timers are constants in
   `apps/runtime/src/workers/reader.rs`.
@@ -600,8 +611,9 @@ setup app's owner checks the classes of the application it clicks in and of
 the watched one before it sends it ([Actions](Actions.md#trying-a-click)).
 
 Nothing in AppyTappy opens another application's process. [Build
-detection](#build-detection) reads only the executable file, and process and
-window discovery read system-wide snapshots.
+detection](#build-detection) reads only the executable file, detection reads a
+snapshot of all processes, and a reader asks the system for the executable
+names of the processes that own visible windows.
 
 ## The setup app
 

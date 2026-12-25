@@ -1,23 +1,79 @@
 name: Quality
-# Temporary: measures the background prototype on Windows. Never merged.
+# Temporary: checks and measures the Windows branches. Never merged.
 on:
   workflow_dispatch:
+    inputs:
+      check:
+        type: boolean
+        default: true
+      runs:
+        type: string
+        default: '[1, 2, 3]'
+      quick:
+        type: boolean
+        default: false
+      commits:
+        type: string
+        default: ''
 permissions:
   contents: read
+env:
+  MISE_LOCKED: '1'
+  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+  CARGO_INCREMENTAL: '0'
+  MISE_TASK_RUN_AUTO_INSTALL: 'false'
 jobs:
+  check:
+    name: check
+    if: inputs.check
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: '2026.12.10'
+          install: true
+          install_args: rust github:nextest-rs/nextest bun
+          cache: true
+          cache_save: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: rust-${{ runner.os }}-windows-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
+          restore-keys: rust-${{ runner.os }}-windows-
+      - name: Build the setup UI
+        run: mise run ui:build
+      - name: Clippy
+        shell: bash
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Windows tests
+        if: '!cancelled()'
+        shell: bash
+        run: cargo nextest run --locked -p appytappy-sources -p appytappy-platform -p appytappy-runtime --no-fail-fast
+      - name: Capture tests on a visible window
+        if: '!cancelled()'
+        shell: bash
+        run: cargo test --locked -p appytappy-sources --lib -- --ignored --nocapture --test-threads=1 frames_smaller regions_at packs_each a_frame_holds captures_a
+      - name: Timings and facts
+        if: '!cancelled()'
+        shell: bash
+        run: cargo test --release --locked -p appytappy-sources --lib measured_ -- --ignored --nocapture --test-threads=1
   footprint:
     name: measure ${{ matrix.run }}
+    if: inputs.runs != '[]'
     runs-on: windows-2025
-    timeout-minutes: 75
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
-        run: [1, 2, 3]
-    env:
-      MISE_LOCKED: '1'
-      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
-      CARGO_INCREMENTAL: '0'
-      MISE_TASK_RUN_AUTO_INSTALL: 'false'
+        run: ${{ fromJSON(inputs.runs) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,27 +86,36 @@ jobs:
           install_args: rust
           cache: true
           cache_save: false
-      - name: Build both
+      - name: Build each commit
         shell: bash
+        env:
+          COMMITS: ${{ inputs.commits }}
         run: |
           set -eu
-          cargo build --profile dist --locked -p appytappy-runtime
-          cp target/dist/appytappy-runtime.exe after.exe
-          git worktree add ../base origin/main
-          (cd ../base && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --profile dist --locked -p appytappy-runtime)
-          cp target/dist/appytappy-runtime.exe before.exe
-          sha256sum before.exe after.exe
-      - name: Timings
-        if: matrix.run == 1
-        continue-on-error: true
-        shell: bash
+          git worktree add ../src HEAD
+          for named in $COMMITS; do
+            name=${named%%=*}
+            git -C ../src checkout -q "${named#*=}"
+            (cd ../src && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --profile dist --locked -p appytappy-runtime)
+            cp target/dist/appytappy-runtime.exe "$name.exe"
+          done
+          sha256sum ./*.exe
+      - name: Measure each
+        shell: pwsh
+        env:
+          COMMITS: ${{ inputs.commits }}
+          QUICK: ${{ inputs.quick }}
+          RUN: ${{ matrix.run }}
         run: |
-          cargo test --release --locked -p appytappy-sources --lib what_a_ -- --ignored --nocapture --test-threads=1
-      - name: Before
-        continue-on-error: true
-        shell: pwsh
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/footprint.ps1 -Runtime before.exe -Background
-      - name: After
-        continue-on-error: true
-        shell: pwsh
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/footprint.ps1 -Runtime after.exe -Background
+          # Each runner starts with another one, so a runner that slows down
+          # does not always slow the same commit.
+          $names = @($env:COMMITS -split ' ' | ForEach-Object { ($_ -split '=')[0] })
+          $first = [int]$env:RUN % $names.Count
+          $names = @($names[$first..($names.Count - 1)]) + @(if ($first) { $names[0..($first - 1)] })
+          foreach ($name in $names) {
+            Write-Host "=== $name"
+            $options = @('-Background'); if ($env:QUICK -eq 'true') { $options += '-Quick' }
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts/footprint.ps1 -Runtime "$name.exe" @options
+            Write-Host "=== end $name"
+          }
+          exit 0

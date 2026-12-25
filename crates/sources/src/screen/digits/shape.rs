@@ -173,23 +173,36 @@ impl Place {
     }
 }
 
-/// One character as a reader compares it: its shape, and its place in its
-/// line.
-#[derive(Clone, PartialEq, Eq)]
+/// One character as an image shows it.
 pub(super) struct Sample {
     /// How much of each cell is ink, from none at 0 to all of it at 255,
     /// row by row from the top.
     cover: [u8; CELLS],
+    look: Look,
+}
+
+/// What a reader compares a character by: its shape, and its place in its
+/// line. A learned glyph keeps this and not the whole [`Sample`].
+///
+/// Two looks are equal only when their samples are. Different covers can
+/// have the same `around`, but they then differ in `top` or `left`: the
+/// first cell of a row and the sums along it give the rest of the row, and
+/// so down a column.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Look {
     /// The ink of each cell and those within [`AROUND`] of it, summed.
     around: [u16; CELLS],
+    /// The ink of each cell of the top row.
+    top: [u8; GRID as usize],
+    /// The ink of each cell of the left column.
+    left: [u8; GRID as usize],
     place: Place,
 }
 
-impl std::fmt::Debug for Sample {
+impl std::fmt::Debug for Look {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_struct("Sample")
-            .field("shape", &self.shape())
+            .debug_struct("Look")
             .field("place", &self.place)
             .finish_non_exhaustive()
     }
@@ -202,15 +215,19 @@ impl Sample {
     pub(super) fn of(share: impl Fn(u32, u32) -> u8, bounds: &Bounds, place: Place) -> Self {
         let cover = cover(share, bounds, place.line);
         Self {
-            around: around(&cover),
+            look: Look::of(&cover, place),
             cover,
-            place,
         }
     }
 
-    /// Where the character stands in its line.
-    pub(super) const fn place(&self) -> Place {
-        self.place
+    /// What a reader compares the character by.
+    pub(super) const fn look(&self) -> &Look {
+        &self.look
+    }
+
+    /// What a reader compares the character by, for a glyph to keep.
+    pub(super) const fn into_look(self) -> Look {
+        self.look
     }
 
     /// The cells that are at least half ink.
@@ -224,6 +241,24 @@ impl Sample {
             }
         }
         shape
+    }
+}
+
+impl Look {
+    /// The look of a character at `place` that covers `cover` of its grid.
+    fn of(cover: &[u8; CELLS], place: Place) -> Self {
+        let (rows, _) = cover.as_chunks::<{ GRID as usize }>();
+        Self {
+            around: around(cover),
+            top: rows.first().copied().unwrap_or_default(),
+            left: std::array::from_fn(|row| rows.get(row).map_or(0, |&[first, ..]| first)),
+            place,
+        }
+    }
+
+    /// Where the character stands in its line.
+    pub(super) const fn place(&self) -> Place {
+        self.place
     }
 
     /// How far this character is from `other`, from 0 for the same shape
@@ -444,7 +479,52 @@ fn shared(outer: &Range<u32>, span: Range<u64>, side: u64) -> Vec<(usize, usize,
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
+
+    /// A row or a column of cells, from its first cell and from the sums of
+    /// each cell with those within [`AROUND`] of it.
+    fn cells(first: f64, sums: &[f64]) -> Vec<f64> {
+        let with_second = |second: f64| {
+            let mut cells = vec![first, second, sums[0] - first - second];
+            for pair in sums[..30].windows(2) {
+                // The next sum gains a cell and loses the one five before it.
+                let lost = cells.iter().rev().nth(4).copied().unwrap_or(0.0);
+                cells.push(pair[1] - pair[0] + lost);
+            }
+            cells
+        };
+        // The last sum holds one of the cells that depend on the second.
+        let last: f64 = with_second(0.0)[29..].iter().sum();
+        with_second(sums[31] - last)
+    }
+
+    proptest! {
+        #[test]
+        fn a_look_tells_the_ink_of_every_cell(ink in prop::collection::vec(any::<u8>(), CELLS)) {
+            let cover: [u8; CELLS] = ink.try_into().expect("a cell each");
+            let look = Look::of(&cover, place(32, 0..32, 32));
+            let sums: Vec<Vec<f64>> = look
+                .around
+                .chunks(32)
+                .map(|row| row.iter().copied().map(f64::from).collect())
+                .collect();
+            // Down each column, the sums of each cell with those beside it.
+            let across: Vec<Vec<f64>> = (0..32_usize)
+                .map(|x| {
+                    let near = look.top.iter().take(x.saturating_add(3)).skip(x.saturating_sub(2));
+                    let first = near.copied().map(f64::from).sum();
+                    cells(first, &sums.iter().map(|row| row[x]).collect::<Vec<_>>())
+                })
+                .collect();
+            for (y, row) in cover.chunks(32).enumerate() {
+                let across: Vec<f64> = across.iter().map(|column| column[y]).collect();
+                let row: Vec<f64> = row.iter().copied().map(f64::from).collect();
+                prop_assert_eq!(cells(f64::from(look.left[y]), &across), row);
+            }
+        }
+    }
 
     /// The place of a character `columns` wide in `rows` of a line that
     /// starts at row 0 and is `line` pixels tall.
@@ -510,13 +590,9 @@ mod tests {
             *row = 0xFF00_00FF;
         }
         assert_eq!(block(9..25).shape(), holed);
-        let shown = format!("{:?}", block(0..0));
+        let shown = format!("{:?}", block(0..0).look());
         assert!(
-            shown.starts_with("Sample { shape: [4294967295, "),
-            "{shown}"
-        );
-        assert!(
-            shown.contains("place: Place { height: 32, top: 0,"),
+            shown.starts_with("Look { place: Place { height: 32, top: 0,"),
             "{shown}"
         );
     }

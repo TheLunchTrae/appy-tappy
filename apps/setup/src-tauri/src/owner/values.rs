@@ -556,7 +556,7 @@ mod tests {
             Err(NO_STORE.to_owned())
         );
         assert_eq!(
-            harness.ask(|owner| owner.list_automations()),
+            harness.ask(Owner::list_automations),
             Err(NO_STORE.to_owned())
         );
         let automation: AutomationDef = serde_json::from_value(serde_json::json!({

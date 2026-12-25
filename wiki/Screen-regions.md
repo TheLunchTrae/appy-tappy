@@ -257,8 +257,7 @@ says what the user does about each.
 
 On the fixture screenshots, a number check takes a few hundred microseconds
 per read on one CPU core, since it reads its region once for each color,
-and each other check takes microseconds: a bar fill the most, a color check
-less, and a state check about a microsecond for each of its states. `mise run rust:bench`
+and each other check takes a few microseconds at most. `mise run rust:bench`
 prints the current numbers.
 
 Windows has its own OCR engine, and `ocrs` is a pure-Rust neural OCR crate.
@@ -287,7 +286,10 @@ alpha is the mask: a pixel at least half opaque is compared,
 and a more transparent one is left out. A picture with no transparent pixel is
 compared whole, and one with no opaque pixel is refused. AppyTappy writes
 8-bit RGB, or RGBA with the left-out pixels fully transparent when a mask
-leaves any out, and writes no picture larger than it reads.
+leaves any out, and writes no picture larger than it reads. It uses the PNG
+encoder's fast setting, since the user waits while the setup app encodes a
+draft's screenshots or a state's pictures. The files are larger than the
+default setting makes, and take as long to read.
 
 ## Window content
 

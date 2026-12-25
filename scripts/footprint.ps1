@@ -23,7 +23,9 @@ param(
     # Also measures what the runtime costs beside a busy desktop and beside
     # a window that is minimized, large or being resized. These phases have
     # no targets.
-    [switch]$Background
+    [switch]$Background,
+    # Shorter samples, for a first look.
+    [switch]$Quick
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +63,7 @@ $ActiveSample = 30
 $MoreCycles = 3
 $HandleWait = 30
 $HandleGrowthLimit = 12
+if ($Quick) { $IdleSample = 20; $ActiveSample = 10; $HandleWait = 5; $CpuSamples = 1; $Settle = 3 }
 
 $ProbeTitle = 'AppyTappy footprint probe'
 $ProbeExecutable = 'appytappy-footprint-probe.exe'
@@ -272,7 +275,68 @@ function Measure-Phase([string]$Name, [int]$Seconds, [long]$MemoryLimit, [double
         Add-Measure "$Name memory" (Format-Bytes $memory)
         Add-Measure "$Name CPU" ('{0:N3} %' -f $cpu)
     }
+    Write-Host "measured $Name"
     $script:details += "$($Name): working set $(Format-Bytes $script:process.WorkingSet64), commit $(Format-Bytes $script:process.PrivateMemorySize64), $($script:process.Threads.Count) threads, $($script:process.HandleCount) handles"
+}
+
+# The cycles each thread of a process used, which count work far shorter than
+# a clock tick.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+public static class Cycles {
+    [DllImport("kernel32.dll")] static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
+    [DllImport("kernel32.dll")] static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, int id);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll")] static extern int GetThreadDescription(IntPtr thread, out IntPtr text);
+
+    public static ulong OfProcess(IntPtr process) { ulong cycles; return QueryProcessCycleTime(process, out cycles) ? cycles : 0; }
+
+    public static Dictionary<string, ulong> OfThreads(Process process) {
+        var found = new Dictionary<string, ulong>();
+        process.Refresh();
+        foreach (ProcessThread thread in process.Threads) {
+            IntPtr handle = OpenThread(0x0840, false, thread.Id);
+            if (handle == IntPtr.Zero) { continue; }
+            ulong cycles; IntPtr text; string name = "";
+            if (GetThreadDescription(handle, out text) >= 0) { name = Marshal.PtrToStringUni(text); }
+            if (QueryThreadCycleTime(handle, out cycles)) { found[name + " #" + thread.Id] = cycles; }
+            CloseHandle(handle);
+        }
+        return found;
+    }
+}
+'@
+$CyclesPerSecond = 1e6 * (Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0').'~MHz'
+
+# How long detection takes to see the probe start and be stopped, by the
+# runtime's log, over a few cycles.
+function Measure-Latency([string]$Name) {
+    $starts = @(); $stops = @()
+    foreach ($cycle in 1..$(if ($Quick) { 6 } else { 12 })) {
+        Start-Sleep -Milliseconds (700 + 37 * $cycle)
+        $script:attached += 1
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $script:probe = Start-Process -FilePath $probeExe -ArgumentList "`"$ProbeTitle`"", 'steady' -PassThru
+        $null = $script:probe.Handle
+        while ((Measure-Log '): attached') -lt $script:attached -and $clock.ElapsedMilliseconds -lt 40000) { Start-Sleep -Milliseconds 10 }
+        $starts += $clock.ElapsedMilliseconds
+        Start-Sleep -Milliseconds 1500
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        # Every other cycle closes the window as a person does.
+        if ($cycle % 2) { Stop-Process -Id $script:probe.Id } else { $null = $script:probe.CloseMainWindow() }
+        while ((Measure-Log '): detached') -lt $script:attached -and $clock.ElapsedMilliseconds -lt 15000) { Start-Sleep -Milliseconds 10 }
+        $stops += $clock.ElapsedMilliseconds
+        $script:probe = $null
+    }
+    foreach ($found in @(@('attached', $starts), @('detached', $stops))) {
+        $sorted = @($found[1] | Sort-Object)
+        Add-Measure "$Name, $($found[0]) after" ('{0} ms median, {1} most, of {2}' -f $sorted[[int][Math]::Floor($sorted.Count / 2)], $sorted[-1], ($found[1] -join ' '))
+    }
 }
 
 # Measures a phase that has no targets, with the desktop window manager's CPU
@@ -281,7 +345,18 @@ function Measure-Background([string]$Name) {
     $manager = @(Get-Process -Name dwm -ErrorAction SilentlyContinue)
     $before = ($manager | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $threads = [Cycles]::OfThreads($script:process)
+    $cycles = [Cycles]::OfProcess($script:process.Handle)
     Measure-Phase $Name $IdleSample 0 0
+    $cycles = [Cycles]::OfProcess($script:process.Handle) - $cycles
+    $seconds = $clock.Elapsed.TotalSeconds
+    Add-Measure "$Name, by cycles" ('{0:N4} %' -f (100 * $cycles / $CyclesPerSecond / $seconds))
+    $now = [Cycles]::OfThreads($script:process)
+    $shares = $now.Keys | ForEach-Object {
+        $before2 = if ($threads.ContainsKey($_)) { $threads[$_] } else { 0 }
+        [pscustomobject]@{ Name = $_; Share = 100 * ($now[$_] - $before2) / $CyclesPerSecond / $seconds }
+    } | Sort-Object Share -Descending | Select-Object -First 6
+    $script:details += "$Name, by thread: $(($shares | ForEach-Object { '{0} {1:N4} %' -f $_.Name, $_.Share }) -join '; ')"
     $manager | ForEach-Object { $_.Refresh() }
     $after = ($manager | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
     Add-Measure "$Name, window manager CPU" ('{0:N3} %' -f (100 * ($after - $before) / $clock.Elapsed.TotalSeconds))
@@ -607,9 +682,12 @@ public static class Churn {
         $churn = Start-Process -FilePath $churnExe -PassThru
         try {
             Measure-Background 'Busy desktop, idle'
+            Measure-Latency 'Busy desktop'
             & $measure 'Busy desktop, steady' $probeExe $ProbeTitle 'steady'
         }
         finally { Stop-Process -Id $churn.Id -ErrorAction SilentlyContinue }
+        Measure-Background 'Quiet desktop, idle'
+        Measure-Latency 'Quiet desktop'
         & $measure 'Minimized' $probeExe $ProbeTitle 'minimized'
         & $measure 'Resizing' $probeExe $ProbeTitle 'resize'
 

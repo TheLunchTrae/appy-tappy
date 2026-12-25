@@ -106,7 +106,7 @@ pub trait System {
     /// Returns the operating system's error.
     fn windows_of(&self, fits: &dyn Fn(&str) -> bool) -> io::Result<Vec<(WindowEntry, String)>> {
         let processes = self.processes()?;
-        Ok(fitting(fits, processes, self.windows()?))
+        Ok(windows_of_processes(fits, processes, self.windows()?))
     }
 
     /// The file name of `process`'s executable, or `None` when no such
@@ -121,6 +121,17 @@ pub trait System {
             .into_iter()
             .find(|entry| entry.id == process)
             .map(|entry| entry.executable))
+    }
+
+    /// Whether `process` owns a top-level window, visible or not, which it
+    /// no longer does once it exited. This default looks for one in the list
+    /// of windows.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error.
+    fn owns_window(&self, process: ProcessId) -> io::Result<bool> {
+        Ok(self.windows()?.iter().any(|entry| entry.process == process))
     }
 
     /// Where `window` is and whether it shows, or `None` once it closed.
@@ -262,7 +273,12 @@ pub fn session_window(
     shown: impl FnMut(u64) -> bool,
 ) -> Option<SessionWindow> {
     let fits = |executable: &str| window.executable.matches(executable);
-    session_window_among(window, pick, fitting(&fits, processes, windows), shown)
+    session_window_among(
+        window,
+        pick,
+        windows_of_processes(&fits, processes, windows),
+        shown,
+    )
 }
 
 /// [`session_window`] among `candidates`, the application's visible windows
@@ -302,7 +318,7 @@ pub fn session_window_among(
 
 /// The visible ones of `windows` whose process, among `processes`, has an
 /// executable that `fits`, each with that executable.
-pub(crate) fn fitting(
+pub(crate) fn windows_of_processes(
     fits: &dyn Fn(&str) -> bool,
     processes: Vec<ProcessEntry>,
     windows: Vec<WindowEntry>,

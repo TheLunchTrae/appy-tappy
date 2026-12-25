@@ -57,10 +57,9 @@ use windows::Win32::System::WinRT::Direct3D11::{
 };
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
-use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 use windows::core::{Interface, factory};
 
-use super::{WindowsSystem, client_on_screen, frame_on_screen};
+use super::{WindowsSystem, client_on_screen, frame_on_screen, window_owner};
 use crate::screen::{
     Capture, CaptureSession, Crop, FrameBuffer, FrameHandler, FrameSource, Placement, Size, Wake,
     composed_ago, first_frames, run_capture, run_frames,
@@ -276,8 +275,9 @@ struct Capturer {
 }
 
 impl Capturer {
-    /// Starts capturing `window`, asking for at most one frame every
-    /// `throttle`, and returns the capture with the size of its frames.
+    /// Starts capturing `crop` of `window`, asking for at most one frame
+    /// every `throttle`, and returns the capture with the size of its
+    /// frames' textures.
     fn start(
         window: HWND,
         crop: &Crop,
@@ -294,20 +294,12 @@ impl Capturer {
         // SAFETY: `frequency` is a live i64 the call writes.
         unsafe { QueryPerformanceFrequency(&raw mut frequency) }?;
         // Before the graphics device, which costs far more to make, so a
-        // window the system refuses costs little.
+        // window that the system refuses costs little.
         let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: the call takes a window handle by value; an invalid handle
         // returns an error rather than reading memory.
         let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(window) }?;
-        let bounds = frame_on_screen(window)
-            .ok()
-            .zip(client_on_screen(window).ok());
-        let frames = first_frames(crop, size_of(item.Size()?), bounds);
-        let pool_size = SizeInt32 {
-            Width: frames.width.cast_signed(),
-            Height: frames.height.cast_signed(),
-        };
         let (device, context) = create_device()?;
         let multithread: ID3D11Multithread = device.cast()?;
         #[expect(
@@ -322,21 +314,22 @@ impl Capturer {
         // SAFETY: `dxgi` is a live DXGI device; the call returns a new reference.
         let winrt_device: IDirect3DDevice =
             unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }?.cast()?;
+        let frames = first_frames(crop, size_of(item.Size()?), window_bounds(window));
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &winrt_device,
             DirectXPixelFormat::B8G8R8A8UIntNormalized,
             POOL_BUFFERS,
-            pool_size,
+            pool_size(frames)?,
         )?;
         // From here on, a failure releases what the pool holds as `stop`
         // does.
         let session = pool
             .CreateCaptureSession(&item)
             .inspect_err(|_| release(&pool, None, None, &context, &winrt_device))?;
-        let frames = wake.clone();
+        let wake = wake.clone();
         let arrived = pool
             .FrameArrived(&TypedEventHandler::new(move |_, _| {
-                frames.send(Event::Frame);
+                wake.send(Event::Frame);
                 Ok(())
             }))
             .inspect_err(|_| release(&pool, None, Some(&session), &context, &winrt_device))?;
@@ -364,7 +357,7 @@ impl Capturer {
             frequency,
             events,
         };
-        Ok((capture, size_of(pool_size)))
+        Ok((capture, frames))
     }
 
     /// How long ago the system composed `frame`.
@@ -475,24 +468,20 @@ impl FrameSource for Capturer {
     }
 
     fn resize_frames(&mut self, size: Size) -> Result<(), String> {
-        let length = |pixels: u32| i32::try_from(pixels).map_err(|error| error.to_string());
-        self.pool
-            .Recreate(
-                &self.winrt_device,
-                DirectXPixelFormat::B8G8R8A8UIntNormalized,
-                POOL_BUFFERS,
-                SizeInt32 {
-                    Width: length(size.width)?,
-                    Height: length(size.height)?,
-                },
-            )
+        pool_size(size)
+            .and_then(|size| {
+                self.pool.Recreate(
+                    &self.winrt_device,
+                    DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                    POOL_BUFFERS,
+                    size,
+                )
+            })
             .map_err(|error| error.to_string())
     }
 
     fn window_bounds(&self) -> Option<(Bounds, Bounds)> {
-        let frame = frame_on_screen(self.window).ok()?;
-        let client = client_on_screen(self.window).ok()?;
-        Some((frame, client))
+        window_bounds(self.window)
     }
 
     fn copy(
@@ -523,8 +512,8 @@ impl FrameSource for Capturer {
             // live local the call reads. The box lies inside the source,
             // and the copy lands inside the staging texture, which has
             // `size`: `run_frames` passes only copies that lie inside the
-            // frame's picture and land inside `size`, and reads a frame
-            // only when its picture has the size of the pool's textures.
+            // frame's picture and the pool's textures and land inside
+            // `size`.
             unsafe {
                 self.context.CopySubresourceRegion(
                     &staging,
@@ -631,16 +620,20 @@ fn ask_interval(session: &GraphicsCaptureSession, interval: Duration) {
     let _ = session.SetMinUpdateInterval(TimeSpan { Duration: ticks });
 }
 
-/// The ID of the process that owns `window`, or `None` when no window has
-/// that handle.
-fn window_owner(window: HWND) -> Option<u32> {
-    let mut process = 0_u32;
-    #[expect(unsafe_code, reason = "a Win32 call")]
-    // SAFETY: the call takes a window handle by value and writes `process`,
-    // a live local; a handle that names no window returns 0 and writes
-    // nothing.
-    let thread = unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
-    (thread != 0).then_some(process)
+/// Where `window`'s frame and its client area lie on the screen, in that
+/// order, or `None` when either cannot be read.
+fn window_bounds(window: HWND) -> Option<(Bounds, Bounds)> {
+    let frame = frame_on_screen(window).ok()?;
+    let client = client_on_screen(window).ok()?;
+    Some((frame, client))
+}
+
+/// `size` as the frame pool takes it.
+fn pool_size(size: Size) -> windows::core::Result<SizeInt32> {
+    Ok(SizeInt32 {
+        Width: i32::try_from(size.width)?,
+        Height: i32::try_from(size.height)?,
+    })
 }
 
 /// `size` as the sizes of pictures are counted; a side the system gives as
@@ -706,10 +699,23 @@ fn create_device_of(
 mod tests {
     use std::sync::mpsc;
 
+    use windows::Win32::Foundation::{LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, DIB_RGB_COLORS, EndPaint, PAINTSTRUCT,
+        SetDIBitsToDevice,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GWL_STYLE, GetClientRect, GetMessageW,
+        MSG, PostMessageW, PostQuitMessage, RegisterClassW, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+        SWP_NOSENDCHANGING, SetWindowLongW, SetWindowPos, WINDOW_STYLE, WM_CLOSE, WM_DESTROY,
+        WM_PAINT, WNDCLASSW, WS_CAPTION, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    };
+    use windows::core::w;
+
     use super::*;
     use crate::screen::{Image, Layout, NextFrame, Region};
     use crate::system::{Bounds, System};
-    use crate::win::window_handle;
+    use crate::win::{struct_size, window_handle};
 
     /// Captures a visible window on the desktop of whoever runs it. It is
     /// ignored because CI runners have no visible windows.
@@ -778,6 +784,279 @@ mod tests {
             .expect("a frame within five seconds");
         session.close().unwrap();
         frame
+    }
+
+    /// The color of the client pixel at (`x`, `y`) of a [`PatternWindow`],
+    /// as BGRA bytes, which no two pixels within 4096 of its corner share.
+    fn pattern(x: u32, y: u32) -> [u8; 4] {
+        let low_byte = |value: u32| value.to_le_bytes()[0];
+        let high = ((x >> 8) << 4) | (y >> 8);
+        [low_byte(x), low_byte(y), low_byte(high), u8::MAX]
+    }
+
+    /// The window procedure of a [`PatternWindow`].
+    extern "system" fn paint_pattern(
+        window: HWND,
+        message: u32,
+        first: WPARAM,
+        second: LPARAM,
+    ) -> LRESULT {
+        match message {
+            WM_PAINT => {
+                let mut client = RECT::default();
+                #[expect(unsafe_code, reason = "a Win32 call")]
+                // SAFETY: `client` is a live local the call writes.
+                unsafe { GetClientRect(window, &raw mut client) }.unwrap();
+                let (width, height) = (client.right, client.bottom);
+                let rows = 0..height.cast_unsigned();
+                let bits: Vec<u8> = rows
+                    .flat_map(|y| (0..width.cast_unsigned()).flat_map(move |x| pattern(x, y)))
+                    .collect();
+                let information = BITMAPINFO {
+                    bmiHeader: BITMAPINFOHEADER {
+                        biSize: struct_size::<BITMAPINFOHEADER>().unwrap(),
+                        biWidth: width,
+                        // Negative for rows from the top down.
+                        biHeight: height.wrapping_neg(),
+                        biPlanes: 1,
+                        biBitCount: 32,
+                        biCompression: BI_RGB.0,
+                        ..BITMAPINFOHEADER::default()
+                    },
+                    ..BITMAPINFO::default()
+                };
+                let mut paint = PAINTSTRUCT::default();
+                #[expect(unsafe_code, reason = "Win32 calls")]
+                // SAFETY: `paint`, `information` and `bits` are live, and
+                // `bits` holds the `width` by `height` pixels that
+                // `information` describes; the paint ends on the window it
+                // began on.
+                unsafe {
+                    let context = BeginPaint(window, &raw mut paint);
+                    SetDIBitsToDevice(
+                        context,
+                        0,
+                        0,
+                        width.cast_unsigned(),
+                        height.cast_unsigned(),
+                        0,
+                        0,
+                        0,
+                        height.cast_unsigned(),
+                        bits.as_ptr().cast(),
+                        &raw const information,
+                        DIB_RGB_COLORS,
+                    );
+                    let _ended = EndPaint(window, &raw const paint);
+                };
+                LRESULT(0)
+            },
+            WM_DESTROY => {
+                #[expect(unsafe_code, reason = "a Win32 call")]
+                // SAFETY: the call takes a number and ends this thread's
+                // message loop.
+                unsafe {
+                    PostQuitMessage(0);
+                };
+                LRESULT(0)
+            },
+            #[expect(unsafe_code, reason = "a Win32 call")]
+            // SAFETY: the arguments are those this procedure was called with.
+            _ => unsafe { DefWindowProcW(window, message, first, second) },
+        }
+    }
+
+    /// A window on a thread of its own that draws [`pattern`], closed on
+    /// drop.
+    struct PatternWindow {
+        handle: u64,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl PatternWindow {
+        fn open() -> Self {
+            let (opened, handle) = mpsc::channel();
+            let thread = thread::spawn(move || {
+                let class = WNDCLASSW {
+                    lpfnWndProc: Some(paint_pattern),
+                    lpszClassName: w!("AppyTappyPattern"),
+                    ..WNDCLASSW::default()
+                };
+                #[expect(unsafe_code, reason = "Win32 calls")]
+                // SAFETY: `class` is live and names a procedure and a string
+                // that live for the whole program; the window has no parent,
+                // menu, or creation data.
+                let window = unsafe {
+                    RegisterClassW(&raw const class);
+                    CreateWindowExW(
+                        WS_EX_TOPMOST,
+                        class.lpszClassName,
+                        w!("AppyTappy pattern"),
+                        TITLED,
+                        0,
+                        0,
+                        400,
+                        300,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )
+                }
+                .unwrap();
+                opened.send(window.0.addr() as u64).unwrap();
+                let mut message = MSG::default();
+                #[expect(unsafe_code, reason = "Win32 calls")]
+                // SAFETY: `message` is a live MSG that the first call writes.
+                unsafe {
+                    while GetMessageW(&raw mut message, None, 0, 0).as_bool() {
+                        DispatchMessageW(&raw const message);
+                    }
+                };
+            });
+            Self {
+                handle: handle.recv().unwrap(),
+                thread: Some(thread),
+            }
+        }
+
+        /// Gives the window `style` and an outer size, even one larger than
+        /// the screen.
+        fn place(&self, style: WINDOW_STYLE, width: i32, height: i32) {
+            let window = window_handle(self.handle).unwrap();
+            #[expect(unsafe_code, reason = "Win32 calls")]
+            // SAFETY: the calls take a live window's handle and plain numbers.
+            unsafe {
+                SetWindowLongW(window, GWL_STYLE, style.0.cast_signed());
+                SetWindowPos(
+                    window,
+                    None,
+                    0,
+                    0,
+                    width,
+                    height,
+                    SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOSENDCHANGING,
+                )
+            }
+            .unwrap();
+        }
+    }
+
+    impl Drop for PatternWindow {
+        fn drop(&mut self) {
+            #[expect(unsafe_code, reason = "a Win32 call")]
+            // SAFETY: the call takes a window handle and plain numbers.
+            let closed = unsafe {
+                PostMessageW(
+                    window_handle(self.handle).ok(),
+                    WM_CLOSE,
+                    WPARAM(0),
+                    LPARAM(0),
+                )
+            };
+            closed.unwrap();
+            self.thread.take().unwrap().join().unwrap();
+        }
+    }
+
+    const TITLED: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_CAPTION.0 | WS_VISIBLE.0);
+    const UNTITLED: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_VISIBLE.0);
+
+    /// Changes a window's size and title bar while one capture reads a
+    /// region of it, and checks that the region shows the same pixels each
+    /// time, though the capture's frames hold only the window's corner. It
+    /// is ignored because it needs a desktop that shows windows.
+    #[test]
+    #[ignore = "needs an interactive desktop"]
+    fn frames_smaller_than_the_window_hold_the_region_at_every_size() {
+        let system = WindowsSystem::new();
+        let window = PatternWindow::open();
+        window.place(TITLED, 640, 480);
+        let region = Region::new(200, 150, 60, 40).unwrap();
+        let expected: Vec<u8> = (150..190)
+            .flat_map(|y| (200..260).flat_map(move |x| pattern(x, y)))
+            .collect();
+        let (frames, received) = mpsc::channel();
+        let session = system
+            .start(
+                window.handle,
+                Crop::Layout(Layout::one(region)),
+                Duration::ZERO,
+                Box::new(move |frame| {
+                    let seen = frame.map(|frame| (frame.window_size, frame.image.clone()));
+                    // The test stops listening once it ends.
+                    let _sent = frames.send(seen);
+                    NextFrame::After(Duration::ZERO)
+                }),
+            )
+            .unwrap();
+        for (style, width, height) in [
+            (TITLED, 640, 480),
+            (TITLED, 1_000, 700),
+            (TITLED, 3_840, 2_160),
+            (UNTITLED, 3_840, 2_160),
+            (TITLED, 3_840, 2_160),
+            (TITLED, 300, 300),
+            (UNTITLED, 300, 300),
+            (TITLED, 800, 600),
+        ] {
+            window.place(style, width, height);
+            let content = system.content_bounds(window.handle).unwrap();
+            let content = content.and_then(Bounds::size).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let shown = std::iter::from_fn(|| {
+                received
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .ok()
+            })
+            .filter_map(Result::ok)
+            .any(|(size, image)| size == content && image.as_bgra() == expected);
+            assert!(shown, "{width}x{height}, {style:?}");
+        }
+        session.close().unwrap();
+    }
+
+    /// Compares regions at the corners of a window with the same regions of
+    /// a whole frame, at several sizes. It is ignored because it needs a
+    /// desktop that shows windows.
+    #[test]
+    #[ignore = "needs an interactive desktop"]
+    fn regions_at_every_corner_match_a_whole_frame() {
+        let system = WindowsSystem::new();
+        let window = PatternWindow::open();
+        for (width, height) in [(320, 240), (641, 479), (1_000, 700), (3_840, 2_160)] {
+            window.place(TITLED, width, height);
+            let content = system.content_bounds(window.handle).unwrap();
+            let Size { width, height } = content.and_then(Bounds::size).unwrap();
+            let regions = [
+                Region::new(0, 0, 16, 16),
+                Region::new(width - 16, 0, 16, 16),
+                Region::new(0, height - 16, 16, 16),
+                Region::new(width - 32, height - 24, 32, 24),
+            ];
+            let layout = Layout::new(regions).unwrap();
+            let matches = |region: Region| {
+                let crop = Crop::Layout(Layout::one(region));
+                let (_, clipped) = capture_once(&system, window.handle, crop);
+                let (_, packed) =
+                    capture_once(&system, window.handle, Crop::Layout(layout.clone()));
+                let (_, whole) = capture_once(&system, window.handle, Crop::Whole);
+                assert_eq!(whole.size(), Size { width, height });
+                // Not a comparison of two blank frames.
+                let painted = whole.as_bgra().get(..4) == Some(pattern(0, 0).as_slice());
+                let slot = regions.iter().position(|slot| *slot == Some(region));
+                let expected = whole.crop(region);
+                painted
+                    && Some(clipped) == expected
+                    && packed.crop(layout.packed(slot.unwrap()).unwrap()) == expected
+            };
+            for region in regions.into_iter().flatten() {
+                assert!(
+                    (0..20).any(|_| matches(region)),
+                    "{width}x{height}: {region:?}"
+                );
+            }
+        }
     }
 
     /// Packs two far-apart regions of a visible window and checks that each
@@ -858,18 +1137,5 @@ mod tests {
             Box::new(|_| NextFrame::After(Duration::ZERO)),
         );
         assert!(started.is_err());
-    }
-
-    #[test]
-    #[ignore = "a measurement"]
-    fn what_a_device_costs() {
-        drop(create_device().unwrap());
-        let started = Instant::now();
-        let devices: Vec<_> = (0..20).map(|_| create_device().unwrap()).collect();
-        println!("a device: {:?} each", started.elapsed() / 20);
-        // Read this process's commit here and again after the drop to get the memory each holds:
-        println!("20 devices held by process {}", std::process::id());
-        std::thread::sleep(Duration::from_secs(20));
-        drop(devices);
     }
 }

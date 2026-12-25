@@ -1,5 +1,5 @@
-//! Reading which build of an executable a process runs, without opening the
-//! process.
+//! Reading which executable a process runs and which build of it, without
+//! opening the process.
 //!
 //! The kernel names each process's executable in its process list, which
 //! `NtQuerySystemInformation` reads by process ID with no handle to the
@@ -52,10 +52,17 @@ pub(super) fn executable_build(process: ProcessId) -> io::Result<BuildDef> {
 /// The file name of `process`'s executable, or `None` when no such process
 /// runs.
 pub(super) fn executable_name(process: ProcessId) -> io::Result<Option<String>> {
+    // `NtQuerySystemInformation`'s STATUS_INVALID_CID, as the HRESULT that
+    // `windows` turns it into.
+    let no_such_process = Some(STATUS_INVALID_CID.to_hresult().0);
     match device_path(process) {
-        Ok(path) => Ok(path.rsplit('\\').next().map(str::to_owned)),
-        // STATUS_INVALID_CID, as an HRESULT from an NTSTATUS.
-        Err(error) if error.raw_os_error() == Some(STATUS_INVALID_CID.to_hresult().0) => Ok(None),
+        Ok(path) => path
+            .rsplit('\\')
+            .next()
+            .filter(|name| !name.is_empty())
+            .map(|name| Some(name.to_owned()))
+            .ok_or_else(|| io::Error::other("the process has no executable path")),
+        Err(error) if error.raw_os_error() == no_such_process => Ok(None),
         Err(error) => Err(error),
     }
 }
