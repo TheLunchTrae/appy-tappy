@@ -102,17 +102,13 @@ requirements, and unknown registries, and warns on duplicate versions.
 `rust:machete` fails on unused `[dependencies]` entries; it does not check dev
 or build dependencies.
 
-`tests/dependency_policy.rs` checks the version requirements in every Cargo
-manifest and `package.json`. A requirement is a plain `major.minor.patch` floor
-that takes compatible releases, never `=`, a wildcard, or a range; write the
-version in use when you add or upgrade a dependency, and the lockfiles pin
-what builds. A crate that more than one package uses comes from
-`[workspace.dependencies]`. Only what must match a counterpart holds to its
-minor with `~`, and the test checks that the pair shares it: `tauri` and its
-hotkey plugin with their `@tauri-apps/*` packages, and TypeScript with
-`oxlint-tsgolint`.
-`react` and `react-dom` name the same version, and release profiles live in
-the root manifest, with overflow checks on.
+Requirements are ranges, so write the version in use when you add or upgrade a
+dependency, and let the lockfiles pin what builds. A crate that more than one
+package uses comes from `[workspace.dependencies]`. Only what must match a
+counterpart holds to its minor with `~`: `tauri` and its hotkey plugin with
+their `@tauri-apps/*` packages, and TypeScript with `oxlint-tsgolint`.
+`tests/dependency_policy.rs` fails when such a pair is on different minors, or
+when a Cargo or Bun manifest pins an exact version.
 
 ## Mutation testing
 
