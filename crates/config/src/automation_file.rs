@@ -27,7 +27,7 @@ use crate::click::{
     Click, ClickAt, ClickButton, ClickDelivery, ClickPicture, Corner, InvalidClick, Spot,
 };
 use crate::names::new_automation_id;
-use crate::rule::{Comparison, Condition, MAX_RELEASE, MIN_RELEASE, Rule, RuleError, UndoStep};
+use crate::rule::{Comparison, Condition, Rule, UndoStep};
 use crate::signal::{Number, SignalName, StateName, Value};
 
 /// The format version this build writes and reads.
@@ -35,10 +35,6 @@ pub const FORMAT: u32 = 1;
 
 /// The longest cooldown, in milliseconds: a day.
 pub const MAX_COOLDOWN_MS: u32 = 86_400_000;
-
-/// What an ID must look like, as a sentence.
-const ID_RULES: &str = "must start with a lowercase letter and use only lowercase letters, \
-                        digits and underscores";
 
 /// Every automation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -147,7 +143,7 @@ impl WhenDef {
             "a yes-or-no value"
         };
         Condition::compare(signal, self.is, target)
-            .map_err(|_ordered| format!("{kind} can only be compared with \"is\" or \"is not\""))
+            .ok_or_else(|| format!("{kind} can only be compared with \"is\" or \"is not\""))
     }
 }
 
@@ -383,8 +379,8 @@ impl ActionDef {
     /// Returns the problem as a sentence: an executable name that is empty or
     /// too long, a volume over 100, keys that do not read as a key press, a
     /// target to open that is not a full path or a web link, or a sound that
-    /// is not a full path to a WAV file, or a click whose application ID,
-    /// spot, or picture cannot be used.
+    /// is not a full path to a WAV file, or a click whose spot or picture
+    /// cannot be used.
     pub fn to_action(&self) -> Result<Action, String> {
         let app = |name: &Option<String>| {
             name.as_deref()
@@ -417,9 +413,11 @@ impl ActionDef {
                 at,
             } => Action::Click(
                 at.to_at()
-                    .and_then(|at| {
-                        let delivery = delivery.to_delivery(*return_focus);
-                        Click::new(app, *button, delivery, at)
+                    .map(|at| Click {
+                        app: app.clone(),
+                        button: *button,
+                        delivery: delivery.to_delivery(*return_focus),
+                        at,
                     })
                     .map_err(|invalid| invalid.to_string())?,
             ),
@@ -453,7 +451,7 @@ impl AutomationDef {
             return Err("it has no name".to_owned());
         }
         let signal = SignalName::new(&self.when.value)
-            .map_err(|_invalid| format!("the ID of the value it watches {ID_RULES}"))?;
+            .map_err(|_invalid| "the value it watches is no longer saved".to_owned())?;
         let rule = self.to_rule(signal.clone())?;
         let find = |id: &str| apps.iter().find(|(app, _)| *app == id).copied();
         let Some((app_id, app)) = find(&self.when.app) else {
@@ -541,18 +539,7 @@ impl AutomationDef {
             Duration::from_millis(self.release_ms.into()),
             undo,
         )
-        .map_err(|error| match error {
-            RuleError::NothingToPutBack => "none of its actions can be put back, because only \
-                                            pausing, playing, and setting a volume can be; take \
-                                            putting back out of its undo or add one of those"
-                .to_owned(),
-            RuleError::Release => format!(
-                "the wait after it stops being true must be from {} to {} seconds",
-                MIN_RELEASE.as_secs_f64(),
-                MAX_RELEASE.as_secs_f64()
-            ),
-            other => other.to_string(),
-        })
+        .map_err(|error| error.to_string())
     }
 
     /// Every action the automation names: its actions, then its undo's.
@@ -588,7 +575,9 @@ impl AutomationsFile {
     pub fn parse(json: &str) -> Result<Self, AutomationsError> {
         let mut file: Self = serde_json::from_str(json)
             .map_err(|error| AutomationsError::Json(error.to_string()))?;
-        file.check()?;
+        if file.format != FORMAT {
+            return Err(AutomationsError::Format(file.format));
+        }
         file.unique_ids();
         Ok(file)
     }
@@ -629,19 +618,6 @@ impl AutomationsFile {
                 _ => None,
             })
             .collect()
-    }
-
-    /// Checks the format version, which decides how the whole file reads.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AutomationsError::Format`] for another version.
-    pub fn check(&self) -> Result<(), AutomationsError> {
-        if self.format == FORMAT {
-            Ok(())
-        } else {
-            Err(AutomationsError::Format(self.format))
-        }
     }
 
     /// The automations that watch the value `value` of the application
@@ -1230,40 +1206,34 @@ mod tests {
     fn clicks_are_saved_as_written_and_read_as_actions() {
         let spot = r#"{"kind":"click","app":"streaming_app","button":"left","delivery":"cursor","returnFocus":true,"at":{"kind":"spot","corner":"topRight","x":120,"y":40}}"#;
         let picture = r#"{"kind":"click","app":"streaming_app","button":"double","delivery":"cursor","returnFocus":false,"at":{"kind":"picture","image":"click-1.png","windowSize":{"width":1920,"height":1080},"search":{"x":1500,"y":60,"width":180,"height":120},"press":{"x":40,"y":20},"tolerance":20}}"#;
-        let spot_action = Action::Click(
-            Click::new(
-                "streaming_app",
-                ClickButton::Left,
-                ClickDelivery::Cursor { return_focus: true },
-                ClickAt::Spot(Spot::new(Corner::TopRight, 120, 40).expect("valid")),
-            )
-            .expect("valid"),
-        );
-        let picture_action = Action::Click(
-            Click::new(
-                "streaming_app",
-                ClickButton::Double,
-                ClickDelivery::Cursor {
-                    return_focus: false,
-                },
-                ClickAt::Picture(
-                    ClickPicture::new(
-                        "click-1.png",
-                        (1920, 1080),
-                        RegionDef {
-                            x: 1500,
-                            y: 60,
-                            width: 180,
-                            height: 120,
-                        },
-                        (40, 20),
-                        20,
-                    )
-                    .expect("valid"),
-                ),
-            )
-            .expect("valid"),
-        );
+        let spot_action = Action::Click(Click {
+            app: "streaming_app".to_owned(),
+            button: ClickButton::Left,
+            delivery: ClickDelivery::Cursor { return_focus: true },
+            at: ClickAt::Spot(Spot::new(Corner::TopRight, 120, 40).expect("valid")),
+        });
+        let picture_action = Action::Click(Click {
+            app: "streaming_app".to_owned(),
+            button: ClickButton::Double,
+            delivery: ClickDelivery::Cursor {
+                return_focus: false,
+            },
+            at: ClickAt::Picture(
+                ClickPicture::new(
+                    "click-1.png",
+                    (1920, 1080),
+                    RegionDef {
+                        x: 1500,
+                        y: 60,
+                        width: 180,
+                        height: 120,
+                    },
+                    (40, 20),
+                    20,
+                )
+                .expect("valid"),
+            ),
+        });
         for (json, action, image) in [
             (spot, spot_action, None),
             (picture, picture_action, Some("click-1.png")),
@@ -1414,11 +1384,6 @@ mod tests {
 
     #[test]
     fn a_file_names_the_automation_that_breaks_a_rule() {
-        let other_format = AutomationsFile {
-            format: 2,
-            automations: Vec::new(),
-        };
-        assert_eq!(other_format.check(), Err(AutomationsError::Format(2)));
         assert!(
             AutomationsError::Format(2)
                 .to_string()
@@ -1438,7 +1403,7 @@ mod tests {
         bad_value.when.value = "Progress".to_owned();
         assert_eq!(
             problem(bad_value),
-            format!("the ID of the value it watches {ID_RULES}")
+            "the value it watches is no longer saved"
         );
 
         let mut slow = pause_music();

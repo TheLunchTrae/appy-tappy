@@ -267,25 +267,25 @@ pub(crate) mod tests {
     }
 
     fn spot(corner: Corner, x: u32, y: u32) -> Click {
-        Click::new(
-            "target",
-            ClickButton::Right,
-            ClickDelivery::Cursor {
+        Click {
+            app: "target".to_owned(),
+            button: ClickButton::Right,
+            delivery: ClickDelivery::Cursor {
                 return_focus: false,
             },
-            ClickAt::Spot(Spot::new(corner, x, y).unwrap()),
-        )
-        .unwrap()
+            at: ClickAt::Spot(Spot::new(corner, x, y).unwrap()),
+        }
     }
 
     fn picture(window: (u32, u32), search: RegionDef, press: (u32, u32)) -> Click {
-        Click::new(
-            "target",
-            ClickButton::Double,
-            ClickDelivery::Message,
-            ClickAt::Picture(ClickPicture::new("patch-1.png", window, search, press, 0).unwrap()),
-        )
-        .unwrap()
+        Click {
+            app: "target".to_owned(),
+            button: ClickButton::Double,
+            delivery: ClickDelivery::Message,
+            at: ClickAt::Picture(
+                ClickPicture::new("patch-1.png", window, search, press, 0).unwrap(),
+            ),
+        }
     }
 
     fn area(x: u32, y: u32, width: u32, height: u32) -> RegionDef {

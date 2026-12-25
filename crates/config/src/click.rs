@@ -9,7 +9,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::app_file::RegionDef;
-use crate::names::{is_app_id, is_image_name};
+use crate::names::is_image_name;
 
 /// The widest or tallest distance a spot or a picture's area may have, in
 /// pixels: wider than any screen, so a bad number fails here and not later.
@@ -31,30 +31,6 @@ pub struct Click {
     pub delivery: ClickDelivery,
     /// Where it clicks.
     pub at: ClickAt,
-}
-
-impl Click {
-    /// Validates a click in the application `app`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`InvalidClick`] when `app` cannot name a saved application.
-    pub fn new(
-        app: &str,
-        button: ClickButton,
-        delivery: ClickDelivery,
-        at: ClickAt,
-    ) -> Result<Self, InvalidClick> {
-        if !is_app_id(app) {
-            return Err(InvalidClick::App);
-        }
-        Ok(Self {
-            app: app.to_owned(),
-            button,
-            delivery,
-            at,
-        })
-    }
 }
 
 /// How a click reaches its window.
@@ -247,8 +223,6 @@ impl ClickPicture {
 /// A click could not be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InvalidClick {
-    /// The application ID cannot name a saved application.
-    App,
     /// A spot is farther than [`MAX_CLICK_DISTANCE`] from its corner.
     Distance,
     /// The picture's name is not a picture file name.
@@ -266,7 +240,6 @@ pub enum InvalidClick {
 impl fmt::Display for InvalidClick {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::App => formatter.write_str("a click needs the application it clicks in"),
             Self::Distance => write!(
                 formatter,
                 "a click's spot must lie within {MAX_CLICK_DISTANCE} pixels of its corner"
@@ -303,30 +276,6 @@ mod tests {
             y,
             width,
             height,
-        }
-    }
-
-    #[test]
-    fn a_click_names_an_application_by_its_id() {
-        let spot = ClickAt::Spot(Spot::new(Corner::TopLeft, 1, 2).unwrap());
-        let click = Click::new(
-            "streaming_app",
-            ClickButton::Right,
-            ClickDelivery::Message,
-            spot.clone(),
-        )
-        .unwrap();
-        assert_eq!(click.app, "streaming_app");
-        assert_eq!(click.button, ClickButton::Right);
-        assert_eq!(click.delivery, ClickDelivery::Message);
-        assert_eq!(click.at, spot);
-        let cursor = ClickDelivery::Cursor { return_focus: true };
-        for bad in ["", "Streaming App", "../apps"] {
-            assert_eq!(
-                Click::new(bad, ClickButton::Left, cursor, spot.clone()),
-                Err(InvalidClick::App),
-                "{bad:?}"
-            );
         }
     }
 

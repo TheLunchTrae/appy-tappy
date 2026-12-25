@@ -1081,13 +1081,12 @@ mod tests {
     /// A click sent as messages to a spot 10 across and 5 down the window
     /// of the application `target`.
     fn posted_click() -> Click {
-        Click::new(
-            "target",
-            ClickButton::Left,
-            ClickDelivery::Message,
-            ClickAt::Spot(Spot::new(Corner::TopLeft, 10, 5).expect("valid")),
-        )
-        .expect("valid")
+        Click {
+            app: "target".to_owned(),
+            button: ClickButton::Left,
+            delivery: ClickDelivery::Message,
+            at: ClickAt::Spot(Spot::new(Corner::TopLeft, 10, 5).expect("valid")),
+        }
     }
 
     #[test]

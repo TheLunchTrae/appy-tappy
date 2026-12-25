@@ -321,10 +321,8 @@ impl AutomationStore {
     ///
     /// # Errors
     ///
-    /// Returns an error when the file does not pass
-    /// [`AutomationsFile::check`] or a write fails.
+    /// Returns the error from a write.
     pub fn save(&self, file: &AutomationsFile) -> io::Result<()> {
-        file.check().map_err(|error| invalid(error.to_string()))?;
         replace_file(&self.path, file.to_json().as_bytes())
     }
 }
@@ -990,18 +988,13 @@ mod tests {
         store.save(&file).expect("saves, creating the folder");
         assert_eq!(store.load().expect("loads"), file);
 
-        let mut broken = file.clone();
+        let mut broken = file;
         broken.automations[0].actions.clear();
         store
             .save(&broken)
             .expect("an automation with a problem is kept");
         let loaded = store.load().expect("one automation's problem is its own");
         assert_eq!(loaded.automations[0].actions, []);
-        let mut other = file;
-        other.format = 2;
-        let refused = store.save(&other).expect_err("another format");
-        assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(store.load().expect("unchanged"), broken);
 
         fs::write(root.join("roaming").join("automations.json"), b"{").expect("write");
         let error = store.load().expect_err("broken");
