@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react';
 
-import { LIMITS } from '../lib/bindings.ts';
 import type { Draft } from '../lib/check.ts';
 import { type SelectTool, SELECT_TOOLS, TOOL_NAMES } from '../lib/selection.ts';
 import { BAR_COLORS_HINT } from '../lib/hints.ts';
-import { ColorField, ToleranceField } from './Fields.tsx';
+import { ColorField, ToleranceField, ToleranceRange } from './Fields.tsx';
 
 export type ColorTarget = 'filled' | 'empty' | 'color';
 
@@ -32,11 +31,6 @@ export function SelectFields({
   readonly onColorMatch: (value: number) => void;
 }) {
   const help = TOOL_HELP[tool];
-  const set = (value: number): void => {
-    if (Number.isInteger(value) && value >= 0 && value <= LIMITS.maxTolerance) {
-      onColorMatch(value);
-    }
-  };
   return (
     <>
       <div className="field">
@@ -61,29 +55,7 @@ export function SelectFields({
       {tool === 'box' ? null : (
         <div className="field">
           <label htmlFor="color-match">Color match</label>
-          <div className="range">
-            <input
-              id="color-match"
-              type="range"
-              min={0}
-              max={LIMITS.maxTolerance}
-              value={colorMatch}
-              onChange={(event) => {
-                set(Number(event.target.value));
-              }}
-            />
-            <input
-              className="input"
-              type="number"
-              min={0}
-              max={LIMITS.maxTolerance}
-              aria-label="Color match"
-              value={colorMatch}
-              onChange={(event) => {
-                set(Number.parseInt(event.target.value, 10));
-              }}
-            />
-          </div>
+          <ToleranceRange id="color-match" label="Color match" value={colorMatch} onChange={onColorMatch} />
           <span className="note">
             How close a color must be to count as the same. Raise it if the selection stops short; lower it if it spills
             over.

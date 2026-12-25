@@ -9,6 +9,7 @@ import { background } from '../../lib/repeat.ts';
 import { useScreenshotShortcut } from '../../lib/useScreenshotShortcut.ts';
 import { useScreenshots } from '../../lib/useScreenshots.ts';
 import { LiveCanvas, PictureCanvas } from '../canvas.tsx';
+import { Problem } from '../Problem.tsx';
 import { ZoomView } from '../ZoomView.tsx';
 import { ScreenshotStrip } from './ScreenshotStrip.tsx';
 import { StageBar } from './StageBar.tsx';
@@ -150,21 +151,9 @@ export function ScreenshotStage({
       <p className="note" role="status">
         {shortcut.choosing ? 'Press the new shortcut, or Esc to keep this one.' : null}
       </p>
-      {shortcut.error === null ? null : (
-        <p className="warn" role="alert">
-          {shortcut.error}
-        </p>
-      )}
-      {shortcut.saveError === null ? null : (
-        <p className="warn" role="alert">
-          {shortcut.saveError}
-        </p>
-      )}
-      {screenshots.error === null ? null : (
-        <p className="warn" role="alert">
-          {screenshots.error}
-        </p>
-      )}
+      <Problem text={shortcut.error} />
+      <Problem text={shortcut.saveError} />
+      <Problem text={screenshots.error} />
       {notes}
       {sheet?.content}
       {absent === null || selected !== null ? (

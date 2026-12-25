@@ -7,6 +7,7 @@ import { lookalikeWarning } from '../lib/useReadingRisks.ts';
 import { CharacterChips, MissingChips } from './CharacterChips.tsx';
 import { ExpectedCharacters } from './ExpectedCharacters.tsx';
 import { Hint } from './Hint.tsx';
+import { Toggle } from './Toggle.tsx';
 
 interface Props {
   readonly name: string;
@@ -98,18 +99,9 @@ export function ReferenceEditor(props: Props) {
       )}
       <div className="field">
         <span className="name">
-          <label className="toggle">
-            <input
-              type="checkbox"
-              className="switch"
-              aria-describedby="hint-guesses"
-              checked={props.guesses}
-              onChange={(event) => {
-                props.onGuesses(event.target.checked);
-              }}
-            />
+          <Toggle checked={props.guesses} describedBy="hint-guesses" onChange={props.onGuesses}>
             Guess characters it has not learned
-          </label>
+          </Toggle>
           <Hint topic="Guess characters it has not learned" id="hint-guesses">
             {GUESSES_HINT}
           </Hint>

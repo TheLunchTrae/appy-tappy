@@ -28,7 +28,7 @@ import {
   spotAt,
 } from '../lib/click.ts';
 import { clickBlocked } from '../lib/antiCheat.ts';
-import { IDLE, tryStep } from '../lib/clickTry.ts';
+import { IDLE, type TryAnswer, tryStep } from '../lib/clickTry.ts';
 import { type Point, type Rect, type Size, contains, pixelAt, toPicture } from '../lib/region.ts';
 import { useCapture } from '../lib/capture.ts';
 import { background } from '../lib/repeat.ts';
@@ -37,6 +37,7 @@ import { DEFAULT_COLOR_MATCH, type SelectTool } from '../lib/selection.ts';
 import { ScreenshotStage, useScreenshotStage } from './capture/ScreenshotStage.tsx';
 import { SelectFields } from './CheckFields.tsx';
 import { ClickPictureThumb } from './ClickPictureThumb.tsx';
+import { ToleranceRange } from './Fields.tsx';
 import { Hint } from './Hint.tsx';
 import { Marquee, RegionSurface } from './RegionSurface.tsx';
 
@@ -382,27 +383,30 @@ function TargetStage({
     );
   };
 
-  const nextAttempt = (): number => {
+  // A try starts with the press, and every way it can end answers it, so none stays under way.
+  const tryTarget = (kind: 'find' | 'click', answer: (at: ClickAtDef) => Promise<TryAnswer>): void => {
     attempts.current += 1;
-    return attempts.current;
+    const attempt = attempts.current;
+    tryNext({ kind, attempt });
+    run(
+      async (at) => {
+        tryNext({ kind: 'answered', attempt, answer: await answer(at) });
+      },
+      (message) => {
+        tryNext({ kind: 'failed', attempt, message });
+      },
+    );
   };
 
-  // A try starts with the press, and every way it can end answers it, so none stays under way.
   const findNow = (): void => {
-    const attempt = nextAttempt();
-    const failed = (message: string): void => {
-      tryNext({ kind: 'failed', attempt, message });
-    };
-    tryNext({ kind: 'find', attempt });
-    run(async (at) => {
+    tryTarget('find', async (at) => {
       try {
-        tryNext({ kind: 'answered', attempt, answer: { kind: 'found', at: await findClick(at) } });
-      } catch (caught: unknown) {
-        failed(errorText(caught));
+        return { kind: 'found', at: await findClick(at) };
+      } finally {
+        // The result shows on the live window.
+        setSelected(null);
       }
-      // The result shows on the live window.
-      setSelected(null);
-    }, failed);
+    });
   };
 
   const use = (): void => {
@@ -415,10 +419,7 @@ function TargetStage({
   };
 
   // Anti-cheat can see a click however it is sent, so a test click needs what the automation's click needs.
-  const named = (id: string) => {
-    const file = apps.find((candidate) => candidate.id === id)?.file ?? null;
-    return file === null ? null : { name: file.name, antiCheat: file.antiCheat };
-  };
+  const named = (id: string) => choices.find((choice) => choice.id === id) ?? null;
   const clickedIn = named(app);
   const blocked =
     clickedIn === null ? null : clickBlocked(watched === null ? clickedIn : (named(watched) ?? clickedIn), clickedIn);
@@ -429,25 +430,12 @@ function TargetStage({
       return;
     }
     const shown = window.handle;
-    const attempt = nextAttempt();
-    const failed = (message: string): void => {
-      tryNext({ kind: 'failed', attempt, message });
-    };
     // From here until its answer, the button, the way to click, and the place cannot change.
-    tryNext({ kind: 'click', attempt });
-    run(async (at) => {
-      try {
-        const sent = await clickNow({ watched, app, button, delivery, returnFocus, at });
-        const elsewhere = sent.window !== shown;
-        tryNext({
-          kind: 'answered',
-          attempt,
-          answer: { kind: 'sent', message: sentText(delivery, appName, sent.title, elsewhere), elsewhere },
-        });
-      } catch (caught: unknown) {
-        failed(errorText(caught));
-      }
-    }, failed);
+    tryTarget('click', async (at) => {
+      const sent = await clickNow({ watched, app, button, delivery, returnFocus, at });
+      const elsewhere = sent.window !== shown;
+      return { kind: 'sent', message: sentText(delivery, appName, sent.title, elsewhere), elsewhere };
+    });
   };
   const landed = tried.kind === 'answered' && tried.answer.kind === 'found' ? tried.answer.at : null;
   const elsewhere = tried.kind === 'answered' && tried.answer.kind === 'sent' && tried.answer.elsewhere;
@@ -679,37 +667,17 @@ function TargetStage({
                   Lower it if a similar button could be clicked instead.
                 </Hint>
               </span>
-              <div className="range">
-                <input
-                  type="range"
-                  min={0}
-                  max={LIMITS.maxTolerance}
-                  value={tolerance}
-                  disabled={sending}
-                  aria-label="How alike it must look"
-                  onChange={(event) => {
-                    changed();
-                    onTolerance(Number(event.target.value));
-                  }}
-                />
-                <input
-                  id="click-tolerance"
-                  className="input"
-                  type="number"
-                  min={0}
-                  max={LIMITS.maxTolerance}
-                  aria-describedby="hint-click-tolerance"
-                  value={tolerance}
-                  disabled={sending}
-                  onChange={(event) => {
-                    const value = Number.parseInt(event.target.value, 10);
-                    if (Number.isInteger(value) && value >= 0 && value <= LIMITS.maxTolerance) {
-                      changed();
-                      onTolerance(value);
-                    }
-                  }}
-                />
-              </div>
+              <ToleranceRange
+                id="click-tolerance"
+                label="How alike it must look"
+                describedBy="hint-click-tolerance"
+                disabled={sending}
+                value={tolerance}
+                onChange={(value) => {
+                  changed();
+                  onTolerance(value);
+                }}
+              />
             </div>
             <div className="field">
               <span className="name">

@@ -39,7 +39,7 @@ export function PinPicker({ view, scales, onChoice }: Props) {
         </Hint>
       </span>
       <div>
-        <div className="toggle-row">
+        <div className="range">
           <span id="stays-at-now">{pinSummary(view)}</span>
           {byHand ? (
             <button

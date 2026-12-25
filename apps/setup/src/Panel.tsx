@@ -34,7 +34,7 @@ export function Panel({ app }: Props) {
   const message = error ?? view?.message ?? null;
   return (
     <section className="panel-card" aria-label={view?.name ?? 'Live values'}>
-      {message === null ? null : <p className="panel-message">{message}</p>}
+      {message === null ? null : <p className="note">{message}</p>}
       {message !== null || view === null || view.values.length === 0 ? null : (
         <dl className="panel-values">
           {view.values.map((value) => (

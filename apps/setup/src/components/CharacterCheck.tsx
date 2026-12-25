@@ -21,7 +21,7 @@ import { CHECK_KEYS_HINT } from '../lib/hints.ts';
 import type { Picture } from '../lib/pixels.ts';
 import { andList, labelCharacters } from '../lib/reference.ts';
 import type { ReviewEntry } from '../lib/review.ts';
-import { PictureCanvas } from './canvas.tsx';
+import { Crop, PictureCanvas } from './canvas.tsx';
 import { Hint } from './Hint.tsx';
 
 /** How many places one shape's tile shows before it counts the rest. */
@@ -80,13 +80,6 @@ function Cutout({
     <span className="cutout">
       {picture === undefined ? null : <canvas ref={canvas} role="img" aria-label={label} />}
     </span>
-  );
-}
-
-/** A place's whole picture, or an empty box until it arrives. */
-function Whole({ picture, label }: { readonly picture: Picture | undefined; readonly label: string }) {
-  return (
-    <span className="crop">{picture === undefined ? null : <PictureCanvas picture={picture} label={label} />}</span>
   );
 }
 
@@ -498,7 +491,7 @@ function UnfittedStep({ guide, places, picture, onTurn, onEdit }: Props) {
               ) : (
                 <span className="top">{name}</span>
               )}
-              <Whole picture={picture(place)} label={name} />
+              <Crop picture={picture(place)} label={name} />
               <input
                 className="input"
                 placeholder="Type what it shows"

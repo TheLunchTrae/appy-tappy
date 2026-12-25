@@ -7,6 +7,7 @@ import { COMPARISON_NAMES, type ValueChoice, findValue, targetText, valueChoices
 import { DeleteActions } from '../components/DeleteActions.tsx';
 import { DuplicateButton, useCopies } from '../components/DuplicateButton.tsx';
 import { Hint } from '../components/Hint.tsx';
+import { Problem } from '../components/Problem.tsx';
 import { RuntimeWarning } from '../components/RuntimeWarning.tsx';
 import { NEEDS_RUNNING_HINT } from '../lib/hints.ts';
 import { background } from '../lib/repeat.ts';
@@ -399,21 +400,9 @@ export function AutomationsPage({
     <main className="page">
       {head}
       <RuntimeWarning runs={runtime} />
-      {loadError === null ? null : (
-        <p className="warn" role="alert">
-          {loadError}
-        </p>
-      )}
-      {draftsError === null ? null : (
-        <p className="warn" role="alert">
-          {draftsError}
-        </p>
-      )}
-      {actionError === null ? null : (
-        <p className="warn" role="alert">
-          {actionError}
-        </p>
-      )}
+      <Problem text={loadError} />
+      <Problem text={draftsError} />
+      <Problem text={actionError} />
       {body}
       {unreadable.length === 0 ? null : (
         <ul className="draft-list" aria-label="Drafts that cannot be read">

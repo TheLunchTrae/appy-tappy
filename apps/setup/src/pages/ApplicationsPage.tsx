@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 
 import type { AntiCheatClass, AppSummary, DraftSummary } from '../lib/bindings.ts';
 import { AntiCheatMenu } from '../components/AntiCheatMenu.tsx';
+import { Problem } from '../components/Problem.tsx';
 import { Question, useQuestion } from '../components/Question.tsx';
 import { errorText, removeApp, setAntiCheat, setOverlay } from '../lib/api.ts';
 import { Hint } from '../components/Hint.tsx';
@@ -229,11 +230,7 @@ export function ApplicationsPage({
         </div>
       </div>
       {loadError === null ? null : <p className="warn">{loadError}</p>}
-      {setError === null ? null : (
-        <p className="warn" role="alert">
-          {setError}
-        </p>
-      )}
+      <Problem text={setError} />
       {apps?.length === 0 && fresh.length === 0 ? (
         <div className="empty">
           <h2>No applications yet</h2>
@@ -316,7 +313,7 @@ export function ApplicationsPage({
                     {/* A toggle: pressed while the panel shows, so the label stays the same either way. */}
                     <button
                       type="button"
-                      className="btn small pressable"
+                      className="btn small"
                       aria-pressed={file.overlay?.enabled === true}
                       aria-busy={settingPanel === app.id}
                       aria-label={`Show picture in picture for ${file.name}`}

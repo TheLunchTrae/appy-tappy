@@ -2,12 +2,12 @@ import { useEffect, useRef } from 'react';
 
 import { type FoundRow, addLabel, keptState, listed } from '../lib/found.ts';
 import { CHECK_CHARACTERS_HINT, FIND_LIKE_HINT, FOUND_HINT } from '../lib/hints.ts';
-import type { Picture } from '../lib/pixels.ts';
 import { background } from '../lib/repeat.ts';
 import type { Finder } from '../lib/useFound.ts';
 import type { Size } from '../lib/region.ts';
-import { PictureCanvas } from './canvas.tsx';
+import { Crop } from './canvas.tsx';
 import { Hint } from './Hint.tsx';
+import { Problem } from './Problem.tsx';
 
 interface PanelProps {
   readonly finder: Finder;
@@ -19,13 +19,6 @@ interface PanelProps {
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
-}
-
-/** A find's pixels, or an empty box until they arrive. */
-function Crop({ picture, label }: { readonly picture: Picture | undefined; readonly label: string }) {
-  return (
-    <span className="crop">{picture === undefined ? null : <PictureCanvas picture={picture} label={label} />}</span>
-  );
 }
 
 function placeholder(row: FoundRow): string {
@@ -116,11 +109,7 @@ export function FoundPanel({ finder, findBlocked, onFind, onCheck }: PanelProps)
             {findBlocked}
           </p>
         )}
-        {error === null ? null : (
-          <p className="warn" role="alert">
-            {error}
-          </p>
-        )}
+        <Problem text={error} />
       </div>
     );
   }
@@ -134,7 +123,7 @@ export function FoundPanel({ finder, findBlocked, onFind, onCheck }: PanelProps)
       : `${plural(view.more, 'more was', 'more were')} left out. Add the ones you want, then find again for the rest.`,
   ].filter((part) => part !== null);
   return (
-    <section className="autofill" aria-labelledby="found-title">
+    <section className="record autofill" aria-labelledby="found-title">
       <div className="row">
         <h3 id="found-title" ref={title} tabIndex={-1}>
           {rows.length === 0 ? 'Found nothing more like it' : `Found ${rows.length} more like it`}
@@ -254,11 +243,7 @@ export function FoundPanel({ finder, findBlocked, onFind, onCheck }: PanelProps)
           </button>
         </div>
       )}
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       <div className="row">
         {rows.length === 0 ? null : (
           <button

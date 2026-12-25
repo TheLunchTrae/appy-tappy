@@ -6,6 +6,7 @@ import { durationText, elapsedText } from '../lib/debug.ts';
 import { background, useRepeat } from '../lib/repeat.ts';
 import { endText, traceRecords, useSettings } from '../lib/settings.ts';
 import { logLines } from '../lib/trace.ts';
+import { Problem } from '../components/Problem.tsx';
 import { useNowUntil } from '../components/RuntimeTrace.tsx';
 import { ExportBundle } from '../components/ExportBundle.tsx';
 import { TraceMetricsTab, TracePicker, TraceRowsTab, useTraceFiles } from '../components/TraceViewer.tsx';
@@ -103,11 +104,7 @@ function TraceCard({ trace, problem }: { readonly trace: TraceSummary | null; re
         {trace.partial ? ', its newest rows only, as the file is large' : ''}. A dash is a number this trace did not
         record.
       </p>
-      {trace.problem === null ? null : (
-        <p className="warn" role="alert">
-          {trace.problem}
-        </p>
-      )}
+      <Problem text={trace.problem} />
       {trace.newest.length === 0 ? null : (
         <table className="table mono">
           <caption className="note">Newest rows, with times since the trace started</caption>
@@ -170,11 +167,7 @@ function LogText({ log, search }: { readonly log: LogName; readonly search: stri
   }, [lines.shown]);
   return (
     <>
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       {text === null || search.trim() === '' ? null : (
         <p className="note" role="status">
           Showing {lines.count.toLocaleString('en-US')} of {lines.total.toLocaleString('en-US')} lines
@@ -248,11 +241,7 @@ function TraceTab({ tab }: { readonly tab: 'metrics' | 'rows' }) {
   return (
     <section className="card" aria-labelledby="debug-trace">
       <h2 id="debug-trace">{tab === 'metrics' ? 'Metrics' : 'Trace rows'}</h2>
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       {files === null ? null : file === null ? (
         <p className="note">No trace yet. Record one under Runtime trace on the Settings page.</p>
       ) : (
@@ -371,16 +360,8 @@ export function DebugPage() {
           </button>
         ))}
       </div>
-      {folderError === null ? null : (
-        <p className="warn" role="alert">
-          {folderError}
-        </p>
-      )}
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={folderError} />
+      <Problem text={error} />
       <div id="debug-panel" role="tabpanel" aria-labelledby={`debug-tab-${tab}`} className="tab-panel">
         {tab === 'overview' ? (
           <section className="card" aria-labelledby="debug-runtime">

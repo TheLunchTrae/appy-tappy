@@ -18,6 +18,7 @@ import { DuplicateButton, useCopies } from '../components/DuplicateButton.tsx';
 import { ExportShared } from '../components/ExportShared.tsx';
 import { ImportShared } from '../components/ImportShared.tsx';
 import { Hint } from '../components/Hint.tsx';
+import { Problem } from '../components/Problem.tsx';
 import { Question, useQuestion } from '../components/Question.tsx';
 import { MARK_CHECKED_HINT } from '../lib/hints.ts';
 import { hex } from '../lib/pixels.ts';
@@ -517,16 +518,8 @@ export function ValuesPage({
           </button>
         </div>
       </div>
-      {loadError === null ? null : (
-        <p className="warn" role="alert">
-          {loadError}
-        </p>
-      )}
-      {actionError === null ? null : (
-        <p className="warn" role="alert">
-          {actionError}
-        </p>
-      )}
+      <Problem text={loadError} />
+      <Problem text={actionError} />
       {apps !== null && total === 0 && apps.every((app) => app.error === null) ? (
         <div className="empty">
           <h2>No values yet</h2>

@@ -9,6 +9,7 @@ import { CharacterChips } from '../components/CharacterChips.tsx';
 import { DeleteActions } from '../components/DeleteActions.tsx';
 import { ExportShared } from '../components/ExportShared.tsx';
 import { ImportShared } from '../components/ImportShared.tsx';
+import { Problem } from '../components/Problem.tsx';
 import { RiskMark } from '../components/RiskMark.tsx';
 import type { SavedRef } from '../lib/flow.ts';
 import { type Resumed, draftOfSaved, draftProblem, draftsOf } from '../lib/drafts.ts';
@@ -105,16 +106,8 @@ export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, draf
           </button>
         </div>
       </div>
-      {loadError === null ? null : (
-        <p className="warn" role="alert">
-          {loadError}
-        </p>
-      )}
-      {deleteError === null ? null : (
-        <p className="warn" role="alert">
-          {deleteError}
-        </p>
-      )}
+      <Problem text={loadError} />
+      <Problem text={deleteError} />
       {apps !== null && withReferences.length === 0 && orphans.length === 0 ? (
         <div className="empty">
           <h2>No references yet</h2>

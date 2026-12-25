@@ -378,7 +378,7 @@ export function ImportShared({ onImported }: Props) {
               {state.problem}
             </p>
           ) : null}
-          <div className="dialog-actions">
+          <div className="actions">
             <button type="button" className="btn" disabled={busy} onClick={close}>
               {state.kind === 'refused' ? 'Close' : 'Cancel'}
             </button>

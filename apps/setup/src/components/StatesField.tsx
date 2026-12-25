@@ -17,6 +17,7 @@ import type { Rect } from '../lib/region.ts';
 import type { Masking } from '../lib/selection.ts';
 import { PictureCanvas } from './canvas.tsx';
 import { ToleranceField } from './Fields.tsx';
+import { Toggle } from './Toggle.tsx';
 
 interface Props {
   readonly draft: Draft;
@@ -221,20 +222,14 @@ export function StatesField({ draft, full, selected, masks, reads, position, onD
         </div>
       </div>
       <div className="field">
-        <label className="toggle-row">
-          <input
-            type="checkbox"
-            role="switch"
-            className="switch"
-            aria-checked={draft.ignoreBackground}
-            checked={draft.ignoreBackground}
-            onChange={(event) => {
-              const ignoreBackground = event.target.checked;
-              onDraft((current) => ({ ...current, ignoreBackground }));
-            }}
-          />
+        <Toggle
+          checked={draft.ignoreBackground}
+          onChange={(ignoreBackground) => {
+            onDraft((current) => ({ ...current, ignoreBackground }));
+          }}
+        >
           Ignore the background
-        </label>
+        </Toggle>
         <span className="note">
           {selecting
             ? 'Shaded pixels are skipped, so a state still matches when what is behind it changes.'

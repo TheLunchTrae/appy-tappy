@@ -14,6 +14,7 @@ import type { useBoxes } from '../lib/useBoxes.ts';
 import type { LiveCheck } from '../lib/useLiveCheck.ts';
 import type { Teaching } from '../lib/useReferenceTeaching.ts';
 import { BoxList } from './BoxList.tsx';
+import { Problem } from './Problem.tsx';
 import { ReviewActions } from './capture/StageBar.tsx';
 import { CharacterCheckSheet } from './CharacterCheck.tsx';
 import { CHECK_OFFER_ID, CheckOffer } from './CheckOffer.tsx';
@@ -272,11 +273,7 @@ export function ReferenceInspector({
       {/* Scores are of the characters alone here, so they need no key by the check's kind. */}
       <ReadingDetailsBox ask={check.state.kind === 'set' ? explainReading : null} />
       <div className="sep" />
-      {teaching.error === null ? null : (
-        <p className="warn" role="alert">
-          {teaching.error}
-        </p>
-      )}
+      <Problem text={teaching.error} />
       {refSave.waits === null ? null : (
         <p id={SAVE_WAITS_ID} className="note">
           {refSave.waits}

@@ -9,6 +9,7 @@ import { ExportShared } from '../components/ExportShared.tsx';
 import { Hint } from '../components/Hint.tsx';
 import { ImportShared } from '../components/ImportShared.tsx';
 import { NumberSetting } from '../components/NumberSetting.tsx';
+import { Problem } from '../components/Problem.tsx';
 import { RuntimeTrace } from '../components/RuntimeTrace.tsx';
 import { useSettings, withWait } from '../lib/settings.ts';
 import { useShortcutChoice } from '../lib/useShortcutChoice.ts';
@@ -303,11 +304,7 @@ export function SettingsPage({ problem, onImported }: Props) {
         <h1>Settings</h1>
         <span className="lead">Changes apply right away.</span>
       </div>
-      {problem === null ? null : (
-        <p className="warn" role="alert">
-          {problem}
-        </p>
-      )}
+      <Problem text={problem} />
       <div className="settings">
         <section className="card" aria-labelledby="settings-general">
           <h2 id="settings-general">General</h2>

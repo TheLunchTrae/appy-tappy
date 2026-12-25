@@ -48,6 +48,13 @@ select {
   outline-offset: 2px;
 }
 
+/* A heading takes focus only to mark the place, such as after a deleted row. */
+h1:focus,
+h2:focus,
+h3:focus {
+  outline: none;
+}
+
 /* Shell */
 .shell {
   display: grid;
@@ -76,11 +83,6 @@ select {
   color: var(--muted);
   font-size: 14px;
   cursor: pointer;
-}
-
-.tab:disabled {
-  cursor: default;
-  opacity: 0.45;
 }
 
 /* A question in the nav or the capture bar keeps to one line beside the controls. */
@@ -115,7 +117,8 @@ select {
   font-size: 12px;
 }
 
-.tab[aria-current='page'] {
+.tab[aria-current='page'],
+.page-tabs .tab[aria-selected='true'] {
   color: var(--text);
   border-bottom-color: var(--capture);
   font-weight: 600;
@@ -154,7 +157,8 @@ select {
   color: var(--muted);
 }
 
-.page-head .end {
+.page-head .end,
+.bar .end {
   margin-left: auto;
   display: flex;
   gap: 8px;
@@ -175,12 +179,6 @@ select {
   background: var(--raise);
   border: 1px solid var(--line);
   cursor: pointer;
-}
-
-.btn:disabled,
-.btn[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .btn.primary {
@@ -228,11 +226,6 @@ select {
   padding: 6px 10px;
 }
 
-.input:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 .seg {
   display: grid;
   grid-auto-flow: column;
@@ -254,11 +247,6 @@ select {
   cursor: pointer;
 }
 
-.seg button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 .seg button[aria-pressed='true'] {
   background: var(--raise);
   color: var(--text);
@@ -273,12 +261,6 @@ select {
 .seg button[aria-pressed='true'] small {
   color: inherit;
   opacity: 0.8;
-}
-
-.toggle-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
 }
 
 .pill {
@@ -393,8 +375,8 @@ select {
 
 .swatch {
   display: inline-block;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 3px;
   border: 1px solid var(--line);
   vertical-align: -2px;
@@ -490,7 +472,12 @@ select {
   font-weight: 600;
 }
 
-.window-list button:disabled {
+.window-list button:disabled,
+.tab:disabled,
+.btn:disabled,
+.btn[aria-disabled='true'],
+.input:disabled,
+.seg button:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -514,21 +501,10 @@ select {
 .window-absent > div {
   margin: auto;
   padding: 24px;
-  max-width: 460px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  align-items: flex-start;
 }
 
 .window-absent h2 {
-  font-size: 16px;
-  font-weight: 600;
   margin-bottom: 6px;
-}
-
-.window-absent p {
-  color: var(--muted);
 }
 
 .window-absent .window-list {
@@ -542,6 +518,7 @@ select {
 }
 
 .actions {
+  position: relative;
   margin-top: auto;
   display: flex;
   flex-wrap: wrap;
@@ -571,12 +548,6 @@ select {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-
-.bar .end {
-  margin-left: auto;
-  display: flex;
-  gap: 8px;
 }
 
 .crumb {
@@ -758,24 +729,14 @@ select {
   bottom: 6px;
 }
 
-.shade-box {
-  position: absolute;
-  pointer-events: none;
-}
-
-.shade-box canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-}
-
-/* The matching pixels preview: its tint lies on the screenshot's own pixels, under the region. */
+/* The matching pixels preview's tint, in .match-box, lies on the screenshot's own pixels, under the region. */
+.shade-box,
 .match-box {
   position: absolute;
   pointer-events: none;
 }
 
+.shade-box canvas,
 .match-box canvas {
   image-rendering: pixelated;
 }
@@ -1032,12 +993,6 @@ div.match-answer {
   font-variant-numeric: tabular-nums;
 }
 
-.colorpick .btn[aria-pressed='true'],
-.btn.pressable[aria-pressed='true'] {
-  border-color: var(--capture);
-  color: var(--capture);
-}
-
 .range {
   display: flex;
   gap: 10px;
@@ -1242,17 +1197,14 @@ div.match-answer {
   min-width: 0;
 }
 
-.guide {
+.guide,
+.run-note {
   max-width: 68ch;
 }
 
 /* The guide stays in the page while it has nothing to say, without the card's gap around it. */
 .guide:empty {
   margin-bottom: -10px;
-}
-
-.run-note {
-  max-width: 68ch;
 }
 
 /* The note stays in the page while it has nothing to say, without the card's gap above it. */
@@ -1294,10 +1246,7 @@ div.match-answer {
 }
 
 /* A row that puts back has no fields, so its menu takes the first field's column too and its name fits. */
-.put-back-choice {
-  grid-column: span 2;
-}
-
+.put-back-choice,
 .put-back-row {
   grid-column: span 2;
 }
@@ -1339,7 +1288,8 @@ div.match-answer {
   font-variant-numeric: tabular-nums;
 }
 
-.btn.recording {
+.btn.recording,
+.btn[aria-pressed='true'] {
   border-color: var(--capture);
   color: var(--capture);
 }
@@ -1367,6 +1317,8 @@ div.match-answer {
   display: flex;
   align-items: center;
   gap: 10px;
+  font-size: 13px;
+  color: var(--text);
   cursor: pointer;
 }
 
@@ -1451,14 +1403,17 @@ div.match-answer {
   gap: 4px;
 }
 
-.with-hint > .hint-wrap > .tip {
+.with-hint > .hint-wrap > .tip,
+.risk-mark > .hint-wrap > .tip {
   right: auto;
   width: min(320px, 80vw);
   font-weight: 400;
 }
 
-/* A hint in a table opens toward the table's left, so explanations near its right edge stay on the page. */
-.table .with-hint > .hint-wrap > .tip {
+/* A hint in a table opens toward the table's left, so explanations near its right edge stay on the page. So does the
+   review's hint for the keys, which sits at that edge. */
+.table .with-hint > .hint-wrap > .tip,
+.sheet-head .end > .hint-wrap > .tip {
   left: auto;
   right: 0;
 }
@@ -1470,10 +1425,6 @@ div.match-answer {
 
 /* A hint among a panel's buttons opens above its ?, as wide as the row, so it never widens the panel or adds to its
    height, which would scroll the panel and move the buttons out from under the pointer. */
-.actions {
-  position: relative;
-}
-
 .actions .with-hint {
   position: static;
 }
@@ -1486,10 +1437,6 @@ div.match-answer {
   /* Its own line's place, moved up by itself and the 24 pixel ? button, so its bottom meets the ? and the pointer
      can move onto it. */
   transform: translateY(calc(-100% - 24px));
-}
-
-.card > .with-hint + .set-row {
-  border-top: 0;
 }
 
 .tip .eg {
@@ -1581,13 +1528,7 @@ div.match-answer {
   white-space: nowrap;
 }
 
-/* A heading that takes focus after a deleted row only marks the place. */
-.page-head h1:focus {
-  outline: none;
-}
-
 /* Picture in picture: an application's live readings in a small panel of their own, kept on top */
-
 .panel-card {
   display: flex;
   flex-direction: column;
@@ -1633,11 +1574,6 @@ div.match-answer {
   text-align: left;
 }
 
-.panel-message {
-  color: var(--muted);
-  font-size: 12px;
-}
-
 /* Recording a number's region, and reviewing what it kept. */
 
 .marquee.recording {
@@ -1662,10 +1598,6 @@ div.match-answer {
   border-color: color-mix(in srgb, var(--live) 55%, var(--line));
 }
 
-.record h3:focus {
-  outline: none;
-}
-
 .record h3 {
   margin: 0;
   font-size: 13px;
@@ -1674,13 +1606,6 @@ div.match-answer {
 
 .record p {
   margin: 0;
-}
-
-.record .row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
 }
 
 .found {
@@ -1742,10 +1667,6 @@ div.match-answer {
   margin-bottom: 2px;
 }
 
-.sheet-head h2:focus {
-  outline: none;
-}
-
 :where(.sheet-head) p {
   margin: 0;
   color: var(--muted);
@@ -1760,12 +1681,6 @@ div.match-answer {
   margin-left: auto;
   display: flex;
   gap: 6px;
-}
-
-/* The hint for the keys sits at the page's right edge, so it opens toward the left. */
-.sheet-head .end > .hint-wrap > .tip {
-  left: auto;
-  right: 0;
 }
 
 .sheet {
@@ -1835,7 +1750,8 @@ div.match-answer {
   color: var(--warn);
 }
 
-.tile .input.bad {
+.tile .input.bad,
+.autofill .input.bad {
   border-color: var(--warn);
 }
 
@@ -2002,12 +1918,6 @@ div.match-answer {
   color: var(--warn);
 }
 
-.untaught .row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 /* Characters only the text reader's guess shows: outlined, since the user has yet to check them. */
 .glyphs.unchecked .glyph {
   border: 1px dashed var(--muted);
@@ -2017,36 +1927,7 @@ div.match-answer {
 
 /* Text found like the selected box, to check before it teaches the reference. */
 .autofill {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 8px;
-  background: var(--base);
-  border: 1px solid color-mix(in srgb, var(--capture) 45%, var(--line));
-}
-
-.autofill h3 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.autofill h3:focus {
-  outline: none;
-}
-
-.autofill p {
-  margin: 0;
-}
-
-.autofill ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  border-color: color-mix(in srgb, var(--capture) 45%, var(--line));
 }
 
 .autofill li {
@@ -2056,16 +1937,21 @@ div.match-answer {
   align-items: center;
 }
 
-.autofill .n {
+.autofill .n,
+.box-list .pick,
+.step-tab .num {
   display: inline-grid;
   place-items: center;
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  border: 1px dashed var(--capture);
-  color: var(--capture);
   font-size: 11px;
   font-weight: 600;
+}
+
+.autofill .n {
+  border: 1px dashed var(--capture);
+  color: var(--capture);
 }
 
 .autofill .n.flagged {
@@ -2073,25 +1959,9 @@ div.match-answer {
   color: var(--warn);
 }
 
-.autofill .crop {
-  height: 34px;
-}
-
-/* Scaled down whole, since the row's height is not one a canvas can fill. */
-.autofill .crop canvas {
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: 34px;
-}
-
 /* Only the picture fades: typing text into an unkept find keeps it. */
 .autofill li.off .crop {
   opacity: 0.45;
-}
-
-.autofill .input.bad {
-  border-color: var(--warn);
 }
 
 .autofill .size,
@@ -2121,7 +1991,8 @@ div.match-answer {
   accent-color: var(--capture);
 }
 
-.box-list {
+.box-list,
+.autofill ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -2144,17 +2015,10 @@ div.match-answer {
 }
 
 .box-list .pick {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
   padding: 0;
-  border-radius: 50%;
   border: 1px solid var(--capture);
   background: none;
   color: var(--capture);
-  font-size: 11px;
-  font-weight: 600;
   cursor: pointer;
 }
 
@@ -2163,11 +2027,14 @@ div.match-answer {
   color: var(--on-capture);
 }
 
-.box-list .crop {
+.box-list .crop,
+.autofill .crop {
   height: 34px;
 }
 
-.box-list .crop canvas {
+/* Scaled down whole, since the row's height is not one a canvas can fill. */
+.box-list .crop canvas,
+.autofill .crop canvas {
   width: auto;
   height: auto;
   max-width: 100%;
@@ -2186,13 +2053,6 @@ div.match-answer {
 
 .box-list.unlearned .where {
   grid-column: 1 / 4;
-}
-
-.autofill .row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
 }
 
 /*
@@ -2220,7 +2080,9 @@ div.match-answer {
   align-items: center;
 }
 
-.found-marks {
+.found-marks,
+.record-spots,
+.capture-outlines {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -2259,12 +2121,6 @@ div.match-answer {
 
 /* Over the live window: the region a reference's recording records, and, dashed, where a recording of the whole
    window found text the last time it looked. */
-.record-spots {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
 .record-spots .place,
 .record-spots .spot {
   position: absolute;
@@ -2308,15 +2164,8 @@ div.match-answer {
 }
 
 .step-tab .num {
-  display: inline-grid;
-  place-items: center;
   flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
   background: var(--raise);
-  font-size: 11px;
-  font-weight: 600;
 }
 
 .step-tab[aria-current='step'] .num {
@@ -2507,14 +2356,6 @@ div.match-answer {
   color: var(--muted);
 }
 
-.field > label.toggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--text);
-}
-
 .range .input {
   flex: none;
   width: 72px;
@@ -2536,7 +2377,8 @@ div.match-answer {
   border-top: 1px solid var(--line);
 }
 
-.card h2 + .set-row {
+.card h2 + .set-row,
+.card > .with-hint + .set-row {
   border-top: 0;
 }
 
@@ -2582,27 +2424,6 @@ div.match-answer {
   gap: 6px;
 }
 
-.trace-record legend {
-  padding: 0;
-  margin-bottom: 4px;
-}
-
-.trace-category {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.trace-category input {
-  margin-top: 3px;
-}
-
-.trace-category .what {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .note.path {
   font-family: var(--mono, ui-monospace, monospace);
   overflow-wrap: anywhere;
@@ -2624,7 +2445,8 @@ div.match-answer {
   gap: 6px;
 }
 
-.choices legend {
+.choices legend,
+.trace-record legend {
   padding: 0;
   margin-bottom: 4px;
 }
@@ -2715,11 +2537,6 @@ div.match-answer {
   box-shadow: 0 0 0 2px rgb(0 0 0 / 85%);
   outline: 1px dashed var(--outline);
   background: rgb(242 179 61 / 10%);
-}
-
-.name > .toggle {
-  font-size: 13px;
-  color: var(--text);
 }
 
 /* The notice under a side chosen by hand stays in the page while it has nothing to say, and takes no room then. */
@@ -2904,12 +2721,6 @@ div.match-answer {
   align-items: center;
   gap: 2px;
   vertical-align: middle;
-}
-
-.risk-mark > .hint-wrap > .tip {
-  right: auto;
-  width: min(320px, 80vw);
-  font-weight: 400;
 }
 
 tr.draft-row > td:not(.end):not(.row-actions) {
@@ -3105,12 +2916,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
   overflow-wrap: anywhere;
 }
 
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
 .reading-details {
   display: flex;
   flex-direction: column;
@@ -3173,22 +2978,8 @@ tr.draft-row > td:not(.end):not(.row-actions) {
   gap: 6px;
 }
 
-.swatch {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-}
-
 .state-scores tr.read td {
   color: var(--holds);
-}
-
-.capture-outlines {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
 }
 
 .copy-outline {
@@ -3238,12 +3029,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 
 .page-tabs .tab {
   padding: 8px 14px;
-}
-
-.page-tabs .tab[aria-selected='true'] {
-  color: var(--text);
-  border-bottom-color: var(--capture);
-  font-weight: 600;
 }
 
 .tab-panel {

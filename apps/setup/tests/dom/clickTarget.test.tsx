@@ -3,7 +3,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
-import type { AppSummary, SelectionView } from '../../src/lib/bindings.ts';
+import type { AppSummary, ClickAtDef } from '../../src/lib/bindings.ts';
 import { ClickTarget } from '../../src/components/ClickTarget.tsx';
 
 /** The size the screenshots and the live view show at, which is their own. */
@@ -63,10 +63,25 @@ function pixels(): ArrayBuffer {
   return buffer;
 }
 
-/** Opens the screen on Player, whose window is `window`, or null while none is open. Every selection makes `select`. */
-async function open(window: number | null, select?: SelectionView): Promise<void> {
+/** Presses the one button `name` names, and waits for what follows. */
+async function press(name: RegExp): Promise<void> {
+  await userEvent.click(screen.getByRole('button', { name }));
+  await act(async () => {});
+}
+
+/**
+ * Opens the screen on Player, whose window is `window`, or null while none is open, with the target `at`. The Rust
+ * side answers each command in `answers` with what it holds, and the commands sent come back.
+ */
+async function open(
+  window: number | null,
+  answers: Readonly<Record<string, () => unknown>> = {},
+  at: ClickAtDef | null = null,
+): Promise<readonly string[]> {
+  const sent: string[] = [];
   let shots = 0;
   mockIPC((command) => {
+    sent.push(command);
     switch (command) {
       case 'read_window':
         return window;
@@ -78,10 +93,8 @@ async function open(window: number | null, select?: SelectionView): Promise<void
       case 'take_screenshot':
         shots += 1;
         return shots - 1;
-      case 'select':
-        return select;
       default:
-        return undefined;
+        return answers[command]?.();
     }
   });
   render(
@@ -89,12 +102,13 @@ async function open(window: number | null, select?: SelectionView): Promise<void
       apps={[player]}
       automation="Pause"
       watched={null}
-      initial={{ app: 'player', button: 'left', delivery: 'message', returnFocus: false, at: null }}
+      initial={{ app: 'player', button: 'left', delivery: 'message', returnFocus: false, at }}
       onCancel={() => undefined}
       onUse={() => undefined}
     />,
   );
   await act(async () => {});
+  return sent;
 }
 
 test('with no window open, neither the bar nor the strip calls the view live', async () => {
@@ -105,11 +119,7 @@ test('with no window open, neither the bar nor the strip calls the view live', a
 });
 
 test('a new screenshot asks for the picture again, whatever the one before it was asked for', async () => {
-  await open(7, { region: { x: 10, y: 10, width: 20, height: 10 }, spans: [] });
-  const press = async (name: RegExp): Promise<void> => {
-    await userEvent.click(screen.getByRole('button', { name }));
-    await act(async () => {});
-  };
+  await open(7, { select: () => ({ region: { x: 10, y: 10, width: 20, height: 10 }, spans: [] }) });
   await press(/^Take screenshot/u);
   // A box drawn by hand can still be adjusted, so it takes the press point only once that is selected.
   expect(screen.getByText(/^Drag a box around the button\..*select Where to click on it/u)).toBeDefined();
@@ -121,4 +131,47 @@ test('a new screenshot asks for the picture again, whatever the one before it wa
   await press(/^Take screenshot/u);
   expect(screen.getByText(/^Click the button to select it/u)).toBeDefined();
   expect(screen.getByRole('button', { name: 'The picture', pressed: true })).toBeDefined();
+});
+
+const spot: ClickAtDef = { kind: 'spot', corner: 'topLeft', x: 12, y: 8 };
+const isLive = (): boolean => screen.queryByRole('button', { name: 'Live', pressed: true }) !== null;
+
+test('Find it now shows the live window with where the click would land, or why it found nothing', async () => {
+  let found = true;
+  const sent = await open(
+    7,
+    {
+      find_click: () => (found ? { x: 12, y: 8, likeness: null } : Promise.reject('The picture was not found.')),
+    },
+    spot,
+  );
+  await press(/^Take screenshot/u);
+  expect(isLive()).toBe(false);
+  await press(/^Find it now$/u);
+  expect(screen.getByText('It would click 12 px across and 8 px down the window.')).toBeDefined();
+  expect(isLive()).toBe(true);
+  found = false;
+  await press(/^Take screenshot/u);
+  await press(/^Find it now$/u);
+  expect(screen.getByText('The picture was not found.')).toBeDefined();
+  expect(isLive()).toBe(true);
+  expect(sent).not.toContain('click_now');
+});
+
+test('Click it now sends one click and says where it went, or why it was not sent', async () => {
+  let refused = false;
+  const sent = await open(
+    7,
+    { click_now: () => (refused ? Promise.reject('The window closed.') : { window: 8, title: 'Player 2' }) },
+    spot,
+  );
+  await press(/^Click it now$/u);
+  expect(sent.filter((command) => command === 'click_now')).toHaveLength(1);
+  expect(screen.getByText(/Player 2/u)).toBeDefined();
+  // It went to another window than the one shown, so the way to look again shows.
+  expect(screen.getByRole('button', { name: 'Look again' })).toBeDefined();
+  refused = true;
+  await press(/^Click it now$/u);
+  expect(screen.getByText('The window closed.')).toBeDefined();
+  expect(sent.filter((command) => command === 'click_now')).toHaveLength(2);
 });

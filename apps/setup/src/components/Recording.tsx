@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import type { RecordedReading, RecordingScope, RecordingView, RegionDef } from '../lib/bindings.ts';
 import { CHECK_CHARACTERS_HINT, RECORD_RESIZED_HINT, RECORD_SCOPE_HINT, TEXT_SIZES_HINT } from '../lib/hints.ts';
@@ -6,8 +6,9 @@ import type { Size } from '../lib/region.ts';
 import { background } from '../lib/repeat.ts';
 import type { RecordFocus } from '../lib/useReview.ts';
 import { Hint } from './Hint.tsx';
-import { Question, useQuestion } from './Question.tsx';
-import { PictureCanvas } from './canvas.tsx';
+import { Problem } from './Problem.tsx';
+import { Question, useAskFirst } from './Question.tsx';
+import { Crop } from './canvas.tsx';
 import { CharacterChips, MissingChips } from './CharacterChips.tsx';
 import type { Discovery } from '../lib/discovery.ts';
 import type { Picture } from '../lib/pixels.ts';
@@ -44,30 +45,10 @@ interface DiscardProps {
 
 /** The button that discards a recording, which asks first, in its own place, when the recording has readings. */
 export function DiscardRecording({ label, readings, onDiscard }: DiscardProps) {
-  const [asking, setAsking] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
-  const { control, refs } = useQuestion<HTMLButtonElement>(asking);
+  const { asking, ask, control, answers } = useAskFirst(onDiscard);
   if (asking) {
     return (
-      <Question
-        refs={refs}
-        label="Discard the recording?"
-        keepLabel="Keep recording"
-        actLabel="Discard recording"
-        busy={discarding}
-        onKeep={() => {
-          setAsking(false);
-        }}
-        onAct={() => {
-          setDiscarding(true);
-          background(
-            onDiscard().finally(() => {
-              setDiscarding(false);
-              setAsking(false);
-            }),
-          );
-        }}
-      >
+      <Question {...answers} label="Discard the recording?" keepLabel="Keep recording" actLabel="Discard recording">
         Discard the recording? You lose its {plural(readings, 'reading', 'readings')}, with any text you typed and any
         readings you kept in review.
       </Question>
@@ -82,7 +63,7 @@ export function DiscardRecording({ label, readings, onDiscard }: DiscardProps) {
         if (readings === 0) {
           background(onDiscard());
         } else {
-          setAsking(true);
+          ask();
         }
       }}
     >
@@ -168,13 +149,6 @@ function Following({ view }: { readonly view: RecordingView }) {
         </Hint>
       </span>
     </div>
-  );
-}
-
-/** A recorded reading's pixels, or an empty box until they arrive. */
-function Crop({ picture, label }: { readonly picture: Picture | undefined; readonly label: string }) {
-  return (
-    <span className="crop">{picture === undefined ? null : <PictureCanvas picture={picture} label={label} />}</span>
   );
 }
 
@@ -306,11 +280,7 @@ export function RecordPanel(props: PanelProps) {
     <>
       {view === null || view.full === null ? null : <p className="warn">{view.full}</p>}
       {view === null || view.problem === null ? null : <p className="warn">{view.problem}</p>}
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
     </>
   );
   if (view === null) {
@@ -570,11 +540,7 @@ export function ReviewSheet(props: SheetProps) {
               </div>
             </div>
           )}
-          {error === null ? null : (
-            <p className="warn" role="alert">
-              {error}
-            </p>
-          )}
+          <Problem text={error} />
         </div>
         <div className="end">
           <button
