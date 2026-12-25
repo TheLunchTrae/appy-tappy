@@ -122,6 +122,10 @@ export function ApplicationEditor({
   const holds = held(busy || drafting.saving, start, setup);
   useReportHeld(onHeld, holds);
 
+  useEffect(() => {
+    setSaveError(null);
+  }, [name, window, sizeChanges, antiCheat]);
+
   const load = useCallback(async (): Promise<void> => {
     try {
       setList(await listWindows());
@@ -159,6 +163,7 @@ export function ApplicationEditor({
       return;
     }
     setBusy(true);
+    setSaveError(null);
     try {
       const id = await saveApp(existing?.id ?? null, { name: name.trim(), window, sizeChanges, antiCheat });
       await drafting.finished();
@@ -379,6 +384,7 @@ export function ApplicationEditor({
                 disabled={holds !== 'unsaved'}
                 aria-describedby="hint-draft"
                 onClick={() => {
+                  setSaveError(null);
                   background(drafting.saveAndClose());
                 }}
               >
