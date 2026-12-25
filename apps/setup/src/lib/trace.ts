@@ -16,15 +16,6 @@ export const RANGES: readonly { readonly range: TraceRange; readonly name: strin
   { range: 'whole', name: 'Whole trace' },
 ];
 
-/** The kinds of row, named as the trace settings name what they record. */
-export const CATEGORIES: readonly { readonly category: TraceCategory; readonly name: string }[] = [
-  { category: 'readings', name: 'Each read' },
-  { category: 'changes', name: 'Value changes' },
-  { category: 'rules', name: 'Rules' },
-  { category: 'actions', name: 'Actions' },
-  { category: 'lifecycle', name: 'Applications and reloads' },
-];
-
 /** How many a second `count` over `spanNs` is, as `12.5`, or `null` over less than a second. */
 export function perSecondText(count: number, spanNs: number): string | null {
   if (spanNs < 1e9) {

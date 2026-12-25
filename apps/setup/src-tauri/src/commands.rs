@@ -17,7 +17,7 @@ pub(crate) use upload::Upload;
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
-use appytappy_config::app_file::{AppFile, SizeDef, WindowDef};
+use appytappy_config::app_file::{SizeDef, WindowDef};
 
 use appytappy_config::anti_cheat::AntiCheatClass;
 use appytappy_config::automation_file::{AutomationDef, ClickAtDef, WhenDef};
@@ -380,17 +380,6 @@ pub(crate) async fn click_now(app: AppHandle, click: ClickSpec) -> Result<ClickS
 #[tauri::command]
 pub(crate) async fn list_apps(app: AppHandle) -> Result<Vec<AppSummary>, String> {
     try_ask(&app, "list_apps", Owner::apps).await
-}
-
-#[tauri::command]
-pub(crate) async fn app_file(
-    app: AppHandle,
-    application: String,
-) -> Result<Option<AppFile>, String> {
-    try_ask(&app, "app_file", move |owner| {
-        owner.stores()?.file(&application)
-    })
-    .await
 }
 
 #[tauri::command]

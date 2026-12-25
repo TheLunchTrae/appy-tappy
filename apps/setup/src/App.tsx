@@ -22,6 +22,7 @@ import {
   syncOverlays,
 } from './lib/api.ts';
 import { Dialog } from './components/Dialog.tsx';
+import { Problem } from './components/Problem.tsx';
 import { UpdateNotice } from './components/UpdateNotice.tsx';
 import { ApplicationEditor } from './pages/ApplicationEditor.tsx';
 import { ApplicationsPage } from './pages/ApplicationsPage.tsx';
@@ -56,8 +57,8 @@ import { background, useRepeat } from './lib/repeat.ts';
 import { ReferencesPage } from './pages/ReferencesPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { ValuesPage } from './pages/ValuesPage.tsx';
-import { SettingsContext, type SettingsHandle, type SettingsUpdate, sameSettings } from './lib/settings.ts';
-import { type Held, onClose, onLeave } from './lib/unsaved.ts';
+import { SettingsContext, type SettingsHandle, type SettingsUpdate } from './lib/settings.ts';
+import { type Held, onClose, onLeave, sameContent } from './lib/unsaved.ts';
 import { type DraftSaver, type Resumed, draftProblem, draftsOf } from './lib/drafts.ts';
 
 type Page = 'automations' | 'applications' | 'values' | 'references' | 'settings' | 'debug';
@@ -161,7 +162,7 @@ export function App() {
             return next.problem;
           }
           // A second ask for the same change, such as Enter and then leaving the field, saves nothing.
-          if (!sameSettings(next, savedSettings.current)) {
+          if (!sameContent(next, savedSettings.current)) {
             await saveSettings(next);
             savedSettings.current = next;
             setSettings(next);
@@ -245,17 +246,17 @@ export function App() {
     debug: null,
   };
 
-  const open = (next: Flow | null, after: 'page' | 'flow' = 'page'): void => {
+  const stay = (): void => {
     setLeaving(null);
     setLeaveError(null);
+  };
+  const open = (next: Flow | null, after: 'page' | 'flow' = 'page'): void => {
+    stay();
     setFlow(next);
     setContinued(after === 'flow');
   };
   const goTo = (target: Page): void => {
-    setLeaving(null);
-    setLeaveError(null);
-    setFlow(null);
-    setContinued(false);
+    open(null);
     setPage(target);
   };
   let question = null;
@@ -663,32 +664,12 @@ export function App() {
           <UpdateNotice busy={held !== 'nothing'} />
         </nav>
         {leaving === null || question === null ? null : (
-          <Dialog
-            titleId="leave-title"
-            describedBy="leave-what"
-            busy={held === 'saving' || keeping}
-            onClose={() => {
-              setLeaving(null);
-              setLeaveError(null);
-            }}
-          >
+          <Dialog titleId="leave-title" describedBy="leave-what" busy={held === 'saving' || keeping} onClose={stay}>
             <h2 id="leave-title">{question.title}</h2>
             <p id="leave-what">{question.text}</p>
-            {leaveError === null ? null : (
-              <p className="warn" role="alert">
-                {leaveError}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="btn"
-                disabled={held === 'saving' || keeping}
-                onClick={() => {
-                  setLeaving(null);
-                  setLeaveError(null);
-                }}
-              >
+            <Problem text={leaveError} />
+            <div className="actions">
+              <button type="button" className="btn" disabled={held === 'saving' || keeping} onClick={stay}>
                 Stay
               </button>
               {question.drafts ? (

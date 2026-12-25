@@ -165,7 +165,7 @@ export function useReferenceTeaching({
   };
 
   const stop = async (): Promise<void> => {
-    if (await recorder.stop()) {
+    if ((await recorder.stop()) !== null) {
       review.show(true);
     }
   };

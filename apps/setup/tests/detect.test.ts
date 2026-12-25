@@ -1,15 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { BarDetection } from '../src/lib/bindings.ts';
-import {
-  type DetectKey,
-  type Detecting,
-  detectingText,
-  detectStep,
-  measuredFor,
-  measureKey,
-  readingLine,
-} from '../src/lib/detect.ts';
+import { type DetectKey, type Detecting, detectingText, detectStep, readingLine } from '../src/lib/detect.ts';
 
 const green = { red: 40, green: 210, blue: 60 };
 const gray = { red: 55, green: 55, blue: 70 };
@@ -203,16 +195,4 @@ test('a reading shows its screenshot and its fill to a tenth', () => {
   expect(readingLine({ screenshot: 2, fill: 33.333_333 }, position)).toBe('Screenshot 3: 33.3');
   expect(readingLine({ screenshot: 1, fill: 0 }, position)).toBe('Screenshot 2: 0');
   expect(readingLine({ screenshot: 1, fill: null }, position)).toBe('Screenshot 2: neither color shows');
-});
-
-test('a measure shows only for the colors, region, and screenshots it was made for', () => {
-  const colors = { filled: green, empty: gray };
-  const made = { key: measureKey(key, colors), measure: { readings: [], leftOut: 0 }, error: null };
-  expect(measuredFor(made, measureKey({ ...key }, { ...colors }))).toBe(made);
-  expect(measuredFor(made, measureKey(key, { filled: gray, empty: green }))).toBeNull();
-  expect(measuredFor(made, measureKey({ ...key, shots: '0,2' }, colors))).toBeNull();
-  expect(measuredFor(made, measureKey({ ...key, drawnOn: 1 }, colors))).toBeNull();
-  expect(measuredFor(made, measureKey({ ...key, region: { ...key.region, width: 31 } }, colors))).toBeNull();
-  expect(measuredFor(made, null)).toBeNull();
-  expect(measuredFor(null, made.key)).toBeNull();
 });

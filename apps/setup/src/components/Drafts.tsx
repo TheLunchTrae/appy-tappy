@@ -1,9 +1,8 @@
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 
-import { Question, useQuestion } from './Question.tsx';
+import { Question, useAskFirst } from './Question.tsx';
 import { type CaptureSetup, keptSetup } from '../lib/captureDraft.ts';
 import { type Resumed, unfinishedText } from '../lib/drafts.ts';
-import { background } from '../lib/repeat.ts';
 
 /** The mark on a draft's row: Draft for a new item, Draft changes for a saved one that has a draft. */
 export function DraftPill({ changes = false }: { readonly changes?: boolean }) {
@@ -37,30 +36,10 @@ interface ActionsProps {
 
 /** A draft row's buttons: Finish, which opens its flow, and Delete, which asks first in the buttons' place. */
 export function DraftActions({ name, problem, onFinish, onDelete }: ActionsProps) {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const { control, refs } = useQuestion<HTMLButtonElement>(confirming);
-  if (confirming) {
+  const { asking, ask, control, answers } = useAskFirst(onDelete);
+  if (asking) {
     return (
-      <Question
-        refs={refs}
-        label={`Delete the draft ${name}?`}
-        keepLabel="Keep"
-        actLabel="Delete draft"
-        busy={busy}
-        onKeep={() => {
-          setConfirming(false);
-        }}
-        onAct={() => {
-          setBusy(true);
-          background(
-            onDelete().finally(() => {
-              setBusy(false);
-              setConfirming(false);
-            }),
-          );
-        }}
-      >
+      <Question {...answers} label={`Delete the draft ${name}?`} keepLabel="Keep" actLabel="Delete draft">
         Delete the draft {name}? What it has set up is lost.
       </Question>
     );
@@ -72,14 +51,7 @@ export function DraftActions({ name, problem, onFinish, onDelete }: ActionsProps
           Finish<span className="visually-hidden"> {name}</span>
         </button>
       ) : null}
-      <button
-        ref={control}
-        type="button"
-        className="btn small"
-        onClick={() => {
-          setConfirming(true);
-        }}
-      >
+      <button ref={control} type="button" className="btn small" onClick={ask}>
         Delete<span className="visually-hidden"> the draft {name}</span>
       </button>
     </span>
@@ -98,30 +70,10 @@ interface DeleteProps {
 
 /** The Delete draft button of a flow that finishes a draft, or of a saved item's row, which asks first in its place. */
 export function DeleteDraft({ of = null, changes, disabled, onDelete }: DeleteProps) {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const { control, refs } = useQuestion<HTMLButtonElement>(confirming);
-  if (confirming) {
+  const { asking, ask, control, answers } = useAskFirst(onDelete);
+  if (asking) {
     return (
-      <Question
-        refs={refs}
-        label="Delete this draft?"
-        keepLabel="Keep"
-        actLabel="Delete draft"
-        busy={busy}
-        onKeep={() => {
-          setConfirming(false);
-        }}
-        onAct={() => {
-          setBusy(true);
-          background(
-            onDelete().finally(() => {
-              setBusy(false);
-              setConfirming(false);
-            }),
-          );
-        }}
-      >
+      <Question {...answers} label="Delete this draft?" keepLabel="Keep" actLabel="Delete draft">
         {changes
           ? 'Delete this draft? Its changes are lost, and the saved one stays as it was.'
           : 'Delete this draft? What it has set up is lost.'}
@@ -129,15 +81,7 @@ export function DeleteDraft({ of = null, changes, disabled, onDelete }: DeletePr
     );
   }
   return (
-    <button
-      ref={control}
-      type="button"
-      className={of === null ? 'btn' : 'btn small'}
-      disabled={disabled}
-      onClick={() => {
-        setConfirming(true);
-      }}
-    >
+    <button ref={control} type="button" className={of === null ? 'btn' : 'btn small'} disabled={disabled} onClick={ask}>
       Delete draft{of === null ? null : <span className="visually-hidden"> of {of}</span>}
     </button>
   );

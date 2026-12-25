@@ -1,11 +1,12 @@
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
 import type { DebugOverview, LogName, TraceRange, TraceSummary } from '../lib/bindings.ts';
 import { debugOverview, errorText, openLogsFolder, readLog } from '../lib/api.ts';
 import { durationText, elapsedText } from '../lib/debug.ts';
-import { background, useRepeat } from '../lib/repeat.ts';
+import { background, usePolled } from '../lib/repeat.ts';
 import { endText, traceRecords, useSettings } from '../lib/settings.ts';
 import { logLines } from '../lib/trace.ts';
+import { Problem } from '../components/Problem.tsx';
 import { useNowUntil } from '../components/RuntimeTrace.tsx';
 import { ExportBundle } from '../components/ExportBundle.tsx';
 import { TraceMetricsTab, TracePicker, TraceRowsTab, useTraceFiles } from '../components/TraceViewer.tsx';
@@ -103,11 +104,7 @@ function TraceCard({ trace, problem }: { readonly trace: TraceSummary | null; re
         {trace.partial ? ', its newest rows only, as the file is large' : ''}. A dash is a number this trace did not
         record.
       </p>
-      {trace.problem === null ? null : (
-        <p className="warn" role="alert">
-          {trace.problem}
-        </p>
-      )}
+      <Problem text={trace.problem} />
       {trace.newest.length === 0 ? null : (
         <table className="table mono">
           <caption className="note">Newest rows, with times since the trace started</caption>
@@ -146,17 +143,7 @@ function TraceCard({ trace, problem }: { readonly trace: TraceSummary | null; re
 
 /** The end of `log`, read again every few seconds, with only the lines that hold `search`. */
 function LogText({ log, search }: { readonly log: LogName; readonly search: string }) {
-  const [text, setText] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const read = useCallback(async (): Promise<void> => {
-    try {
-      setText(await readLog(log));
-      setError(null);
-    } catch (failure: unknown) {
-      setError(errorText(failure));
-    }
-  }, [log]);
-  useRepeat(read, REFRESH_MS, true);
+  const { answer: text, error } = usePolled(() => readLog(log), REFRESH_MS);
   const box = useRef<HTMLPreElement>(null);
   // The newest lines are at the bottom, so the box follows them while it shows the bottom, and stays put while the
   // user reads further up.
@@ -170,11 +157,7 @@ function LogText({ log, search }: { readonly log: LogName; readonly search: stri
   }, [lines.shown]);
   return (
     <>
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       {text === null || search.trim() === '' ? null : (
         <p className="note" role="status">
           Showing {lines.count.toLocaleString('en-US')} of {lines.total.toLocaleString('en-US')} lines
@@ -248,11 +231,7 @@ function TraceTab({ tab }: { readonly tab: 'metrics' | 'rows' }) {
   return (
     <section className="card" aria-labelledby="debug-trace">
       <h2 id="debug-trace">{tab === 'metrics' ? 'Metrics' : 'Trace rows'}</h2>
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       {files === null ? null : file === null ? (
         <p className="note">No trace yet. Record one under Runtime trace on the Settings page.</p>
       ) : (
@@ -278,19 +257,9 @@ function TraceTab({ tab }: { readonly tab: 'metrics' | 'rows' }) {
 
 export function DebugPage() {
   const [tab, setTab] = useState<Tab>('overview');
-  const [overview, setOverview] = useState<DebugOverview | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { answer: overview, error, refresh } = usePolled(debugOverview, REFRESH_MS, tab === 'overview');
   const [folderError, setFolderError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
-  const refresh = useCallback(async (): Promise<void> => {
-    try {
-      setOverview(await debugOverview());
-      setError(null);
-    } catch (failure: unknown) {
-      setError(errorText(failure));
-    }
-  }, []);
-  useRepeat(refresh, REFRESH_MS, tab === 'overview');
   // The arrow keys, Home and End move between the tabs, as a list of tabs does elsewhere.
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>): void => {
     const at = TABS.findIndex((each) => each.tab === tab);
@@ -371,16 +340,8 @@ export function DebugPage() {
           </button>
         ))}
       </div>
-      {folderError === null ? null : (
-        <p className="warn" role="alert">
-          {folderError}
-        </p>
-      )}
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={folderError} />
+      <Problem text={error} />
       <div id="debug-panel" role="tabpanel" aria-labelledby={`debug-tab-${tab}`} className="tab-panel">
         {tab === 'overview' ? (
           <section className="card" aria-labelledby="debug-runtime">

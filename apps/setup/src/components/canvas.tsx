@@ -28,6 +28,13 @@ export function PictureCanvas({ picture, label }: { readonly picture: Picture; r
   return <canvas ref={canvas} role="img" aria-label={label} />;
 }
 
+/** A small picture in a row or a tile, or an empty box until its pixels arrive. */
+export function Crop({ picture, label }: { readonly picture: Picture | undefined; readonly label: string }) {
+  return (
+    <span className="crop">{picture === undefined ? null : <PictureCanvas picture={picture} label={label} />}</span>
+  );
+}
+
 /** How long the live view waits after drawing a frame before asking for the next. */
 const LIVE_PAUSE_MS = 50;
 

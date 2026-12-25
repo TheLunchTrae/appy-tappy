@@ -12,7 +12,7 @@ import type {
   StateDef,
   ValueDef,
 } from './bindings.ts';
-import { type Built, type Draft, buildSpec, fixDraft, savedNeeds, stateNamesNext } from './check.ts';
+import { type Built, type Draft, buildSpec, fixDraft, missing, savedNeeds, stateNamesNext } from './check.ts';
 import { AUTOMATIC, type PinChoice } from './pin.ts';
 import { andList } from './reference.ts';
 import { sameRect } from './region.ts';
@@ -101,10 +101,6 @@ export function agreedFixes(preview: EditPreview | null, lost: readonly SizeDef[
  * fixes it removes, if any. Null is an edit not tried yet. */
 export function saveable(preview: EditPreview | null, lost: readonly SizeDef[]): boolean {
   return preview?.refused === null && agreedFixes(preview, lost).length === preview.droppedFixes.length;
-}
-
-function missing(next: string): { readonly ok: false; readonly next: string } {
-  return { ok: false, next };
 }
 
 /** `spec` as the file spells it, when it names no screenshot; null for a check that takes pictures. */

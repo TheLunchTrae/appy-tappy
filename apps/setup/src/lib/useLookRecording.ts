@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 
 import type { LookRecordingView } from './bindings.ts';
-import { discardRecording, lookRecordingState, startLookRecording, stopRecording } from './api.ts';
+import { lookRecordingState, startLookRecording } from './api.ts';
 import type { Rect } from './region.ts';
 import { useRecorder } from './useRecorder.ts';
 
@@ -36,7 +36,7 @@ export function useLookRecording(adopt: (index: number) => void): {
   readonly discard: () => Promise<void>;
 } {
   const recorder = useRecorder(lookRecordingState, stillRecords);
-  const { view, command, show, forget, started } = recorder;
+  const { view, stop } = recorder;
 
   // Hands each kept screenshot over once. The session never gives an index twice.
   const adopted = useRef<Set<number>>(new Set());
@@ -50,41 +50,12 @@ export function useLookRecording(adopt: (index: number) => void): {
     }
   }, [kept, adopt]);
 
-  const start = async (settings: Recordable, onStarted: () => void): Promise<void> => {
-    await command(async (current) => {
-      const recording = await startLookRecording(settings.region, settings.tolerance, settings.drawnOn);
-      if (!current()) {
-        await stopRecording(recording);
-        return;
-      }
-      started(recording);
-      onStarted();
-      await recorder.readState();
-    });
-  };
-
-  const stop = async (): Promise<LookRecordingView | null> => {
-    let stopped: LookRecordingView | null = null;
-    const worked = await command(async (current) => {
-      await recorder.stop();
-      if (current()) {
-        stopped = await lookRecordingState();
-        if (current()) {
-          show(stopped);
-        }
-      }
-    });
-    return worked ? stopped : null;
-  };
+  const start = async ({ region, tolerance, drawnOn }: Recordable, onStarted: () => void): Promise<void> =>
+    recorder.start(async () => startLookRecording(region, tolerance, drawnOn), onStarted);
 
   const discard = async (): Promise<void> => {
     if (view !== null) {
-      await command(async (current) => {
-        await discardRecording();
-        if (current()) {
-          forget();
-        }
-      });
+      await recorder.discard();
     }
   };
 

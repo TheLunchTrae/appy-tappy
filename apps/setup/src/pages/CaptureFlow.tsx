@@ -11,7 +11,7 @@ import { WindowAbsent } from '../components/capture/WindowAbsent.tsx';
 import { MatchEdit } from '../components/MatchEdit.tsx';
 import { Picker } from '../components/Picker.tsx';
 import { Trail } from '../components/Trail.tsx';
-import type { Made, RefFlow, ValueFlow } from '../lib/flow.ts';
+import { type Made, type RefFlow, type ValueFlow, changeName } from '../lib/flow.ts';
 import type { Held } from '../lib/unsaved.ts';
 import { useWindowSearch } from '../lib/useWindowSearch.ts';
 import { type Restoring, restoreStep, windowLanding } from '../lib/windowSearch.ts';
@@ -61,11 +61,8 @@ function flowHeading(flow: ValueFlow | RefFlow): string {
   if (flow.kind === 'reference') {
     return flow.existing === null ? 'New reference' : `Edit ${flow.existing.reference.name}`;
   }
-  const { changing } = flow;
-  if (changing === null) {
-    return 'New value';
-  }
-  return changing.how === 'fix' ? `Fix ${changing.value.name} at this size` : `Edit ${changing.value.name}`;
+  const name = changeName(flow.changing);
+  return flow.changing?.how === 'fix' ? `${name} at this size` : name;
 }
 
 /**
@@ -199,6 +196,7 @@ function SearchedCapture({
     <Capture
       key={startedOver}
       choice={{ app, name: found?.name ?? 'the application' }}
+      file={found?.summary.file ?? null}
       absent={absence === null || panel === null ? null : { reason: absence.reason, panel }}
       windowNotes={
         <>

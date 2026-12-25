@@ -1,6 +1,7 @@
-import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useRef } from 'react';
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
 
 import { focusIsFree } from '../lib/focus.ts';
+import { background } from '../lib/repeat.ts';
 
 /**
  * The question's own elements and the flag it records for the control it replaces. A cell passes them to its
@@ -45,6 +46,45 @@ export function useQuestion<T extends HTMLElement>(showing: boolean, asked = sho
   }, [showing, asked]);
   const refs: QuestionRefs = { keep, question, hadFocus };
   return { control, refs };
+}
+
+/**
+ * A button that asks before it does `act`: `ask` shows the question in its place, `control` goes on the button, and
+ * `answers` on the {@link Question}, which stays with its buttons locked until `act` settles.
+ */
+export function useAskFirst(act: () => Promise<void>): {
+  readonly asking: boolean;
+  readonly ask: () => void;
+  readonly control: RefObject<HTMLButtonElement | null>;
+  readonly answers: Pick<Shared, 'refs' | 'busy' | 'onKeep'> & Pick<Asks, 'onAct'>;
+} {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const { control, refs } = useQuestion<HTMLButtonElement>(asking);
+  const onAct = (): void => {
+    setBusy(true);
+    background(
+      act().finally(() => {
+        setBusy(false);
+        setAsking(false);
+      }),
+    );
+  };
+  return {
+    asking,
+    ask: () => {
+      setAsking(true);
+    },
+    control,
+    answers: {
+      refs,
+      busy,
+      onKeep: () => {
+        setAsking(false);
+      },
+      onAct,
+    },
+  };
 }
 
 interface Shared {

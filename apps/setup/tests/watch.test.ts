@@ -2,16 +2,9 @@ import { describe, expect, test } from 'bun:test';
 
 import type { AppSummary, CheckDef, ValueDef } from '../src/lib/bindings.ts';
 import { EMPTY_DRAFT, buildAutomation, valueChoices, withSource } from '../src/lib/automation.ts';
+import { savedApps } from '../src/lib/click.ts';
 import type { Handed } from '../src/lib/flow.ts';
-import {
-  type WatchStep,
-  type Watching,
-  arrived,
-  returned,
-  watchApps,
-  watchGuide,
-  watchStep,
-} from '../src/lib/watch.ts';
+import { type WatchStep, type Watching, arrived, returned, watchGuide, watchStep } from '../src/lib/watch.ts';
 import { appFile, savedApp } from './fixtures.ts';
 
 function value(id: string, name: string, check: CheckDef): ValueDef {
@@ -82,7 +75,7 @@ function handedBefore(value: string | null): Handed {
 const watchesProgress = { ...EMPTY_DRAFT, name: 'Quiet', number: '90', source: { app: 'example', value: 'progress' } };
 
 test('only the saved applications whose files read can be watched', () => {
-  expect(watchApps([example, broken, fresh])).toEqual([
+  expect(savedApps([example, broken, fresh]).map(({ id, name }) => ({ id, name }))).toEqual([
     { id: 'example', name: 'Example App' },
     { id: 'fresh', name: 'Fresh' },
   ]);
@@ -211,7 +204,7 @@ describe('saving while a value a flow saved is awaited', () => {
   test('has no value to save, so the old one cannot be saved in its place', () => {
     expect(back.source).toBeNull();
     const built = buildAutomation(back, valueChoices([example]), '', [example]);
-    expect(built).toEqual({ ok: false, next: 'Pick the value to watch.' });
+    expect(built).toEqual({ ok: false, missing: ['Pick the value to watch.'] });
   });
   test('builds with the new value once the saved values list it', () => {
     const choices = valueChoices([withHull]);

@@ -1,7 +1,7 @@
 // Finding a bar's colors for the user: the request and its answer, what the colors read, and the words that
 // say how far to trust them.
 
-import type { BarDetection, BarMeasure, BarReading } from './bindings.ts';
+import type { BarDetection, BarReading } from './bindings.ts';
 import type { Color } from './pixels.ts';
 import { type Rect, sameRect } from './region.ts';
 
@@ -115,15 +115,7 @@ export function detectStep(
   }
 }
 
-/** `numbers` as words, such as `1`, `1 and 2`, or `1, 2, and 3`. */
-function listed(numbers: readonly number[]): string {
-  const last = numbers.at(-1);
-  if (last === undefined || numbers.length === 1) {
-    return numbers.join('');
-  }
-  const before = numbers.slice(0, -1).join(', ');
-  return numbers.length === 2 ? `${before} and ${last}` : `${before}, and ${last}`;
-}
+const NUMBER_LIST = new Intl.ListFormat('en', { type: 'conjunction' });
 
 const ONE_FILL =
   'One fill cannot tell a bar from a picture in two colors: compare the readings below with what you see, or take a screenshot at another fill and detect again.';
@@ -151,7 +143,7 @@ function foundText(proposal: Proposal, position: (index: number) => number): str
   const said: (string | null)[] = [];
   if (proposal.moves) {
     said.push(
-      `Screenshots ${listed(proposal.shownOn.map(position))} show the bar in these two colors, at different fills.`,
+      `Screenshots ${NUMBER_LIST.format(proposal.shownOn.map((index) => String(position(index))))} show the bar in these two colors, at different fills.`,
     );
   } else if (looked === 1) {
     said.push(`Found on screenshot ${found} alone. ${ONE_FILL}`);
@@ -159,7 +151,7 @@ function foundText(proposal: Proposal, position: (index: number) => number): str
     said.push(`Found on screenshot ${found}. No other screenshot shows both colors at another fill. ${ONE_FILL}`);
   }
   if (proposal.without.length > 0) {
-    const numbers = listed(proposal.without.map(position));
+    const numbers = NUMBER_LIST.format(proposal.without.map((index) => String(position(index))));
     said.push(
       counted(
         proposal.without.length,
@@ -214,19 +206,4 @@ export function readingLine(reading: BarReading, position: (index: number) => nu
   // A whole number unless a tenth shows more, as a bar a few pixels long reads.
   const shown = fill === null ? 'neither color shows' : String(Math.round(fill * 10) / 10);
   return `Screenshot ${position(reading.screenshot)}: ${shown}`;
-}
-
-export function measureKey(key: DetectKey, colors: BarColors): string {
-  return JSON.stringify([key.region, key.drawnOn, key.shots, colors.filled, colors.empty]);
-}
-
-export interface Measured {
-  readonly key: string;
-  readonly measure: BarMeasure | null;
-  readonly error: string | null;
-}
-
-/** `made` when it was made for `key`, or else null: an answer for other colors, region, or screenshots never shows. */
-export function measuredFor(made: Measured | null, key: string | null): Measured | null {
-  return made?.key === key ? made : null;
 }

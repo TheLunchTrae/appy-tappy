@@ -1,6 +1,14 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { DraftShot, ReferenceDef, ReferenceRef, ReferenceTrial, TrialSpec, ValueDef } from '../lib/bindings.ts';
+import type {
+  AppFile,
+  DraftShot,
+  ReferenceDef,
+  ReferenceRef,
+  ReferenceTrial,
+  TrialSpec,
+  ValueDef,
+} from '../lib/bindings.ts';
 import {
   editValue,
   errorText,
@@ -32,7 +40,8 @@ import {
 import { boxNumber } from '../lib/boxes.ts';
 import { type Placed, liveDrawFrame, regionFromLiveBox, regionOverFrame, useLiveDraw } from '../lib/liveDraw.ts';
 import { boxTextId } from './BoxList.tsx';
-import { DraftButtons } from './capture/DraftButtons.tsx';
+import { DraftButtons } from './DraftButtons.tsx';
+import { Problem } from './Problem.tsx';
 import { ReadWith } from './capture/ReadWith.tsx';
 import { useLanding } from '../lib/landing.ts';
 import { showsNewCloseSign } from '../lib/windowSearch.ts';
@@ -74,7 +83,6 @@ import {
   captureMissing,
   keptForReference,
   referenceForValue,
-  refreshedEditing,
   restoreSetup,
   regionOnStage,
   shownOnStep,
@@ -85,7 +93,6 @@ import { type ReportDraft, type Resumed, isKept, keep, saveBeside, useDraft } fr
 import { background } from '../lib/repeat.ts';
 import { type Made, savedNote } from '../lib/flow.ts';
 import { type Held, held, useReportHeld } from '../lib/unsaved.ts';
-import { useAppFile } from '../lib/useAppFile.ts';
 import { useBarSetup } from '../lib/useBarSetup.ts';
 import { useBoxes } from '../lib/useBoxes.ts';
 import { type Trial, trialOf, useLiveCheck } from '../lib/useLiveCheck.ts';
@@ -155,6 +162,8 @@ function startSetup(mode: CaptureMode, resumed: Resumed | null, restored: Restor
 interface Props {
   /** The saved application the value or reference belongs to. */
   readonly choice: { readonly app: string; readonly name: string };
+  /** The application's file, or null until it is found or while it cannot be read. */
+  readonly file: AppFile | null;
   /**
    * What shows in place of the window while it is not captured, and why what needs the window waits, or null once it
    * is captured. Everything that needs no window goes on without it.
@@ -195,6 +204,7 @@ interface Props {
 
 export function Capture({
   choice,
+  file,
   absent,
   windowNotes,
   onWindowFailed,
@@ -231,25 +241,8 @@ export function Capture({
   const windowless = absent?.reason ?? null;
   const page = useRef<HTMLElement>(null);
   useLanding(landing.owed, landing.target, page);
-  const appFile = useAppFile(appId);
-  const { file } = appFile;
   const [step, setStep] = useState<Step>(opening.setup.step);
   const [editing, setEditing] = useState<Editing | null>(start.editing);
-  // A draft that kept the reference editor open copied the reference as it was saved then. Once the application's
-  // file is read, the editor goes on from the reference as it is saved now, which is also what leaving loses
-  // nothing of.
-  const savedNow = useRef((restored?.screenshots ?? null) === null);
-  useEffect(() => {
-    if (file === null || savedNow.current) {
-      return;
-    }
-    savedNow.current = true;
-    setEditing((current) => refreshedEditing(current, file.references));
-    setStart((began) => ({
-      ...began,
-      editing: refreshedEditing(began.editing, file.references),
-    }));
-  }, [file]);
   const [picking, setPicking] = useState<ColorTarget | null>(null);
   const [tool, setTool] = useState<SelectTool>('box');
   const [valueName, setValueName] = useState(start.valueName);
@@ -414,12 +407,7 @@ export function Capture({
         }}
       />
     );
-  const draftError =
-    drafting.error === null ? null : (
-      <p className="warn" role="alert">
-        {drafting.error}
-      </p>
-    );
+  const draftError = <Problem text={drafting.error} />;
 
   // A fix opens on a screenshot of the window as it is now, with the region where the value would be read there.
   // An edit opens on one too, which its region sits on when the window has the size the value was drawn at. A
@@ -461,7 +449,7 @@ export function Capture({
 
   const shownOn = regionScreenshot(selected, draft.drawnOn, full, shots.at(-1)?.index ?? null);
   const native = shownOn === null ? undefined : full.get(shownOn);
-  const outline = useCaptureOutline(appId, native, appFile.file);
+  const outline = useCaptureOutline(appId, native, file);
 
   const pick = (point: Point): void => {
     if (picking === null || shownPicture === null) {
@@ -840,17 +828,6 @@ export function Capture({
       }}
     />
   );
-  const nextFromFirst = (
-    <button
-      type="button"
-      className="btn primary"
-      onClick={() => {
-        goTo('how');
-      }}
-    >
-      {nextFromWhere(picksReference)}
-    </button>
-  );
 
   const colorsOf = {
     draft,
@@ -966,11 +943,7 @@ export function Capture({
         notes={
           <>
             {windowNotes}
-            {selection.error === null ? null : (
-              <p className="warn" role="alert">
-                {selection.error}
-              </p>
-            )}
+            <Problem text={selection.error} />
           </>
         }
         held={{ frozen: live.shown.frozen, picture: heldPicture }}
@@ -1120,79 +1093,71 @@ export function Capture({
       {editing === null ? (
         <aside className="inspector" aria-label="Value">
           {stepper}
-          {step === 'where' && fixing !== null ? (
+          {step === 'where' ? (
             <>
-              <div className="group-title">
-                <span>
-                  {fixing.name} at {drawnSize === null ? "the window's size now" : sizeText(drawnSize)}
-                </span>
-                <Hint topic="Fix at this size">{FIX_HINT}</Hint>
-              </div>
-              <p className="note">{fixNote(moving, draft.region !== null)}</p>
-              {moving.kind === 'area' ? <p className="note">{moving.limits}</p> : null}
-              <RegionFields
-                region={draft.region}
-                onRegion={(region) => {
-                  setDraft((current) => ({ ...current, region, drawnOn: current.drawnOn ?? shownOn }));
-                }}
-              />
-              <div className="sep" />
-              {saveError === null ? null : (
-                <p className="warn" role="alert">
-                  {saveError}
-                </p>
+              {fixing === null ? (
+                <WhereFields
+                  edited={edited}
+                  otherSize={otherSize}
+                  valueName={valueName}
+                  draft={draft}
+                  tool={tool}
+                  canSelect={shownPicture !== null}
+                  selectedPreview={selectedPreview}
+                  shownOn={shownOn}
+                  moving={moving}
+                  appName={choice.name}
+                  staysAt={staysAt}
+                  scales={file?.sizeChanges !== 'rarely'}
+                  onValueName={setValueName}
+                  onDraft={setDraft}
+                  onTool={setTool}
+                  onMayMove={setMayMove}
+                  onStopPicking={() => {
+                    setPicking(null);
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="group-title">
+                    <span>
+                      {fixing.name} at {drawnSize === null ? "the window's size now" : sizeText(drawnSize)}
+                    </span>
+                    <Hint topic="Fix at this size">{FIX_HINT}</Hint>
+                  </div>
+                  <p className="note">{fixNote(moving, draft.region !== null)}</p>
+                  {moving.kind === 'area' ? <p className="note">{moving.limits}</p> : null}
+                  <RegionFields
+                    region={draft.region}
+                    onRegion={(region) => {
+                      setDraft((current) => ({ ...current, region, drawnOn: current.drawnOn ?? shownOn }));
+                    }}
+                  />
+                </>
               )}
-              {draftError}
-              <div className="actions">
-                <button type="button" className="btn" disabled={busy} onClick={onCancel}>
-                  Discard
-                </button>
-                {draftButton}
-                {nextFromFirst}
-              </div>
-            </>
-          ) : step === 'where' ? (
-            <>
-              <WhereFields
-                edited={edited}
-                otherSize={otherSize}
-                valueName={valueName}
-                draft={draft}
-                tool={tool}
-                canSelect={shownPicture !== null}
-                selectedPreview={selectedPreview}
-                shownOn={shownOn}
-                moving={moving}
-                appName={choice.name}
-                staysAt={staysAt}
-                scales={file?.sizeChanges !== 'rarely'}
-                onValueName={setValueName}
-                onDraft={setDraft}
-                onTool={setTool}
-                onMayMove={setMayMove}
-                onStopPicking={() => {
-                  setPicking(null);
-                }}
-              />
               <div className="sep" />
+              {fixing === null ? null : <Problem text={saveError} />}
               {draftError}
               <div className="actions">
                 <button type="button" className="btn" disabled={busy} onClick={onCancel}>
                   Discard
                 </button>
                 {draftButton}
-                {nextFromFirst}
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => {
+                    goTo('how');
+                  }}
+                >
+                  {nextFromWhere(picksReference)}
+                </button>
               </div>
             </>
           ) : (
             <>
               {picksReference ? reading : null}
               {picksReference ? referencePicker : howFields[draft.kind]()}
-              {appFile.error === null ? null : (
-                <p className="warn" role="alert">
-                  {appFile.error}
-                </p>
-              )}
               {makesNew ? (
                 <p className="note">
                   {keepsWithoutReference
@@ -1208,11 +1173,7 @@ export function Capture({
               {/* Keyed by the check's kind, so scores of the last kind never show under a new one. */}
               <ReadingDetailsBox key={builtKind} ask={check.state.kind === 'set' ? explainReading : null} />
               <div className="sep" />
-              {saveError === null ? null : (
-                <p className="warn" role="alert">
-                  {saveError}
-                </p>
-              )}
+              <Problem text={saveError} />
               {makesNew ? null : (
                 <p className="note">
                   {fixing !== null
