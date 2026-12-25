@@ -6,6 +6,8 @@ import { background } from '../lib/repeat.ts';
 import { Question, useQuestion } from './Question.tsx';
 
 interface Props {
+  /** What the button and the question call the deletion: a removed application stays on the computer. */
+  readonly verb?: 'Delete' | 'Remove';
   /** The item's name, which the question asks about. */
   readonly name: string;
   /** What else goes with the item, said in the question. */
@@ -29,7 +31,17 @@ interface Props {
  * A saved item's row buttons, Delete last, which asks first in the buttons' place. An item in use, or one whose
  * delete failed, says why there instead.
  */
-export function DeleteActions({ name, loses, actLabel, blocked, confirming, onConfirm, onDelete, children }: Props) {
+export function DeleteActions({
+  verb = 'Delete',
+  name,
+  loses,
+  actLabel,
+  blocked,
+  confirming,
+  onConfirm,
+  onDelete,
+  children,
+}: Props) {
   const [deleting, setDeleting] = useState(false);
   // Why the delete the user answered for failed, until it is dismissed. It shows whichever row the page asks about
   // by then, since the delete carries on when the question moves to another row.
@@ -44,10 +56,11 @@ export function DeleteActions({ name, loses, actLabel, blocked, confirming, onCo
   }, [refused, keep, question]);
   const why = refused ?? (confirming ? blocked : undefined);
   if (why !== undefined) {
+    const refusal = `Can't ${verb.toLowerCase()}`;
     return (
       <Question
         refs={refs}
-        label={`Can't delete ${name}`}
+        label={`${refusal} ${name}`}
         keepLabel="OK"
         onKeep={() => {
           setRefused(null);
@@ -56,12 +69,12 @@ export function DeleteActions({ name, loses, actLabel, blocked, confirming, onCo
           }
         }}
       >
-        Can&apos;t delete {name}: {why}
+        {refusal} {name}: {why}
       </Question>
     );
   }
   if (confirming) {
-    const label = `Delete ${name}?`;
+    const label = `${verb} ${name}?`;
     return (
       <Question
         refs={refs}
@@ -100,7 +113,7 @@ export function DeleteActions({ name, loses, actLabel, blocked, confirming, onCo
           onConfirm(true);
         }}
       >
-        Delete
+        {verb}
       </button>
     </span>
   );

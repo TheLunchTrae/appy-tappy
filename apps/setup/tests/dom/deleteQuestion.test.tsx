@@ -182,6 +182,39 @@ test.each(PAGES)('a saved %s whose delete fails says why in its row', async (_ki
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete' }));
 });
 
+test('removing an application asks first, says why it cannot, then moves the focus and shows what went wrong', async () => {
+  let refusal: string | null = 'An automation uses its values.';
+  mockCommands(async (command) => {
+    if (command !== 'remove_app') {
+      return undefined;
+    }
+    return refusal === null ? 'The background part is still reading it.' : Promise.reject(refusal);
+  });
+  const user = userEvent.setup();
+  render(
+    <Deleting
+      page={(gone, onChanged = PAGE.onChanged) => (
+        <ApplicationsPage {...PAGE} apps={gone ? [] : [app]} onChanged={onChanged} />
+      )}
+    />,
+  );
+  const remove = async (): Promise<void> => {
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    const asked = screen.getByRole('alertdialog', { name: 'Remove Player?' });
+    await user.click(within(asked).getByRole('button', { name: 'Remove' }));
+  };
+
+  await remove();
+  expect(await screen.findByText("Can't remove Player: An automation uses its values.")).not.toBeNull();
+  await user.click(screen.getByRole('button', { name: 'OK' }));
+
+  refusal = null;
+  await remove();
+  expect((await screen.findByRole('alert')).textContent).toBe('The background part is still reading it.');
+  expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+});
+
 /** Two rows of a list, which the page asks about one at a time, with the `slow` row's delete in the test's hands. */
 function TwoRows({ onDelete, slow = 'First' }: { readonly onDelete: () => Promise<void>; readonly slow?: string }) {
   const [confirming, setConfirming] = useState<string | null>(null);
