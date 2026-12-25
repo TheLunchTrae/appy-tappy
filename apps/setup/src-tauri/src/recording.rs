@@ -470,7 +470,7 @@ impl Recording {
             },
         };
         self.life.set_problem(None);
-        self.keep(crop, shapes.characters(), None, at)
+        self.keep(crop, &shapes, None, at)
     }
 
     /// The look to send for `frame`, a whole window's frame that arrived at
@@ -1098,18 +1098,17 @@ mod tests {
                     prop_assert_eq!(recording.offer(&frame, start), None, "no ink to keep");
                     continue;
                 };
-                let shapes = shapes.characters();
                 let new = shapes.iter().any(|shape| !distinct.contains(shape));
-                for shape in shapes {
+                for shape in &shapes {
                     if !distinct.contains(shape) {
                         distinct.push(*shape);
                     }
                 }
                 let kept = recording.offer(&frame, start).is_some();
                 prop_assert!(kept || !new, "a frame with a new shape is kept");
-                shown.push(shapes.to_vec());
-                for shape in shapes {
-                    if carries(&shown, shapes, shape) && !carried.contains(shape) {
+                shown.push(shapes.clone());
+                for shape in &shapes {
+                    if carries(&shown, &shapes, shape) && !carried.contains(shape) {
                         carried.push(*shape);
                     }
                 }
@@ -1119,13 +1118,12 @@ mod tests {
             for reading in recording.readings() {
                 let shapes = reader.shapes(&reading.image).expect("kept for its ink");
                 let indexes: Vec<Option<usize>> = shapes
-                    .characters()
                     .iter()
                     .map(|shape| distinct.iter().position(|known| known == shape))
                     .collect();
                 let named: Vec<Option<usize>> = reading.shapes.iter().copied().map(Some).collect();
                 prop_assert_eq!(named, indexes);
-                kept.push(shapes.characters().to_vec());
+                kept.push(shapes);
             }
             // Together the kept readings show every shape, no reading is
             // kept twice, and there are at most two for each shape.

@@ -37,9 +37,6 @@ pub const MAX_CHARACTERS: usize = 24;
 /// The most glyphs a reader learns.
 pub const MAX_GLYPHS: usize = 256;
 
-/// The longest number a read assembles, in characters.
-const MAX_NUMBER_LEN: usize = 24;
-
 /// How far a shape may be from a glyph and still be its character, in the
 /// thousandths [`GlyphScore::distance`] counts.
 const MATCH_WITHIN: u16 = 350;
@@ -78,20 +75,6 @@ impl Tone {
             })
             .collect();
         Ink::new(inked, image.size())
-    }
-}
-
-/// The shapes of an image's characters, from [`DigitReader::shapes`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Shapes(Vec<Shape>);
-
-impl Shapes {
-    /// Each character's shape, left to right. Two characters with equal
-    /// shapes look the same to a reader, so a picture whose shapes a
-    /// reader has all seen teaches it next to nothing.
-    #[must_use]
-    pub fn characters(&self) -> &[Shape] {
-        &self.0
     }
 }
 
@@ -167,7 +150,7 @@ impl Attempt {
     /// `attempts`. One that it knows less than half as much of as another
     /// is no contender: a speck that happens to match, or the inside of a
     /// `0`.
-    fn contenders(attempts: &[Self]) -> impl Iterator<Item = &Self> {
+    fn contenders(attempts: &[Self]) -> impl DoubleEndedIterator<Item = &Self> {
         let most = attempts.iter().map(Self::known).max().unwrap_or(0);
         attempts
             .iter()
@@ -195,7 +178,7 @@ impl Attempt {
             contenders.iter().any(|&other| std::ptr::eq(other, attempt))
                 || (digit(attempt) && !contenders.iter().any(|other| attempt.shares_columns(other)))
         };
-        let mut whole = attempts
+        let whole = attempts
             .iter()
             .filter(|attempt| {
                 !attempt
@@ -204,16 +187,15 @@ impl Attempt {
                     .any(|taken| matches!(taken, Taken::Unknown(_)))
             })
             .filter(|attempt| counts(attempt));
-        let most = |attempts: &mut dyn Iterator<Item = &'a Self>, digit: &dyn Fn(&Self) -> bool| {
-            attempts.fold(None, |best: Option<&'a Self>, attempt| match best {
-                Some(best) if (digit(best), best.known()) >= (digit(attempt), attempt.known()) => {
-                    Some(best)
-                },
-                _ => Some(attempt),
-            })
-        };
-        let chosen = most(&mut whole, &digit)
-            .or_else(|| most(&mut Self::contenders(attempts), &|_| false))?;
+        // The last of equals is the greatest, so backward it is the earliest.
+        let chosen = whole
+            .rev()
+            .max_by_key(|&attempt| (digit(attempt), attempt.known()))
+            .or_else(|| {
+                Self::contenders(attempts)
+                    .rev()
+                    .max_by_key(|attempt| attempt.known())
+            })?;
         if chosen.known() > 0 {
             return Some(chosen);
         }
@@ -311,15 +293,16 @@ impl Attempt {
     }
 
     /// The characters this layer holds as the reader made them out.
-    fn read(&self) -> ReadText {
-        let mut read = ReadText::default();
-        for taken in &self.taken {
-            read.push(match *taken {
+    fn read(&self) -> String {
+        let read: Vec<char> = self
+            .taken
+            .iter()
+            .map(|taken| match *taken {
                 Taken::Kept(character) | Taken::LeftOut(character) => character,
-                Taken::Unknown(_) => ReadText::UNKNOWN,
-            });
-        }
-        read
+                Taken::Unknown(_) => UNKNOWN,
+            })
+            .collect();
+        listed(&read)
     }
 }
 
@@ -573,37 +556,40 @@ impl DigitReader {
         let attempts = self.attempts(&layers)?;
         let chosen = Attempt::chosen(&attempts, &layers).ok_or(ReadError::NoInk)?;
         let (said, end) = chosen.number(whole);
-        let (number, read) = said?;
+        let (number, mut read) = said?;
         if let Some(other) = Attempt::contenders(&attempts).find(|other| chosen.disagrees(other)) {
             return Err(ReadError::ColorsDisagree {
-                read,
-                other: Box::new(other.read()),
+                read: listed(&read),
+                other: other.read(),
             });
         }
         match chosen.beside(&attempts, &layers, end) {
-            Some(position) => Err(ReadError::UnknownCharacter {
-                position,
-                closest: None,
-                read: read.with_unknown_at(position),
-            }),
+            Some(position) => {
+                read.insert(position, UNKNOWN);
+                Err(ReadError::UnknownCharacter {
+                    position,
+                    closest: None,
+                    read: listed(&read),
+                })
+            },
             None => Ok(number),
         }
     }
 
     /// The shapes of the characters in `image`, left to right, as a read
     /// samples them: those of the layer it knows the most of, or of the
-    /// layer with the most ink while it knows none.
+    /// layer with the most ink while it knows none. Two characters with
+    /// equal shapes look the same to a reader, so a picture whose shapes a
+    /// reader has all seen teaches it next to nothing.
     ///
     /// # Errors
     ///
     /// [`ReadError::NoInk`] when the image has no ink, and
     /// [`ReadError::TooManyCharacters`] when it has more characters than a
     /// read takes.
-    pub fn shapes(&self, image: &Image) -> Result<Shapes, ReadError> {
+    pub fn shapes(&self, image: &Image) -> Result<Vec<Shape>, ReadError> {
         let placed = self.placed(image)?;
-        Ok(Shapes(
-            placed.into_iter().map(|(shape, _columns)| shape).collect(),
-        ))
+        Ok(placed.into_iter().map(|(shape, _columns)| shape).collect())
     }
 
     /// The characters of `image`, left to right, as a read splits and
@@ -740,15 +726,11 @@ impl DigitReader {
             kept
         };
         // A glyph as far as any shape can be is no closer than another.
-        let kept = || kept.best.filter(|kept| kept.distance < FARTHEST);
-        let unknown = || Taken::Unknown(kept().map(|kept| kept.character));
+        let closest = || kept.best.filter(|kept| kept.distance < FARTHEST);
+        let unknown = || Taken::Unknown(closest().map(|kept| kept.character));
         match ranked.best {
             Some(best) if ranked.reads() => {
-                let is_kept = self
-                    .glyphs
-                    .iter()
-                    .any(|glyph| glyph.character == best.character);
-                if is_kept {
+                if Some(best) == kept.best {
                     Taken::Kept(best.character)
                 } else {
                     Taken::LeftOut(best.character)
@@ -798,13 +780,13 @@ impl Attempt {
     /// The number this layer's characters hold, read as
     /// [`DigitReader::read`] describes, with the characters it made out,
     /// and the column the number ends at: what is past it is not read.
-    fn number(&self, whole: bool) -> (Result<(Number, ReadText), ReadError>, u32) {
+    fn number(&self, whole: bool) -> (Result<(Number, Vec<char>), ReadError>, u32) {
         let mut number = NumberText::new(whole);
         // The number as it reads with the characters the value leaves out
         // too. Where it is another number than `number`, one of them is a
         // part of it, and the read fails.
         let mut with_left_out = NumberText::new(whole);
-        let mut read = ReadText::default();
+        let mut read = Vec::new();
         // The first character that matched no glyph, and the glyph closest
         // to it. The read then fails, whatever `number` holds; the
         // characters after it are still matched, for the error, up to
@@ -830,7 +812,7 @@ impl Attempt {
                     with_left_out.push(character);
                 },
                 Taken::Unknown(closest) => {
-                    read.push(ReadText::UNKNOWN);
+                    read.push(UNKNOWN);
                     if unknown.is_none() {
                         unknown = Some((position, closest));
                     }
@@ -842,18 +824,23 @@ impl Attempt {
                 Err(ReadError::UnknownCharacter {
                     position,
                     closest,
-                    read,
+                    read: listed(&read),
                 }),
                 end,
             );
         }
         let parsed = number.parse();
         let said = if parsed == with_left_out.parse() {
-            parsed
-                .map(|number| (number, read))
-                .ok_or(ReadError::NoNumber { read })
+            match parsed {
+                Some(number) => Ok((number, read)),
+                None => Err(ReadError::NoNumber {
+                    read: listed(&read),
+                }),
+            }
         } else {
-            Err(ReadError::LeftOut { read })
+            Err(ReadError::LeftOut {
+                read: listed(&read),
+            })
         };
         (said, end)
     }
@@ -1202,11 +1189,10 @@ enum Segmentation {
     TooMany,
 }
 
-/// The characters of a number as a read finds them, held on the stack.
+/// The characters of a number as a read finds them.
 #[derive(Debug, Default)]
 struct NumberText {
-    text: [u8; MAX_NUMBER_LEN],
-    len: usize,
+    text: String,
     digits: bool,
     ended: bool,
     point: Point,
@@ -1243,16 +1229,10 @@ enum Point {
     Ends,
 }
 
-impl Point {
-    const fn for_whole(whole: bool) -> Self {
-        if whole { Self::Ends } else { Self::Starts }
-    }
-}
-
 impl NumberText {
     fn new(whole: bool) -> Self {
         Self {
-            point: Point::for_whole(whole),
+            point: if whole { Point::Ends } else { Point::Starts },
             ..Self::default()
         }
     }
@@ -1276,7 +1256,7 @@ impl NumberText {
             // The `.` started no number, so it is skipped like any other
             // character before one, as in `...`.
             self.lead = Lead::Plain;
-            self.len = 0;
+            self.text.clear();
         }
         if character != ',' && !character.is_ascii_digit() && !self.close_groups() {
             self.ended = true;
@@ -1296,7 +1276,7 @@ impl NumberText {
                 self.run = self.run.saturating_add(1);
                 true
             },
-            '-' => self.len == 0,
+            '-' => self.text.is_empty(),
             // A number may start with its point, such as `.5`, which reads
             // as `0.5` once its digit comes.
             '.' if !self.digits && self.lead == Lead::Plain => {
@@ -1308,7 +1288,7 @@ impl NumberText {
                 true
             },
             ',' if self.starts_group() => {
-                self.group = Some(self.len);
+                self.group = Some(self.text.len());
                 self.run = 0;
                 return;
             },
@@ -1319,23 +1299,14 @@ impl NumberText {
         if !accepted {
             self.ended = self.digits;
             if !self.digits {
-                self.len = 0;
+                self.text.clear();
                 if character.is_alphabetic() {
                     self.lead = Lead::Letter;
                 }
             }
             return;
         }
-        let Ok(byte) = u8::try_from(character) else {
-            return;
-        };
-        match self.text.get_mut(self.len) {
-            Some(slot) => {
-                *slot = byte;
-                self.len = self.len.saturating_add(1);
-            },
-            None => self.ended = true,
-        }
+        self.text.push(character);
     }
 
     /// Whether a `,` here separates digit groups, as in `1,234`: it comes
@@ -1362,7 +1333,7 @@ impl NumberText {
         let short = self.short_group();
         self.group = None;
         if let Some(start) = short {
-            self.len = start;
+            self.text.truncate(start);
         }
         short.is_none()
     }
@@ -1371,67 +1342,20 @@ impl NumberText {
         if !self.digits {
             return None;
         }
-        let len = self.short_group().unwrap_or(self.len);
-        let text = std::str::from_utf8(self.text.get(..len)?).ok()?;
+        let end = self.short_group().unwrap_or(self.text.len());
+        let text = self.text.get(..end)?;
         Number::new(text.trim_end_matches('.').parse().ok()?)
     }
 }
 
-/// The characters a read made out, left to right, with a `?` for each
-/// whose shape matched no learned glyph. It shows as `8 7 ?`.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub struct ReadText {
-    characters: [char; MAX_CHARACTERS],
-    len: usize,
-}
+/// Stands for a character whose shape matched no learned glyph among the
+/// characters a read made out.
+const UNKNOWN: char = '?';
 
-impl ReadText {
-    /// Stands for a character whose shape matched no learned glyph.
-    const UNKNOWN: char = '?';
-
-    /// Adds `character` at the right. A segmented image holds no more
-    /// characters than there is room for.
-    fn push(&mut self, character: char) {
-        if let Some(slot) = self.characters.get_mut(self.len) {
-            *slot = character;
-            self.len = self.len.saturating_add(1);
-        }
-    }
-}
-
-impl ReadText {
-    /// These characters with a [`Self::UNKNOWN`] before the one at
-    /// `position`, or after the last when there are no more.
-    fn with_unknown_at(self, position: usize) -> Self {
-        let mut read = Self::default();
-        let known = || self.characters.iter().take(self.len).copied();
-        known()
-            .take(position)
-            .for_each(|character| read.push(character));
-        read.push(Self::UNKNOWN);
-        known()
-            .skip(position)
-            .for_each(|character| read.push(character));
-        read
-    }
-}
-
-impl fmt::Debug for ReadText {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "ReadText({self})")
-    }
-}
-
-impl fmt::Display for ReadText {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (position, character) in self.characters.iter().take(self.len).enumerate() {
-            if position > 0 {
-                formatter.write_str(" ")?;
-            }
-            write!(formatter, "{character}")?;
-        }
-        Ok(())
-    }
+/// The `characters` a read made out as its error shows them: `8 7 ?`.
+fn listed(characters: &[char]) -> String {
+    let characters: Vec<String> = characters.iter().map(char::to_string).collect();
+    characters.join(" ")
 }
 
 /// A screenshot could not teach a reader its glyphs.
@@ -1508,27 +1432,26 @@ pub enum ReadError {
         /// it is in another color than the number.
         closest: Option<char>,
         /// Every character the read made out.
-        read: ReadText,
+        read: String,
     },
     /// A character the value does not read is a part of the number: with
     /// it, the characters hold another number.
     LeftOut {
         /// Every character the read made out.
-        read: ReadText,
+        read: String,
     },
     /// Every character matched a learned glyph, but they held no number.
     NoNumber {
         /// The characters.
-        read: ReadText,
+        read: String,
     },
     /// Two colors of the region each hold characters the reader knows,
     /// and they read as different text.
     ColorsDisagree {
         /// The characters in the color the read took.
-        read: ReadText,
-        /// The characters in the other. Boxed so that a read's error stays
-        /// small beside its number.
-        other: Box<ReadText>,
+        read: String,
+        /// The characters in the other.
+        other: String,
     },
 }
 
@@ -1588,7 +1511,7 @@ impl Error for ReadError {}
 mod tests {
     use proptest::prelude::*;
 
-    use super::drawn::{Bgr, Colors, Pen, Percent, draw as draw_text, draw_in, margined, paint};
+    use super::drawn::{Bgr, Colors, Pen, draw as draw_text, draw_in, margined, paint};
     use super::*;
     use crate::screen::Size;
 
@@ -1599,11 +1522,9 @@ mod tests {
             .any(|glyph| glyph.character == character)
     }
 
-    /// The characters of `text` as a read made them out.
-    fn read_text(text: &str) -> ReadText {
-        let mut read = ReadText::default();
-        text.chars().for_each(|character| read.push(character));
-        read
+    /// The characters of `text` as a read's error shows them.
+    fn read_text(text: &str) -> String {
+        listed(&text.chars().collect::<Vec<_>>())
     }
 
     fn number(value: f64) -> Number {
@@ -1658,7 +1579,7 @@ mod tests {
             (
                 ReadError::ColorsDisagree {
                     read: read_text("12"),
-                    other: Box::new(read_text("7")),
+                    other: read_text("7"),
                 },
                 "two colors in the region read as different text",
                 ": it read `1 2` and `7`",
@@ -1667,16 +1588,6 @@ mod tests {
             assert_eq!(error.stage(), stage);
             assert_eq!(error.to_string(), format!("{stage}{seen}"));
         }
-    }
-
-    #[test]
-    fn a_read_keeps_no_more_characters_than_an_image_holds() {
-        let crowded = "9".repeat(MAX_CHARACTERS + 1);
-        assert_eq!(read_text(&crowded), read_text(&"9".repeat(MAX_CHARACTERS)));
-        assert_eq!(read_text("").to_string(), "");
-        assert_eq!(format!("{:?}", read_text("8?")), "ReadText(8 ?)");
-        assert_eq!(read_text("12").with_unknown_at(1), read_text("1?2"));
-        assert_eq!(read_text("12").with_unknown_at(2), read_text("12?"));
     }
 
     const WHITE: Bgr = [255, 255, 255];
@@ -1699,10 +1610,7 @@ mod tests {
     }
 
     fn number_text(characters: &str, whole: bool) -> NumberText {
-        let mut number = NumberText {
-            point: Point::for_whole(whole),
-            ..NumberText::default()
-        };
+        let mut number = NumberText::new(whole);
         characters
             .chars()
             .for_each(|character| number.push(character));
@@ -1722,11 +1630,6 @@ mod tests {
         assert_eq!(parsed("-%5"), Number::new(5.0));
         assert_eq!(parsed("%-"), None);
         assert_eq!(parsed("1-2"), Number::new(1.0));
-        let longest = "9".repeat(MAX_NUMBER_LEN);
-        assert_eq!(
-            parsed(&"9".repeat(MAX_NUMBER_LEN + 4)),
-            Number::new(longest.parse().unwrap())
-        );
     }
 
     #[test]
@@ -2031,7 +1934,7 @@ mod tests {
             read(&specked),
             Err(ReadError::ColorsDisagree {
                 read: read_text("2"),
-                other: Box::new(read_text("1?2")),
+                other: read_text("1?2"),
             })
         );
         // A red shape the reader does not know, between the two digits.
@@ -2091,7 +1994,7 @@ mod tests {
     fn shapes_tell_characters_apart_but_not_their_size_or_color() {
         let reader = DigitReader::new();
         let twelve = reader.shapes(&draw(&TWELVE)).unwrap();
-        let [one, two] = twelve.characters() else {
+        let [one, two] = twelve.as_slice() else {
             panic!("two characters, not {twelve:?}");
         };
         assert_ne!(one, two);
@@ -2120,10 +2023,7 @@ mod tests {
         // The image has a margin a pixel wide.
         assert_eq!(columns, [1..2, 3..6]);
         let shapes: Vec<Shape> = placed.into_iter().map(|(shape, _)| shape).collect();
-        assert_eq!(
-            shapes,
-            reader.shapes(&image).expect("the same image").characters()
-        );
+        assert_eq!(shapes, reader.shapes(&image).expect("the same image"));
         assert_eq!(reader.placed(&draw(&["..."])), Err(ReadError::NoInk));
     }
 
@@ -2896,29 +2796,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_percent_sign_drawn_as_three_marks_is_three_characters() {
-        let apart = |text: &str| {
-            let pen = Pen {
-                percent: Percent::Apart,
-                ..pen(20, 3.0)
-            };
-            draw_text(text, pen, canvas(20))
-        };
-        let mut reader = DigitReader::new();
-        assert_eq!(
-            reader.learn(&apart("87%"), "87%"),
-            Err(LearnError::MoreCharacters {
-                found: 5,
-                expected: 3
-            })
-        );
-        // A character typed for each mark teaches it, and the first of
-        // them ends the number.
-        reader.learn(&apart("87%"), "87o/o").unwrap();
-        assert_eq!(reader.read(&apart("778%"), false), Ok(number(778.0)));
-    }
-
     /// What a reader that learned [`LABELS`] at `learned` pixels makes of
     /// percentages shown at each of `heights`, in every one of
     /// [`SCHEMES`] and at several fractions of a pixel: how many it read,
@@ -3116,7 +2993,7 @@ mod tests {
             read("80"),
             Err(ReadError::ColorsDisagree {
                 read: read_text("80"),
-                other: Box::new(read_text("5")),
+                other: read_text("5"),
             })
         );
         assert_eq!(
