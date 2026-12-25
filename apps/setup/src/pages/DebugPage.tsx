@@ -226,7 +226,7 @@ function Logs() {
 function TraceTab({ tab }: { readonly tab: 'metrics' | 'rows' }) {
   const { trace } = useSettings().settings;
   const now = useNowUntil(trace.on ? trace.until : null);
-  const { files, error, file, pick } = useTraceFiles(true);
+  const { files, error, file, pick } = useTraceFiles();
   const [range, setRange] = useState<TraceRange>('lastTenMinutes');
   return (
     <section className="card" aria-labelledby="debug-trace">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { errorText } from './api.ts';
 
@@ -15,10 +15,7 @@ export function background(task: Promise<unknown>): void {
  * each run.
  */
 export function useRepeat(task: () => Promise<void>, pauseMs: number, active: boolean): void {
-  const latest = useRef(task);
-  useEffect(() => {
-    latest.current = task;
-  });
+  const runLatest = useEffectEvent(task);
   useEffect(() => {
     if (!active) {
       return undefined;
@@ -31,7 +28,7 @@ export function useRepeat(task: () => Promise<void>, pauseMs: number, active: bo
       if (stopped) {
         return;
       }
-      await latest.current();
+      await runLatest();
       if (!isStopped()) {
         timer = setTimeout(() => {
           background(run());

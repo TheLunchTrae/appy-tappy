@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { type AppSummary, NO_STATE, type ReadingDetails, type WhenDef } from '../lib/bindings.ts';
 import {
@@ -558,8 +558,8 @@ export function AutomationEditor({
     [],
   );
 
-  const choices = useMemo(() => valueChoices(apps), [apps]);
-  const saved = useMemo(() => savedApps(apps), [apps]);
+  const choices = valueChoices(apps);
+  const saved = savedApps(apps);
   // The value a flow just saved is picked as soon as the saved values list it. The state is set while rendering,
   // so no frame shows the card between the two.
   const landed = arrived({ choices, chosen: chosenApp, handed });

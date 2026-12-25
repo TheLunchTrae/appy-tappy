@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type { FoundView, ReferenceRef } from './bindings.ts';
 import { errorText, findLike, forgetFound, foundPicture, foundProblems, foundState } from './api.ts';
@@ -92,7 +92,7 @@ export function useFound(
     [],
   );
 
-  const poll = useCallback(async (): Promise<void> => {
+  const poll = async (): Promise<void> => {
     const current = turn.join();
     try {
       const state = await foundState();
@@ -104,7 +104,7 @@ export function useFound(
         setError(errorText(error));
       }
     }
-  }, [turn]);
+  };
   const reading = view?.finds.some((find) => find.text.kind === 'pending') ?? false;
   useRepeat(poll, FOUND_PAUSE_MS, reading);
 

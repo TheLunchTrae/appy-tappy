@@ -1,4 +1,4 @@
-import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type PointerEvent, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { type Point, type Size, toPicture } from '../lib/region.ts';
 import { useSize } from '../lib/size.ts';
@@ -90,16 +90,12 @@ export function ZoomView({ picture, zoomable, hidden = false, hint, children }: 
   };
 
   // Ctrl and the wheel zoom around the pointer. React listens to the wheel passively, so this listener is its own.
-  const onWheel = (event: WheelEvent): void => {
+  const onWheel = useEffectEvent((event: WheelEvent): void => {
     if (!event.ctrlKey) {
       return;
     }
     event.preventDefault();
     zoomTo((current) => wheelZoom(current, event.deltaY), { x: event.clientX, y: event.clientY });
-  };
-  const latestWheel = useRef(onWheel);
-  useEffect(() => {
-    latestWheel.current = onWheel;
   });
   useEffect(() => {
     const target = scroller.current;
@@ -107,7 +103,7 @@ export function ZoomView({ picture, zoomable, hidden = false, hint, children }: 
       return undefined;
     }
     const listener = (event: WheelEvent): void => {
-      latestWheel.current(event);
+      onWheel(event);
     };
     // A middle press during a left drag sends no pointer press for a pan to cancel, so its own scrolling is stopped
     // here. The right button's menu opens on its release, which a pan replaces.

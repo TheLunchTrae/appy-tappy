@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { preview } from '../lib/api.ts';
 import type { Picture } from '../lib/pixels.ts';
@@ -50,7 +50,7 @@ interface LiveProps {
 /** The picked window's newest frame, redrawn as frames arrive. */
 export function LiveCanvas({ maxWidth, paused = false, onFrame, onError }: LiveProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const next = useCallback(async (): Promise<void> => {
+  const next = async (): Promise<void> => {
     try {
       const frame = await preview(maxWidth);
       if (frame !== null) {
@@ -60,7 +60,7 @@ export function LiveCanvas({ maxWidth, paused = false, onFrame, onError }: LiveP
     } catch (error: unknown) {
       onError(error);
     }
-  }, [maxWidth, onError, onFrame]);
+  };
   useRepeat(next, LIVE_PAUSE_MS, !paused);
   return <canvas ref={canvas} role="img" aria-label="The live window" />;
 }
