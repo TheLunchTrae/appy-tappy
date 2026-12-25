@@ -30,6 +30,7 @@ use crate::ticket::{Running, Ticket};
 
 use super::capture::{self, Capture, FrameStream};
 use super::host::Host;
+use super::values::value_at;
 use super::{Owner, WATCH_INTERVAL};
 
 /// What a watched value reads on the newest frame, for the automation
@@ -179,11 +180,7 @@ impl<H: Host> Owner<H> {
     pub(crate) fn watch(&mut self, app: &str, value: &str) -> Result<u64, String> {
         let found = self.stores()?.app(app)?;
         let file = &found.file;
-        let saved = file
-            .values
-            .iter()
-            .find(|saved| saved.id == value)
-            .ok_or_else(|| format!("{} no longer has that value.", file.name))?;
+        let (_, saved) = value_at(file, value)?;
         let check = saved::build(
             &saved.screen,
             &mut saved::Readers::new(&file.references),

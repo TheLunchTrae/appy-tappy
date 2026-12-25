@@ -413,7 +413,7 @@ impl Changed {
 fn known(stores: &Result<Stores, String>) -> Result<&Stores, String> {
     stores
         .as_ref()
-        .map_err(|reason| format!("AppyTappy cannot find where to keep your values: {reason}."))
+        .map_err(|reason| format!("AppyTappy cannot find where its files are kept: {reason}."))
 }
 
 /// Runs `owner` until [`Message::Shutdown`] arrives, then stops its capture.
