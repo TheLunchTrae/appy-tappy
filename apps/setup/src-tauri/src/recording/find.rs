@@ -680,12 +680,16 @@ mod tests {
         [(x, y, 3, height), (x.saturating_add(4), y, 3, height)]
     }
 
+    /// The search for text like `sample` that leaves out no find.
+    fn found(image: &Image, sample: Region) -> Search {
+        like(image, sample, &[], &[], &reader()).expect("the sample has ink")
+    }
+
     #[test]
     fn text_of_the_same_size_elsewhere_is_found_with_a_margin() {
         let boxes = [pair(2, 2, 8), pair(30, 20, 8)].concat();
         let image = screenshot(60, 40, &boxes);
-        let search =
-            like(&image, region(0, 0, 12, 12), &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, region(0, 0, 12, 12));
         assert_eq!(search.more, 0);
         assert_eq!(search.finds.len(), 1);
         let find = &search.finds[0];
@@ -944,8 +948,7 @@ mod tests {
         ]
         .concat();
         let image = screenshot(60, 120, &boxes);
-        let search =
-            like(&image, region(0, 0, 12, 12), &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, region(0, 0, 12, 12));
         assert_eq!(
             places(&search),
             // Each with a margin of a quarter of its own size.
@@ -969,14 +972,14 @@ mod tests {
         boxes.extend(pair(20, 60, 7));
         let image = screenshot(60, 120, &boxes);
         let sample = region(0, 0, 12, 16);
-        let search = like(&image, sample, &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, sample);
         assert_eq!(search.finds, []);
         // Text 8 tall and a bar 30 tall are finds.
         let mut boxes = pair(2, 2, 12).to_vec();
         boxes.push((50, 2, 6, 30));
         boxes.extend(pair(20, 60, 8));
         let image = screenshot(60, 120, &boxes);
-        let search = like(&image, sample, &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, sample);
         assert_eq!(places(&search), [(18, 58, Some(8)), (43, 0, Some(30))]);
     }
 
@@ -986,8 +989,7 @@ mod tests {
         // 8, and the text 17 tall is over it.
         let boxes = [pair(2, 2, 8), pair(20, 2, 16), pair(40, 2, 17)].concat();
         let image = screenshot(60, 40, &boxes);
-        let search =
-            like(&image, region(0, 0, 12, 12), &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, region(0, 0, 12, 12));
         assert_eq!(places(&search), [(16, 0, Some(16))]);
     }
 
@@ -1001,7 +1003,7 @@ mod tests {
         boxes.push((38, 62, 2, 9));
         let image = screenshot(60, 120, &boxes);
         let sample = region(0, 0, 12, 12);
-        let search = like(&image, sample, &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, sample);
         assert_eq!(places(&search), [(36, 60, None), (23, 33, Some(30))]);
         // A mark 12 tall is another size than the sample's, and part of
         // the larger text's run, which is looked for before text 12 tall.
@@ -1009,7 +1011,7 @@ mod tests {
         boxes.extend(pair(30, 40, 30));
         boxes.push((38, 62, 2, 12));
         let image = screenshot(60, 120, &boxes);
-        let search = like(&image, sample, &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, sample);
         assert_eq!(places(&search), [(23, 33, Some(30))]);
         assert_eq!(search.finds[0].region, region(23, 33, 24, 48));
     }
@@ -1025,8 +1027,7 @@ mod tests {
         boxes.extend(pair(70, 104, 12));
         boxes.push((100, 90, 4, 30));
         let image = screenshot(120, 240, &boxes);
-        let search =
-            like(&image, region(0, 0, 12, 12), &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, region(0, 0, 12, 12));
         assert_eq!(places(&search), [(67, 101, Some(12)), (5, 25, Some(60))]);
     }
 
@@ -1040,8 +1041,7 @@ mod tests {
         boxes.extend(pair(30, 60, 8));
         boxes.push((40, 50, 3, 20));
         let image = screenshot(80, 120, &boxes);
-        let search =
-            like(&image, region(0, 0, 14, 16), &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, region(0, 0, 14, 16));
         assert_eq!(places(&search), [(25, 45, Some(20))]);
     }
 
@@ -1051,14 +1051,12 @@ mod tests {
         // 4).
         let boxes = [pair(2, 2, 8), pair(20, 40, 22), pair(40, 40, 25)].concat();
         let image = screenshot(80, 120, &boxes);
-        let search =
-            like(&image, region(0, 0, 12, 12), &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, region(0, 0, 12, 12));
         // Its margin is a quarter of that height, 6, around ink from (20, 40).
         assert_eq!(places(&search), [(14, 34, Some(25))]);
         let boxes = [pair(2, 2, 8), pair(20, 40, 22), pair(20, 80, 25)].concat();
         let image = screenshot(80, 120, &boxes);
-        let search =
-            like(&image, region(0, 0, 12, 12), &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, region(0, 0, 12, 12));
         assert_eq!(places(&search), [(15, 35, Some(22)), (14, 74, Some(25))]);
     }
 
@@ -1072,8 +1070,7 @@ mod tests {
             }
         }
         let image = screenshot(64, 66, &boxes);
-        let search =
-            like(&image, region(0, 0, 6, 8), &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, region(0, 0, 6, 8));
         assert_eq!(search.finds.len(), MAX_FOUND);
         assert_eq!(search.more, 14 - MAX_FOUND);
         let first: Vec<(u32, u32)> = search
@@ -1099,8 +1096,7 @@ mod tests {
     fn a_find_at_the_edge_keeps_its_margin_inside_the_screenshot() {
         let boxes = [pair(30, 2, 8), pair(0, 32, 8)].concat();
         let image = screenshot(40, 40, &boxes);
-        let search =
-            like(&image, region(28, 0, 12, 12), &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, region(28, 0, 12, 12));
         assert_eq!(search.finds[0].region, region(0, 30, 9, 10));
     }
 
@@ -1111,8 +1107,7 @@ mod tests {
         boxes.push((2, 1, 1, 1));
         boxes.extend(pair(30, 20, 8));
         let image = screenshot(60, 40, &boxes);
-        let search =
-            like(&image, region(0, 0, 12, 14), &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, region(0, 0, 12, 14));
         assert_eq!(search.finds.len(), 1);
     }
 
@@ -1123,8 +1118,7 @@ mod tests {
         let mut boxes = [pair(2, 2, 8), pair(30, 20, 8)].concat();
         boxes.push((38, 25, 2, 7));
         let image = screenshot(60, 40, &boxes);
-        let search =
-            like(&image, region(0, 0, 12, 12), &[], &[], &reader()).expect("the sample has ink");
+        let search = found(&image, region(0, 0, 12, 12));
         assert_eq!(search.finds.len(), 1);
         assert_eq!(search.finds[0].region, region(28, 18, 14, 16));
     }
@@ -1141,8 +1135,7 @@ mod tests {
             }
         }
         let image = screenshot(64, 66, &boxes);
-        let first =
-            like(&image, region(0, 0, 6, 8), &[], &[], &reader()).expect("the sample has ink");
+        let first = found(&image, region(0, 0, 6, 8));
         assert_eq!((first.more, first.passed), (2, 0));
         let offered: Vec<Region> = first.finds.iter().map(|find| find.region).collect();
         let (added, passed) = offered.split_at(6);
@@ -1164,8 +1157,7 @@ mod tests {
         // text 18 tall. Its region is the same from both.
         let boxes = [pair(5, 5, 20), pair(60, 50, 18), pair(20, 90, 40)].concat();
         let image = screenshot(120, 140, &boxes);
-        let first =
-            like(&image, region(3, 3, 12, 24), &[], &[], &reader()).expect("the sample has ink");
+        let first = found(&image, region(3, 3, 12, 24));
         let passed: Vec<Region> = first.finds.iter().map(|find| find.region).collect();
         // Ink 60..67 by 50..68, with a margin of a quarter of 18.
         assert_eq!(passed, [region(56, 46, 15, 26), region(10, 80, 27, 60)]);
@@ -1215,6 +1207,10 @@ mod tests {
             })
             .collect();
         assert_eq!(bounds, [(0, 0, 14, 12), (0, 30, 3, 38), (23, 0, 26, 8)]);
+        // The second blob ends on the row the first starts on, and the third
+        // starts on the row the first ends on.
+        let touching = runs(vec![blob(0, 10), blob(4, 2), blob(4, 18)], 8, 8);
+        assert_eq!(touching.len(), 3);
     }
 
     #[test]
@@ -1235,20 +1231,6 @@ mod tests {
         assert!(!bounds.centered_in(region(5, 7, 1, 1)));
         assert!(!bounds.centered_in(region(4, 0, 1, 2)), "only its column");
         assert!(!bounds.centered_in(region(0, 5, 2, 1)), "only its row");
-    }
-
-    #[test]
-    fn runs_leave_out_blobs_whose_rows_only_touch() {
-        let blob = |left: u32, top: u32| Bounds {
-            left,
-            top,
-            right: left.saturating_add(3),
-            bottom: top.saturating_add(8),
-        };
-        // The second blob ends on the row the first starts on, and the third
-        // starts on the row the first ends on.
-        let found = runs(vec![blob(0, 10), blob(4, 2), blob(4, 18)], 8, 8);
-        assert_eq!(found.len(), 3);
     }
 
     #[test]

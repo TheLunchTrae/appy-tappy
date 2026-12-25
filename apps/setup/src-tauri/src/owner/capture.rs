@@ -130,7 +130,10 @@ impl<S> Capture<S> {
                 picked.capture.session.frames.try_recv().is_err(),
                 "the previous preview frame is still queued"
             ),
-            Self::Watching(watching) => watching.assert_frame_consumed(),
+            Self::Watching(watching) => assert!(
+                watching.next_frame().is_none(),
+                "the previous watch frame is still queued"
+            ),
             Self::Idle => {},
         }
     }
@@ -637,10 +640,8 @@ mod tests {
 
     #[test]
     fn lists_windows_without_the_setup_apps_own() {
-        let mut harness = harness(false);
-        let list = harness
-            .ask(|owner| owner.window_list())
-            .expect("the host answers");
+        let harness = harness(false);
+        let list = harness.owner.window_list().expect("the host answers");
         assert_eq!(list.windows.len(), 1);
         assert_eq!(list.windows[0].executable, "Example.exe");
     }
@@ -650,9 +651,11 @@ mod tests {
         let mut harness = harness(false);
         let mut handler = harness.pick();
         let preview = |owner: &mut Owner<FakeHost>| owner.preview(100);
-        assert_eq!(harness.ask(preview), Ok(None));
+        assert_eq!(preview(&mut harness.owner), Ok(None));
         harness.deliver(&mut handler, Ok(&frame_image()));
-        let bytes = harness.ask(preview).expect("running").expect("a frame");
+        let bytes = preview(&mut harness.owner)
+            .expect("running")
+            .expect("a frame");
         assert_eq!(bytes, pixels::rgba(&frame_image(), 100));
     }
 
@@ -663,13 +666,13 @@ mod tests {
         let (newest, mut handler) = harness.pick_numbered();
         harness.deliver(&mut handler, Ok(&frame_image()));
         let preview = |owner: &mut Owner<FakeHost>| owner.preview(100);
-        harness.ask(move |owner| owner.stop_capture(older));
+        harness.owner.stop_capture(older);
         assert!(
-            harness.ask(preview).expect("running").is_some(),
+            preview(&mut harness.owner).expect("running").is_some(),
             "the newer capture keeps its frame"
         );
-        harness.ask(move |owner| owner.stop_capture(newest));
-        assert_eq!(harness.ask(preview), Ok(None));
+        harness.owner.stop_capture(newest);
+        assert_eq!(preview(&mut harness.owner), Ok(None));
     }
 
     #[test]
@@ -679,18 +682,21 @@ mod tests {
         let preview = |owner: &mut Owner<FakeHost>| owner.preview(100);
         harness.deliver(&mut handler, Ok(&frame_image()));
         harness.deliver(&mut handler, Err(io::Error::other("a frame was lost")));
-        assert_eq!(harness.ask(preview), Err("a frame was lost".to_owned()));
         assert_eq!(
-            harness.ask(Owner::screenshot),
+            preview(&mut harness.owner),
+            Err("a frame was lost".to_owned())
+        );
+        assert_eq!(
+            harness.owner.screenshot(),
             Err("A frame was lost. Take it once the window shows again.".to_owned()),
             "no screenshot of a frame from before the failure"
         );
         harness.deliver(&mut handler, Ok(&frame_image()));
         assert!(
-            harness.ask(preview).is_ok(),
+            preview(&mut harness.owner).is_ok(),
             "the next good frame clears it"
         );
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
 
         harness.deliver(
             &mut handler,
@@ -701,12 +707,12 @@ mod tests {
         );
         harness.deliver(&mut handler, Ok(&frame_image()));
         assert_eq!(
-            harness.ask(preview),
+            preview(&mut harness.owner),
             Err("the captured window closed".to_owned()),
             "a closed window is final"
         );
         assert_eq!(
-            harness.ask(Owner::screenshot),
+            harness.owner.screenshot(),
             Err("The captured window closed.".to_owned())
         );
     }
@@ -716,8 +722,8 @@ mod tests {
         let mut harness = harness(false);
         let (earlier, mut closed) = harness.pick_numbered();
         harness.deliver(&mut closed, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        assert!(!harness.ask(|owner| owner.capture_ended()));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
+        assert!(!harness.owner.capture_ended());
         harness.deliver(
             &mut closed,
             Err(io::Error::new(
@@ -725,35 +731,31 @@ mod tests {
                 "the captured window closed",
             )),
         );
-        assert!(harness.ask(|owner| owner.capture_ended()));
+        assert!(harness.owner.capture_ended());
 
-        let again = harness.ask(move |owner| owner.pick_again(7, earlier));
+        let again = harness.owner.pick_again(7, earlier);
         let again = again.expect("capture starts");
         assert_ne!(again, earlier, "the capture is another one");
-        assert!(!harness.ask(|owner| owner.capture_ended()));
+        assert!(!harness.owner.capture_ended());
         let preview = |owner: &mut Owner<FakeHost>| owner.preview(100);
         harness.deliver_stale(&mut closed);
         assert_eq!(
-            harness.ask(preview),
+            preview(&mut harness.owner),
             Ok(None),
             "the closed capture's frames are dropped"
         );
         assert!(
-            harness
-                .ask(|owner| owner.screenshot_pixels(0, 100))
-                .is_some(),
+            harness.owner.screenshot_pixels(0, 100).is_some(),
             "the session's screenshot stays"
         );
 
-        let fresh = harness.ask(move |owner| owner.pick_again(7, earlier));
+        let fresh = harness.owner.pick_again(7, earlier);
         assert!(
             fresh.is_ok(),
             "a capture another took the place of picks afresh"
         );
         assert!(
-            harness
-                .ask(|owner| owner.screenshot_pixels(0, 100))
-                .is_none(),
+            harness.owner.screenshot_pixels(0, 100).is_none(),
             "a fresh pick drops the screenshots"
         );
     }
@@ -791,42 +793,33 @@ mod tests {
         let image = frame_image();
         let fresh_message = harness.sent(&mut fresh, Ok((image.size(), &image)), PREVIEW_INTERVAL);
         assert!(harness.owner.handle(stale).is_continue());
-        assert_eq!(harness.ask(|owner| owner.preview(4)), Ok(None));
+        assert_eq!(harness.owner.preview(4), Ok(None));
         assert!(harness.owner.handle(fresh_message).is_continue());
-        assert!(
-            harness
-                .ask(|owner| owner.preview(4))
-                .expect("preview")
-                .is_some()
-        );
+        assert!(harness.owner.preview(4).expect("preview").is_some());
     }
 
     #[test]
     fn a_capture_that_cannot_start_says_why() {
         let mut harness = harness(true);
-        assert_eq!(
-            harness.ask(|owner| owner.pick(7)),
-            Err("no capture here".to_owned())
-        );
+        assert_eq!(harness.owner.pick(7), Err("no capture here".to_owned()));
     }
 
     #[test]
     fn screenshots_keep_frames_until_another_window_is_picked() {
         let mut harness = harness(false);
         let mut handler = harness.pick();
-        assert_eq!(harness.ask(Owner::screenshot), Err(NOT_SHOWN.to_owned()));
+        assert_eq!(harness.owner.screenshot(), Err(NOT_SHOWN.to_owned()));
         harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(1));
-        let pixels_of =
-            |index| move |owner: &mut Owner<FakeHost>| owner.screenshot_pixels(index, 2);
+        assert_eq!(harness.owner.screenshot(), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(1));
+        let pixels_of = |owner: &mut Owner<FakeHost>, index| owner.screenshot_pixels(index, 2);
         assert_eq!(
-            harness.ask(pixels_of(1)),
+            pixels_of(&mut harness.owner, 1),
             Some(pixels::rgba(&frame_image(), 2))
         );
-        assert_eq!(harness.ask(pixels_of(2)), None);
+        assert_eq!(pixels_of(&mut harness.owner, 2), None);
         let _next = harness.pick();
-        assert_eq!(harness.ask(pixels_of(0)), None);
+        assert_eq!(pixels_of(&mut harness.owner, 0), None);
     }
 
     #[test]
@@ -834,22 +827,19 @@ mod tests {
         let mut harness = harness(false);
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        let select = |screenshot, x| {
-            move |owner: &mut Owner<FakeHost>| {
-                owner.select(
-                    screenshot,
-                    &serde_json::from_value(serde_json::json!({
-                        "tolerance": 10,
-                        "steps": [{"kind": "click", "x": x, "y": 0}]
-                    }))
-                    .expect("the UI's spelling"),
-                )
-            }
+        assert_eq!(harness.owner.screenshot(), Ok(0));
+        let select = |owner: &mut Owner<FakeHost>, screenshot, x| {
+            owner.select(
+                screenshot,
+                &serde_json::from_value(serde_json::json!({
+                    "tolerance": 10,
+                    "steps": [{"kind": "click", "x": x, "y": 0}]
+                }))
+                .expect("the UI's spelling"),
+            )
         };
         assert_eq!(
-            harness
-                .ask(select(0, 3))
+            select(&mut harness.owner, 0, 3)
                 .map(|view| view.map(|view| serde_json::to_value(view).expect("plain data"))),
             Ok(Some(serde_json::json!({
                 "region": {"x": 2, "y": 0, "width": 2, "height": 2},
@@ -858,12 +848,12 @@ mod tests {
             "the click picks the gray half"
         );
         assert_eq!(
-            harness.ask(select(0, 9)),
+            select(&mut harness.owner, 0, 9),
             Ok(None),
             "a click off the screenshot"
         );
         let gone = "That screenshot is gone. Take a new one and try again.";
-        assert_eq!(harness.ask(select(1, 0)), Err(gone.to_owned()));
+        assert_eq!(select(&mut harness.owner, 1, 0), Err(gone.to_owned()));
         let area: RegionDef =
             serde_json::from_str(r#"{"x":0,"y":0,"width":4,"height":2}"#).expect("valid JSON");
         let red: MatchRule = serde_json::from_str(
@@ -871,9 +861,7 @@ mod tests {
         )
         .expect("the UI's spelling");
         assert_eq!(
-            harness
-                .ask(|owner| owner.match_pixels(1, area, red))
-                .map(drop),
+            harness.owner.match_pixels(1, area, red).map(drop),
             Err(gone.to_owned())
         );
     }
@@ -890,9 +878,9 @@ mod tests {
             executable: "Other.exe".to_owned(),
             ..window.clone()
         };
-        assert_eq!(harness.ask(|owner| owner.read_window(&elsewhere)), Ok(None));
+        assert_eq!(harness.owner.read_window(&elsewhere), Ok(None));
         harness.owner.host.unlisted = true;
-        assert!(harness.ask(|owner| owner.read_window(&window)).is_err());
+        assert!(harness.owner.read_window(&window).is_err());
     }
 
     #[test]
@@ -914,13 +902,11 @@ mod tests {
             tied: true,
         };
         assert_eq!(
-            harness.ask(|owner| owner.match_windows(&window)),
+            harness.owner.match_windows(&window),
             Ok(vec![fit(7, true), fit(6, false)])
         );
-        assert_eq!(harness.ask(|owner| owner.read_window(&window)), Ok(Some(7)));
-        let scores = harness
-            .ask(|owner| owner.window_scores(&window))
-            .expect("scores");
+        assert_eq!(harness.owner.read_window(&window), Ok(Some(7)));
+        let scores = harness.owner.window_scores(&window).expect("scores");
         assert_eq!(
             scores
                 .iter()
@@ -931,7 +917,7 @@ mod tests {
         );
         harness.owner.host.minimized = true;
         assert_eq!(
-            harness.ask(|owner| owner.match_windows(&window)),
+            harness.owner.match_windows(&window),
             Ok(vec![fit(6, true), fit(7, false)]),
             "neither shows, so the first listed"
         );
@@ -943,16 +929,19 @@ mod tests {
         let left: RegionDef =
             serde_json::from_str(r#"{"x":0,"y":0,"width":4,"height":6}"#).expect("valid JSON");
         harness
-            .ask(|owner| owner.start_recording(characters_in(left), false))
+            .owner
+            .start_recording(characters_in(left), false)
             .expect("records");
         harness.deliver(&mut handler, Ok(&text_frame()));
         harness
-            .ask(|owner| owner.set_check(&trial(STATE)))
+            .owner
+            .set_check(&trial(STATE))
             .expect("a valid check");
         // The page asks for a reading's pixels by its recording's number, which
         // it still holds after the stop.
         let recording = harness
-            .ask(Owner::recording_state)
+            .owner
+            .recording_state()
             .expect("a recording runs")
             .id;
         // What the page can ask for of the picked window: the newest frame,
@@ -967,7 +956,7 @@ mod tests {
                 owner.reading().expect("reads").is_some(),
             ]
         };
-        assert_eq!(harness.ask(held), [true; 5]);
+        assert_eq!(held(&mut harness.owner), [true; 5]);
 
         // The stop that `stop_capture` runs for the capture that still
         // runs, sent as a command reaches the owner when a flow closes or
@@ -977,11 +966,11 @@ mod tests {
         assert!(harness.owner.handle(stop).is_continue());
         assert_eq!(answer.try_recv(), Ok(()));
         assert_eq!(harness.closed.try_recv(), Ok(7));
-        assert_eq!(harness.ask(held), [false; 5]);
+        assert_eq!(held(&mut harness.owner), [false; 5]);
         // A frame the stopped capture sends late is not kept either.
         harness.deliver_stale(&mut handler);
-        assert_eq!(harness.ask(held), [false; 5]);
-        assert_eq!(harness.ask(Owner::screenshot), Err(NO_WINDOW.to_owned()));
+        assert_eq!(held(&mut harness.owner), [false; 5]);
+        assert_eq!(harness.owner.screenshot(), Err(NO_WINDOW.to_owned()));
         std::fs::remove_dir_all(root).expect("clean up");
     }
 

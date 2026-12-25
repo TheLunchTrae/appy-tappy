@@ -820,9 +820,9 @@ fn round_up(width: u64) -> u64 {
 mod tests {
     use std::fs::{self, OpenOptions};
     use std::io::Write as _;
-    use std::{env, process};
 
     use crate::debug::trace_file::{HEADER, WINDOW};
+    use crate::stores::scratch_folder;
 
     use super::*;
 
@@ -830,13 +830,7 @@ mod tests {
 
     /// A fresh trace file named `name`, holding `rows` under the header.
     fn trace(name: &str, rows: &[String]) -> PathBuf {
-        let folder = env::temp_dir().join(format!("appytappy-view-{name}-{}", process::id()));
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a folder left by an earlier run may or may not exist"
-        )]
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("folder");
+        let folder = scratch_folder(&format!("view-{name}"));
         let path = folder.join("trace-2026-11-12-100000.csv");
         fs::write(&path, format!("{HEADER}\n{}", lines(rows))).expect("write");
         path

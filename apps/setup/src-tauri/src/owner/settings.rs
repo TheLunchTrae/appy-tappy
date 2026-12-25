@@ -61,7 +61,6 @@ mod tests {
 
     use appytappy_config::settings_file::{ReadIntervalDef, SettingsFile};
 
-    use crate::owner::Owner;
     use crate::owner::test_support::{harness_with, scratch_store};
 
     #[test]
@@ -75,9 +74,9 @@ mod tests {
             },
             ..SettingsFile::default()
         };
-        assert_eq!(harness.ask(|owner| owner.save_settings(&faster)), Ok(()));
+        assert_eq!(harness.owner.save_settings(&faster), Ok(()));
         assert_eq!(harness.reloads(), 1, "the runtime reads the settings again");
-        assert_eq!(harness.ask(Owner::settings).settings, faster);
+        assert_eq!(harness.owner.settings().settings, faster);
 
         let backwards = SettingsFile {
             read_interval: ReadIntervalDef {
@@ -86,14 +85,10 @@ mod tests {
             },
             ..SettingsFile::default()
         };
-        assert!(
-            harness
-                .ask(|owner| owner.save_settings(&backwards))
-                .is_err()
-        );
+        assert!(harness.owner.save_settings(&backwards).is_err());
         assert_eq!(harness.reloads(), 0, "a save that failed tells no one");
         assert_eq!(
-            harness.ask(Owner::settings).settings,
+            harness.owner.settings().settings,
             faster,
             "the saved settings stay"
         );
@@ -110,17 +105,21 @@ mod tests {
             show_debug: true,
             ..SettingsFile::default()
         };
-        assert_eq!(harness.ask(|owner| owner.save_settings(&shown)), Ok(()));
+        assert_eq!(harness.owner.save_settings(&shown), Ok(()));
         let failed = "No window.".to_owned();
-        harness.ask(|owner| owner.record_command("pick_window", Duration::ZERO, Some(&failed)));
+        harness
+            .owner
+            .record_command("pick_window", Duration::ZERO, Some(&failed));
         let text = std::fs::read_to_string(&log).expect("the setup log");
         assert!(text.contains("pick_window failed"), "{text}");
 
         assert_eq!(
-            harness.ask(|owner| owner.save_settings(&SettingsFile::default())),
+            harness.owner.save_settings(&SettingsFile::default()),
             Ok(())
         );
-        harness.ask(|owner| owner.record_command("save_value", Duration::ZERO, None));
+        harness
+            .owner
+            .record_command("save_value", Duration::ZERO, None);
         assert_eq!(
             std::fs::read_to_string(&log).expect("the setup log"),
             text,
@@ -129,8 +128,10 @@ mod tests {
 
         // Loading settings that show debug details opens it again.
         std::fs::write(&settings_file, "{\"format\": 1, \"showDebug\": true}").expect("settings");
-        assert!(harness.ask(Owner::settings).settings.show_debug);
-        harness.ask(|owner| owner.record_command("save_value", Duration::ZERO, None));
+        assert!(harness.owner.settings().settings.show_debug);
+        harness
+            .owner
+            .record_command("save_value", Duration::ZERO, None);
         assert!(
             std::fs::read_to_string(&log)
                 .expect("the setup log")
@@ -145,11 +146,12 @@ mod tests {
         // Nothing is written, so there is nothing to clean up.
         let (stores, _root) = scratch_store("owner-traces");
         let traces = stores.traces.display().to_string();
-        let mut harness = harness_with(false, Ok(stores));
-        assert_eq!(harness.ask(|owner| owner.trace_folder()), Ok(traces));
+        let harness = harness_with(false, Ok(stores));
+        assert_eq!(harness.owner.trace_folder(), Ok(traces));
         assert_eq!(
             harness_with(false, Err("APPDATA is not set".to_owned()))
-                .ask(|owner| owner.trace_folder()),
+                .owner
+                .trace_folder(),
             Err("AppyTappy cannot find where its traces are kept: APPDATA is not set.".to_owned())
         );
     }

@@ -271,27 +271,18 @@ impl<H: Host> Owner<H> {
 #[cfg(test)]
 mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
-    use appytappy_config::app_file::{RegionDef, SizeChangesDef, SizeDef, WindowDef};
+    use appytappy_config::app_file::{RegionDef, SizeDef, WindowDef};
     use appytappy_config::automation_file::{ClickAtDef, CornerDef, PointDef};
     use appytappy_config::click::{ClickButton, ClickDelivery, Corner, Spot};
     use appytappy_config::window_match::WindowFacts;
 
     use super::*;
-    use crate::applications::AppSpec;
+
     use crate::owner::test_support::{
-        FakeHost, Harness, SentClick, add_example_app, frame_image, harness, harness_with,
-        scratch_store,
+        FakeHost, Harness, SentClick, add_other_app, capturing, frame_image, harness, harness_with,
+        region, scratch_store, with_example_app,
     };
     use crate::selection::{Combine, SelectStep};
-
-    fn region(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
 
     fn picture(
         image: &str,
@@ -318,14 +309,11 @@ mod tests {
 
     #[test]
     fn a_picture_is_kept_from_a_screenshot_and_found_on_the_live_frame() {
-        let (stores, root) = scratch_store("click-picture");
-        let mut harness = harness_with(false, Ok(stores));
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (harness, _handler, root) = capturing("click-picture");
         // The gray right half of the 4 by 2 frame.
         let kept = harness
-            .ask(|owner| owner.add_click_picture(0, region(2, 0, 2, 2), None))
+            .owner
+            .add_click_picture(0, region(2, 0, 2, 2), None)
             .expect("kept");
         assert_eq!(
             kept,
@@ -336,12 +324,14 @@ mod tests {
             }
         );
         let thumbnail = harness
-            .ask(|owner| owner.click_picture_pixels("click-1.png", 10))
+            .owner
+            .click_picture_pixels("click-1.png", 10)
             .expect("shows");
         assert_eq!(thumbnail.get(..8), Some(&[2, 0, 0, 0, 2, 0, 0, 0][..]));
 
-        let found =
-            harness.ask(|owner| owner.find_click(&picture("click-1.png", (4, 2), (1, 0, 3, 2), 0)));
+        let found = harness
+            .owner
+            .find_click(&picture("click-1.png", (4, 2), (1, 0, 3, 2), 0));
         assert_eq!(
             found,
             Ok(FoundClick {
@@ -350,33 +340,33 @@ mod tests {
                 likeness: Some(100),
             })
         );
-        let missing =
-            harness.ask(|owner| owner.find_click(&picture("click-1.png", (4, 2), (0, 0, 2, 2), 0)));
+        let missing = harness
+            .owner
+            .find_click(&picture("click-1.png", (4, 2), (0, 0, 2, 2), 0));
         assert!(
             missing
                 .expect_err("the red half")
                 .contains("not in its search area")
         );
-        let resized =
-            harness.ask(|owner| owner.find_click(&picture("click-1.png", (8, 2), (0, 0, 2, 2), 0)));
+        let resized = harness
+            .owner
+            .find_click(&picture("click-1.png", (8, 2), (0, 0, 2, 2), 0));
         assert!(resized.expect_err("another size").contains("4x2 now"));
-        let narrow =
-            harness.ask(|owner| owner.find_click(&picture("click-1.png", (4, 2), (2, 0, 1, 2), 0)));
+        let narrow = harness
+            .owner
+            .find_click(&picture("click-1.png", (4, 2), (2, 0, 1, 2), 0));
         assert!(narrow.expect_err("too narrow").contains("fit inside"));
         // A missing picture says so before the window's size is checked.
-        let gone =
-            harness.ask(|owner| owner.find_click(&picture("gone-1.png", (8, 2), (0, 0, 2, 2), 0)));
+        let gone = harness
+            .owner
+            .find_click(&picture("gone-1.png", (8, 2), (0, 0, 2, 2), 0));
         assert!(gone.expect_err("missing").contains("cannot be read"));
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
     #[test]
     fn a_selection_keeps_only_what_it_picks() {
-        let (stores, root) = scratch_store("click-picture-mask");
-        let mut harness = harness_with(false, Ok(stores));
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (harness, _handler, root) = capturing("click-picture-mask");
         // A click on the gray half picks it alone, so the red column the
         // region also holds is left out.
         let gray = SelectionSpec {
@@ -388,13 +378,13 @@ mod tests {
             }],
         };
         let kept = harness
-            .ask(|owner| owner.add_click_picture(0, region(1, 0, 3, 2), Some(&gray)))
+            .owner
+            .add_click_picture(0, region(1, 0, 3, 2), Some(&gray))
             .expect("kept");
-        let masked = harness.ask(|owner| {
-            owner
-                .click_picture(&kept.image)
-                .map(|(_picture, mask)| mask.is_some())
-        });
+        let masked = harness
+            .owner
+            .click_picture(&kept.image)
+            .map(|(_picture, mask)| mask.is_some());
         assert_eq!(masked, Ok(true));
         let nothing = SelectionSpec {
             tolerance: 0,
@@ -402,7 +392,8 @@ mod tests {
         };
         assert!(
             harness
-                .ask(|owner| owner.add_click_picture(0, region(1, 0, 3, 2), Some(&nothing)))
+                .owner
+                .add_click_picture(0, region(1, 0, 3, 2), Some(&nothing))
                 .expect_err("nothing selected")
                 .contains("Nothing is selected")
         );
@@ -419,15 +410,14 @@ mod tests {
         };
         let find = |owner: &mut Owner<FakeHost>| owner.find_click(&spot(1, 0));
         assert!(
-            harness
-                .ask(find)
+            find(&mut harness.owner)
                 .expect_err("no frame")
                 .contains("No window is picked")
         );
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&frame_image()));
         assert_eq!(
-            harness.ask(find),
+            find(&mut harness.owner),
             Ok(FoundClick {
                 x: 2,
                 y: 1,
@@ -436,7 +426,8 @@ mod tests {
         );
         assert!(
             harness
-                .ask(|owner| owner.find_click(&spot(4, 0)))
+                .owner
+                .find_click(&spot(4, 0))
                 .expect_err("outside")
                 .contains("outside the window")
         );
@@ -448,27 +439,30 @@ mod tests {
         let mut harness = harness_with(false, Ok(stores));
         assert!(
             harness
-                .ask(|owner| owner.add_click_picture(0, region(0, 0, 1, 1), None))
+                .owner
+                .add_click_picture(0, region(0, 0, 1, 1), None)
                 .expect_err("no screenshot")
                 .contains("Take another")
         );
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         assert!(
             harness
-                .ask(|owner| owner.add_click_picture(0, region(3, 0, 2, 2), None))
+                .owner
+                .add_click_picture(0, region(3, 0, 2, 2), None)
                 .expect_err("past the edge")
                 .contains("past the edge")
         );
         assert!(
             harness
-                .ask(|owner| owner.click_picture_pixels("click-9.png", 10))
+                .owner
+                .click_picture_pixels("click-9.png", 10)
                 .expect_err("missing")
                 .contains("cannot be read")
         );
-        // Nothing was kept, so nothing was written.
-        assert!(!root.exists());
+        assert!(!root.join("AppyTappy").exists(), "nothing was written");
+        std::fs::remove_dir_all(root).expect("clean up");
     }
 
     fn spot_click(watched: Option<&str>, app: &str, delivery: ClickDeliveryDef) -> ClickSpec {
@@ -486,35 +480,13 @@ mod tests {
         }
     }
 
-    /// Saves `Other App`, with no values, as the application `other`.
-    fn add_other_app(harness: &mut Harness) {
-        let saved = harness.ask(|owner| {
-            owner.save_app(
-                None,
-                AppSpec {
-                    name: "Other App".to_owned(),
-                    window: WindowDef::exact(WindowFacts {
-                        title: "Other App",
-                        class: "OtherWindow",
-                        executable: "Other.exe",
-                    }),
-                    size_changes: SizeChangesDef::Often,
-                    anti_cheat: None,
-                },
-            )
-        });
-        assert_eq!(saved, Ok("other".to_owned()));
-    }
-
     fn sent(harness: &Harness) -> Vec<SentClick> {
         harness.clicks.try_iter().collect()
     }
 
     #[test]
     fn a_click_is_sent_as_it_is_set_up_once_both_applications_allow_input() {
-        let (stores, root) = scratch_store("click-now");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
+        let (mut harness, root) = with_example_app("click-now");
         add_other_app(&mut harness);
         let message = spot_click(Some("other"), "example", ClickDeliveryDef::Message);
         // A new application's anti-cheat is not set, and each of the two
@@ -530,12 +502,11 @@ mod tests {
                 } else {
                     AntiCheatClass::Unknown
                 };
-                harness
-                    .ask(|owner| owner.set_anti_cheat(app, class))
-                    .expect("set");
+                harness.owner.set_anti_cheat(app, class).expect("set");
             }
             let refused = harness
-                .ask(|owner| owner.click_now(&message))
+                .owner
+                .click_now(&message)
                 .expect_err("anti-cheat is not none");
             assert!(
                 refused.starts_with(&format!("AppyTappy cannot click while {blocking} runs")),
@@ -545,7 +516,8 @@ mod tests {
         }
         for app in ["example", "other"] {
             harness
-                .ask(|owner| owner.set_anti_cheat(app, AntiCheatClass::None))
+                .owner
+                .set_anti_cheat(app, AntiCheatClass::None)
                 .expect("set");
         }
         let example = ClickSent {
@@ -553,7 +525,7 @@ mod tests {
             title: "Example App".to_owned(),
         };
         assert_eq!(
-            harness.ask(|owner| owner.click_now(&message)),
+            harness.owner.click_now(&message),
             Ok(example.clone()),
             "the answer names the window it went to"
         );
@@ -577,7 +549,7 @@ mod tests {
         // With no watched application yet, the one clicked in decides, and
         // a click with the cursor keeps where the focus goes after.
         let cursor = spot_click(None, "example", ClickDeliveryDef::Cursor);
-        assert_eq!(harness.ask(|owner| owner.click_now(&cursor)), Ok(example));
+        assert_eq!(harness.owner.click_now(&cursor), Ok(example));
         assert_eq!(
             sent(&harness),
             [SentClick {
@@ -595,24 +567,23 @@ mod tests {
 
     #[test]
     fn a_click_that_cannot_be_sent_says_why() {
-        let (stores, root) = scratch_store("click-now-bad");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
+        let (mut harness, root) = with_example_app("click-now-bad");
         harness
-            .ask(|owner| owner.set_anti_cheat("example", AntiCheatClass::None))
+            .owner
+            .set_anti_cheat("example", AntiCheatClass::None)
             .expect("set");
         let click = |app: &str| spot_click(None, app, ClickDeliveryDef::Message);
         assert_eq!(
-            harness.ask(|owner| owner.click_now(&click("gone"))),
+            harness.owner.click_now(&click("gone")),
             Err("That application is no longer saved.".to_owned())
         );
         assert_eq!(
-            harness.ask(|owner| owner.click_now(&click("Not An ID"))),
+            harness.owner.click_now(&click("Not An ID")),
             Err("A click needs the application it clicks in.".to_owned())
         );
         let gone = spot_click(Some("gone"), "example", ClickDeliveryDef::Message);
         assert_eq!(
-            harness.ask(|owner| owner.click_now(&gone)),
+            harness.owner.click_now(&gone),
             Err("That application is no longer saved.".to_owned()),
             "a watched application that is not saved cannot be checked"
         );
@@ -624,7 +595,8 @@ mod tests {
         };
         assert!(
             harness
-                .ask(|owner| owner.click_now(&far))
+                .owner
+                .click_now(&far)
                 .expect_err("too far")
                 .contains("16384 pixels")
         );
@@ -632,14 +604,15 @@ mod tests {
         pictured.at = picture("gone-1.png", (4, 2), (0, 0, 2, 2), 0);
         assert!(
             harness
-                .ask(|owner| owner.click_now(&pictured))
+                .owner
+                .click_now(&pictured)
                 .expect_err("no such picture")
                 .starts_with("The picture gone-1.png cannot be read: ")
         );
         assert_eq!(sent(&harness), [], "nothing was sent so far");
         harness.owner.host.unclicked = Some("example App has no window open".to_owned());
         assert_eq!(
-            harness.ask(|owner| owner.click_now(&click("example"))),
+            harness.owner.click_now(&click("example")),
             Err("Example App has no window open.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
@@ -647,21 +620,18 @@ mod tests {
 
     #[test]
     fn a_click_on_a_picture_is_sent_with_its_search() {
-        let (stores, root) = scratch_store("click-now-picture");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
+        let (mut harness, _handler, root) = capturing("click-now-picture");
         harness
-            .ask(|owner| owner.set_anti_cheat("example", AntiCheatClass::None))
+            .owner
+            .set_anti_cheat("example", AntiCheatClass::None)
             .expect("set");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
         let kept = harness
-            .ask(|owner| owner.add_click_picture(0, region(2, 0, 2, 2), None))
+            .owner
+            .add_click_picture(0, region(2, 0, 2, 2), None)
             .expect("kept");
         let mut click = spot_click(None, "example", ClickDeliveryDef::Message);
         click.at = picture(&kept.image, (4, 2), (1, 0, 3, 2), 0);
-        assert!(harness.ask(|owner| owner.click_now(&click)).is_ok());
+        assert!(harness.owner.click_now(&click).is_ok());
         let sent = sent(&harness);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].spot, None, "it looks for the picture");
@@ -669,7 +639,8 @@ mod tests {
         click.at = picture(&kept.image, (4, 2), (2, 0, 1, 2), 0);
         assert!(
             harness
-                .ask(|owner| owner.click_now(&click))
+                .owner
+                .click_now(&click)
                 .expect_err("too narrow")
                 .contains("fit inside")
         );
