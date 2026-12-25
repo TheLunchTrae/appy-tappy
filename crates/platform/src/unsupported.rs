@@ -82,23 +82,11 @@ impl InstanceGuard {
     }
 }
 
-#[derive(Debug)]
-pub struct ReloadWatch(Infallible);
-
-impl ReloadWatch {
-    pub fn start<E>(_events: Sender<E>) -> io::Result<Self>
-    where
-        E: From<ReloadRequest> + Send + 'static,
-    {
-        unsupported()
-    }
-
-    // `ReloadWatch` holds `Infallible`, so no value exists and this body
-    // never runs.
-    #[mutants::skip]
-    pub fn stop(self) -> io::Result<()> {
-        match self.0 {}
-    }
+pub fn watch_reload_requests<E>(_events: Sender<E>) -> io::Result<()>
+where
+    E: From<ReloadRequest> + Send + 'static,
+{
+    unsupported()
 }
 
 pub fn request_reload() -> io::Result<bool> {
@@ -153,7 +141,7 @@ mod tests {
             Tray::start(tray_events, menu).map(drop),
             crate::process_runs_in_session("runtime.exe").map(drop),
             InstanceGuard::acquire().map(drop),
-            ReloadWatch::start(reloads).map(drop),
+            crate::watch_reload_requests(reloads),
             crate::request_reload().map(drop),
             crate::enable_autostart(Path::new("runtime.exe")),
             crate::disable_autostart(),

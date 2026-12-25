@@ -32,8 +32,8 @@ mod tray;
 pub use autostart::{Autostart, autostart_state, disable_autostart, enable_autostart};
 pub use clock::LocalTime;
 pub use host::{
-    InstanceGuard, ReloadWatch, Tray, WindowWatch, lower_thread_priority, process_runs_in_session,
-    request_reload,
+    InstanceGuard, Tray, WindowWatch, lower_thread_priority, process_runs_in_session,
+    request_reload, watch_reload_requests,
 };
 pub use log::{LOG_LIMIT, Log};
 pub use tray::{MenuItem, TrayEvent, TrayMenu};
@@ -49,8 +49,8 @@ pub enum WindowEvent {
     Destroyed,
 }
 
-/// A request to read the saved files again, which [`ReloadWatch`] reports
-/// after each [`request_reload`].
+/// A request to read the saved files again, which
+/// [`watch_reload_requests`] sends after each [`request_reload`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReloadRequest;
 
