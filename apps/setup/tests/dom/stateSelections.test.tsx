@@ -5,6 +5,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 
 import { LIMITS, type SelectStep } from '../../src/lib/bindings.ts';
 import { type Draft, EMPTY_DRAFT, withoutState } from '../../src/lib/check.ts';
+import type { PinChoice } from '../../src/lib/pin.ts';
 import type { Rect } from '../../src/lib/region.ts';
 import { useStateSelections } from '../../src/lib/useStateSelections.ts';
 
@@ -76,4 +77,24 @@ test('the message that a value has every state it can hold goes once a state is 
     shown.current.setDraft((draft) => withoutState(draft, 0));
   });
   expect(shown.current.selection.error).toBeNull();
+});
+
+test('a new selection somewhere else follows its own side of the window', async () => {
+  selectsTheBox();
+  const shown = capture({});
+  const select = async (region: Rect): Promise<void> => {
+    act(() => {
+      shown.current.selection.addStep(snap(region));
+    });
+    await answered();
+  };
+  const byHand: PinChoice = { kind: 'byHand', pin: 'topLeft' };
+  await select({ x: 10, y: 10, width: 20, height: 10 });
+  act(() => {
+    shown.current.setDraft((draft) => ({ ...draft, pin: byHand }));
+  });
+  await select({ x: 8, y: 8, width: 24, height: 14 });
+  expect(shown.current.draft.pin).toEqual(byHand);
+  await select({ x: 200, y: 150, width: 24, height: 14 });
+  expect(shown.current.draft.pin).toEqual({ kind: 'automatic' });
 });

@@ -14,6 +14,7 @@ import {
   AUTOMATIC,
   type PinChoice,
   pinChoiceAfterRegion,
+  pinChoiceAfterSelection,
   pinGuides,
   pinMeaning,
   pinNotice,
@@ -33,6 +34,13 @@ const byHand: PinChoice = { kind: 'byHand', pin: 'topRight' };
 function dragCorner(rect: Rect, corner: Corner, to: Point, bounds: Size): Rect {
   return fromCorners(cornerAt(rect, across(corner)), to, bounds) ?? rect;
 }
+
+test('a side chosen by hand stays while a selection covers the same place, and goes with one elsewhere', () => {
+  const around = { x: topRight.x - 1, y: topRight.y - 1, width: topRight.width + 2, height: topRight.height + 2 };
+  expect(pinChoiceAfterSelection(byHand, topRight, around)).toBe(byHand);
+  expect(pinChoiceAfterSelection(byHand, topRight, bottomLeft)).toBe(AUTOMATIC);
+  expect(pinChoiceAfterSelection(byHand, null, topRight)).toBe(AUTOMATIC);
+});
 
 describe('pinChoiceAfterRegion', () => {
   /** The choice once the region on a picture of the window's size goes from the top right one to `next`. */
