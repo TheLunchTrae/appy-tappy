@@ -17,17 +17,25 @@ const settings = {
   examples: [],
 };
 
-/** The recording 7 of `settings` as its state reads, with nothing read from it. */
-function recordingView(recording: boolean): RecordingView {
+/** The recording `id` of `settings` as its state reads, with `count` readings. */
+function recordingView(recording: boolean, count = 0, id = 7): RecordingView {
   const size = { width: 4, height: 2 };
   return {
-    id: 7,
+    id,
     recording,
     elapsedMs: 0,
     full: null,
     problem: null,
     settings: { region: settings.region, windowSize: size, scope: settings.scope },
-    readings: [],
+    readings: Array.from({ length: count }, () => ({
+      firstMs: 0,
+      seen: 1,
+      size: null,
+      text: { kind: 'read', text: '5' },
+      shapes: [],
+      width: 4,
+      characters: [],
+    })),
     shapes: [],
     sizes: [],
     spots: [],
@@ -115,14 +123,14 @@ test('closing the reference editor stops a late recording start without reviving
     }
     return undefined;
   });
-  const { result, rerender } = renderHook(({ active }) => useRecording(active), { initialProps: { active: true } });
+  const { result, unmount } = renderHook(() => useRecording());
   let start: Promise<void> | undefined;
   act(() => {
     start = result.current.start(settings, false, () => {
       started = true;
     });
   });
-  rerender({ active: false });
+  unmount();
   await act(async () => {
     pending.resolve(7);
     await start;
@@ -143,13 +151,13 @@ test('closing the reference editor cancels a stop waiting for its final state', 
     }
     return undefined;
   });
-  const { result, rerender } = renderHook(({ active }) => useRecording(active), { initialProps: { active: true } });
+  const { result, unmount } = renderHook(() => useRecording());
   let stop: Promise<RecordingView | null> | undefined;
   act(() => {
     stop = result.current.stop();
   });
   await waitFor(() => expect(asked).toBe(true));
-  rerender({ active: false });
+  unmount();
   await act(async () => {
     pending.resolve(recordingView(false));
     expect(await stop).toBeNull();
@@ -237,4 +245,31 @@ test('a state read begun during a stop cannot replace the stopped recording afte
   // The next read would put the stopped recording back, so what showed meanwhile counts too.
   expect(shown).not.toContain(true);
   expect(result.current.view?.recording).toBe(false);
+});
+
+test("each recorded reading's picture is asked for once, and all of a new recording's", async () => {
+  const views = [recordingView(true, 2), recordingView(true, 3), recordingView(false, 1, 8)];
+  const asked: unknown[] = [];
+  mockIPC((command, args) => {
+    switch (command) {
+      case 'start_recording':
+        return 7;
+      case 'recording_state':
+        return views.length > 1 ? views.shift() : views[0];
+      case 'recorded_reading':
+        asked.push(args);
+        return new ArrayBuffer(0);
+      default:
+        return undefined;
+    }
+  });
+  const { result } = renderHook(() => useRecording());
+  await act(async () => result.current.start(settings, false, () => undefined));
+  await waitFor(() => expect(result.current.view?.id).toBe(8));
+  expect(asked).toMatchObject([
+    { recording: 7, index: 0 },
+    { recording: 7, index: 1 },
+    { recording: 7, index: 2 },
+    { recording: 8, index: 0 },
+  ]);
 });

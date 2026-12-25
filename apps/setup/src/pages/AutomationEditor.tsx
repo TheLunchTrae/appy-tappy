@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { type AppSummary, NO_STATE, type ReadingDetails, type WhenDef } from '../lib/bindings.ts';
 import {
@@ -286,7 +286,7 @@ interface ActionRowProps {
   readonly onTarget: () => void;
   /** Hears the row's action, which it runs rather than putting back. */
   readonly onChange: (action: ActionDraft) => void;
-  readonly onPutBack: () => void;
+  readonly onPutBack?: () => void;
   readonly onMove: (by: -1 | 1) => void;
   readonly onRemove: () => void;
 }
@@ -348,7 +348,7 @@ function ActionRow({
         value={putBack === true ? PUT_BACK_CHOICE : ACTION_CHOICES.findIndex((choice) => isPicked(choice, action))}
         onChange={(event) => {
           if (event.target.value === PUT_BACK_CHOICE) {
-            onPutBack();
+            onPutBack?.();
             return;
           }
           const picked = ACTION_CHOICES[Number(event.target.value)];
@@ -523,8 +523,6 @@ export function AutomationEditor({
   // The value the draft picked because a flow just saved it, which the card names.
   const [justPicked, setJustPicked] = useState<string | null>(null);
   const card = useRef<HTMLElement>(null);
-  const [nextKey, setNextKey] = useState(() => unusedKey(draft.actions));
-  const [nextUndoKey, setNextUndoKey] = useState(() => unusedKey(draft.undo));
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // A draft keeps what the flow holds of its automation, as it would wait under a flow the editor opens.
@@ -562,8 +560,8 @@ export function AutomationEditor({
     [],
   );
 
-  const choices = useMemo(() => valueChoices(apps), [apps]);
-  const saved = useMemo(() => savedApps(apps), [apps]);
+  const choices = valueChoices(apps);
+  const saved = savedApps(apps);
   // The value a flow just saved is picked as soon as the saved values list it. The state is set while rendering,
   // so no frame shows the card between the two.
   const landed = arrived({ choices, chosen: chosenApp, handed });
@@ -923,18 +921,8 @@ export function AutomationEditor({
                 onChange={(changed) => {
                   setActions((actions) => actions.map((old) => (old.key === action.key ? changed : old)));
                 }}
-                onPutBack={() => {
-                  // Putting back is not offered among the actions.
-                }}
                 onMove={(by) => {
-                  setActions((actions) => {
-                    const moved = [...actions];
-                    const [row] = moved.splice(index, 1);
-                    if (row !== undefined) {
-                      moved.splice(index + by, 0, row);
-                    }
-                    return moved;
-                  });
+                  setActions((actions) => actions.toSpliced(index, 1).toSpliced(index + by, 0, action));
                 }}
                 onRemove={() => {
                   setActions((actions) => actions.filter((old) => old.key !== action.key));
@@ -981,8 +969,7 @@ export function AutomationEditor({
             type="button"
             className="btn add"
             onClick={() => {
-              setActions((actions) => [...actions, newAction(nextKey)]);
-              setNextKey((key) => key + 1);
+              setActions((actions) => [...actions, newAction(unusedKey(actions))]);
             }}
           >
             Add an action
@@ -1045,14 +1032,7 @@ export function AutomationEditor({
                   changeRow('undo', row.key, { putBack: true });
                 }}
                 onMove={(by) => {
-                  setUndo((undo) => {
-                    const moved = [...undo];
-                    const [taken] = moved.splice(index, 1);
-                    if (taken !== undefined) {
-                      moved.splice(index + by, 0, taken);
-                    }
-                    return moved;
-                  });
+                  setUndo((undo) => undo.toSpliced(index, 1).toSpliced(index + by, 0, row));
                 }}
                 onRemove={() => {
                   setUndo((undo) => undo.filter((old) => old.key !== row.key));
@@ -1064,8 +1044,7 @@ export function AutomationEditor({
             type="button"
             className="btn add"
             onClick={() => {
-              setUndo((undo) => [...undo, newUndo(nextUndoKey, !undo.some((old) => old.putBack))]);
-              setNextUndoKey((key) => key + 1);
+              setUndo((undo) => [...undo, newUndo(unusedKey(undo), !undo.some((old) => old.putBack))]);
             }}
           >
             Add an undo step

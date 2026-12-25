@@ -986,9 +986,6 @@ div.match-answer {
   flex: 1;
   display: flex;
   align-items: center;
-  background: var(--base);
-  border: 1px solid var(--line);
-  border-radius: 6px;
   padding: 5px 9px;
   font-variant-numeric: tabular-nums;
 }
@@ -1005,7 +1002,6 @@ div.match-answer {
 }
 
 .bar-readings {
-  margin: 0;
   padding: 0;
   list-style: none;
   display: flex;
@@ -1077,7 +1073,6 @@ div.match-answer {
   flex: none;
   width: 42px;
   height: 24px;
-  margin: 0;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -1535,7 +1530,6 @@ div.match-answer {
 
 .panel-row dt {
   overflow: hidden;
-  color: var(--text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1583,18 +1577,12 @@ div.match-answer {
 }
 
 .record h3 {
-  margin: 0;
   font-size: 13px;
   font-weight: 600;
 }
 
-.record p {
-  margin: 0;
-}
-
 .found {
   list-style: none;
-  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -1652,7 +1640,6 @@ div.match-answer {
 }
 
 :where(.sheet-head) p {
-  margin: 0;
   color: var(--muted);
   max-width: 70ch;
 }
@@ -1672,7 +1659,6 @@ div.match-answer {
   min-height: 0;
   overflow: auto;
   list-style: none;
-  margin: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   gap: 10px;
@@ -1707,7 +1693,6 @@ div.match-answer {
   accent-color: var(--capture);
   width: 15px;
   height: 15px;
-  margin: 0;
 }
 
 .tile .meta {
@@ -1826,7 +1811,6 @@ div.match-answer {
   position: absolute;
   top: 0;
   bottom: 0;
-  box-sizing: border-box;
   border: 1.5px solid var(--capture);
   border-radius: 2px;
 }
@@ -1861,7 +1845,6 @@ div.match-answer {
 }
 
 .discovered {
-  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1880,7 +1863,6 @@ div.match-answer {
 }
 
 .discovered dd {
-  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1906,7 +1888,6 @@ div.match-answer {
 .glyphs.unchecked .glyph {
   border: 1px dashed var(--muted);
   background: none;
-  background-clip: padding-box;
 }
 
 /* Text found like the selected box, to check before it teaches the reference. */
@@ -1978,7 +1959,6 @@ div.match-answer {
 .box-list,
 .autofill ul {
   list-style: none;
-  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -2167,7 +2147,6 @@ div.match-answer {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -2400,7 +2379,6 @@ div.match-answer {
 
 .trace-record {
   flex: 1;
-  margin: 0;
   padding: 0;
   border: 0;
   display: flex;
@@ -2423,7 +2401,6 @@ div.match-answer {
   position: relative;
   border: 0;
   padding: 0;
-  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2725,7 +2702,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 }
 
 .missing-list ul {
-  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -2799,7 +2775,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 }
 
 .logbox {
-  margin: 0;
   max-height: 320px;
   overflow: auto;
   padding: 10px;
@@ -2997,7 +2972,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 }
 
 .outline-unread {
-  margin: 0;
   padding-left: 18px;
 }
 
@@ -3039,7 +3013,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 }
 
 .chart {
-  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -3094,7 +3067,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
   padding: 0;
   background: none;
   color: var(--outline);
-  font: inherit;
   cursor: pointer;
   text-decoration: underline dotted;
 }

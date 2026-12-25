@@ -1,4 +1,12 @@
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 
 import type { Combine } from '../lib/bindings.ts';
 import { type Drag, type DragInput, IDLE, shownBoxes, step } from '../lib/drag.ts';
@@ -207,25 +215,23 @@ export function RegionSurface({
     pointer.current = { x: event.clientX, y: event.clientY };
     return under(pointer.current, event.currentTarget.getBoundingClientRect());
   };
-  const shifted = (): void => {
+  const shifted = useEffectEvent((): void => {
     const bounds = surface.current?.getBoundingClientRect();
     if (pointer.current !== null && bounds !== undefined) {
       send({ type: 'shifted', point: under(pointer.current, bounds) });
     }
-  };
-
-  const latestly = useRef({ send, shifted });
-  useEffect(() => {
-    latestly.current = { send, shifted };
+  });
+  const endDrag = useEffectEvent((): void => {
+    send({ type: 'changed' });
   });
   // A drag belongs to one picture and one way of taking presses, so a change to either ends it.
   useEffect(() => {
-    latestly.current.send({ type: 'changed' });
+    endDrag();
   }, [screenshot, size.width, size.height, editable, picking, tool]);
   // A scroll or a zoom moves the picture under a pointer that stays still, and no pointer event tells of it.
   useEffect(() => {
     const scrolled = (): void => {
-      latestly.current.shifted();
+      shifted();
     };
     document.addEventListener('scroll', scrolled, true);
     return () => {
@@ -233,7 +239,7 @@ export function RegionSurface({
     };
   }, []);
   useEffect(() => {
-    latestly.current.shifted();
+    shifted();
   }, [shown.width, shown.height]);
 
   const start = (event: PointerEvent<HTMLDivElement>): void => {

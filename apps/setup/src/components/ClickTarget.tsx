@@ -8,6 +8,7 @@ import {
   type ClickDeliveryDef,
   LIMITS,
   type SelectionSpec,
+  type SizeDef,
 } from '../lib/bindings.ts';
 import {
   BUTTONS,
@@ -29,7 +30,7 @@ import {
 } from '../lib/click.ts';
 import { clickBlocked } from '../lib/antiCheat.ts';
 import { IDLE, type TryAnswer, tryStep } from '../lib/clickTry.ts';
-import { type Point, type Rect, type Size, contains, pixelAt, toPicture } from '../lib/region.ts';
+import { type Point, type Rect, contains, pixelAt, toPicture } from '../lib/region.ts';
 import { useCapture } from '../lib/capture.ts';
 import { background } from '../lib/repeat.ts';
 import { useNewest } from '../lib/request.ts';
@@ -158,7 +159,7 @@ function TargetStage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The picture kept for a drawn region, so finding and using it keep it once.
-  const kept = useRef<{ readonly key: string; readonly at: ClickAtDef } | null>(null);
+  const kept = useRef<{ readonly key: string; readonly image: string; readonly windowSize: SizeDef } | null>(null);
   // The stage's one pick of its window. What finishes after the stage closed, a pick or a target, is not used.
   const picks = useNewest();
   // The stage holds the capture until it goes: when the screen closes, or another stage opens, which may find no
@@ -178,31 +179,25 @@ function TargetStage({
   const { shots, full, selected, setSelected } = stage.screenshots;
 
   const choices = savedApps(apps);
-  const file = apps.find((candidate) => candidate.id === app)?.file ?? null;
-  // The application's file as the lists last read it, which the window is picked by.
-  const latestFile = useRef(file);
-  useEffect(() => {
-    latestFile.current = file;
-  });
+  const [openedWith] = useState(() => apps.find((candidate) => candidate.id === app)?.file ?? null);
 
   // Picks the window the runtime clicks in, which it finds by the application's rules without the fallback.
   useEffect(() => {
     const isOpen = picks.begin();
-    const file = latestFile.current;
-    if (file === null) {
+    if (openedWith === null) {
       setWindow({ kind: 'missing', message: 'Pick an application to click in.' });
-      return undefined;
+      return;
     }
     setWindow({ kind: 'looking' });
     background(
       (async (): Promise<void> => {
         try {
-          const read = await readWindow({ ...file.window, fallback: 'none' });
+          const read = await readWindow({ ...openedWith.window, fallback: 'none' });
           if (read === null) {
             if (isOpen()) {
               setWindow({
                 kind: 'missing',
-                message: `No open window matches ${file.name}'s window rules. Open it, then look again.`,
+                message: `No open window matches ${openedWith.name}'s window rules. Open it, then look again.`,
               });
             }
             return;
@@ -222,19 +217,16 @@ function TargetStage({
         }
       })(),
     );
-    return undefined;
     // The window rules are read when the stage opens, and looking again opens a new one, not each time the lists
     // are read again.
-  }, [picks, pick]);
+  }, [picks, pick, openedWith]);
 
   // The window's own size: a screenshot's, since the live view may be scaled down.
   const newest = shots.at(-1);
   const native = shownPicture ?? (newest === undefined ? null : (full.get(newest.index) ?? null));
-  const nativeSize: Size | null = native === null ? null : { width: native.width, height: native.height };
 
   const drawnHere = drawn?.screenshot === selected ? drawn : null;
-  const pictureSize = shownPicture === null ? null : { width: shownPicture.width, height: shownPicture.height };
-  const area = drawnHere === null || pictureSize === null ? null : searchArea(drawnHere.region, pictureSize);
+  const area = drawnHere === null || shownPicture === null ? null : searchArea(drawnHere.region, shownPicture);
   // Another screenshot has no picture to press on yet, so the picture is marked on it first.
   const unmarked = selected !== null && drawnHere === null;
   useEffect(() => {
@@ -292,25 +284,25 @@ function TargetStage({
   };
 
   const pointAt = (event: PointerEvent<HTMLDivElement>): Point | null => {
-    if (pictureSize === null || event.button !== 0) {
+    if (shownPicture === null || event.button !== 0) {
       return null;
     }
     const bounds = event.currentTarget.getBoundingClientRect();
     const point = toPicture(
       { x: event.clientX - bounds.left, y: event.clientY - bounds.top },
       { width: bounds.width, height: bounds.height },
-      pictureSize,
+      shownPicture,
     );
-    return pixelAt(point, pictureSize);
+    return pixelAt(point, shownPicture);
   };
   const onPoint = (event: PointerEvent<HTMLDivElement>): void => {
     const point = pointAt(event);
-    if (point === null || pictureSize === null || sending) {
+    if (point === null || shownPicture === null || sending) {
       return;
     }
     if (mode === 'spot') {
       changed();
-      setSpot(spotAt(point, pictureSize));
+      setSpot(spotAt(point, shownPicture));
       return;
     }
     if (drawnHere !== null && contains(drawnHere.region, point)) {
@@ -337,8 +329,7 @@ function TargetStage({
     if (picture === undefined) {
       return unset;
     }
-    const size = { width: picture.width, height: picture.height };
-    const search = searchArea(drawn.region, size);
+    const search = searchArea(drawn.region, picture);
     if (search === null) {
       return {
         problem: `The picture is too big to look for. Draw it smaller: at most ${LIMITS.maxSearchPixels.toLocaleString()} pixels.`,
@@ -346,20 +337,12 @@ function TargetStage({
     }
     const { region, selection } = drawn;
     const key = JSON.stringify([drawn.screenshot, region, selection]);
-    let base = kept.current?.key === key ? kept.current.at : null;
-    if (base === null) {
-      const view_ = await addClickPicture(drawn.screenshot, region, selection);
-      base = {
-        kind: 'picture',
-        image: view_.image,
-        windowSize: { width: view_.windowWidth, height: view_.windowHeight },
-        search,
-        press: drawn.press,
-        tolerance,
-      };
-      kept.current = { key, at: base };
+    if (kept.current?.key !== key) {
+      const { image, windowWidth, windowHeight } = await addClickPicture(drawn.screenshot, region, selection);
+      kept.current = { key, image, windowSize: { width: windowWidth, height: windowHeight } };
     }
-    return base.kind === 'picture' ? { ...base, search, press: drawn.press, tolerance } : base;
+    const { image, windowSize } = kept.current;
+    return { kind: 'picture', image, windowSize, search, press: drawn.press, tolerance };
   };
 
   const run = (task: (at: ClickAtDef) => Promise<void> | void, problem: (message: string) => void = setError): void => {
@@ -440,7 +423,7 @@ function TargetStage({
   const landed = tried.kind === 'answered' && tried.answer.kind === 'found' ? tried.answer.at : null;
   const elsewhere = tried.kind === 'answered' && tried.answer.kind === 'sent' && tried.answer.elsewhere;
 
-  const spotHere = spot?.kind === 'spot' && pictureSize !== null ? placeSpot(spot, pictureSize) : null;
+  const spotHere = spot?.kind === 'spot' && shownPicture !== null ? placeSpot(spot, shownPicture) : null;
   const ready = mode === 'spot' ? spot !== null : drawn !== null || initial?.kind === 'picture';
   const pointing = shownPicture !== null && (mode === 'spot' || (step === 'press' && drawnHere !== null));
 
@@ -475,7 +458,7 @@ function TargetStage({
         strip={{ note: 'Screenshots last until you change the application.' }}
       >
         {({ shown }) => {
-          const scale = nativeSize === null || nativeSize.width === 0 ? 0 : shown.width / nativeSize.width;
+          const scale = native === null || native.width === 0 ? 0 : shown.width / native.width;
           const marker = (point: Point) => ({ left: (point.x + 0.5) * scale, top: (point.y + 0.5) * scale });
           return (
             <>
@@ -518,8 +501,8 @@ function TargetStage({
               ) : null}
               {pointing ? (
                 <div className="surface clicking" onPointerDown={onPoint}>
-                  {mode === 'picture' && drawnHere !== null && pictureSize !== null ? (
-                    <Marquee rect={drawnHere.region} picture={pictureSize} scale={scale} label="Picture" />
+                  {mode === 'picture' && drawnHere !== null ? (
+                    <Marquee rect={drawnHere.region} picture={shownPicture} scale={scale} label="Picture" />
                   ) : null}
                 </div>
               ) : null}
@@ -536,7 +519,7 @@ function TargetStage({
               {mode === 'spot' && spotHere !== null ? (
                 <span className="click-spot" style={marker(spotHere)} aria-hidden="true" />
               ) : null}
-              {selected === null && landed !== null && nativeSize !== null ? (
+              {selected === null && landed !== null && native !== null ? (
                 <span className="click-spot found" style={marker(landed)} aria-hidden="true" />
               ) : null}
             </>

@@ -272,37 +272,18 @@ export function isPicked(choice: ActionChoice, action: ActionDraft): boolean {
   return choice.picks.kind === action.kind && (choice.picks.command ?? action.command) === action.command;
 }
 
-/**
- * Hands the saved `action` to `use` with its kind's entry: the one place a saved action meets its entry, since the
- * compiler cannot tell which entry an action of any kind indexes.
- */
-function described<Result>(
-  action: ActionDef,
-  use: <Kind extends ActionKind>(entry: ActionEntry<Kind>, action: SavedAction<Kind>) => Result,
-): Result {
-  switch (action.kind) {
-    case 'media':
-      return use(ACTION_KINDS.media, action);
-    case 'volume':
-      return use(ACTION_KINDS.volume, action);
-    case 'keys':
-      return use(ACTION_KINDS.keys, action);
-    case 'open':
-      return use(ACTION_KINDS.open, action);
-    case 'sound':
-      return use(ACTION_KINDS.sound, action);
-    case 'click':
-      return use(ACTION_KINDS.click, action);
-  }
+/** The entry of `kind`, typed by it: the compiler takes a saved action of any kind for its own kind's entry. */
+function entryOf<Kind extends ActionKind>(kind: Kind): ActionEntry<Kind> {
+  return ACTION_KINDS[kind];
 }
 
 /** An action in a few words, such as `Pause media · Player.exe`; `named` names a saved application by its ID. */
 export function actionText(action: ActionDef, named: (id: string) => string): string {
-  return described(action, (entry, saved) => entry.text(saved, named));
+  return entryOf(action.kind).text(action, named);
 }
 
 export function draftedAction(action: ActionDef, key: number): ActionDraft {
-  return described(action, (entry, saved) => ({ ...newAction(key, saved.kind), ...entry.drafted(saved) }));
+  return { ...newAction(key, action.kind), ...entryOf(action.kind).drafted(action) };
 }
 
 /** The action `draft` describes, or the next thing to fill in; `step` names it, such as `undo step 1`. */

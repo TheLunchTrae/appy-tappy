@@ -130,15 +130,14 @@ describe("the look for an application's window", () => {
     expect(pickerStep('gone', answered([read]))).toEqual({ kind: 'missing' });
   });
 
-  test('waits for the look under way, naming the application the last one found', () => {
-    expect(chosen({ kind: 'looking', before: found([read]) })).toEqual({ kind: 'resolving', app: example });
+  test('waits for the look under way, whatever the last one found', () => {
+    expect(chosen({ kind: 'looking', before: found([read]) })).toEqual({ kind: 'looking' });
   });
 
   test('has the one window the application reads', () => {
     const one = chosen(answered([read, worse]));
     expect(one).toEqual({
       kind: 'one',
-      app: app('example', 'Example App', [read, worse]),
       window: main,
       fallback: false,
     });
@@ -150,7 +149,6 @@ describe("the look for an application's window", () => {
     const several = chosen(answered([read, twin, worse]));
     expect(several).toEqual({
       kind: 'several',
-      app: app('example', 'Example App', [read, twin, worse]),
       windows: [main, second],
       reads: 3,
       fallback: false,

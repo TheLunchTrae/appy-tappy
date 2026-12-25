@@ -9,7 +9,7 @@ import type { Picture } from '../lib/pixels.ts';
 import { readers, readersLose, readersNeed } from '../lib/reference.ts';
 import { neededPairs } from '../lib/useReadingRisks.ts';
 import { background } from '../lib/repeat.ts';
-import { checkBackLabel, referenceSave } from '../lib/teaching.ts';
+import { referenceSave } from '../lib/teaching.ts';
 import type { useBoxes } from '../lib/useBoxes.ts';
 import type { LiveCheck } from '../lib/useLiveCheck.ts';
 import type { Teaching } from '../lib/useReferenceTeaching.ts';
@@ -38,7 +38,7 @@ export function teachingSheet(teaching: Teaching): { readonly actions: ReactNode
     return {
       actions: (
         <button type="button" className="btn" onClick={guided.close}>
-          {checkBackLabel(reviewed !== null)}
+          {reviewed === null ? 'Back to the screenshot' : 'Back to review'}
         </button>
       ),
       content: (
@@ -105,7 +105,6 @@ interface Props {
   readonly file: AppFile | null;
   /** Each screenshot's pixels, and where each sits in the strip. */
   readonly full: ReadonlyMap<number, Picture>;
-  readonly position: (index: number) => number;
   readonly setSelected: (index: number | null) => void;
   /** What saving the reference sends, or what it still needs. */
   readonly saving: Built<ReferenceSaving>;
@@ -128,7 +127,6 @@ export function ReferenceInspector({
   appName,
   file,
   full,
-  position,
   setSelected,
   saving,
   check,
@@ -191,7 +189,6 @@ export function ReferenceInspector({
             boxes={draft.boxes}
             selected={boxes.selectedId}
             full={full}
-            position={position}
             blocked={teaching.boxBlock}
             onSelect={(id) => {
               const box = boxOf(draft.boxes, id);

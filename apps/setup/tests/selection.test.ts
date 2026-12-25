@@ -26,20 +26,17 @@ describe('withStep', () => {
   const first = [click(1, 'replace')];
 
   test('adds a step that combines on the same screenshot', () => {
-    expect(withStep(first, 2, 2, click(5, 'add'))).toEqual([click(1, 'replace'), click(5, 'add')]);
-    expect(withStep(first, 2, 2, click(5, 'remove'))).toEqual([click(1, 'replace'), click(5, 'remove')]);
+    expect(withStep(first, click(5, 'add'))).toEqual([click(1, 'replace'), click(5, 'add')]);
+    expect(withStep(first, click(5, 'remove'))).toEqual([click(1, 'replace'), click(5, 'remove')]);
   });
 
-  test('starts over for a plain step or another screenshot', () => {
-    expect(withStep(first, 2, 2, click(5, 'replace'))).toEqual([click(5, 'replace')]);
-    expect(withStep(first, 2, 4, click(5, 'add'))).toEqual([click(5, 'replace')]);
-    expect(withStep([], null, 4, click(5, 'add'))).toEqual([click(5, 'replace')]);
+  test('starts over for a plain step or with none before it', () => {
+    expect(withStep(first, click(5, 'replace'))).toEqual([click(5, 'replace')]);
+    expect(withStep([], click(5, 'add'))).toEqual([click(5, 'replace')]);
   });
 
   test('ignores taking away from nothing', () => {
-    expect(withStep([], null, 4, click(5, 'remove'))).toBeNull();
-    expect(withStep([], 4, 4, click(5, 'remove'))).toBeNull();
-    expect(withStep(first, 2, 4, click(5, 'remove'))).toBeNull();
+    expect(withStep([], click(5, 'remove'))).toBeNull();
   });
 });
 

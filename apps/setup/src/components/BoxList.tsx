@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { type Box, boxNumber } from '../lib/boxes.ts';
 import { BOXES_HINT } from '../lib/hints.ts';
 import { type Picture, cropPicture } from '../lib/pixels.ts';
+import { shotNumber } from '../lib/words.ts';
 import { PictureCanvas } from './canvas.tsx';
 import { Hint } from './Hint.tsx';
 
@@ -11,7 +12,6 @@ interface Props {
   readonly selected: number | null;
   /** Each screenshot at its own pixels, once they arrive. */
   readonly full: ReadonlyMap<number, Picture>;
-  readonly position: (screenshot: number) => number;
   /** Why no box can be drawn on the screenshot shown, or null when one can. */
   readonly blocked: string | null;
   readonly onSelect: (id: number) => void;
@@ -29,7 +29,7 @@ function Crop({ box, full }: { readonly box: Box; readonly full: ReadonlyMap<num
   return <span className="crop">{crop === null ? null : <PictureCanvas picture={crop} label="" />}</span>;
 }
 
-export function BoxList({ boxes, selected, full, position, blocked, onSelect, onText, onDelete }: Props) {
+export function BoxList({ boxes, selected, full, blocked, onSelect, onText, onDelete }: Props) {
   return (
     <div className="field">
       <span className="name">
@@ -82,7 +82,7 @@ export function BoxList({ boxes, selected, full, position, blocked, onSelect, on
                 >
                   Delete
                 </button>
-                <span className="where">On screenshot {position(box.screenshot)}</span>
+                <span className="where">On screenshot {shotNumber(box.screenshot)}</span>
               </li>
             );
           })}
