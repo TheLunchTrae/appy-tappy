@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { AppSummary, WindowChoice } from '../src/lib/bindings.ts';
-import { exactWindow } from '../src/lib/matching.ts';
-import type { PickerApp, PickerStep } from '../src/lib/picker.ts';
+import type { WindowChoice } from '../src/lib/bindings.ts';
+import type { PickerStep } from '../src/lib/picker.ts';
 import {
   type RestoreEvent,
   type Restoring,
@@ -26,26 +25,9 @@ function open(handle: number, title: string): WindowChoice {
 const main = open(3, 'Example App - Save 3');
 const second = open(8, 'Example App - Save 4');
 
-const summary: AppSummary = {
-  id: 'example',
-  file: {
-    format: 1,
-    name: 'Example App',
-    window: exactWindow({ title: 'Example App', class: 'ExampleWindow', executable: 'Example.exe' }),
-    sizeChanges: 'often',
-    antiCheat: 'unknown',
-    values: [],
-    references: [],
-  },
-  error: null,
-  windows: [],
-  running: null,
-};
-const app: PickerApp = { id: 'example', name: 'Example App', executable: 'Example.exe', fits: [], summary };
-
-const one: PickerStep = { kind: 'one', app, window: main, fallback: false };
-const several: PickerStep = { kind: 'several', app, windows: [main, second], reads: 8, fallback: false };
-const closed: PickerStep = { kind: 'none', app, unlisted: false };
+const one: PickerStep = { kind: 'one', window: main, fallback: false };
+const several: PickerStep = { kind: 'several', windows: [main, second], reads: 8, fallback: false };
+const closed: PickerStep = { kind: 'none', unlisted: false };
 
 const starting: WindowCapture = { kind: 'starting', window: main, fallback: false };
 const refused: WindowCapture = { kind: 'refused', error: 'That window closed.' };

@@ -75,7 +75,7 @@ export function useReferenceTeaching({
   onSaving,
   onSaved,
 }: TeachingSetup) {
-  const recorder = useRecording(editing !== null);
+  const recorder = useRecording();
   const recording = recorder.view;
   // Where the next new recording looks for characters. Record more goes on with the recording's own.
   const [recordScope, setRecordScope] = useState<RecordingScope>('place');

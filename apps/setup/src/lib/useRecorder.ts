@@ -73,11 +73,7 @@ export function keepsReading<View>(known: Known<View>, live: (view: View) => boo
  * its start answered (`ownTicket`), so the stop never stops a recording that took its place. Both must stay the same
  * functions.
  */
-export function useRecorder<View>(
-  read: () => Promise<View | null>,
-  live: (view: View) => boolean,
-  active = true,
-): Recorder<View> {
+export function useRecorder<View>(read: () => Promise<View | null>, live: (view: View) => boolean): Recorder<View> {
   const [known, tell] = useReducer(learn<View>, NOTHING_KNOWN);
   const { view } = known;
   // Each error clears only when what set it next succeeds: a start, stop or discard, or reading the recording's
@@ -94,18 +90,13 @@ export function useRecorder<View>(
   );
 
   useEffect(() => {
-    if (active) {
-      own.enter();
-    } else {
-      tell({ kind: 'forgot' });
-      setCommandError(null);
-    }
+    own.enter();
     return () => {
       commands.drop();
       turn.drop();
       own.leave();
     };
-  }, [active, own, commands, turn]);
+  }, [own, commands, turn]);
 
   const readState = async (): Promise<void> => {
     if (!own.shows()) {

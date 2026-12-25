@@ -67,7 +67,7 @@ import { RegionSurface } from './RegionSurface.tsx';
 import { PinGuides } from './PinGuides.tsx';
 import { Hint } from './Hint.tsx';
 import { MatchOverlay, MatchPreviewField } from './MatchPreview.tsx';
-import { fixNote, isReadingArea, movingContent, regionLabel } from '../lib/moving.ts';
+import { fixNote, movingContent, regionLabel } from '../lib/moving.ts';
 import { type Drawing, stageHint } from '../lib/stageHint.ts';
 import { pinChoiceAfterRegion, pinOfView, pinView } from '../lib/pin.ts';
 import { FIX_HINT, sameSize, sizeText } from '../lib/sizes.ts';
@@ -538,7 +538,7 @@ export function Capture({
   // The value's region is a reading area while its content may move and its check reads it wherever it is. A fix
   // draws the kind of region its value saved.
   const moving = movingContent(draft.kind, fixing === null ? mayMove : fixing.screen.readingArea === true);
-  const area = isReadingArea(moving) && editing === null;
+  const area = moving.kind === 'area' && editing === null;
   // A fix keeps its value's side, so only a new value and an edit need one to save.
   const hasSide = fixing !== null || pin !== null;
 
@@ -550,7 +550,7 @@ export function Capture({
     setDraft,
     name: valueName,
     pin,
-    readingArea: isReadingArea(moving),
+    readingArea: moving.kind === 'area',
     sizes: full,
   });
   const { drawnOn } = draft;
@@ -638,7 +638,7 @@ export function Capture({
     if (pin === null) {
       return null;
     }
-    const readingArea = isReadingArea(moving);
+    const readingArea = moving.kind === 'area';
     return async () => ({
       ...(await saveValue({ app: choice.app, valueName: valueName.trim(), check: spec, screenshot, pin, readingArea })),
       reference: null,

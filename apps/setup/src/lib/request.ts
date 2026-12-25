@@ -32,13 +32,10 @@ export function ask<Answer>(
         }
       });
   };
-  if (delayMs <= 0) {
+  const timer = delayMs > 0 ? setTimeout(send, delayMs) : undefined;
+  if (timer === undefined) {
     send();
-    return () => {
-      wanted = false;
-    };
   }
-  const timer = setTimeout(send, delayMs);
   return () => {
     wanted = false;
     clearTimeout(timer);

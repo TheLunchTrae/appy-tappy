@@ -47,21 +47,10 @@ export function known(look: Look): Seen | null {
 }
 
 /**
- * The open windows a session of an application may read, out of the `fits` its match takes: one, so nothing is
- * left to choose; several that fit equally well; or none. `unlisted` says a session reads a window that is not
- * among `windows`, such as one with no title, which cannot be captured.
+ * The open windows a session of an application may read, out of the `fits` its match takes: one, so nothing is left to
+ * choose; several that fit equally well; or none.
  */
-type Readable =
-  | { readonly kind: 'one'; readonly window: WindowChoice; readonly fallback: boolean }
-  | {
-      readonly kind: 'several';
-      readonly windows: readonly WindowChoice[];
-      readonly reads: number | null;
-      readonly fallback: boolean;
-    }
-  | { readonly kind: 'none'; readonly unlisted: boolean };
-
-function readable(fits: readonly WindowFit[], windows: readonly WindowChoice[]): Readable {
+function readable(fits: readonly WindowFit[], windows: readonly WindowChoice[]): PickerStep {
   // A session reads only a window that fits as well as any other, so a value drawn on a worse fit is never read.
   const tied = fits.flatMap((fit) => {
     const window = fit.tied ? windows.find((each) => each.handle === fit.handle) : undefined;
@@ -86,18 +75,20 @@ function readable(fits: readonly WindowFit[], windows: readonly WindowChoice[]):
 
 /** Where the look for one saved application's window stands. Only `one` has a window to capture at once. */
 export type PickerStep =
-  /** No look has answered yet, so not even the applications are known. */
+  /** A look is under way. */
   | { readonly kind: 'looking' }
   /** The saved applications or the open windows could not be read. */
   | { readonly kind: 'failed'; readonly error: string }
   /** The application is not among the saved ones: it was removed, or its file can't be read. */
   | { readonly kind: 'missing' }
-  | { readonly kind: 'resolving'; readonly app: PickerApp }
-  | { readonly kind: 'none'; readonly app: PickerApp; readonly unlisted: boolean }
-  | { readonly kind: 'one'; readonly app: PickerApp; readonly window: WindowChoice; readonly fallback: boolean }
+  /**
+   * No open window fits. `unlisted` says a session reads a window that is not among the open ones, such as one with no
+   * title, which cannot be captured.
+   */
+  | { readonly kind: 'none'; readonly unlisted: boolean }
+  | { readonly kind: 'one'; readonly window: WindowChoice; readonly fallback: boolean }
   | {
       readonly kind: 'several';
-      readonly app: PickerApp;
       readonly windows: readonly WindowChoice[];
       /** The handle of the one a session that started now would read. */
       readonly reads: number | null;
@@ -106,25 +97,11 @@ export type PickerStep =
 
 /** Where the look for the window of the saved application `app` stands at `look`. */
 export function pickerStep(app: string, look: Look): PickerStep {
-  if (look.kind === 'failed') {
-    return { kind: 'failed', error: look.error };
+  if (look.kind !== 'seen') {
+    return look.kind === 'failed' ? { kind: 'failed', error: look.error } : { kind: 'looking' };
   }
-  const found = known(look)?.apps.find((each) => each.id === app);
-  if (found === undefined) {
-    return known(look) === null ? { kind: 'looking' } : { kind: 'missing' };
-  }
-  if (look.kind === 'looking') {
-    return { kind: 'resolving', app: found };
-  }
-  const window = readable(found.fits, known(look)?.windows ?? []);
-  switch (window.kind) {
-    case 'one':
-      return { kind: 'one', app: found, window: window.window, fallback: window.fallback };
-    case 'several':
-      return { kind: 'several', app: found, windows: window.windows, reads: window.reads, fallback: window.fallback };
-    case 'none':
-      return { kind: 'none', app: found, unlisted: window.unlisted };
-  }
+  const found = look.seen.apps.find((each) => each.id === app);
+  return found === undefined ? { kind: 'missing' } : readable(found.fits, look.seen.windows);
 }
 
 /** Whether `step` offers to change how its application is found, because no one window can be told from it. */

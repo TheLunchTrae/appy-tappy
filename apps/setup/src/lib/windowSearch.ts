@@ -104,7 +104,6 @@ export function windowAbsence(step: PickerStep, capture: WindowCapture, name: st
     // The only window that fits is captured as soon as the look that found it is heard.
     case 'one':
     case 'looking':
-    case 'resolving':
       return { ...waiting, heading: `Looking for ${app}'s window…`, text: 'It is captured as soon as it is found.' };
     case 'none':
       return step.unlisted
