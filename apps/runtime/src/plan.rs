@@ -650,10 +650,8 @@ mod tests {
 
     #[test]
     fn clicks_keep_their_targets_and_pictures() {
-        use appytappy_config::automation_file::{
-            ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef, PointDef,
-        };
-        use appytappy_config::click::ClickAt;
+        use appytappy_config::automation_file::{ClickAtDef, ClickDeliveryDef, PointDef};
+        use appytappy_config::click::{ClickAt, ClickButton, Corner};
         use appytappy_sources::screen::click::ClickSearch;
 
         let apps = [
@@ -667,7 +665,7 @@ mod tests {
             let mut automation = automation(id, "example", "progress", TargetDef::Number(90.0));
             automation.actions = vec![ActionDef::Click {
                 app: "target".to_owned(),
-                button: ClickButtonDef::Left,
+                button: ClickButton::Left,
                 delivery: ClickDeliveryDef::Cursor,
                 return_focus: true,
                 at,
@@ -676,7 +674,7 @@ mod tests {
             automation
         };
         let spot = ClickAtDef::Spot {
-            corner: CornerDef::TopLeft,
+            corner: Corner::TopLeft,
             x: 1,
             y: 1,
         };

@@ -655,7 +655,7 @@ press: PointDef,
 tolerance: number, }>;
 
 /**
- * [`ClickButton`] as the file spells it.
+ * Which mouse button a click presses, and how many times.
  */
 export type ClickButtonDef = DeepReadonly<"left" | "right" | "double">;
 
@@ -757,7 +757,7 @@ export type Combine = DeepReadonly<"replace" | "add" | "remove">;
 export type Comparison = DeepReadonly<"below" | "atMost" | "equals" | "notEquals" | "atLeast" | "above">;
 
 /**
- * [`Corner`] as the file spells it.
+ * A corner of a window, which a spot is measured from.
  */
 export type CornerDef = DeepReadonly<"topLeft" | "topRight" | "bottomLeft" | "bottomRight">;
 

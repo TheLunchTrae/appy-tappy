@@ -42,10 +42,9 @@ use appytappy_config::action::{
 use appytappy_config::anti_cheat::AntiCheatClass;
 use appytappy_config::app_file::{AppFile, MAX_STATES, SizeDef, WindowDef, is_label_character};
 use appytappy_config::automation_file::{
-    ActionDef, AutomationDef, ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef,
-    MAX_COOLDOWN_MS, WhenDef,
+    ActionDef, AutomationDef, ClickAtDef, ClickDeliveryDef, MAX_COOLDOWN_MS, WhenDef,
 };
-use appytappy_config::click::{MAX_SEARCH_PIXELS, Spot};
+use appytappy_config::click::{ClickButton, Corner, MAX_SEARCH_PIXELS, Spot};
 use appytappy_config::rule::{DEFAULT_RELEASE, MAX_RELEASE, MIN_RELEASE};
 use appytappy_config::settings_file::{
     FASTEST_READ_MS, MAX_TRACE_FILE_MB, MAX_TRACE_FILES, SHORTCUT_ALONE_KEYS, SHORTCUT_MODIFIERS,
@@ -570,11 +569,11 @@ fn sample_actions() -> Vec<ActionDef> {
         },
         ActionDef::Click {
             app: "app".to_owned(),
-            button: ClickButtonDef::Left,
+            button: ClickButton::Left,
             delivery: ClickDeliveryDef::Cursor,
             return_focus: true,
             at: ClickAtDef::Spot {
-                corner: CornerDef::TopLeft,
+                corner: Corner::TopLeft,
                 x: 0,
                 y: 0,
             },
@@ -895,10 +894,10 @@ fn parse_cases() -> serde_json::Value {
 /// top-left corner, or null when the spot lies outside it.
 fn spot_cases() -> serde_json::Value {
     let corners = [
-        CornerDef::TopLeft,
-        CornerDef::TopRight,
-        CornerDef::BottomLeft,
-        CornerDef::BottomRight,
+        Corner::TopLeft,
+        Corner::TopRight,
+        Corner::BottomLeft,
+        Corner::BottomRight,
     ];
     let mut cases = Vec::new();
     for corner in corners {
@@ -911,7 +910,7 @@ fn spot_cases() -> serde_json::Value {
             (0, 0, 1, 1),
             (0, 0, 0, 0),
         ] {
-            let spot = Spot::new(corner.into(), x, y).expect("a sample spot is near its corner");
+            let spot = Spot::new(corner, x, y).expect("a sample spot is near its corner");
             let place = spot
                 .place(width, height)
                 .map(|(x, y)| json!({ "x": x, "y": y }));

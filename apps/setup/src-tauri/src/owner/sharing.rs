@@ -1406,12 +1406,11 @@ mod tests {
     /// on a spot when there is none.
     fn click(app: &str, image: Option<&str>) -> ActionDef {
         use appytappy_config::app_file::{RegionDef, SizeDef};
-        use appytappy_config::automation_file::{
-            ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef, PointDef,
-        };
+        use appytappy_config::automation_file::{ClickAtDef, ClickDeliveryDef, PointDef};
+        use appytappy_config::click::{ClickButton, Corner};
         let at = image.map_or(
             ClickAtDef::Spot {
-                corner: CornerDef::TopLeft,
+                corner: Corner::TopLeft,
                 x: 1,
                 y: 1,
             },
@@ -1433,7 +1432,7 @@ mod tests {
         );
         ActionDef::Click {
             app: app.to_owned(),
-            button: ClickButtonDef::Left,
+            button: ClickButton::Left,
             delivery: ClickDeliveryDef::Cursor,
             return_focus: true,
             at,

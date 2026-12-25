@@ -7,9 +7,9 @@ use appytappy_config::app_file::{AppFile, CheckDef, ColorDef, RegionDef, SizeDef
 use appytappy_config::action::MediaCommand;
 use appytappy_config::anti_cheat::AntiCheatClass;
 use appytappy_config::automation_file::{
-    ActionDef, AutomationDef, ClickAtDef, ClickButtonDef, ClickDeliveryDef, PointDef, TargetDef,
-    WhenDef,
+    ActionDef, AutomationDef, ClickAtDef, ClickDeliveryDef, PointDef, TargetDef, WhenDef,
 };
+use appytappy_config::click::ClickButton;
 use appytappy_config::examples;
 use appytappy_config::rule::Comparison;
 use appytappy_sources::screen::{Image, Size};
@@ -94,7 +94,7 @@ pub(super) fn clicking(stores: &Stores, name: &str, image: &str) -> AutomationDe
     clicking.undo.clear();
     clicking.actions = vec![ActionDef::Click {
         app: "example".to_owned(),
-        button: ClickButtonDef::Left,
+        button: ClickButton::Left,
         delivery: ClickDeliveryDef::Cursor,
         return_focus: true,
         at: ClickAtDef::Picture {

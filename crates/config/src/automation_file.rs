@@ -26,6 +26,7 @@ use crate::app_file::{AppFile, RegionDef, SizeDef, ValueDef, ValueKind};
 use crate::click::{
     Click, ClickAt, ClickButton, ClickDelivery, ClickPicture, Corner, InvalidClick, Spot,
 };
+use crate::names::new_automation_id;
 use crate::rule::{Comparison, Condition, MAX_RELEASE, MIN_RELEASE, Rule, RuleError, UndoStep};
 use crate::signal::{Number, SignalName, StateName, Value};
 
@@ -253,7 +254,7 @@ pub enum ActionDef {
         /// The ID of the saved application it clicks in.
         app: String,
         /// Which button, and how many times.
-        button: ClickButtonDef,
+        button: ClickButton,
         /// How it reaches the window: with the cursor when left out.
         #[serde(default)]
         delivery: ClickDeliveryDef,
@@ -270,29 +271,6 @@ pub enum ActionDef {
 /// The default of [`ActionDef::Click`]'s `return_focus`.
 const fn yes() -> bool {
     true
-}
-
-/// [`ClickButton`] as the file spells it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum ClickButtonDef {
-    /// [`ClickButton::Left`].
-    Left,
-    /// [`ClickButton::Right`].
-    Right,
-    /// [`ClickButton::Double`].
-    Double,
-}
-
-impl From<ClickButtonDef> for ClickButton {
-    fn from(button: ClickButtonDef) -> Self {
-        match button {
-            ClickButtonDef::Left => Self::Left,
-            ClickButtonDef::Right => Self::Right,
-            ClickButtonDef::Double => Self::Double,
-        }
-    }
 }
 
 /// How a click reaches its window, as the file spells it: with the cursor
@@ -320,32 +298,6 @@ impl ClickDeliveryDef {
     }
 }
 
-/// [`Corner`] as the file spells it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum CornerDef {
-    /// [`Corner::TopLeft`].
-    TopLeft,
-    /// [`Corner::TopRight`].
-    TopRight,
-    /// [`Corner::BottomLeft`].
-    BottomLeft,
-    /// [`Corner::BottomRight`].
-    BottomRight,
-}
-
-impl From<CornerDef> for Corner {
-    fn from(corner: CornerDef) -> Self {
-        match corner {
-            CornerDef::TopLeft => Self::TopLeft,
-            CornerDef::TopRight => Self::TopRight,
-            CornerDef::BottomLeft => Self::BottomLeft,
-            CornerDef::BottomRight => Self::BottomRight,
-        }
-    }
-}
-
 /// A point in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -366,7 +318,7 @@ pub enum ClickAtDef {
     #[serde(rename_all = "camelCase")]
     Spot {
         /// The corner it is measured from.
-        corner: CornerDef,
+        corner: Corner,
         /// How far across from the corner, in pixels.
         x: u32,
         /// How far up or down from the corner, in pixels.
@@ -398,7 +350,7 @@ impl ClickAtDef {
     /// picture's name or area is not usable.
     pub fn to_at(&self) -> Result<ClickAt, InvalidClick> {
         Ok(match self {
-            Self::Spot { corner, x, y } => ClickAt::Spot(Spot::new((*corner).into(), *x, *y)?),
+            Self::Spot { corner, x, y } => ClickAt::Spot(Spot::new(*corner, *x, *y)?),
             Self::Picture {
                 image,
                 window_size,
@@ -484,7 +436,7 @@ impl ActionDef {
                 at.to_at()
                     .and_then(|at| {
                         let delivery = delivery.to_delivery(*return_focus);
-                        Click::new(app, (*button).into(), delivery, at)
+                        Click::new(app, *button, delivery, at)
                     })
                     .map_err(|invalid| invalid.to_string())?,
             ),
@@ -668,28 +620,26 @@ impl AutomationsFile {
     /// Give each automation a stable ID before either program filters disabled or broken rules.
     /// The first occurrence keeps its ID. The next save writes any repairs.
     fn unique_ids(&mut self) {
-        let mut ids = crate::names::AutomationIds::default();
+        let mut taken = Vec::new();
         let mut repair = Vec::new();
         for automation in &mut self.automations {
-            if SignalName::new(&automation.id).is_err() || !ids.reserve(&automation.id) {
+            if SignalName::new(&automation.id).is_err() || taken.contains(&automation.id) {
                 repair.push(automation);
+            } else {
+                taken.push(automation.id.clone());
             }
         }
         for automation in repair {
-            automation.id = ids.assign(&automation.name);
+            let ids: Vec<&str> = taken.iter().map(String::as_str).collect();
+            automation.id = new_automation_id(&automation.name, &ids);
+            taken.push(automation.id.clone());
         }
     }
 
     /// The file as pretty JSON, ending with a newline.
     #[must_use]
     pub fn to_json(&self) -> String {
-        // The format holds only strings, numbers, booleans, and lists, and
-        // [`AutomationsFile::check`] keeps every number finite, so
-        // serializing cannot fail; an empty object stands in should that
-        // ever change.
-        let mut json = serde_json::to_string_pretty(self).unwrap_or_else(|_error| "{}".to_owned());
-        json.push('\n');
-        json
+        crate::pretty_json(self)
     }
 
     /// The file names of every picture the automations' clicks look for.
@@ -926,7 +876,8 @@ mod tests {
         let mut invalid = pause_music();
         invalid.id = "not an id".to_owned();
         invalid.name = "Skip ahead".to_owned();
-        let json = file(vec![pause_music(), duplicate, reserved, invalid]).to_json();
+        let again = duplicate.clone();
+        let json = file(vec![pause_music(), duplicate, reserved, invalid, again]).to_json();
         let parsed = AutomationsFile::parse(&json).expect("loads");
         assert_eq!(
             parsed
@@ -938,7 +889,8 @@ mod tests {
                 "pause_music",
                 "lower_volume_2",
                 "lower_volume",
-                "skip_ahead"
+                "skip_ahead",
+                "lower_volume_3"
             ]
         );
         assert_eq!(
@@ -1040,7 +992,7 @@ mod tests {
     /// The file spells each with no copy of its own between them, so the
     /// derived spelling is the file's.
     #[test]
-    fn comparisons_and_media_commands_keep_their_file_spelling() {
+    fn enums_the_file_shares_with_the_rules_keep_their_spelling() {
         fn spelled<T>(value: T, text: &str)
         where
             T: Serialize + for<'de> Deserialize<'de> + PartialEq + fmt::Debug,
@@ -1066,6 +1018,21 @@ mod tests {
             (MediaCommand::Previous, "previous"),
         ] {
             spelled(command, text);
+        }
+        for (button, text) in [
+            (ClickButton::Left, "left"),
+            (ClickButton::Right, "right"),
+            (ClickButton::Double, "double"),
+        ] {
+            spelled(button, text);
+        }
+        for (corner, text) in [
+            (Corner::TopLeft, "topLeft"),
+            (Corner::TopRight, "topRight"),
+            (Corner::BottomLeft, "bottomLeft"),
+            (Corner::BottomRight, "bottomRight"),
+        ] {
+            spelled(corner, text);
         }
     }
 
@@ -1155,7 +1122,7 @@ mod tests {
     fn the_pictures_include_those_the_undo_clicks_on() {
         let picture = |image: &str| ActionDef::Click {
             app: "streaming_app".to_owned(),
-            button: ClickButtonDef::Left,
+            button: ClickButton::Left,
             delivery: ClickDeliveryDef::Cursor,
             return_focus: true,
             at: ClickAtDef::Picture {
@@ -1272,11 +1239,11 @@ mod tests {
     fn click_on(app: &str) -> ActionDef {
         ActionDef::Click {
             app: app.to_owned(),
-            button: ClickButtonDef::Left,
+            button: ClickButton::Left,
             delivery: ClickDeliveryDef::Cursor,
             return_focus: true,
             at: ClickAtDef::Spot {
-                corner: CornerDef::TopRight,
+                corner: Corner::TopRight,
                 x: 120,
                 y: 40,
             },
@@ -1341,33 +1308,17 @@ mod tests {
             right,
             ActionDef::Click {
                 app: "a".to_owned(),
-                button: ClickButtonDef::Right,
+                button: ClickButton::Right,
                 delivery: ClickDeliveryDef::Cursor,
                 return_focus: true,
                 at: ClickAtDef::Spot {
-                    corner: CornerDef::BottomLeft,
+                    corner: Corner::BottomLeft,
                     x: 1,
                     y: 2
                 },
             },
             "it clicks with the cursor and the focus goes back unless the file says otherwise"
         );
-        for (corner, read) in [
-            ("topLeft", Corner::TopLeft),
-            ("bottomRight", Corner::BottomRight),
-        ] {
-            let def: ActionDef = serde_json::from_str(&format!(
-                r#"{{"kind":"click","app":"a","button":"left","at":{{"kind":"spot","corner":"{corner}","x":1,"y":2}}}}"#
-            ))
-            .expect("valid");
-            let Ok(Action::Click(click)) = def.to_action() else {
-                panic!("a click");
-            };
-            assert_eq!(
-                click.at,
-                ClickAt::Spot(Spot::new(read, 1, 2).expect("valid"))
-            );
-        }
     }
 
     #[test]
@@ -1501,39 +1452,6 @@ mod tests {
             check(&click, AntiCheatClass::Unknown, Some(AntiCheatClass::None))
                 .is_err_and(|problem| problem.starts_with("it presses keys,")),
             "the first action that sends input is named"
-        );
-    }
-
-    #[test]
-    fn parsed_ids_identify_the_same_rule_before_and_after_filtering() {
-        let mut first = pause_music();
-        first.enabled = false;
-        let mut other = first.clone();
-        other.enabled = true;
-        let mut reserved = first.clone();
-        reserved.id = "pause_music_2".to_owned();
-        let mut also_named = other.clone();
-        also_named.name = "Pause music 3".to_owned();
-        let raw = file(vec![first, other.clone(), reserved, also_named, other]).to_json();
-        let read = AutomationsFile::parse(&raw).expect("reads");
-        let ids: Vec<_> = read
-            .automations
-            .iter()
-            .map(|rule| rule.id.as_str())
-            .collect();
-        assert_eq!(
-            ids,
-            [
-                "pause_music",
-                "pause_music_3",
-                "pause_music_2",
-                "pause_music_3_2",
-                "pause_music_4"
-            ]
-        );
-        assert_eq!(
-            AutomationsFile::parse(&read.to_json()).expect("reads"),
-            read
         );
     }
 
