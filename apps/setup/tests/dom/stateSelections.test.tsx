@@ -4,7 +4,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { act, cleanup, renderHook } from '@testing-library/react';
 
 import { LIMITS, type SelectStep } from '../../src/lib/bindings.ts';
-import { type Draft, EMPTY_DRAFT, withoutState } from '../../src/lib/check.ts';
+import { type Draft, EMPTY_DRAFT, withKind, withoutState } from '../../src/lib/check.ts';
 import type { PinChoice } from '../../src/lib/pin.ts';
 import type { Rect } from '../../src/lib/region.ts';
 import { useStateSelections } from '../../src/lib/useStateSelections.ts';
@@ -62,7 +62,10 @@ test('finishing a draft keeps the region changed by hand after its selection', a
   expect(shown.current.draft.region).toEqual(other);
 });
 
-test('the message that a value has every state it can hold goes once a state is removed', () => {
+test.each([
+  ['a state is removed', (draft: Draft) => withoutState(draft, 0)],
+  ['the value is checked another way', (draft: Draft) => withKind(draft, 'number')],
+])('the message that a value has every state it can hold goes once %s', (_change, change) => {
   const states = Array.from({ length: LIMITS.maxStates }, (_, index) => ({
     name: `State ${index + 1}`,
     screenshot: index + 1,
@@ -74,7 +77,7 @@ test('the message that a value has every state it can hold goes once a state is 
   });
   expect(shown.current.selection.error).toContain('Remove one');
   act(() => {
-    shown.current.setDraft((draft) => withoutState(draft, 0));
+    shown.current.setDraft(change);
   });
   expect(shown.current.selection.error).toBeNull();
 });
