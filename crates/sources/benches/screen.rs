@@ -135,6 +135,18 @@ fn main() -> BenchResult {
     report(&mut out, "find a 40x20 picture in 180x120", || {
         button.find(&search_area)
     })?;
+    // The first screenshot has no such panel, so every place is ruled out.
+    let elsewhere = PictureSearch::new(
+        second
+            .crop(Region::new(10, 100, 300, 60).ok_or_else(missing)?)
+            .ok_or_else(missing)?,
+        None,
+        20,
+    )
+    .map_err(io::Error::other)?;
+    report(&mut out, "miss a 300x60 picture in 320x180", || {
+        elsewhere.find(&first)
+    })?;
     let mut schedule = ReadSchedule::new(ReadInterval::DEFAULT);
     report(&mut out, "read schedule step", || {
         schedule.after_read(Activity::Steady)

@@ -321,6 +321,14 @@ impl Image {
         self.bgra.as_chunks().0
     }
 
+    /// This image with each pixel's unused byte 0.
+    pub(super) fn without_unused(mut self) -> Self {
+        for [.., unused] in self.bgra.as_chunks_mut::<BYTES_PER_PIXEL>().0 {
+            *unused = 0;
+        }
+        self
+    }
+
     /// The rows of the image, from the top.
     pub(super) fn rows(&self) -> impl Iterator<Item = &[[u8; BYTES_PER_PIXEL]]> {
         let width = usize::try_from(self.size.width).unwrap_or(usize::MAX);
