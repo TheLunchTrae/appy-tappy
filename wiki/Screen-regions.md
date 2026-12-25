@@ -292,7 +292,10 @@ alpha is the mask: a pixel at least half opaque is compared,
 and a more transparent one is left out. A picture with no transparent pixel is
 compared whole, and one with no opaque pixel is refused. AppyTappy writes
 8-bit RGB, or RGBA with the left-out pixels fully transparent when a mask
-leaves any out, and writes no picture larger than it reads.
+leaves any out, and writes no picture larger than it reads. It uses the PNG
+encoder's fast setting, since the user waits while the setup app encodes a
+draft's screenshots or a state's pictures. The files are larger than the
+default setting makes, and take as long to read.
 
 ## Window content
 
