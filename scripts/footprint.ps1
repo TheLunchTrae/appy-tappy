@@ -7,15 +7,7 @@
 # application, a window this script opens, and three automations that watch
 # it. One automation fires once each time the window opens, which proves the
 # runtime reads the window; its action sets the volume of a program that does
-# not exist, so it changes nothing. The runtime runs idle while the window is
-# closed, active while it is open and repainting every 16 ms the way a game
-# does, active again with the runtime trace recording everything, steady while
-# the window still repaints but only outside the values, and idle again once
-# it closes. The trace phase has no targets: it reports what recording costs.
-# Between the steady and idle phases, a settle check opens the window once
-# more, changes a value once and then stops drawing, and fails unless the
-# runtime sees that change. Last, a handle check opens and closes the window
-# a few more times and fails when the runtime's handles keep growing.
+# not exist, so it changes nothing.
 
 param(
     [Parameter(Mandatory = $true)]
@@ -141,14 +133,10 @@ function Measure-Cpu([string]$Name, [int]$Seconds) {
     100 * ($script:process.TotalProcessorTime - $before).TotalSeconds / $clock.Elapsed.TotalSeconds
 }
 
-# Measures one phase: CPU over the sample as a share of one core, and the
-# private working set at its end. A phase with a memory limit of 0 has no
-# targets, so it only reports. One clock tick is about a quarter of the idle
-# target, so a shared CI machine charging a stray tick or two can fail a
-# runtime that is under it. A CPU sample over its target is taken again, up to
-# $CpuSamples in all, and the lowest counts. A runtime over its target the
-# whole time fails every sample, though one that is over it only now and then
-# can pass, and the details list every sample taken.
+# A phase with a memory limit of 0 has no targets, so it only reports. One
+# clock tick is about a quarter of the idle target, so a shared CI machine
+# charging a stray tick or two can fail a runtime that is under it. So a CPU
+# sample over its target is taken again, and the lowest counts.
 function Measure-Phase([string]$Name, [int]$Seconds, [long]$MemoryLimit, [double]$CpuLimit) {
     Start-Sleep -Seconds $Settle
     $samples = @(Measure-Cpu $Name $Seconds)
@@ -266,15 +254,11 @@ try {
     [IO.File]::WriteAllText((Join-Path $appFolder 'app.json'), (ConvertTo-Json $app -Depth 10), $utf8)
     [IO.File]::WriteAllText((Join-Path $roaming 'AppyTappy\automations.json'), (ConvertTo-Json $automations -Depth 10), $utf8)
 
-    # The probe: a program of its own, so no other process shares its
-    # executable's name, that shows a borderless 400 by 300 window and repaints
-    # it every 16 ms. It is DPI aware, so its size is in physical pixels at any
-    # display scale. Given `steady`, it keeps the values' part silver and
-    # repaints only a strip below them, so the window changes while its
-    # values hold still. Given `settle`, it does the same with the values'
-    # part dim gray for eight seconds from when the window shows, long enough
-    # for the capture to ask for few frames, then in one repaint turns that
-    # part silver, stops the strip and draws nothing more.
+    # The probe is a program of its own, so no other process shares its
+    # executable's name, and DPI aware, so its size is in physical pixels.
+    # Given `steady`, the window changes while its values hold still. Given
+    # `settle`, it does too, for eight seconds, long enough for the capture to
+    # ask for few frames, then changes the values once and draws nothing more.
     $probeExe = Join-Path $scratch $ProbeExecutable
     Add-Type -OutputType WindowsApplication -OutputAssembly $probeExe -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System.Drawing;
@@ -402,8 +386,6 @@ public static class Probe {
     $script:process.Refresh()
     $afterThird = $script:process.HandleCount
 
-    # The handle check: more attach and detach cycles, then the count after
-    # a wait, against the count at the end of the idle after phase.
     for ($cycle = 4; $cycle -lt 4 + $MoreCycles; $cycle++) {
         $reads = Measure-Log 'reading its values'
         $probe = Start-Process -FilePath $probeExe -ArgumentList "`"$ProbeTitle`"" -PassThru
