@@ -412,29 +412,12 @@ impl Input for WindowsInput {
     fn held_modifiers(&mut self) -> io::Result<Vec<Modifier>> {
         Ok(Modifier::ALL
             .into_iter()
-            .filter(|&modifier| {
-                held_keys(modifier).iter().any(|key| {
-                    #[expect(unsafe_code, reason = "a Win32 call")]
-                    // SAFETY: the call takes one integer and reads no memory.
-                    let state = unsafe { GetAsyncKeyState(i32::from(key.0)) };
-                    // The high bit is set while the key is down.
-                    state < 0
-                })
-            })
+            .filter(|&modifier| held_keys(modifier).iter().copied().any(is_down))
             .collect())
     }
 
     fn send_strokes(&mut self, strokes: &[Stroke]) -> io::Result<usize> {
-        if strokes.is_empty() {
-            return Ok(0);
-        }
-        let inputs: Vec<INPUT> = strokes.iter().copied().map(input).collect();
-        let size = i32::try_from(size_of::<INPUT>()).map_err(io::Error::other)?;
-        #[expect(unsafe_code, reason = "a Win32 call")]
-        // SAFETY: the slice holds initialized keyboard inputs, and `size` is
-        // the size of one, as the call requires.
-        let sent = unsafe { SendInput(&inputs, size) };
-        Ok(usize::try_from(sent).unwrap_or(0))
+        send(&strokes.iter().copied().map(input).collect::<Vec<_>>())
     }
 
     fn front_window(&mut self) -> io::Result<Option<u64>> {
@@ -506,19 +489,10 @@ impl Input for WindowsInput {
     fn buttons_held(&mut self) -> io::Result<bool> {
         Ok([VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
             .into_iter()
-            .any(|button| {
-                #[expect(unsafe_code, reason = "a Win32 call")]
-                // SAFETY: the call takes one integer and reads no memory.
-                let state = unsafe { GetAsyncKeyState(i32::from(button.0)) };
-                // The high bit is set while the button is down.
-                state < 0
-            }))
+            .any(is_down))
     }
 
     fn send_presses(&mut self, presses: &[Press]) -> io::Result<usize> {
-        if presses.is_empty() {
-            return Ok(0);
-        }
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: the call takes one integer and reads no memory.
         let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
@@ -526,12 +500,7 @@ impl Input for WindowsInput {
             .iter()
             .map(|&press| mouse_input(press, swapped))
             .collect();
-        let size = i32::try_from(size_of::<INPUT>()).map_err(io::Error::other)?;
-        #[expect(unsafe_code, reason = "a Win32 call")]
-        // SAFETY: the slice holds initialized mouse inputs, and `size` is the
-        // size of one, as the call requires.
-        let sent = unsafe { SendInput(&inputs, size) };
-        Ok(usize::try_from(sent).unwrap_or(0))
+        send(&inputs)
     }
 
     fn hold(&mut self, time: Duration) {
@@ -819,6 +788,25 @@ const fn held_keys(modifier: Modifier) -> &'static [VIRTUAL_KEY] {
         Modifier::Shift => &[VK_SHIFT],
         Modifier::Win => &[VK_LWIN, VK_RWIN],
     }
+}
+
+/// Whether the key or the mouse button `key` is down.
+fn is_down(key: VIRTUAL_KEY) -> bool {
+    #[expect(unsafe_code, reason = "a Win32 call")]
+    // SAFETY: the call takes one integer and reads no memory.
+    let state = unsafe { GetAsyncKeyState(i32::from(key.0)) };
+    // The high bit is set while the key is down.
+    state < 0
+}
+
+/// Sends `inputs` and answers how many of them Windows took.
+fn send(inputs: &[INPUT]) -> io::Result<usize> {
+    let size = i32::try_from(size_of::<INPUT>()).map_err(io::Error::other)?;
+    #[expect(unsafe_code, reason = "a Win32 call")]
+    // SAFETY: the slice holds initialized inputs, and `size` is the size of
+    // one, as the call requires.
+    let sent = unsafe { SendInput(inputs, size) };
+    Ok(usize::try_from(sent).unwrap_or(0))
 }
 
 /// The keyboard input for one stroke. It names the key both by its virtual
