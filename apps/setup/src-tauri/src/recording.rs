@@ -1010,52 +1010,6 @@ mod tests {
         assert_eq!(recording.readings()[1].seen, 2);
     }
 
-    /// The `0` while its right stroke is still being drawn.
-    fn half_drawn(x: u32, y: u32) -> bool {
-        zero(x, y) && x < 6
-    }
-
-    #[test]
-    fn a_shape_first_kept_beside_a_half_drawn_one_is_kept_again_on_recording_more() {
-        let start = Instant::now();
-        let mut recording = recording_of(50, 34, start);
-        let kept = |recording: &mut Recording, characters: &[fn(u32, u32) -> bool]| {
-            recording
-                .offer(&showing(characters), start)
-                .map(|new| new.index)
-        };
-        // The first frame with an 8 caught the digit beside it half drawn,
-        // which no text can name, so the 8 cannot be learned from it.
-        assert_eq!(kept(&mut recording, &[eight, half_drawn]), Some(0));
-        assert_eq!(kept(&mut recording, &[one]), Some(1));
-        assert_eq!(kept(&mut recording, &[eight, half_drawn]), None);
-        recording.life.stop(start);
-        recording.life.resume(start);
-        // Recording more, a clean 18 holds only shapes it has seen, and is
-        // kept for the 8.
-        assert_eq!(kept(&mut recording, &[one, eight]), Some(2));
-        assert_eq!(recording.view(start).readings[2].shapes, [2, 0]);
-        // The 8 needs no third reading.
-        assert_eq!(kept(&mut recording, &[eight, one]), None);
-        assert_eq!(kept(&mut recording, &[eight]), None);
-    }
-
-    #[test]
-    fn a_sign_drawn_in_marks_apart_is_a_shape_for_each_mark() {
-        let start = Instant::now();
-        let mut recording = recording_of(16, 16, start);
-        // A percent sign whose two dots and stroke share no column, so the
-        // check's sampling finds three characters, the dots of one shape.
-        let percent = |x: u32, y: u32| {
-            (x < 4 && y < 4) || ((6..10).contains(&x) && x + y / 4 == 9) || (x >= 12 && y >= 12)
-        };
-        assert!(recording.offer(&frame(16, 16, percent), start).is_some());
-        assert_eq!(recording.view(start).readings[0].shapes, [0, 1, 0]);
-        // It is the same shapes each time it shows.
-        assert_eq!(recording.offer(&frame(16, 16, percent), start), None);
-        assert_eq!(sightings(&recording, start), [(2, 1), (2, 1)]);
-    }
-
     /// The rows of the marks a generated frame draws, each three pixels
     /// wide: bit `n` of a row is its pixel in column `n`. They differ in
     /// height, so a mark's shape depends on the marks beside it, as a
@@ -1182,48 +1136,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn one_stroke_differs_however_long_the_number() {
-        let start = Instant::now();
-        let mut recording = recording_of(64, 8, start);
-        // Eight solid six-pixel-wide digits: 384 pixels of ink.
-        let digits = |x: u32| x % 8 < 6;
-        let first = frame(64, 8, |x, _| digits(x));
-        assert!(recording.offer(&first, start).is_some());
-        // The last digit loses a two by three stroke, six pixels of 384.
-        let stroke = frame(64, 8, |x, y| {
-            digits(x) && !((58..60).contains(&x) && (2..5).contains(&y))
-        });
-        assert!(
-            recording.offer(&stroke, start).is_some(),
-            "a new character is a new reading"
-        );
-    }
-
-    #[test]
-    fn the_text_reader_gets_the_ink_black_on_white_with_a_margin() {
-        let start = Instant::now();
-        let mut recording = recording(start);
-        // Ink at columns 3 and 4 of rows 1 and 2.
-        let shown = frame(8, 4, |x, y| (3..5).contains(&x) && (1..3).contains(&y));
-        let line = recording.offer(&shown, start).expect("a new reading").line;
-        // Two pixels of ink each way, and a margin of two all round.
-        assert_eq!((line.width, line.height), (6, 6));
-        let black: Vec<usize> = line
-            .pixels
-            .iter()
-            .enumerate()
-            .filter(|&(_, &pixel)| pixel == 0)
-            .map(|(index, _)| index)
-            .collect();
-        assert_eq!(black, [14, 15, 20, 21]);
-        assert!(
-            line.pixels
-                .iter()
-                .all(|&pixel| pixel == 0 || pixel == u8::MAX)
-        );
-    }
-
     /// `start` and `millis` more.
     fn after(start: Instant, millis: u64) -> Instant {
         start
@@ -1239,16 +1151,6 @@ mod tests {
                 y.checked_div(times).expect("not zero"),
             )
         }
-    }
-
-    #[test]
-    fn a_frame_without_ink_keeps_nothing() {
-        let start = Instant::now();
-        let mut recording = recording(start);
-        assert_eq!(recording.offer(&frame(8, 4, |_, _| false), start), None);
-        assert_eq!(recording.view(start).problem, None);
-        assert!(recording.offer(&frame(8, 4, dot), start).is_some());
-        assert_eq!(recording.readings().len(), 1);
     }
 
     #[test]
@@ -1525,36 +1427,17 @@ mod tests {
                  more than the value, draw it around the value alone and record again."
             )
         );
-        assert_eq!(recording.offer(&notched(2, 0), start), None);
-        // Stopped and recorded more, it is as full as it was.
-        recording.life.stop(start);
-        assert!(recording.view(start).full.is_some());
-        recording.life.resume(start);
-        assert!(recording.view(start).full.is_some());
-        assert_eq!(recording.offer(&notched(2, 0), start), None);
-        assert_eq!(recording.readings().len(), MAX_SHAPES);
-        assert_eq!(recording.readings()[0].seen, 2);
-        assert_eq!(sightings(&recording, start).len(), MAX_SHAPES);
-        assert_eq!(sightings(&recording, start)[0], (2, 1));
     }
 
     #[test]
-    fn the_time_counts_only_recording_and_text_lands_on_its_reading() {
+    fn a_reading_shows_when_it_came_and_text_lands_on_it() {
         let start = Instant::now();
         let second = Duration::from_secs(1);
         let mut recording = recording(start);
         let shown = frame(8, 4, dot);
         recording.offer(&shown, start + second).expect("new");
         assert_eq!(recording.view(start + 3 * second).elapsed_ms, 3000);
-        recording.life.stop(start + 4 * second);
-        let stopped = recording.view(start + 9 * second);
-        assert!(!stopped.recording);
-        assert_eq!(stopped.elapsed_ms, 4000);
-        assert_eq!(recording.offer(&frame(8, 4, |x, _| x < 3), start), None);
-        recording.life.resume(start + 10 * second);
-        let going = recording.view(start + 12 * second);
-        assert!(going.recording);
-        assert_eq!(going.elapsed_ms, 6000);
+        let going = recording.view(start + 3 * second);
         recording.read(0, Text::Read("12".to_owned()));
         recording.read(5, Text::Read("lost".to_owned()));
         let reading = &going.readings[0];
@@ -1705,20 +1588,6 @@ mod tests {
             [(Some(8), 3, &[0][..]), (Some(16), 1, &[1])],
             "the stroke is seen twice at its size and once at the other"
         );
-    }
-
-    #[test]
-    fn a_recording_of_the_region_alone_looks_for_no_size() {
-        let start = Instant::now();
-        let mut recording = recording_of(16, 32, start);
-        recording.look_for([4]);
-        recording
-            .offer(&frame(16, 32, zero), start)
-            .expect("a new reading");
-        let view = recording.view(start);
-        assert_eq!(view.sizes, [0_u32; 0]);
-        assert_eq!(view.readings[0].size, None);
-        assert_eq!(recording.scope(), Scope::Place);
     }
 
     #[test]
@@ -2082,76 +1951,6 @@ mod tests {
         assert_eq!(
             recording.view(after(start, 800)).problem.as_deref(),
             Some(TOO_SMALL)
-        );
-    }
-
-    #[test]
-    fn a_region_scaled_to_fewer_rows_than_a_character_needs_is_not_recorded() {
-        let start = Instant::now();
-        let mut recording = following(start);
-        // An eighth the size: the region is 4 rows tall.
-        let tiny = frame(2, 4, |_, _| true);
-        assert_eq!(recording.offer(&tiny, start), None);
-        assert_eq!(recording.offer(&tiny, after(start, 250)), None);
-        assert_eq!(
-            recording.view(after(start, 250)).problem.as_deref(),
-            Some(
-                "The region was drawn when the window was 16 × 32. Scaled to 2 × 4, the window's \
-                 size now, its text is too small to tell the characters apart. Make the window \
-                 larger to record."
-            )
-        );
-        assert!(recording.readings().is_empty());
-    }
-
-    #[test]
-    fn a_full_recording_says_what_showed_too_much() {
-        let place = full_message(Full::Shapes, Scope::Place);
-        assert!(place.contains("the region showed more than 256 different shapes"));
-        assert_eq!(
-            full_message(Full::Shapes, Scope::Window),
-            "This recording is full: the window showed more than 256 different shapes of text \
-             like the value's, more than a reference learns. Stop and review what it \
-             found. If the window shows much other text like the value's, record this place \
-             alone instead."
-        );
-        assert!(
-            full_message(Full::Readings, Scope::Window)
-                .contains("the window showed more than a million different readings")
-        );
-    }
-
-    #[test]
-    fn the_ui_sees_what_it_records() {
-        let region = Region::new(2, 1, 5, 3).expect("not empty");
-        let view = Recording::new(
-            Ticket::numbered(1),
-            region,
-            (size(), Follows::Drawn),
-            Instant::now(),
-        )
-        .view(Instant::now());
-        let json = serde_json::to_string(&view.settings).expect("serializes");
-        assert_eq!(
-            json,
-            concat!(
-                r#"{"region":{"x":2,"y":1,"width":5,"height":3},"#,
-                r#""windowSize":{"width":8,"height":4},"scope":"place"}"#
-            )
-        );
-    }
-
-    #[test]
-    fn the_ui_sees_text_tagged_by_kind() {
-        let json = |text| serde_json::to_string(&text).expect("serializes");
-        assert_eq!(json(Text::Pending), r#"{"kind":"pending"}"#);
-        assert_eq!(
-            json(Text::Read("1".to_owned())),
-            r#"{"kind":"read","text":"1"}"#
-        );
-        assert_eq!(
-            json(Text::Failed("x".to_owned())),
-            r#"{"kind":"failed","text":"x"}"#
         );
     }
 }

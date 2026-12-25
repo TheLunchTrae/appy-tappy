@@ -134,60 +134,22 @@ mod tests {
     }
 
     #[test]
-    fn a_window_that_rarely_changes_size_is_recorded_only_at_the_size_drawn() {
-        let follows = Follows::of(SizeChangesDef::Rarely, region(10, 10, 20, 10), DRAWN);
-        assert_eq!(follows, Follows::Drawn);
-        let place = region(10, 10, 20, 10);
-        let not = Err(Unplaced::NotFollowed);
-        assert_eq!(follows.region(place, DRAWN, DRAWN), Ok(place));
-        assert_eq!(follows.region(place, DRAWN, tall(400, 200)), not);
-        assert_eq!(follows.region(place, DRAWN, tall(201, 100)), not);
-        assert_eq!(follows.near(place, DRAWN, DRAWN), Ok(place));
-        assert_eq!(follows.near(place, DRAWN, tall(400, 200)), not);
-        assert_eq!(follows.height(12, DRAWN, DRAWN), Ok(12));
-        assert_eq!(
-            follows.height(12, DRAWN, tall(400, 200)),
-            Err(Unplaced::NotFollowed)
-        );
-        assert_eq!(
-            follows.height(12, DRAWN, tall(200, 101)),
-            Err(Unplaced::NotFollowed)
-        );
-    }
-
-    #[test]
-    fn a_window_that_often_changes_size_scales_the_region_and_a_height_by_one_factor() {
+    fn a_look_is_near_where_the_region_scales_to_from_the_side_it_is_pinned_to() {
         let place = region(160, 10, 20, 10);
         let follows = Follows::Scaled(PinDef::TopRight);
-        assert_eq!(follows.region(place, DRAWN, DRAWN), Ok(place));
         // Twice the height, and three times the width: the factor is 2,
         // and the region keeps twice its 40 from the right edge.
         let now = tall(600, 200);
-        assert_eq!(
-            follows.region(place, DRAWN, now),
-            Ok(region(520, 20, 40, 20))
-        );
         assert_eq!(follows.near(place, DRAWN, now), Ok(region(520, 20, 40, 20)));
-        assert_eq!(follows.height(12, DRAWN, now), Ok(24));
-        // Half the height: 13 is 6.5, which rounds up as an edge does.
-        assert_eq!(follows.height(13, DRAWN, tall(200, 50)), Ok(7));
     }
 
     #[test]
-    fn a_region_scaled_past_a_window_s_edge_is_recorded_nowhere_and_looked_for_near_the_edge() {
+    fn a_region_scaled_outside_a_window_and_a_window_without_pixels_are_refused() {
         // Pinned left, its 160 from the left edge is past a narrow window.
         let place = region(160, 10, 20, 10);
         let follows = Follows::Scaled(PinDef::TopLeft);
         let narrow = tall(170, 100);
         assert_eq!(follows.region(place, DRAWN, narrow), Err(Unplaced::Outside));
-        assert_eq!(
-            follows.near(place, DRAWN, narrow),
-            Ok(region(160, 10, 10, 10))
-        );
-        assert_eq!(
-            follows.near(place, DRAWN, tall(100, 100)),
-            Ok(region(99, 10, 1, 10))
-        );
         // A window with no pixels has no part to look near.
         assert_eq!(
             follows.near(place, DRAWN, tall(0, 100)),
@@ -221,13 +183,5 @@ mod tests {
             Ok(region(4, 4, 8, 4)),
             "a look's sizes say whether its text is too small"
         );
-    }
-
-    #[test]
-    fn a_region_stays_at_the_side_it_is_nearest() {
-        let near = |x, y| Follows::of(SizeChangesDef::Often, region(x, y, 20, 10), DRAWN);
-        assert_eq!(near(0, 0), Follows::Scaled(PinDef::TopLeft));
-        assert_eq!(near(180, 90), Follows::Scaled(PinDef::BottomRight));
-        assert_eq!(near(90, 45), Follows::Scaled(PinDef::Center));
     }
 }

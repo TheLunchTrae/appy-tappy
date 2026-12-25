@@ -259,6 +259,8 @@ mod tests {
             [0],
             "a frame handled while it rests is not compared"
         );
+        assert!(!recording.owes_comparison(after(49)));
+        assert!(recording.owes_comparison(after(50)));
         // Handled at 50, the same look is new. It arrived at 48, so it took
         // 2 and the recording rests until 58.
         recording.offer(&shade(100), after(48), || after(50), &mut screenshots);
@@ -272,6 +274,12 @@ mod tests {
         assert_eq!(recording.view(start).kept, [0, 1]);
         recording.offer(&shade(200), after(180), || after(180), &mut screenshots);
         assert_eq!(recording.view(start).kept, [0, 1, 2]);
+        assert!(!recording.owes_comparison(after(300)), "none was skipped");
+        recording.offer(&shade(250), after(180), || after(180), &mut screenshots);
+        recording.offer(&shade(100), after(180), || after(190), &mut screenshots);
+        recording.offer(&shade(50), after(191), || after(191), &mut screenshots);
+        recording.life.stop(after(192));
+        assert!(!recording.owes_comparison(after(300)), "it stopped");
     }
 
     #[test]
@@ -290,7 +298,13 @@ mod tests {
         .expect("matching length");
         // It arrived a second ago, but nothing was compared.
         recording.offer(&wider, start, || later, &mut screenshots);
-        assert!(recording.view(later).problem.is_some());
+        assert_eq!(
+            recording.view(later).problem.as_deref(),
+            Some(
+                "The region was drawn when the window was 2 × 1, and it is 3 × 1 now. Resize \
+                 the window to record."
+            )
+        );
         recording.offer(&shade(0), later, || later, &mut screenshots);
         assert_eq!(recording.view(later).kept, [0]);
         assert_eq!(recording.view(later).problem, None);

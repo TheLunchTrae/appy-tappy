@@ -496,20 +496,6 @@ impl Harness {
         assert!(self.owner.handle(message).is_continue());
     }
 
-    /// Runs `handler` on `frame`, a whole window's frame, and applies what
-    /// it sent the owner only once `waited` more has passed on the owner's
-    /// clock, as if the owner were busy that long while the frame waited.
-    pub(super) fn deliver_late(
-        &mut self,
-        handler: &mut FrameHandler,
-        frame: &Image,
-        waited: Duration,
-    ) {
-        let message = self.sent(handler, Ok((frame.size(), frame)), PREVIEW_INTERVAL);
-        self.wait(waited);
-        assert!(self.owner.handle(message).is_continue());
-    }
-
     /// A callback that outlived its capture stops without sending another frame.
     pub(super) fn deliver_stale(&self, handler: &mut FrameHandler) {
         let frame = frame_image();
