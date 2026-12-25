@@ -19,7 +19,7 @@ use crate::words::sentence;
 use appytappy_config::app_file::RegionDef;
 
 use super::Owner;
-use super::host::{ClickNow, ClickedWindow, Host};
+use super::host::{ClickNow, Host};
 
 /// A click picture just kept, and the size of the window it was taken on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -130,10 +130,6 @@ impl<H: Host> Owner<H> {
                 target,
                 button: click_.button,
                 delivery: click_.delivery,
-            })
-            .map(|ClickedWindow { handle, title }| ClickSent {
-                window: handle,
-                title,
             })
             .map_err(|error| sentence(&error))
     }
