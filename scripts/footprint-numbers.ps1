@@ -314,17 +314,16 @@ function Read-Trace([string]$Local, $Scene) {
         foreach ($line in [IO.File]::ReadLines($file.FullName)) {
             $fields = $line.Split(',')
             if ($fields[2] -eq 'dropped') { throw 'the trace dropped records' }
-            if ($fields[2] -ne 'read') { continue }
+            # A frame from before the trace started has no cause.
+            if ($fields[2] -ne 'read' -or -not $fields[7]) { continue }
             $index = [int]$fields[4]
             $value = [double]::Parse($fields[5], [Globalization.CultureInfo]::InvariantCulture)
             if (-not $read.ContainsKey($index)) { $read[$index] = New-Object System.Collections.Generic.List[double] }
             $read[$index].Add($value)
-            if ($fields[7]) {
-                $cause = [long]$fields[7]
-                $frames[$cause] = $true
-                if ($null -eq $first) { $first = $cause }
-                $last = $cause
-            }
+            $cause = [long]$fields[7]
+            $frames[$cause] = $true
+            if ($null -eq $first) { $first = $cause }
+            $last = $cause
             if ($fields[6]) { $checks += 1; $took += [double]$fields[6] / 1e6 }
         }
     }
