@@ -367,25 +367,16 @@ fn save_import(
     last: impl FnOnce(&[String]) -> io::Result<()>,
 ) -> io::Result<Vec<String>> {
     let mut created = Vec::new();
-    let mut tried = Vec::new();
-    let saved: io::Result<()> = 'save: {
+    let save = || {
         for (file, pictures) in new {
-            match apps.create(file, pictures) {
-                Ok(id) => created.push(id),
-                Err(error) => break 'save Err(error),
-            }
+            created.push(apps.create(file, pictures)?);
         }
         for (id, into) in adding {
-            // Tried before it is saved, so a save that wrote some of the
-            // pictures is undone too.
-            tried.push((id, into));
-            if let Err(error) = apps.save(id, &into.after, &into.pictures) {
-                break 'save Err(error);
-            }
+            apps.save(id, &into.after, &into.pictures)?;
         }
         last(&created)
     };
-    if let Err(error) = saved {
+    if let Err(error) = save() {
         for id in &created {
             #[expect(
                 clippy::let_underscore_must_use,
@@ -393,7 +384,9 @@ fn save_import(
             )]
             let _ = apps.remove(id);
         }
-        for (id, into) in tried {
+        // Each is saved again, since a save that failed may have written some
+        // of its pictures.
+        for (id, into) in adding {
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the save's own error is the one to report; the restore is only cleanup"
