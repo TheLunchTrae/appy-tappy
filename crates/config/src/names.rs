@@ -6,6 +6,8 @@
 //! kind shows in its name alone, so the rules live together and no two kinds
 //! of picture can share a name.
 
+use std::collections::BTreeSet;
+
 use crate::signal::{MAX_SIGNAL_NAME_LEN, SignalName};
 
 /// The longest picture file name, in bytes.
@@ -133,10 +135,12 @@ fn free_id(id: String, separator: char, max_len: usize, taken: &[&str]) -> Strin
     let mut base = id;
     base.truncate(max_len.saturating_sub(NUMBER_ROOM));
     let base = base.trim_end_matches('_');
+    // A set, since a shared file can repeat one ID thousands of times.
+    let taken: BTreeSet<&str> = taken.iter().copied().collect();
     // `taken` is finite, so one of its length plus one numbers is free.
     (2_usize..=taken.len().saturating_add(2))
         .map(|number| format!("{base}{separator}{number}"))
-        .find(|candidate| candidate.len() <= max_len && !taken.contains(&candidate.as_str()))
+        .find(|candidate| candidate.len() <= max_len && !taken.contains(candidate.as_str()))
         .unwrap_or_else(|| base.to_owned())
 }
 
