@@ -182,12 +182,8 @@ fn clear_lanes(images: &[(usize, &Image)]) -> Vec<bool> {
     };
     let each = images.iter().map(|&(_, image)| {
         let strip = Strip::new(image);
-        let clear = (0..strip.lanes()).map(|lane| {
-            // Most lanes of a busy picture are told apart by a look at
-            // their start, without gathering their colors.
-            !broken(strip.lane(lane), strip.length())
-                && two_parts(&strip.lane(lane).collect::<Vec<Rgb>>()).is_ok()
-        });
+        let clear = (0..strip.lanes())
+            .map(|lane| two_parts(&strip.lane(lane).collect::<Vec<Rgb>>()).is_ok());
         clear.collect::<Vec<bool>>()
     });
     let on_all = each.filter(enough).reduce(|mut all, lanes| {
@@ -197,26 +193,6 @@ fn clear_lanes(images: &[(usize, &Image)]) -> Vec<bool> {
         all
     });
     on_all.filter(enough).unwrap_or_default()
-}
-
-/// Whether `colors`, the `length` colors of a lane, change more often than
-/// those of a lane that lays out as a bar can, which saves gathering them.
-///
-/// Two neighbors in one part are both as near the part's color as one plain
-/// color stays, so no further apart than twice that. Neighbors further
-/// apart lie at the one edge between the parts, or among the colors that
-/// belong to neither part, which are no more than [`laid_out`] lets lie at
-/// the two ends. More such neighbors than that, and no two colors lay the
-/// lane out.
-fn broken(colors: impl Iterator<Item = Rgb> + Clone, length: usize) -> bool {
-    let ends = length
-        .saturating_mul(100_usize.saturating_sub(COVER))
-        .checked_div(100)
-        .unwrap_or_default();
-    let most = ends.saturating_add(EDGE).saturating_add(1);
-    let neighbors = colors.clone().zip(colors.skip(1));
-    let mut breaks = neighbors.filter(|&(one, next)| distance(one, next) > SAME.saturating_mul(4));
-    breaks.nth(most).is_some()
 }
 
 /// The bar that the `kept` lanes of `images` show: the colors of the first
@@ -321,7 +297,7 @@ fn two_colors(classes: &[Class], least: usize) -> Result<BarFill, NoBar> {
         });
     }
     rest.find(|class| distance(class.mean(), most.mean()) >= APART)
-        .and_then(|other| BarFill::new(most.mean(), other.mean()).ok())
+        .and_then(|other| BarFill::new(most.mean(), other.mean()))
         .ok_or(NoBar::AlikeColors)
 }
 
@@ -1474,37 +1450,6 @@ mod tests {
         assert_eq!(detect_bar(&small(95, 12), &[]), Ok(around()));
     }
 
-    #[test]
-    fn a_lane_is_broken_past_the_changes_a_bar_can_show() {
-        // Of 100 colors, 15 may belong to neither part and 3 lie at the
-        // edge between the parts, so 18 changes may be a bar's, and 19 not.
-        let striped = |changes: usize| {
-            let colors = (0..100).map(move |place: usize| {
-                if place < changes && place.is_multiple_of(2) {
-                    WHITE
-                } else {
-                    GREEN
-                }
-            });
-            broken(colors, 100)
-        };
-        assert!(!striped(18));
-        assert!(striped(19));
-        // Colors twice as far apart as one plain color stays do not count.
-        let shades = |step: u8| {
-            let colors = (0..100).map(move |place: u8| {
-                red(if place.is_multiple_of(2) {
-                    100
-                } else {
-                    100_u8.saturating_add(step)
-                })
-            });
-            broken(colors, 100)
-        };
-        assert!(!shades(32));
-        assert!(shades(33));
-    }
-
     /// A bar 200 by 20 with its first `filled` columns filled, and a band
     /// of another shade over `lanes` lanes in the middle of one part: the
     /// filled part, or else the empty one.
@@ -1778,22 +1723,6 @@ mod tests {
     }
 
     proptest! {
-        /// A lane that is broken lays out as no bar, so leaving such lanes
-        /// out early changes nothing that is found.
-        #[test]
-        fn a_broken_lane_shows_no_bar(
-            runs in proptest::collection::vec((0_usize..6, 1_usize..30), 1..12),
-        ) {
-            let palette = [GREEN, GRAY, WHITE, BLACK, Rgb { green: 180, ..GREEN }, Rgb { red: 80, ..GRAY }];
-            let lane: Vec<Rgb> = runs
-                .iter()
-                .flat_map(|&(color, length)| iter::repeat_n(palette[color], length))
-                .collect();
-            if broken(lane.iter().copied(), lane.len()) {
-                prop_assert!(two_parts(&lane).is_err(), "{:?}", two_parts(&lane));
-            }
-        }
-
         /// A bar drawn at any two fills that show both parts gets colors
         /// with which the reader reads each fill, to the column.
         #[test]

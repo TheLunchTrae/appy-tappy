@@ -59,7 +59,7 @@ pub(crate) fn look(job: &Job) -> Vec<Seen> {
             spot: region,
             size,
             reading: digits::cut(&job.frame, region).and_then(|crop| {
-                let shapes = job.reader.shapes(&crop).ok()?.characters().to_vec();
+                let shapes = job.reader.shapes(&crop).ok()?;
                 Some((crop, shapes))
             }),
         })

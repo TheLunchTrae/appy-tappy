@@ -502,7 +502,7 @@ fn start<H: Host>(
     let processes = host.processes().map_err(|error| error.to_string())?;
     let windows = host.windows().map_err(|error| error.to_string())?;
     let window = host
-        .read_window(&overlay.window_match, processes, windows)
+        .read_window(&overlay.window_match, &processes, &windows)
         .map(|read| read.entry.handle)
         .ok_or_else(|| format!("Open {} to see its values.", overlay.name))?;
     let messages = messages.clone();
@@ -645,7 +645,7 @@ pub(crate) fn windows<'file>(
 #[cfg(test)]
 mod tests {
     use appytappy_config::app_file::{ScreenDef, SizeChangesDef, WindowDef};
-    use appytappy_sources::screen::digits::{ReadError, ReadText};
+    use appytappy_sources::screen::digits::ReadError;
     use appytappy_sources::screen::mask::Mask;
     use appytappy_sources::screen::{Image, NoSession, OutsideWindow};
 
@@ -724,7 +724,7 @@ mod tests {
             ReadError::UnknownCharacter {
                 position: 0,
                 closest: None,
-                read: ReadText::default(),
+                read: String::new(),
             },
         ))]);
         let problem = view(&overlay, false).values[0].problem.clone();

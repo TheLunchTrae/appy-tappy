@@ -643,7 +643,7 @@ fn find_window<S: System>(
     let shown = |handle| shows(system.window_place(handle));
     let window = &job.plan.runs.window;
     Ok(
-        match session_window(window, pick(job, reading), processes, windows, shown) {
+        match session_window(window, pick(job, reading), &processes, &windows, shown) {
             Some(SessionWindow { entry, shown: true }) => Ok(entry.handle),
             Some(SessionWindow { shown: false, .. }) => {
                 Err("its window is minimized or hidden".to_owned())

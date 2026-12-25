@@ -1264,12 +1264,11 @@ The same setting adds debug details to the editors. The page asks for them
 only while `showDebug` is true, so with it off they cost nothing:
 
 - `explain_reading` and `explain_watched` score the region of the newest frame
-  that the value editor's check or the automation editor's watch read, with
-  `Check::explain` from `appytappy-sources`. A read decides with the same
-  scores, and the state marked as read comes from a read of the same region, so
-  the scores and the state marked as read always agree. A failed read keeps its
-  reason beside the scores, even when scoring succeeds; the runtime never asks
-  for them. The live reading above them is its own read, so it can come from a
+  that the value editor's check or the automation editor's watch read. A read
+  decides with the same scores, and the state marked as read comes from a read
+  of the same region, so the two always agree. A failed read keeps its reason
+  beside the scores, even when scoring succeeds; the runtime never asks for
+  them. The live reading above them is its own read, so it can come from a
   frame before or after. The page asks less often than it reads, as scoring a
   number checks each character against every glyph.
 - `capture_outline` builds the saved application's capture as the runtime

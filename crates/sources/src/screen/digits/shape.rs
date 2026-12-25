@@ -174,7 +174,7 @@ impl Place {
 
 /// One character as a reader compares it: its shape, and its place in its
 /// line.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Sample {
     /// How much of each cell is ink, from none at 0 to all of it at 255,
     /// row by row from the top.
@@ -182,16 +182,6 @@ pub(super) struct Sample {
     /// The ink of each cell and those within [`AROUND`] of it, summed.
     around: [u16; CELLS],
     place: Place,
-}
-
-impl std::fmt::Debug for Sample {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("Sample")
-            .field("shape", &self.shape())
-            .field("place", &self.place)
-            .finish_non_exhaustive()
-    }
 }
 
 impl Sample {
@@ -507,15 +497,6 @@ mod tests {
             *row = 0xFF00_00FF;
         }
         assert_eq!(block(9..25).shape(), holed);
-        let shown = format!("{:?}", block(0..0));
-        assert!(
-            shown.starts_with("Sample { shape: [4294967295, "),
-            "{shown}"
-        );
-        assert!(
-            shown.contains("place: Place { height: 32, top: 0,"),
-            "{shown}"
-        );
     }
 
     #[test]

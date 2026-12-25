@@ -146,17 +146,31 @@ impl SavedValue {
     ///
     /// Returns why it does not read at that size.
     pub fn at(&self, size: Size) -> Result<AtSize, Unread> {
-        let (region, drawing) = self.placed(size)?;
-        let check = match drawing {
-            Some(drawing) => drawing,
-            None => match &self.drawn.check {
-                Check::State(states) if region.size() != self.drawn.region.size() => {
-                    let resized = states.resized(region.size()).ok_or(Unread::TooSmall)?;
-                    Drawing::Resized(Box::new(Check::State(resized)))
-                },
-                Check::Number { .. } | Check::BarFill(_) | Check::Color(_) | Check::State(_) => {
-                    Drawing::First
-                },
+        if size == self.drawn.window_size {
+            return Ok(self.first());
+        }
+        if let Some((position, fix)) = self
+            .fixes
+            .iter()
+            .enumerate()
+            .find(|(_, fix)| fix.window_size == size)
+        {
+            return Ok(self.reading(fix.region, size, Drawing::Fix(position)));
+        }
+        let region = match self.size_changes {
+            SizeChangesDef::Rarely => return Err(Unread::NotDrawn),
+            SizeChangesDef::Often => {
+                scaled(self.drawn.region, self.drawn.window_size, size, self.pin)
+                    .ok_or(Unread::Outside)?
+            },
+        };
+        let check = match &self.drawn.check {
+            Check::State(states) if region.size() != self.drawn.region.size() => {
+                let resized = states.resized(region.size()).ok_or(Unread::TooSmall)?;
+                Drawing::Resized(Box::new(Check::State(resized)))
+            },
+            Check::Number { .. } | Check::BarFill(_) | Check::Color(_) | Check::State(_) => {
+                Drawing::First
             },
         };
         Ok(self.reading(region, size, check))
@@ -173,30 +187,6 @@ impl SavedValue {
                 .and_then(|fix| fix.check.as_ref())
                 .unwrap_or(&self.drawn.check),
             Drawing::Resized(check) => check,
-        }
-    }
-
-    /// The region at `size` and the drawing made there, or `None` for the
-    /// first drawing scaled to it.
-    fn placed(&self, size: Size) -> Result<(Region, Option<Drawing>), Unread> {
-        if size == self.drawn.window_size {
-            return Ok((self.drawn.region, Some(Drawing::First)));
-        }
-        if let Some((position, fix)) = self
-            .fixes
-            .iter()
-            .enumerate()
-            .find(|(_, fix)| fix.window_size == size)
-        {
-            return Ok((fix.region, Some(Drawing::Fix(position))));
-        }
-        match self.size_changes {
-            SizeChangesDef::Rarely => Err(Unread::NotDrawn),
-            SizeChangesDef::Often => {
-                scaled(self.drawn.region, self.drawn.window_size, size, self.pin)
-                    .map(|region| (region, None))
-                    .ok_or(Unread::Outside)
-            },
         }
     }
 
@@ -354,18 +344,15 @@ pub fn build(
             reference,
             whole,
             characters,
-        } => number_check(
-            readers,
-            reference,
-            *whole,
-            characters.as_deref(),
-            &mut picture,
-        )?,
+        } => Check::Number {
+            reader: readers.reading(reference, characters.as_deref(), &mut picture)?,
+            whole: *whole,
+        },
         // `CheckDef::check` refused the same colors, the one thing
         // `BarFill::new` refuses.
         CheckDef::BarFill { filled, empty } => Check::BarFill(
             BarFill::new((*filled).into(), (*empty).into())
-                .map_err(|_same| SavedError::Check(CheckDefError::SameColors))?,
+                .ok_or(SavedError::Check(CheckDefError::SameColors))?,
         ),
         CheckDef::Color { color, tolerance } => Check::Color(ColorMatch {
             color: (*color).into(),
@@ -421,19 +408,6 @@ fn place(region: RegionDef, size: SizeDef) -> Result<(Region, Size), SavedError>
     }
 }
 
-/// A number check that reads `characters` with the reference `id` among
-/// `readers`, as [`Readers::reading`] chooses its glyphs.
-fn number_check(
-    readers: &mut Readers<'_>,
-    id: &str,
-    whole: bool,
-    characters: Option<&str>,
-    picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
-) -> Result<Check, SavedError> {
-    let reader = readers.reading(id, characters, picture)?;
-    Ok(Check::Number { reader, whole })
-}
-
 fn build_fix(
     fix: &FixDef,
     check: &CheckDef,
@@ -454,13 +428,10 @@ fn build_fix(
                 whole, characters, ..
             },
             Some(reference),
-        ) => Some(number_check(
-            readers,
-            reference,
-            *whole,
-            characters.as_deref(),
-            &mut *picture,
-        )?),
+        ) => Some(Check::Number {
+            reader: readers.reading(reference, characters.as_deref(), &mut *picture)?,
+            whole: *whole,
+        }),
         (CheckDef::State { states, tolerance }, None) => {
             let images: Vec<&str> = fix.images.iter().map(String::as_str).collect();
             Some(state_match(

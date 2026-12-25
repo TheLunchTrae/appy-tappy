@@ -311,16 +311,8 @@ impl Image {
         let index = usize::try_from(y)
             .ok()?
             .checked_mul(usize::try_from(self.size.width).ok()?)?
-            .checked_add(usize::try_from(x).ok()?)?
-            .checked_mul(BYTES_PER_PIXEL)?;
-        match self.bgra.get(index..)? {
-            [blue, green, red, ..] => Some(Rgb {
-                red: *red,
-                green: *green,
-                blue: *blue,
-            }),
-            _ => None,
-        }
+            .checked_add(usize::try_from(x).ok()?)?;
+        self.pixels().get(index).copied().map(Rgb::of_pixel)
     }
 
     /// The pixels as `[blue, green, red, unused]`, row by row.
@@ -409,13 +401,7 @@ impl Image {
         let info = reader
             .next_frame(&mut scanlines)
             .map_err(ImageError::Decode)?;
-        let channels = match info.color_type {
-            png::ColorType::Grayscale => 1,
-            png::ColorType::GrayscaleAlpha => 2,
-            // The expand transformation turns palette images into RGB.
-            png::ColorType::Rgb | png::ColorType::Indexed => 3,
-            png::ColorType::Rgba => 4,
-        };
+        let channels = info.color_type.samples();
         let mut bgra = Vec::with_capacity(size.bytes().ok_or(ImageError::TooLarge { size })?);
         let mut alpha = Vec::with_capacity(size.pixels_in_memory().unwrap_or_default());
         let width = usize::try_from(size.width)

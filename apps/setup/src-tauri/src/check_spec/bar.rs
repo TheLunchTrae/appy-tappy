@@ -212,7 +212,7 @@ pub(crate) fn measure(
     empty: ColorDef,
 ) -> Result<BarMeasure, SpecError> {
     let bar = BarFill::new(filled.into(), empty.into())
-        .map_err(|_same| SpecError::Check(CheckDefError::SameColors))?;
+        .ok_or(SpecError::Check(CheckDefError::SameColors))?;
     let (frames, left_out) = frames(screenshots, to_region(region)?, drawn_on, MAX_OTHERS)?;
     let readings = frames
         .iter()

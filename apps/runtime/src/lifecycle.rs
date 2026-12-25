@@ -291,8 +291,7 @@ impl Lifecycle {
                     Some(process) => Pick::Prefer(process),
                     None => Pick::Any,
                 };
-                let candidates = fitting.iter().map(|&entry| entry.clone()).collect();
-                session_window(window, pick, candidates, all.clone(), &mut shown)
+                session_window(window, pick, processes, all, &mut shown)
                     .map(|picked| picked.entry.process)
             } else {
                 None

@@ -80,7 +80,7 @@ enum Event {
 /// session. The channel is unbounded, so no send ever blocks, `Drop`'s
 /// included. An extra frame wake costs one look at an empty pool, because
 /// the thread takes every frame in the pool when it wakes.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Waker(Sender<Event>);
 
 impl Waker {
@@ -116,21 +116,6 @@ impl CaptureSession for WindowsCaptureSession {
 impl Drop for WindowsCaptureSession {
     fn drop(&mut self) {
         self.events.send(Event::Stop);
-    }
-}
-
-impl std::fmt::Debug for Event {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::Frame => "Frame",
-            Self::Stop => "Stop",
-        })
-    }
-}
-
-impl std::fmt::Debug for Waker {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("Waker")
     }
 }
 

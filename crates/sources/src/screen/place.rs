@@ -75,8 +75,8 @@ pub fn place<S: System + Capture>(
     } = session_window(
         &wanted,
         Pick::Any,
-        screen.processes().map_err(failed)?,
-        screen.windows().map_err(failed)?,
+        &screen.processes().map_err(failed)?,
+        &screen.windows().map_err(failed)?,
         |handle| shows(screen.window_place(handle)),
     )
     .ok_or_else(|| format!("{name} has no window open"))?;
