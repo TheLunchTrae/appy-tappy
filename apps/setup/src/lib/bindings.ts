@@ -1333,23 +1333,6 @@ skipped: boolean, }>;
 export type Reading = DeepReadonly<{ "kind": "number", "value": number } | { "kind": "flag", "value": boolean } | { "kind": "state", "value": string }>;
 
 /**
- * A color's red, green, and blue.
- */
-export type ReadingColor = DeepReadonly<{
-/**
- * Red.
- */
-red: number,
-/**
- * Green.
- */
-green: number,
-/**
- * Blue.
- */
-blue: number, }>;
-
-/**
  * A live reading's debug details.
  */
 export type ReadingDetails = DeepReadonly<{
@@ -1464,18 +1447,17 @@ frames: number,
 readings: number, }>;
 
 /**
- * The size of text a reading was taken for, as the UI shows it.
+ * One size of text a look over a whole window takes.
  */
 export type RecordedSize = DeepReadonly<{
 /**
- * How tall its characters are in its picture, in pixels: about as
- * tall as the look searched for at the window's size then.
+ * How tall its characters are on the frame looked over, in pixels.
  */
 height: number,
 /**
- * The one of the recording's sizes it is: how tall the characters of
- * that example were on the screenshot it was drawn on. It differs
- * from `height` when the window had another size.
+ * How tall the characters of the example were that it is the size
+ * of, on the screenshot the user drew it on. It is `height` until the
+ * window changes size.
  */
 example: number, }>;
 
@@ -1734,11 +1716,6 @@ pin: PinDef,
  * reads. Only a check that reads anywhere in its region may have one.
  */
 readingArea: boolean, }>;
-
-/**
- * Where a reference was saved.
- */
-export type SavedReference = DeepReadonly<{ app: string, reference: string, }>;
 
 /**
  * Where a value was saved.
@@ -2456,7 +2433,7 @@ fit: WindowFit | null, }>;
 /**
  * [`Workings`] as the page reads it.
  */
-export type WorkingsView = DeepReadonly<{ "kind": "number", characters: Array<CharacterView>, } | { "kind": "barFill", filled: number, counted: number, } | { "kind": "color", average: ReadingColor, color: ReadingColor,
+export type WorkingsView = DeepReadonly<{ "kind": "number", characters: Array<CharacterView>, } | { "kind": "barFill", filled: number, counted: number, } | { "kind": "color", average: ColorDef, color: ColorDef,
 /**
  * How far each of red, green, and blue may be.
  */

@@ -5,11 +5,12 @@
 use std::hint;
 use std::time::{Duration, Instant};
 
+use appytappy_config::app_file::ColorDef;
 use appytappy_config::signal::Value;
+use appytappy_sources::screen::Image;
 use appytappy_sources::screen::check::Check;
 use appytappy_sources::screen::digits::{CharacterScore, GlyphScore};
 use appytappy_sources::screen::workings::Workings;
-use appytappy_sources::screen::{Image, Rgb};
 use serde::Serialize;
 
 /// A live reading's debug details.
@@ -46,8 +47,8 @@ pub(crate) enum WorkingsView {
     },
     /// The region's average color, the color looked for, and the tolerance.
     Color {
-        average: ReadingColor,
-        color: ReadingColor,
+        average: ColorDef,
+        color: ColorDef,
         /// How far each of red, green, and blue may be.
         tolerance: u8,
     },
@@ -82,18 +83,6 @@ pub(crate) struct GlyphView {
     pub(crate) distance: u16,
     /// Whether the character is close enough to read as this glyph.
     pub(crate) matches: bool,
-}
-
-/// A color's red, green, and blue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct ReadingColor {
-    /// Red.
-    pub(crate) red: u8,
-    /// Green.
-    pub(crate) green: u8,
-    /// Blue.
-    pub(crate) blue: u8,
 }
 
 /// How far the region is from one state's picture.
@@ -193,16 +182,6 @@ impl From<GlyphScore> for GlyphView {
             character: score.character.to_string(),
             distance: score.distance,
             matches: score.matches(),
-        }
-    }
-}
-
-impl From<Rgb> for ReadingColor {
-    fn from(color: Rgb) -> Self {
-        Self {
-            red: color.red,
-            green: color.green,
-            blue: color.blue,
         }
     }
 }

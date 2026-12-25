@@ -5,7 +5,7 @@
 use appytappy_config::app_file::AppFile;
 use appytappy_config::names::new_reference_id;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::check_spec::{CharactersSpec, ReferenceRef, SavedReference, Session, UnlearnedSample};
 use crate::pixels;
@@ -47,16 +47,6 @@ pub(crate) struct ReferenceSettingsSpec {
     /// reference has not learned.
     #[serde(default)]
     pub(crate) guesses: bool,
-}
-
-/// Where a reference was saved.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SavedReference"))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SavedReferenceId {
-    pub(crate) app: String,
-    pub(crate) reference: String,
 }
 
 impl<H: Host> Owner<H> {
@@ -108,7 +98,7 @@ impl<H: Host> Owner<H> {
     pub(crate) fn save_reference(
         &mut self,
         spec: &ReferenceSaveSpec,
-    ) -> Result<SavedReferenceId, String> {
+    ) -> Result<ReferenceRef, String> {
         let name = spec.reference_name.trim();
         if name.is_empty() {
             return Err("Name the reference.".to_owned());
@@ -145,9 +135,9 @@ impl<H: Host> Owner<H> {
                 None => file.references.push(taught.reference),
             }
             Ok(Edit::Save(
-                SavedReferenceId {
+                ReferenceRef {
                     app: app.clone(),
-                    reference: id,
+                    id,
                 },
                 taught.pictures,
             ))
@@ -209,7 +199,7 @@ impl<H: Host> Owner<H> {
     pub(crate) fn save_reference_settings(
         &mut self,
         spec: &ReferenceSettingsSpec,
-    ) -> Result<SavedReferenceId, String> {
+    ) -> Result<ReferenceRef, String> {
         let name = spec.reference_name.trim();
         if name.is_empty() {
             return Err("Name the reference.".to_owned());
@@ -221,9 +211,9 @@ impl<H: Host> Owner<H> {
                 .without(&spec.dropped)
                 .with_settings(name, spec.characters.as_deref(), spec.guesses)
                 .map_err(|error| error.to_string())?;
-            let answer = SavedReferenceId {
+            let answer = ReferenceRef {
                 app: app.clone(),
-                reference: id.clone(),
+                id: id.clone(),
             };
             match found
                 .file
@@ -376,9 +366,9 @@ mod tests {
         let saved = save(&mut harness.owner, reference("example", "Digits", None)).expect("saves");
         assert_eq!(
             saved,
-            SavedReferenceId {
+            ReferenceRef {
                 app: "example".to_owned(),
-                reference: "digits".to_owned()
+                id: "digits".to_owned()
             }
         );
         assert_eq!(
@@ -437,9 +427,9 @@ mod tests {
         // with a number.
         assert_eq!(
             save(&mut harness.owner, reference("example", "Digits", None)),
-            Ok(SavedReferenceId {
+            Ok(ReferenceRef {
                 app: "example".to_owned(),
-                reference: "digits_2".to_owned()
+                id: "digits_2".to_owned()
             })
         );
         assert_eq!(
@@ -571,7 +561,7 @@ mod tests {
             owner.saved_reading_risks(&reference)
         };
         assert_eq!(
-            risks(&mut harness.owner, &saved.reference),
+            risks(&mut harness.owner, &saved.id),
             Ok(ReadingRisks {
                 lookalikes: vec![('8', '6')],
             })
@@ -641,9 +631,9 @@ mod tests {
 
         assert_eq!(
             save(&mut harness, settings("digits", " Score digits ")),
-            Ok(SavedReferenceId {
+            Ok(ReferenceRef {
                 app: "example".to_owned(),
-                reference: "digits".to_owned()
+                id: "digits".to_owned()
             })
         );
         let after = digits(&mut harness);

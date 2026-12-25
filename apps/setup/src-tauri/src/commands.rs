@@ -43,7 +43,7 @@ use crate::owner::{
     AppSummary, AppWindows, ClickPictureView, ClickSent, ClickSpec, Desktop, EditPreview, EditSpec,
     ExportScope, ExportView, FixSpec, FoundClick, FoundView, ImportSpec, Live, Message, Owner,
     ReadingRisks, RecordSpec, ReferenceSaveSpec, ReferenceSettingsSpec, ReferenceTrial, Run,
-    SaveSpec, SavedReferenceId, SavedValue, SharedView, TrialSpec,
+    SaveSpec, SavedValue, SharedView, TrialSpec,
 };
 use crate::reading::Reading;
 use crate::recording::RecordingView;
@@ -529,7 +529,7 @@ pub(crate) async fn remove_fix(
 pub(crate) async fn save_reference(
     app: AppHandle,
     spec: ReferenceSaveSpec,
-) -> Result<SavedReferenceId, String> {
+) -> Result<ReferenceRef, String> {
     try_ask(&app, "save_reference", move |owner| {
         owner.save_reference(&spec)
     })
@@ -540,7 +540,7 @@ pub(crate) async fn save_reference(
 pub(crate) async fn save_reference_settings(
     app: AppHandle,
     spec: ReferenceSettingsSpec,
-) -> Result<SavedReferenceId, String> {
+) -> Result<ReferenceRef, String> {
     try_ask(&app, "save_reference_settings", move |owner| {
         owner.save_reference_settings(&spec)
     })

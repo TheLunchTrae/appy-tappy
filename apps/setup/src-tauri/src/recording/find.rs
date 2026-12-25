@@ -21,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 use appytappy_sources::screen::digits::{self, DigitReader, Ink, Tone};
 use appytappy_sources::screen::text::Line;
 use appytappy_sources::screen::{Image, Region};
+use serde::Serialize;
 
 /// The most finds one search returns; the rest are counted.
 pub(crate) const MAX_FOUND: usize = 12;
@@ -43,7 +44,9 @@ const SHORTEST_OTHER_SIZE: u32 = 8;
 const TALLEST_PART: u32 = 4;
 
 /// One size of text a look over a whole window takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "RecordedSize"))]
 pub(crate) struct TextSize {
     /// How tall its characters are on the frame looked over, in pixels.
     pub(crate) height: u32,
