@@ -697,8 +697,8 @@ mod tests {
             )
         };
         let short = stores_at(&root).apps.folder("example").as_os_str().len();
-        // `app.json`'s temporary file adds more than 30 bytes to this.
-        let mut missing = 4080_usize
+        // `app.json`'s temporary file adds 13 bytes to this.
+        let mut missing = 4088_usize
             .checked_sub(short)
             .expect("a short temporary folder");
         if missing % 200 == 1 {
