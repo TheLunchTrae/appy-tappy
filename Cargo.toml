@@ -8,8 +8,6 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-[dependencies]
-
 [dev-dependencies]
 # The policy tests tokenize Rust syntax, including attributes inside macro
 # bodies, without mistaking comments or literals for code, and read the JSON
