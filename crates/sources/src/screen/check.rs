@@ -445,10 +445,6 @@ impl fmt::Display for CheckError {
     }
 }
 
-/// A number's error shows as its read's error, which has no cause of its
-/// own, so no variant has a source to give.
-impl Error for CheckError {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,7 +661,7 @@ mod tests {
     #[test]
     fn image_match_ignores_the_unused_byte() {
         let picture = row(&[GRAY; 2]);
-        let mut bgra = picture.as_bgra().to_vec();
+        let mut bgra = picture.pixels().as_flattened().to_vec();
         bgra[3] = 0;
         let other = Image::new(picture.size(), bgra).unwrap();
         let check = ImageMatch::new(picture, None, 0).unwrap();

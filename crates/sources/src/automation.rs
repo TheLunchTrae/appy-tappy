@@ -231,9 +231,8 @@ impl fmt::Display for Problem {
 impl Error for Problem {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Rule(_) => None,
+            Self::Rule(_) | Self::Picture { .. } => None,
             Self::UnreadPicture { error, .. } => Some(error),
-            Self::Picture { error, .. } => Some(error),
             Self::Value { error, .. } => Some(error),
         }
     }
@@ -595,7 +594,6 @@ mod tests {
                 InvalidClick::Area
             )
         );
-        assert!(misfit.source().is_some());
         let unread = Problem::UnreadPicture {
             step: Step::Action(1),
             image: "gone-1.png".to_owned(),
