@@ -310,7 +310,7 @@ impl<H: Host> Owner<H> {
     /// unless its capture failed since. A window sends a frame only when what it shows
     /// changes, so a recording that starts on a still screen reads what is
     /// there from this frame alone.
-    fn record_newest(&mut self) {
+    pub(super) fn record_newest(&mut self) {
         let now = self.host.now();
         let newest = self
             .capture

@@ -33,6 +33,7 @@ impl<H: Host> Owner<H> {
             Instant::now(),
         );
         self.record_with(Recorder::Looks(recording));
+        self.record_newest();
         Ok(id.number())
     }
 
@@ -206,6 +207,16 @@ mod tests {
         harness.ask(start_looks).expect("records once more");
         harness.deliver(&mut handler, Ok(&shade(100)));
         assert_eq!(harness.kept(), [4]);
+    }
+
+    #[test]
+    fn a_recording_keeps_the_look_a_still_window_shows_as_it_starts() {
+        let (mut harness, mut handler) = Harness::with_screenshot();
+        harness.deliver(&mut handler, Ok(&shade(100)));
+        harness.ask(start_looks).expect("records");
+        assert_eq!(harness.kept(), [1]);
+        harness.deliver(&mut handler, Ok(&shade(100)));
+        assert_eq!(harness.kept(), [1], "the look is known since");
     }
 
     #[test]
