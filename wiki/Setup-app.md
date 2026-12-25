@@ -940,12 +940,11 @@ saved file is held to and takes nothing else from it:
 
 `pack` holds what it exports to the same rules. It packs each picture as it
 reads it and stops at the first that takes what the zip file holds past
-`MAX_SHARED_BYTES`, so it reads no picture after that one, and it reads no
-picture beyond one byte past `MAX_SHARED_BYTES`. It then reads back what it
-packed with `unpack` and refuses what that refuses, such as pictures that hold
-more bytes or pixels than an import reads. So what AppyTappy exports is what
-it imports; a property test packs and unpacks generated definitions. A refused
-export says what to change when the pixels are the cause.
+`MAX_SHARED_BYTES`, so it reads no picture after that one. It then reads back
+what it packed with `unpack` and refuses what that refuses, such as pictures
+that hold more bytes or pixels than an import reads. So what AppyTappy exports
+is what it imports. A refused export says what to change when the pixels are
+the cause.
 
 `read_shared` answers each application of the file with a name for a new
 application that no saved application, and no application before it in the

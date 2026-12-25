@@ -236,10 +236,10 @@ impl<H: Host> Owner<H> {
             .map(|(_id, file)| file.name.clone())
             .collect();
         let apps = shared
-            .apps()
+            .apps
             .iter()
             .map(|app| {
-                let file = app.file().clone();
+                let file = app.file.clone();
                 let name = free_name(
                     &taken.iter().map(String::as_str).collect::<Vec<_>>(),
                     &file.name,
@@ -267,7 +267,7 @@ impl<H: Host> Owner<H> {
             .collect();
         Ok(SharedView {
             apps,
-            automations: shared.automations().to_vec(),
+            automations: shared.automations,
         })
     }
 
@@ -282,8 +282,8 @@ impl<H: Host> Owner<H> {
         spec: ImportSpec,
     ) -> Result<Vec<String>, String> {
         let from = file_label(&spec.from);
-        let (apps, shared_automations) = unpack(bytes, &from)?.into_parts();
-        if apps.len() != spec.apps.len() {
+        let shared = unpack(bytes, &from)?;
+        if shared.apps.len() != spec.apps.len() {
             return Err(format!(
                 "The import does not match {from}. Pick the file again."
             ));
@@ -293,8 +293,8 @@ impl<H: Host> Owner<H> {
         let mut new: Vec<(AppFile, Pictures)> = Vec::new();
         let mut adding: BTreeMap<String, Adding> = BTreeMap::new();
         let mut targets = Vec::new();
-        for (mut app, choice) in apps.into_iter().zip(spec.apps) {
-            for origin in app.file_mut().origins_mut() {
+        for (mut app, choice) in shared.apps.into_iter().zip(spec.apps) {
+            for origin in app.file.origins_mut() {
                 *origin = OriginDef::Imported { file: from.clone() };
             }
             match choice {
@@ -344,10 +344,9 @@ impl<H: Host> Owner<H> {
                 },
             }
         }
-        let (shared_automations, click_pictures) = shared_automations.into_parts();
         let ids = save_import(&stores.apps, &new, &adding, |created| {
-            let saved = relabel(shared_automations, &targets, created);
-            automations::add_imported(stores, saved, &click_pictures)
+            let saved = relabel(shared.automations, &targets, created);
+            automations::add_imported(stores, saved, &shared.click_pictures)
         })
         .map_err(|error| {
             format!("AppyTappy cannot import {from}: it could not be saved ({error}).")
