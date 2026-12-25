@@ -392,7 +392,7 @@ impl FrameLoop {
             self.copies.push(placement.ok_or(outside)?);
         }
         if !hold(self.frames, &self.copies) {
-            return self.remake_frames(source, reach(&self.copies, captured));
+            return self.remake_frames(source, reach(&self.copies, (0, 0), captured));
         }
         source.copy(frame, size, &self.copies, &mut self.buffer)?;
         Ok(Some(window_size))
@@ -435,17 +435,18 @@ impl FrameLoop {
 /// The size of the textures that a capture of `crop` starts with.
 ///
 /// The window's picture has `captured` size, and its frame and client area
-/// lie at `bounds` on the screen. For a layout it is what the regions reach
-/// now and a margin more, and for the whole window, or while the regions
-/// lie outside it, the whole picture.
+/// lie at `bounds` on the screen. For the whole window it is the whole
+/// picture, and for a layout what its regions reach now and a margin more,
+/// even where the window is still too small for them. So a window that grows
+/// rarely needs new textures. Making those loses the newest frame, and the
+/// system sends no other until the window draws again.
 #[must_use]
 pub fn first_frames(crop: &Crop, captured: Size, bounds: Option<(Bounds, Bounds)>) -> Size {
-    let copies: Option<Vec<Placement>> = match crop {
-        Crop::Whole => None,
-        Crop::Layout(layout) => content_or_whole(bounds, captured)
-            .and_then(|area| placed_in_frame(layout.copies(), area).collect()),
+    let Crop::Layout(layout) = crop else {
+        return captured;
     };
-    copies.map_or(captured, |copies| reach(&copies, captured))
+    let corner = content_or_whole(bounds, captured).map_or((0, 0), |area| (area.x(), area.y()));
+    reach(layout.copies(), corner, captured)
 }
 
 /// Where the window's content lies in its picture of `captured` size, as
@@ -478,16 +479,23 @@ fn hold(size: Size, copies: &[Placement]) -> bool {
         .all(|copy| copy.from.right() <= size.width && copy.from.bottom() <= size.height)
 }
 
-/// The size of the texture that holds `copies` and [`MARGIN`] more, but
-/// nothing past the window's picture of `captured` size.
-fn reach(copies: &[Placement], captured: Size) -> Size {
-    let edge = |edges: fn(&Region) -> u32, most: u32| {
+/// The size of the texture that holds `copies`, measured from `corner`, and
+/// [`MARGIN`] more. A window's picture of `captured` size that holds them
+/// already needs nothing past its own edges.
+fn reach(copies: &[Placement], corner: (u32, u32), captured: Size) -> Size {
+    let side = |edges: fn(&Region) -> u32, corner: u32, captured: u32| {
         let furthest = copies.iter().map(|copy| edges(&copy.from)).max();
-        furthest.map_or(most, |edge| edge.saturating_add(MARGIN).min(most))
+        let needed = furthest.unwrap_or_default().saturating_add(corner);
+        let with_margin = needed.saturating_add(MARGIN);
+        if captured < needed {
+            with_margin
+        } else {
+            with_margin.min(captured)
+        }
     };
     Size {
-        width: edge(|from| from.right(), captured.width),
-        height: edge(|from| from.bottom(), captured.height),
+        width: side(|from| from.right(), corner.0, captured.width),
+        height: side(|from| from.bottom(), corner.1, captured.height),
     }
 }
 
@@ -1066,7 +1074,7 @@ mod tests {
     }
 
     #[test]
-    fn a_layout_s_frames_reach_its_regions_and_no_further_than_the_window() {
+    fn a_layout_s_frames_reach_its_regions_and_little_further() {
         let layout = |regions: &[(u32, u32, u32, u32)]| {
             let regions = regions
                 .iter()
@@ -1088,11 +1096,15 @@ mod tests {
         );
         let near = size(420, 320);
         assert_eq!(first_frames(&corners, near, None), near);
-        assert_eq!(
-            first_frames(&layout(&[(790, 0, 10, 10)]), titled_window, bounds),
-            titled_window,
-            "the region lies past the content"
-        );
+        let exact = size(410, 310);
+        assert_eq!(first_frames(&corners, exact, None), exact);
+        for small in [size(160, 28), size(0, 0)] {
+            assert_eq!(
+                first_frames(&corners, small, None),
+                size(410 + MARGIN, 310 + MARGIN),
+                "the window has yet to grow to hold the regions"
+            );
+        }
     }
 
     #[test]

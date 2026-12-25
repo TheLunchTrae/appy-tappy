@@ -975,8 +975,7 @@ mod tests {
     fn frames_smaller_than_the_window_hold_the_region_at_every_size() {
         let system = WindowsSystem::new();
         let (window, _apartment) = PatternWindow::open();
-        // Too small for the region, so the first larger size also has the
-        // capture make its textures anew.
+        // Still too small for the region.
         window.place(TITLED, 150, 120);
         let region = Region::new(200, 150, 60, 40).unwrap();
         let expected: Vec<u8> = (150..190)

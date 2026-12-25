@@ -5,18 +5,18 @@
 //! that installed the hook, when that thread looks for messages, and never
 //! loads code into another process. The callback carries no pointer back to
 //! the watch, so it posts a thread message to its own thread, and the
-//! message loop forwards the event over the channel.
+//! message loop sends what changed over the channel.
 //!
 //! Every control a program creates is an event too, and Windows cannot leave
-//! those out, so a busy desktop has hundreds a second. A wake-up costs far
-//! more than an event, so the thread sleeps for [`BATCH`] after each look and
-//! takes what came meanwhile at once.
+//! those out, so a busy desktop has hundreds a second. Waking up costs far
+//! more than an event does, so once the first event wakes the thread, it
+//! sleeps for [`BATCH`] and then takes all that came at once.
 
 use std::collections::BTreeSet;
 use std::io;
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, WAIT_FAILED, WPARAM};
 use windows::Win32::System::Threading::{GetCurrentThreadId, INFINITE};
@@ -28,7 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     QS_ALLINPUT, WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT,
 };
 
-use crate::WindowEvent;
+use crate::WindowChanges;
 
 use super::{join, wait_for_start};
 
@@ -45,14 +45,15 @@ const FOLLOW: u32 = WM_APP + 2;
 /// The thread message that takes back one [`FOLLOW`] for the process.
 const UNFOLLOW: u32 = WM_APP + 3;
 
-/// How long events gather before the thread looks at them again, and so the
-/// longest an event waits.
-const BATCH: Duration = Duration::from_millis(100);
+/// How long events gather after the first. Detection waits longer than this
+/// for a burst to settle, counted from [`WindowChanges::since`], so it acts
+/// no later for it.
+const BATCH: Duration = Duration::from_millis(200);
 
 /// What [`SetWinEventHook`] takes for every process.
 const EVERY_PROCESS: u32 = 0;
 
-/// A thread that reports [`WindowEvent`]s: windows created by any process on
+/// A thread that reports [`WindowChanges`]: windows created by any process on
 /// the desktop, and windows destroyed in the processes that
 /// [`WindowWatch::follower`] names.
 ///
@@ -75,7 +76,7 @@ impl WindowWatch {
     /// cannot start.
     pub fn start<E>(events: Sender<E>) -> io::Result<Self>
     where
-        E: From<WindowEvent> + Send + 'static,
+        E: From<WindowChanges> + Send + 'static,
     {
         let (ready, started) = mpsc::sync_channel(1);
         let thread = thread::Builder::new()
@@ -116,8 +117,8 @@ pub struct WindowFollower {
 impl WindowFollower {
     /// Reports the destroyed windows of `process` until
     /// [`WindowFollower::unfollow`] was called as often as this. It reports
-    /// one [`WindowEvent::Destroyed`] at once, for a window that was
-    /// destroyed before.
+    /// one as [`WindowChanges::destroyed`] at once, since the process may
+    /// have closed its window before.
     pub fn follow(&self, process: u32) {
         post(self.thread_id, FOLLOW, process);
     }
@@ -207,9 +208,9 @@ fn wait_for_message() -> io::Result<()> {
 }
 
 /// The window events thread: installs the hook for created windows, reports
-/// the start, and forwards events until `WM_QUIT` arrives or nobody receives
-/// them.
-fn watch_windows<E: From<WindowEvent>>(
+/// the start, and sends what changed until `WM_QUIT` arrives or nobody
+/// receives it.
+fn watch_windows<E: From<WindowChanges>>(
     events: &Sender<E>,
     ready: &SyncSender<io::Result<u32>>,
 ) -> io::Result<()> {
@@ -227,21 +228,28 @@ fn watch_windows<E: From<WindowEvent>>(
     let mut followed: Vec<(u32, Hook)> = Vec::new();
     loop {
         wait_for_message()?;
-        let mut creators = BTreeSet::new();
-        let mut destroyed = false;
+        let mut changes = WindowChanges {
+            since: Instant::now(),
+            creators: BTreeSet::new(),
+            destroyed: false,
+        };
+        thread::sleep(BATCH);
+        // The look that runs the callbacks can miss what they post, so one
+        // look runs them and the ones after it take the messages.
+        next_message(PM_NOREMOVE);
         while let Some(message) = next_message(PM_REMOVE) {
             let process = u32::try_from(message.wParam.0).unwrap_or_default();
             match message.message {
                 WM_QUIT => return Ok(()),
                 CREATED => {
-                    creators.insert(process);
+                    changes.creators.insert(process);
                 },
-                DESTROYED => destroyed = true,
+                DESTROYED => changes.destroyed = true,
                 FOLLOW => {
                     if let Ok(hook) = Hook::install(EVENT_OBJECT_DESTROY, process) {
                         followed.push((process, hook));
                     }
-                    destroyed = true;
+                    changes.destroyed = true;
                 },
                 UNFOLLOW => {
                     if let Some(at) = followed.iter().position(|(other, _)| *other == process) {
@@ -251,13 +259,10 @@ fn watch_windows<E: From<WindowEvent>>(
                 _ => {},
             }
         }
-        let created = creators.into_iter().map(WindowEvent::Created);
-        for event in created.chain(destroyed.then_some(WindowEvent::Destroyed)) {
-            if events.send(E::from(event)).is_err() {
-                return Ok(());
-            }
+        let nothing_to_report = changes.creators.is_empty() && !changes.destroyed;
+        if !nothing_to_report && events.send(E::from(changes)).is_err() {
+            return Ok(());
         }
-        thread::sleep(BATCH);
     }
 }
 
@@ -310,8 +315,6 @@ fn top_level_window_owner(window: HWND) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
-
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPED,
     };
@@ -320,26 +323,32 @@ mod tests {
     use super::*;
 
     /// Longer than events take to arrive, [`BATCH`] included.
-    const QUIET: Duration = Duration::from_millis(500);
+    const QUIET: Duration = Duration::from_millis(700);
 
-    fn next_event(events: &mpsc::Receiver<WindowEvent>, wanted: WindowEvent) {
+    /// Waits until a change that `wanted` accepts is reported.
+    fn next_change(
+        events: &mpsc::Receiver<WindowChanges>,
+        wanted: impl Fn(&WindowChanges) -> bool,
+    ) -> WindowChanges {
         let deadline = Instant::now()
             .checked_add(Duration::from_secs(10))
             .expect("a near deadline");
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match events.recv_timeout(left) {
-                Ok(event) if event == wanted => return,
+                Ok(changes) if wanted(&changes) => return changes,
                 Ok(_) => {},
-                Err(error) => panic!("no {wanted:?} event: {error}"),
+                Err(error) => panic!("the change was not reported: {error}"),
             }
         }
     }
 
     /// Opens a top-level window of this process, sees its creation, and
-    /// closes it. The callback checks a created window's root after the
-    /// fact, so the window stays until its creation is seen.
-    fn open_and_close_a_window(events: &mpsc::Receiver<WindowEvent>) {
+    /// closes it, which is reported as soon as the events have gathered. The
+    /// callback checks a created window's root after the fact, so the window
+    /// stays until its creation is seen.
+    fn open_and_close_a_window(events: &mpsc::Receiver<WindowChanges>) {
+        let created = Instant::now();
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: the class is a system class, the title is a static wide
         // string, and the window has no parent, menu, or creation data.
@@ -360,18 +369,19 @@ mod tests {
             )
         }
         .expect("create a window");
-        next_event(events, WindowEvent::Created(std::process::id()));
+        let own = std::process::id();
+        let changes = next_change(events, |changes| changes.creators.contains(&own));
+        let delay = changes.since.saturating_duration_since(created);
+        assert!(delay < BATCH, "it counts from {delay:?} after the event");
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: this thread created the window and destroys it once.
         let destroyed = unsafe { DestroyWindow(window) };
         destroyed.expect("destroy the window");
     }
 
-    fn reports_a_destroyed_window_soon(events: &mpsc::Receiver<WindowEvent>) -> bool {
+    fn reports_a_destroyed_window_soon(events: &mpsc::Receiver<WindowChanges>) -> bool {
         thread::sleep(QUIET);
-        events
-            .try_iter()
-            .any(|event| event == WindowEvent::Destroyed)
+        events.try_iter().any(|changes| changes.destroyed)
     }
 
     #[test]
@@ -383,11 +393,11 @@ mod tests {
         assert!(!reports_a_destroyed_window_soon(&events), "not followed");
         follower.follow(std::process::id());
         follower.follow(std::process::id());
-        next_event(&events, WindowEvent::Destroyed);
+        next_change(&events, |changes| changes.destroyed);
         assert!(!reports_a_destroyed_window_soon(&events), "said once");
         follower.unfollow(std::process::id());
         open_and_close_a_window(&events);
-        next_event(&events, WindowEvent::Destroyed);
+        next_change(&events, |changes| changes.destroyed);
         follower.unfollow(std::process::id());
         assert!(!reports_a_destroyed_window_soon(&events));
         open_and_close_a_window(&events);

@@ -9,7 +9,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::sync::mpsc::Sender;
 
-use crate::{LocalTime, ReloadRequest, TrayEvent, TrayMenu, WindowEvent};
+use crate::{LocalTime, ReloadRequest, TrayEvent, TrayMenu, WindowChanges};
 
 fn unsupported<T>() -> io::Result<T> {
     Err(io::Error::new(
@@ -30,7 +30,7 @@ impl WindowWatch {
     /// Always returns [`io::ErrorKind::Unsupported`].
     pub fn start<E>(_events: Sender<E>) -> io::Result<Self>
     where
-        E: From<WindowEvent> + Send + 'static,
+        E: From<WindowChanges> + Send + 'static,
     {
         unsupported()
     }
@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn every_service_is_unsupported() {
-        let (events, _received) = mpsc::channel::<WindowEvent>();
+        let (events, _received) = mpsc::channel::<WindowChanges>();
         let (tray_events, _tray_received) = mpsc::channel::<TrayEvent>();
         let (reloads, _reload_received) = mpsc::channel::<ReloadRequest>();
         let menu = TrayMenu {

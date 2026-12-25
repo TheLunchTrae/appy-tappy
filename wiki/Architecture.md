@@ -254,10 +254,11 @@ Detection runs on two threads. The window events thread, in
 created anywhere on the desktop, and one for windows destroyed in each process
 that a session follows. Its callback keeps a created window only when it is
 top-level; Windows cannot say whether a destroyed window was. Every control in
-a new window is an event of its own, so after each look at its events the thread
-sleeps for a tenth of a second and then takes all that came meanwhile at once,
-because waking up costs more than an event does. The lifecycle thread, in the
-runtime, turns those events into snapshots:
+a new window is an event of its own, and waking up costs more than an event does.
+So once an event wakes the thread, it sleeps for a fifth of a second and then
+takes all that came at once. That delays nothing, because a snapshot waits a
+little longer than that for a burst of events to settle. The lifecycle thread, in
+the runtime, turns those events into snapshots:
 
 - A snapshot takes milliseconds, so a new window leads to one only when its
   process runs an executable that a watched application matches, or cannot be

@@ -38,7 +38,7 @@ use appytappy_actions::Watched;
 use appytappy_config::app_file::BuildDef;
 use appytappy_config::process::ProcessId;
 use appytappy_config::window_match::WindowMatch;
-use appytappy_platform::WindowEvent;
+use appytappy_platform::WindowChanges;
 use appytappy_sources::system::{Pick, ProcessEntry, System, WindowEntry, session_window, shows};
 
 use crate::trace::{Detail, Record, Trace, What};
@@ -97,16 +97,16 @@ impl Watchlist {
 #[derive(Debug)]
 pub(crate) enum Input {
     /// The desktop's windows changed.
-    Window(WindowEvent),
+    Windows(WindowChanges),
     /// The saved files changed, so these are the apps to watch now.
     Watch(Watchlist),
     /// Record each process snapshot to this trace from now on.
     Trace(Trace),
 }
 
-impl From<WindowEvent> for Input {
-    fn from(event: WindowEvent) -> Self {
-        Self::Window(event)
+impl From<WindowChanges> for Input {
+    fn from(changes: WindowChanges) -> Self {
+        Self::Windows(changes)
     }
 }
 
@@ -226,29 +226,25 @@ impl Lifecycle {
         }
     }
 
-    /// Notes a window event at `now`, which may make a snapshot due.
-    /// `executable_name` gives the executable of a process, or `None` once it
-    /// is gone.
-    pub(crate) fn window_event(
+    /// Notes what changed among the desktop's windows, which may make a
+    /// snapshot due. `executable_name` gives the executable of a process, or
+    /// `None` once it is gone.
+    pub(crate) fn windows_changed(
         &mut self,
-        event: WindowEvent,
-        now: Instant,
-        executable_name: impl FnOnce(ProcessId) -> io::Result<Option<String>>,
+        changes: &WindowChanges,
+        mut executable_name: impl FnMut(ProcessId) -> io::Result<Option<String>>,
     ) {
-        if self.scan_at.is_some() {
-            return;
+        let settled = later(changes.since, SETTLE);
+        if changes.destroyed && !self.running.is_empty() {
+            self.check_at.get_or_insert(settled);
         }
-        let settled = later(now, SETTLE);
-        match event {
-            WindowEvent::Created(process) => {
-                if self.new_window_matters(ProcessId::new(process), now, executable_name) {
-                    self.scan_at = Some(settled);
-                }
-            },
-            WindowEvent::Destroyed if self.running.is_empty() => {},
-            WindowEvent::Destroyed => {
-                self.check_at.get_or_insert(settled);
-            },
+        if self.scan_at.is_none()
+            && changes.creators.iter().any(|&process| {
+                let process = ProcessId::new(process);
+                self.new_window_matters(process, changes.since, &mut executable_name)
+            })
+        {
+            self.scan_at = Some(settled);
         }
     }
 
@@ -258,7 +254,7 @@ impl Lifecycle {
         &self,
         process: ProcessId,
         now: Instant,
-        executable_name: impl FnOnce(ProcessId) -> io::Result<Option<String>>,
+        executable_name: &mut impl FnMut(ProcessId) -> io::Result<Option<String>>,
     ) -> bool {
         if self.watchlist.is_empty() {
             return false;
@@ -357,7 +353,6 @@ impl Lifecycle {
     ) -> Vec<Change> {
         self.scanned_at = now;
         self.scan_at = None;
-        self.check_at = None;
         let mut changes = Vec::new();
         match snapshot {
             Err(error) => {
@@ -574,10 +569,8 @@ pub(crate) fn run<S: System, E: From<Change>>(
             },
         };
         match input {
-            Input::Window(event) => {
-                lifecycle.window_event(event, Instant::now(), |process| {
-                    system.executable_name(process)
-                });
+            Input::Windows(changes) => {
+                lifecycle.windows_changed(&changes, |process| system.executable_name(process));
             },
             Input::Watch(watchlist) => {
                 if !send(lifecycle.watch(watchlist, Instant::now())) {
@@ -591,6 +584,7 @@ pub(crate) fn run<S: System, E: From<Change>>(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::sync::mpsc;
     use std::thread;
 
@@ -617,6 +611,22 @@ mod tests {
 
     fn unasked(_: u64) -> bool {
         panic!("one process fits each app, so no window is checked")
+    }
+
+    fn created_by(process: u32, since: Instant) -> WindowChanges {
+        WindowChanges {
+            since,
+            creators: BTreeSet::from([process]),
+            destroyed: false,
+        }
+    }
+
+    fn destroyed(since: Instant) -> WindowChanges {
+        WindowChanges {
+            since,
+            creators: BTreeSet::new(),
+            destroyed: true,
+        }
     }
 
     fn unnamed(_: ProcessId) -> io::Result<Option<String>> {
@@ -732,7 +742,7 @@ mod tests {
     fn an_empty_watchlist_never_scans() {
         let now = Instant::now();
         let mut lifecycle = Lifecycle::new(watching(&[]), now);
-        lifecycle.window_event(WindowEvent::Created(9), later(now, STRAY), unnamed);
+        lifecycle.windows_changed(&created_by(9, later(now, STRAY)), unnamed);
         assert_eq!(lifecycle.deadline(), None);
     }
 
@@ -750,15 +760,15 @@ mod tests {
         let now = Instant::now();
         let mut lifecycle = after_a_snapshot(&[], now);
         assert_eq!(lifecycle.deadline(), None, "idle detection does not poll");
-        lifecycle.window_event(WindowEvent::Destroyed, now, unnamed);
-        lifecycle.window_event(WindowEvent::Created(9), now, named("Other.exe"));
-        lifecycle.window_event(WindowEvent::Created(9), now, |_gone| Ok(None));
+        lifecycle.windows_changed(&destroyed(now), unnamed);
+        lifecycle.windows_changed(&created_by(9, now), named("Other.exe"));
+        lifecycle.windows_changed(&created_by(9, now), |_gone| Ok(None));
         assert_eq!(lifecycle.deadline(), None);
-        lifecycle.window_event(WindowEvent::Created(9), now, named("example.EXE"));
+        lifecycle.windows_changed(&created_by(9, now), named("example.EXE"));
         assert_eq!(lifecycle.deadline(), Some(later(now, SETTLE)));
         let mut lifecycle = after_a_snapshot(&[], now);
         let unreadable = |_| Err(io::Error::other("denied"));
-        lifecycle.window_event(WindowEvent::Created(9), now, unreadable);
+        lifecycle.windows_changed(&created_by(9, now), unreadable);
         assert_eq!(
             lifecycle.deadline(),
             Some(later(now, SETTLE)),
@@ -771,15 +781,15 @@ mod tests {
         let now = Instant::now();
         let mut lifecycle = after_a_snapshot(&[], now);
         let almost = later(now, STRAY.saturating_sub(Duration::from_millis(1)));
-        lifecycle.window_event(WindowEvent::Created(9), almost, named("Other.exe"));
+        lifecycle.windows_changed(&created_by(9, almost), named("Other.exe"));
         assert_eq!(lifecycle.deadline(), None);
         let long_after = later(now, STRAY);
-        lifecycle.window_event(WindowEvent::Created(9), long_after, unnamed);
+        lifecycle.windows_changed(&created_by(9, long_after), unnamed);
         assert_eq!(lifecycle.deadline(), Some(later(long_after, SETTLE)));
         let scanned = later(long_after, SETTLE);
         assert!(lifecycle.scan_due(scanned, unlooked));
         lifecycle.scan_unlisted(Ok(Vec::new()), scanned);
-        lifecycle.window_event(WindowEvent::Created(9), scanned, named("Other.exe"));
+        lifecycle.windows_changed(&created_by(9, scanned), named("Other.exe"));
         assert_eq!(lifecycle.deadline(), None, "the wait starts again");
     }
 
@@ -788,12 +798,12 @@ mod tests {
         let now = Instant::now();
         let soon = later(now, Duration::from_millis(100));
         let mut lifecycle = after_a_snapshot(&[], now);
-        lifecycle.window_event(WindowEvent::Created(9), now, named("Example.exe"));
-        lifecycle.window_event(WindowEvent::Created(9), soon, unnamed);
+        lifecycle.windows_changed(&created_by(9, now), named("Example.exe"));
+        lifecycle.windows_changed(&created_by(9, soon), unnamed);
         assert_eq!(lifecycle.deadline(), Some(later(now, SETTLE)));
         let mut lifecycle = after_a_snapshot(&[42], now);
-        lifecycle.window_event(WindowEvent::Destroyed, now, unnamed);
-        lifecycle.window_event(WindowEvent::Destroyed, soon, unnamed);
+        lifecycle.windows_changed(&destroyed(now), unnamed);
+        lifecycle.windows_changed(&destroyed(soon), unnamed);
         assert_eq!(lifecycle.deadline(), Some(later(now, SETTLE)));
     }
 
@@ -802,7 +812,7 @@ mod tests {
         let now = Instant::now();
         let due = |running: &[u32], creator| {
             let mut lifecycle = after_a_snapshot(running, now);
-            lifecycle.window_event(WindowEvent::Created(creator), now, named("Example.exe"));
+            lifecycle.windows_changed(&created_by(creator, now), named("Example.exe"));
             lifecycle.deadline()
         };
         assert_eq!(due(&[42], 42), Some(later(now, RESCAN)));
@@ -817,7 +827,7 @@ mod tests {
         let backstop = later(now, RESCAN);
         let mut lifecycle = after_a_snapshot(&[42], now);
         assert_eq!(lifecycle.deadline(), Some(backstop));
-        lifecycle.window_event(WindowEvent::Destroyed, now, unnamed);
+        lifecycle.windows_changed(&destroyed(now), unnamed);
         assert_eq!(lifecycle.deadline(), Some(settled));
         assert!(!lifecycle.scan_due(now, unlooked), "not before it settled");
         assert!(!lifecycle.scan_due(settled, |process| Ok(process == ProcessId::new(42))));
@@ -826,7 +836,7 @@ mod tests {
 
         for no_window in [Ok(false), Err(io::Error::other("denied"))] {
             let mut lifecycle = after_a_snapshot(&[42], now);
-            lifecycle.window_event(WindowEvent::Destroyed, now, unnamed);
+            lifecycle.windows_changed(&destroyed(now), unnamed);
             let mut answer = Some(no_window);
             assert!(lifecycle.scan_due(settled, |_| answer.take().expect("asked once")));
             lifecycle.scan_unlisted(Ok(vec![entry(42, "Example.exe")]), settled);
@@ -845,11 +855,11 @@ mod tests {
         let now = Instant::now();
         let mut lifecycle = after_a_snapshot(&[42, 50], now);
         let owns = |_| Ok(true);
-        lifecycle.window_event(WindowEvent::Destroyed, now, unnamed);
+        lifecycle.windows_changed(&destroyed(now), unnamed);
         assert!(lifecycle.scan_due(later(now, SETTLE), owns));
         lifecycle.scan_unlisted(Ok(vec![entry(42, "Example.exe")]), now);
         assert_eq!(lifecycle.deadline(), Some(later(now, RESCAN)));
-        lifecycle.window_event(WindowEvent::Destroyed, now, unnamed);
+        lifecycle.windows_changed(&destroyed(now), unnamed);
         assert!(!lifecycle.scan_due(later(now, SETTLE), owns), "one is left");
     }
 
@@ -1043,7 +1053,7 @@ mod tests {
         inputs.send(Input::Trace(trace)).expect("send");
         let destroyed_at = Instant::now();
         inputs
-            .send(Input::from(WindowEvent::Destroyed))
+            .send(Input::from(destroyed(destroyed_at)))
             .expect("send");
         assert_eq!(changes.recv_timeout(wait).expect("exit"), exited(42));
         let Ok(crate::trace::writer::Entry::Record(snapshot)) = entries.try_recv() else {
@@ -1059,7 +1069,7 @@ mod tests {
             "the snapshot waited for the burst to settle"
         );
         inputs
-            .send(Input::from(WindowEvent::Created(42)))
+            .send(Input::from(created_by(42, Instant::now())))
             .expect("send");
         assert_eq!(changes.recv_timeout(wait).expect("start"), started(42));
         assert!(matches!(
