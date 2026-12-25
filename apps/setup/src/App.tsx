@@ -22,6 +22,7 @@ import {
   syncOverlays,
 } from './lib/api.ts';
 import { Dialog } from './components/Dialog.tsx';
+import { Problem } from './components/Problem.tsx';
 import { UpdateNotice } from './components/UpdateNotice.tsx';
 import { ApplicationEditor } from './pages/ApplicationEditor.tsx';
 import { ApplicationsPage } from './pages/ApplicationsPage.tsx';
@@ -683,11 +684,7 @@ export function App() {
           >
             <h2 id="leave-title">{question.title}</h2>
             <p id="leave-what">{question.text}</p>
-            {leaveError === null ? null : (
-              <p className="warn" role="alert">
-                {leaveError}
-              </p>
-            )}
+            <Problem text={leaveError} />
             <div className="dialog-actions">
               <button
                 type="button"

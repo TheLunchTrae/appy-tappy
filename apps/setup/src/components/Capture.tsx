@@ -33,6 +33,7 @@ import { boxNumber } from '../lib/boxes.ts';
 import { type Placed, liveDrawFrame, regionFromLiveBox, regionOverFrame, useLiveDraw } from '../lib/liveDraw.ts';
 import { boxTextId } from './BoxList.tsx';
 import { DraftButtons } from './capture/DraftButtons.tsx';
+import { Problem } from './Problem.tsx';
 import { ReadWith } from './capture/ReadWith.tsx';
 import { useLanding } from '../lib/landing.ts';
 import { showsNewCloseSign } from '../lib/windowSearch.ts';
@@ -414,12 +415,7 @@ export function Capture({
         }}
       />
     );
-  const draftError =
-    drafting.error === null ? null : (
-      <p className="warn" role="alert">
-        {drafting.error}
-      </p>
-    );
+  const draftError = <Problem text={drafting.error} />;
 
   // A fix opens on a screenshot of the window as it is now, with the region where the value would be read there.
   // An edit opens on one too, which its region sits on when the window has the size the value was drawn at. A
@@ -966,11 +962,7 @@ export function Capture({
         notes={
           <>
             {windowNotes}
-            {selection.error === null ? null : (
-              <p className="warn" role="alert">
-                {selection.error}
-              </p>
-            )}
+            <Problem text={selection.error} />
           </>
         }
         held={{ frozen: live.shown.frozen, picture: heldPicture }}
@@ -1137,11 +1129,7 @@ export function Capture({
                 }}
               />
               <div className="sep" />
-              {saveError === null ? null : (
-                <p className="warn" role="alert">
-                  {saveError}
-                </p>
-              )}
+              <Problem text={saveError} />
               {draftError}
               <div className="actions">
                 <button type="button" className="btn" disabled={busy} onClick={onCancel}>
@@ -1188,11 +1176,7 @@ export function Capture({
             <>
               {picksReference ? reading : null}
               {picksReference ? referencePicker : howFields[draft.kind]()}
-              {appFile.error === null ? null : (
-                <p className="warn" role="alert">
-                  {appFile.error}
-                </p>
-              )}
+              <Problem text={appFile.error} />
               {makesNew ? (
                 <p className="note">
                   {keepsWithoutReference
@@ -1208,11 +1192,7 @@ export function Capture({
               {/* Keyed by the check's kind, so scores of the last kind never show under a new one. */}
               <ReadingDetailsBox key={builtKind} ask={check.state.kind === 'set' ? explainReading : null} />
               <div className="sep" />
-              {saveError === null ? null : (
-                <p className="warn" role="alert">
-                  {saveError}
-                </p>
-              )}
+              <Problem text={saveError} />
               {makesNew ? null : (
                 <p className="note">
                   {fixing !== null

@@ -40,6 +40,7 @@ import { type Held, held, useReportHeld } from '../lib/unsaved.ts';
 import { type ReportDraft, type Resumed, isKept, keep, useDraft } from '../lib/drafts.ts';
 import { ANTI_CHEAT_HINT, DRAFT_HINT } from '../lib/hints.ts';
 import { pickAntiCheat, shownAntiCheat } from '../lib/antiCheat.ts';
+import { Problem } from '../components/Problem.tsx';
 import { Trail } from '../components/Trail.tsx';
 import { WindowsPanel, useWindowFits, useWindowScores } from '../components/WindowsPanel.tsx';
 
@@ -360,11 +361,7 @@ export function ApplicationEditor({
               </ul>
             </div>
           )}
-          {saveError === null && drafting.error === null ? null : (
-            <p className="warn" role="alert">
-              {saveError ?? drafting.error}
-            </p>
-          )}
+          <Problem text={saveError ?? drafting.error} />
           <div className="actions">
             <button type="button" className="btn" disabled={busy || drafting.saving} onClick={onCancel}>
               Cancel

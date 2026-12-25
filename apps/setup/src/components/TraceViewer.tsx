@@ -29,6 +29,7 @@ import {
   rowsCsv,
   tookOverNs,
 } from '../lib/trace.ts';
+import { Problem } from './Problem.tsx';
 
 /** How often the metrics and rows read the chosen trace on. */
 const REFRESH_MS = 1000;
@@ -346,11 +347,7 @@ export function TraceMetricsTab({ file, range }: { readonly file: string; readon
   useRepeat(read, REFRESH_MS, true);
   return (
     <>
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       {metrics === null ? null : (
         <>
           <Progress progress={metrics.progress} />
@@ -503,11 +500,7 @@ export function TraceRowsTab({ file, range }: { readonly file: string; readonly 
           </span>
         )}
       </div>
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       {rows === null ? null : (
         <>
           <Progress progress={rows.progress} />

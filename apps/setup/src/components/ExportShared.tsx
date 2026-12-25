@@ -7,6 +7,7 @@ import { ask } from '../lib/request.ts';
 import { exportName } from '../lib/sharing.ts';
 import { saveZip } from '../lib/zipFile.ts';
 import { Dialog } from './Dialog.tsx';
+import { Problem } from './Problem.tsx';
 
 interface Props {
   readonly scope: ExportScope;
@@ -110,11 +111,7 @@ export function ExportShared({ scope, name, app, onClose }: Props) {
           ? 'The pictures show parts of your applications’ windows, and the file holds the window titles AppyTappy looks for.'
           : `The pictures show parts of ${app}’s window, and the file holds the window title AppyTappy looks for.`}
       </p>
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       <div className="dialog-actions">
         <button type="button" className="btn" disabled={busy} onClick={onClose}>
           Cancel

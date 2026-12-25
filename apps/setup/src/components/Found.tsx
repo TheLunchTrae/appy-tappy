@@ -8,6 +8,7 @@ import type { Finder } from '../lib/useFound.ts';
 import type { Size } from '../lib/region.ts';
 import { PictureCanvas } from './canvas.tsx';
 import { Hint } from './Hint.tsx';
+import { Problem } from './Problem.tsx';
 
 interface PanelProps {
   readonly finder: Finder;
@@ -116,11 +117,7 @@ export function FoundPanel({ finder, findBlocked, onFind, onCheck }: PanelProps)
             {findBlocked}
           </p>
         )}
-        {error === null ? null : (
-          <p className="warn" role="alert">
-            {error}
-          </p>
-        )}
+        <Problem text={error} />
       </div>
     );
   }
@@ -254,11 +251,7 @@ export function FoundPanel({ finder, findBlocked, onFind, onCheck }: PanelProps)
           </button>
         </div>
       )}
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       <div className="row">
         {rows.length === 0 ? null : (
           <button

@@ -5,6 +5,7 @@ import { EDIT_HINT } from '../lib/hints.ts';
 import { sizeText } from '../lib/sizes.ts';
 import { ToleranceField } from './Fields.tsx';
 import { Hint } from './Hint.tsx';
+import { Problem } from './Problem.tsx';
 import { StateNameInput } from './StatesField.tsx';
 
 /**
@@ -128,11 +129,7 @@ export function EditOutcome({ preview, agreed, onAgree }: OutcomeProps) {
   const { refused, droppedFixes } = preview;
   return (
     <>
-      {refused === null ? null : (
-        <p className="warn" role="alert">
-          {refused}
-        </p>
-      )}
+      <Problem text={refused} />
       {droppedFixes.length === 0 ? null : (
         <div className="field">
           <p className="warn" id="dropped-fixes">

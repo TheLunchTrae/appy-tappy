@@ -8,6 +8,7 @@ import { type TraceLength, endText, traceEnd, traceRecords, useSettings, withCat
 import { TRACE_HINT } from '../lib/hints.ts';
 import { Hint } from './Hint.tsx';
 import { NumberSetting } from './NumberSetting.tsx';
+import { Problem } from './Problem.tsx';
 
 /** Each category's name and what it records. */
 const CATEGORIES: Readonly<Record<TraceCategory, { readonly name: string; readonly note: string }>> = {
@@ -256,11 +257,7 @@ export function RuntimeTrace() {
           ))}
         </fieldset>
       </div>
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       <NumberSetting
         id="trace-file-limit"
         label="Largest trace file"

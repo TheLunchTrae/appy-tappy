@@ -6,6 +6,7 @@ import type { Size } from '../lib/region.ts';
 import { background } from '../lib/repeat.ts';
 import type { RecordFocus } from '../lib/useReview.ts';
 import { Hint } from './Hint.tsx';
+import { Problem } from './Problem.tsx';
 import { Question, useQuestion } from './Question.tsx';
 import { PictureCanvas } from './canvas.tsx';
 import { CharacterChips, MissingChips } from './CharacterChips.tsx';
@@ -306,11 +307,7 @@ export function RecordPanel(props: PanelProps) {
     <>
       {view === null || view.full === null ? null : <p className="warn">{view.full}</p>}
       {view === null || view.problem === null ? null : <p className="warn">{view.problem}</p>}
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
     </>
   );
   if (view === null) {
@@ -570,11 +567,7 @@ export function ReviewSheet(props: SheetProps) {
               </div>
             </div>
           )}
-          {error === null ? null : (
-            <p className="warn" role="alert">
-              {error}
-            </p>
-          )}
+          <Problem text={error} />
         </div>
         <div className="end">
           <button
