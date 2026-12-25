@@ -128,13 +128,12 @@ A click also says how it reaches the window, its delivery:
 
 The owner decided that the delivery is each click's own choice and that the
 cursor stays the default. `automations.json` keeps it on the click action as
-`delivery`, `cursor` or `message`, and a click that names none clicks with the
-cursor. Giving the focus back belongs to a click with the cursor alone:
-`ClickDelivery` in `appytappy-config` holds it only in its `Cursor` variant, so
-a click sent as messages cannot carry one, and the file's `returnFocus` is not
-read for it. The setup app calls the two **Move the cursor** and **Send to the
-window**, and shows **Go back to the window that was in front** only for the
-first.
+`delivery`, `cursor` or `message`. Giving the focus back belongs to a click
+with the cursor alone: `ClickDelivery` in `appytappy-config` holds it only in
+its `Cursor` variant, so a click sent as messages cannot carry one, and the
+file's `returnFocus` is not read for it. The setup app calls the two **Move the
+cursor** and **Send to the window**, and shows **Go back to the window that was
+in front** only for the first.
 
 The runtime places a click just before it runs, on the action thread, because
 where it lands depends on where the window is now. It takes the target's
@@ -163,10 +162,12 @@ before saving an automation use it too, so the preview lands where the
 runtime clicks.
 
 The search (`ClickSearch`) takes the closest place within the picture's
-tolerance. A 40×20 picture in a 180×120 area takes about 8 ms, so the setup
-app draws the area around where the picture shows rather than across the
-whole window. An area holds at most 160,000 pixels, such as 400 by 400,
-because other actions wait for the search.
+tolerance. A 40×20 picture in a 180×120 area takes about 0.1 ms. It takes
+longer the more places look like the picture: a 200×200 picture in a 400×400
+area full of near matches can take over half a second. So the setup app
+draws the area around where the picture shows rather than across the whole
+window, and an area holds at most 160,000 pixels, such as 400 by 400, because
+other actions wait for the search.
 
 `click` in `appytappy-actions` (`crates/actions/src/click.rs`) runs a placed
 click either way and makes every choice. It reaches Windows through the
@@ -324,7 +325,7 @@ needs it, with the same growing wait as below, because each request can take
 If the controls cannot be made at all, the log says so, and each automation
 that fires meanwhile logs that its actions did not run. The worker makes the
 controls again a second after the first failure and twice as long after each
-one after it, up to a minute, or when an automation fires after that wait.
+one after it, up to half a minute, or when an automation fires after that wait.
 The worker tells the owner when actions cannot run and when they can again,
 and the [tray](Architecture.md#tray) shows it; the log says so too. An
 automation that fired while the controls were missing changed nothing, so its

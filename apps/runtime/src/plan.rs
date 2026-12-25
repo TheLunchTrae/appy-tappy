@@ -22,7 +22,7 @@ use appytappy_config::signal::SignalName;
 use appytappy_config::store::{APP_FILE, AppStore, AutomationStore, StoredApp};
 use appytappy_config::window_match::WindowMatch;
 use appytappy_sources::automation::{AppReaders, Runnable};
-use appytappy_sources::screen::saved::SavedValue;
+use appytappy_sources::screen::saved::{LearnedPictures, Readers, SavedValue};
 
 use crate::click::ClickTargets;
 
@@ -109,14 +109,24 @@ impl Plan {
     }
 }
 
-/// Reads the saved files and compiles them.
+/// What the last load learned from the pictures of each application that
+/// read, by the application's ID.
+pub(crate) type LearnedByApp = BTreeMap<String, LearnedPictures>;
+
+/// Reads the saved files and compiles them, learning only from the pictures
+/// that changed since the load that left `learned`. A load that fails leaves
+/// it as it was.
 ///
 /// # Errors
 ///
 /// Returns why, as a sentence for the log, when the applications' folder
 /// or the automations' file cannot be read as a whole, such as while
 /// another program holds the file.
-pub(crate) fn load(apps: &AppStore, automations: &AutomationStore) -> Result<Plan, String> {
+pub(crate) fn load(
+    apps: &AppStore,
+    automations: &AutomationStore,
+    learned: &mut LearnedByApp,
+) -> Result<Plan, String> {
     let stored = apps
         .load()
         .map_err(|error| format!("the applications cannot be read: {error}"))?;
@@ -126,6 +136,7 @@ pub(crate) fn load(apps: &AppStore, automations: &AutomationStore) -> Result<Pla
     Ok(compile(
         &stored,
         &file,
+        learned,
         |app, name| fs::read(apps.folder(app).join(name)),
         |name| automations.picture(name),
     ))
@@ -141,9 +152,11 @@ struct Draft<'apps> {
     clicks: ClickTargets,
 }
 
+/// `learned` then holds what this load used and nothing older.
 pub(crate) fn compile(
     apps: &[StoredApp],
     automations: &AutomationsFile,
+    learned: &mut LearnedByApp,
     mut picture: impl FnMut(&str, &str) -> io::Result<Vec<u8>>,
     mut click_picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
 ) -> Plan {
@@ -160,7 +173,16 @@ pub(crate) fn compile(
             )),
         }
     }
-    let mut readers = AppReaders::new();
+    let mut readers: AppReaders<'_> = readable
+        .iter()
+        .map(|&(id, file)| {
+            let learned = learned.remove(id).unwrap_or_default();
+            (
+                id,
+                Readers::with_learned_pictures(&file.references, learned),
+            )
+        })
+        .collect();
     for automation in automations
         .automations
         .iter()
@@ -210,6 +232,10 @@ pub(crate) fn compile(
             rule,
         });
     }
+    *learned = readers
+        .into_iter()
+        .map(|(id, readers)| (id.to_owned(), readers.into_learned_pictures()))
+        .collect();
     let apps = drafts
         .into_iter()
         .map(|(id, draft)| {
@@ -277,6 +303,14 @@ pub(crate) mod examples {
     }
 
     fn plan_of(name: &str, threshold: f64, cooldown: Duration) -> Arc<AppPlan> {
+        plan_with(
+            name,
+            vec![pause_at(&format!("Pause {name}"), threshold, cooldown)],
+        )
+    }
+
+    /// An app that reads one value and runs `rules`.
+    pub(crate) fn plan_with(name: &str, rules: Vec<RulePlan>) -> Arc<AppPlan> {
         Arc::new(AppPlan {
             labels: Labels {
                 name: name.to_owned(),
@@ -295,7 +329,7 @@ pub(crate) mod examples {
                     fallback: false,
                 },
                 values: vec![value(signal())],
-                rules: vec![pause_at(&format!("Pause {name}"), threshold, cooldown)],
+                rules,
                 clicks: Arc::default(),
             },
         })
@@ -324,24 +358,13 @@ pub(crate) mod examples {
     /// The value `signal`, read as the fill of a bar at the top left of an
     /// 800 by 600 window.
     pub(crate) fn value(signal: SignalName) -> ValuePlan {
-        let black = Rgb {
-            red: 0,
-            green: 0,
-            blue: 0,
-        };
-        let white = Rgb {
-            red: 255,
-            green: 255,
-            blue: 255,
-        };
+        let black = Rgb::new(0, 0, 0);
+        let white = Rgb::new(255, 255, 255);
         ValuePlan {
             signal,
             check: SavedValue {
                 drawn: SavedCheck {
-                    window_size: Size {
-                        width: 800,
-                        height: 600,
-                    },
+                    window_size: Size::new(800, 600),
                     region: Region::new(0, 0, 10, 2).expect("not empty"),
                     check: Check::BarFill(BarFill::new(white, black).expect("different")),
                 },
@@ -360,70 +383,33 @@ mod tests {
 
     use appytappy_config::action::MediaCommand;
     use appytappy_config::anti_cheat::AntiCheatClass;
-    use appytappy_config::app_file::{
-        CheckDef, ColorDef, FORMAT as APP_FORMAT, FallbackDef, OriginDef, RegionDef, ScreenDef,
-        SizeChangesDef, SizeDef, ValueDef, WindowDef,
-    };
+    use appytappy_config::app_file::{CheckDef, ColorDef, RegionDef, SizeDef, StateDef, ValueDef};
     use appytappy_config::automation_file::{ActionDef, AutomationDef, FORMAT, TargetDef, WhenDef};
+    use appytappy_config::examples as saved;
     use appytappy_config::rule::Comparison;
-    use appytappy_config::window_match::{MustMatch, Pattern};
+    use appytappy_config::window_match::Pattern;
     use appytappy_sources::screen::{Image, Size};
 
     use super::*;
 
-    const RED: ColorDef = ColorDef {
-        red: 255,
-        green: 0,
-        blue: 0,
-    };
+    const RED: ColorDef = ColorDef::new(255, 0, 0);
 
     fn value(id: &str, check: CheckDef) -> ValueDef {
+        let mut value = saved::value(id, check);
         // Setup guidance the plan never reads: each check that may have a
         // reading area has one here, and plans as it does without.
-        let reading_area = check.reads_anywhere();
-        ValueDef {
-            id: id.to_owned(),
-            name: format!("The {id}"),
-            origin: OriginDef::ByHand,
-            screen: ScreenDef {
-                window_size: SizeDef {
-                    width: 800,
-                    height: 600,
-                },
-                region: RegionDef {
-                    x: 0,
-                    y: 0,
-                    width: 4,
-                    height: 2,
-                },
-                check,
-                pin: None,
-                reading_area,
-                fixes: Vec::new(),
-            },
-        }
+        value.screen.reading_area = value.screen.check.reads_anywhere();
+        value.screen.region.width = 4;
+        value.screen.region.height = 2;
+        value
     }
 
     fn app(name: &str, values: Vec<ValueDef>) -> AppFile {
         AppFile {
-            format: APP_FORMAT,
             name: name.to_owned(),
-            window: WindowDef {
-                title: "*".to_owned(),
-                class: "*".to_owned(),
-                executable: "Example*.exe".to_owned(),
-                must_match: MustMatch {
-                    title: false,
-                    class: false,
-                },
-                fallback: FallbackDef::None,
-            },
-            size_changes: SizeChangesDef::Often,
             anti_cheat: AntiCheatClass::None,
-            overlay: None,
-            checked: None,
             values,
-            references: Vec::new(),
+            ..saved::app()
         }
     }
 
@@ -437,11 +423,7 @@ mod tests {
     fn bar() -> CheckDef {
         CheckDef::BarFill {
             filled: RED,
-            empty: ColorDef {
-                red: 0,
-                green: 0,
-                blue: 0,
-            },
+            empty: ColorDef::new(0, 0, 0),
         }
     }
 
@@ -516,12 +498,18 @@ mod tests {
             off,
             automation("second", "example", "progress", TargetDef::Number(10.0)),
         ]);
-        let plan = compile(&apps, &automations, no_pictures, no_click_pictures);
+        let plan = compile(
+            &apps,
+            &automations,
+            &mut LearnedByApp::new(),
+            no_pictures,
+            no_click_pictures,
+        );
         assert_eq!(plan.problems, Vec::<String>::new());
         assert_eq!(plan.apps.keys().collect::<Vec<_>>(), ["example"]);
         let example = plan.apps.get("example").expect("planned");
         assert_eq!(example.labels.name, "Example App");
-        assert_eq!(example.runs.window.executable, Pattern::new("Example*.exe"));
+        assert_eq!(example.runs.window.executable, Pattern::new("Example.exe"));
         assert_eq!(
             automation_names(example),
             ["Automation first", "Automation second"]
@@ -569,7 +557,13 @@ mod tests {
                 ..automation("empty", "example", "progress", TargetDef::Number(90.0))
             },
         ]);
-        let plan = compile(&apps, &automations, no_pictures, no_click_pictures);
+        let plan = compile(
+            &apps,
+            &automations,
+            &mut LearnedByApp::new(),
+            no_pictures,
+            no_click_pictures,
+        );
         assert_eq!(
             plan.problems,
             [
@@ -589,10 +583,8 @@ mod tests {
 
     #[test]
     fn clicks_keep_their_targets_and_pictures() {
-        use appytappy_config::automation_file::{
-            ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef, PointDef,
-        };
-        use appytappy_config::click::ClickAt;
+        use appytappy_config::automation_file::{ClickAtDef, ClickDeliveryDef, PointDef};
+        use appytappy_config::click::{ClickAt, ClickButton, Corner};
         use appytappy_sources::screen::click::ClickSearch;
 
         let apps = [
@@ -606,7 +598,7 @@ mod tests {
             let mut automation = automation(id, "example", "progress", TargetDef::Number(90.0));
             automation.actions = vec![ActionDef::Click {
                 app: "target".to_owned(),
-                button: ClickButtonDef::Left,
+                button: ClickButton::Left,
                 delivery: ClickDeliveryDef::Cursor,
                 return_focus: true,
                 at,
@@ -615,49 +607,41 @@ mod tests {
             automation
         };
         let spot = ClickAtDef::Spot {
-            corner: CornerDef::TopLeft,
+            corner: Corner::TopLeft,
             x: 1,
             y: 1,
         };
         let picture = |image: &str| ClickAtDef::Picture {
             image: image.to_owned(),
-            window_size: SizeDef {
-                width: 800,
-                height: 600,
-            },
-            search: RegionDef {
-                x: 0,
-                y: 0,
-                width: 10,
-                height: 10,
-            },
+            window_size: SizeDef::new(800, 600),
+            search: RegionDef::new(0, 0, 10, 10),
             press: PointDef { x: 0, y: 0 },
             tolerance: 10,
         };
-        let png = Image::new(
-            Size {
-                width: 2,
-                height: 2,
-            },
-            vec![9; 16],
-        )
-        .expect("matching length")
-        .encode_png()
-        .expect("encodes");
+        let png = Image::new(Size::new(2, 2), vec![9; 16])
+            .expect("matching length")
+            .encode_png()
+            .expect("encodes");
         let automations = file(vec![
             click("spot", spot),
             click("picture", picture("button-1.png")),
             click("missing", picture("gone-1.png")),
         ]);
         let mut asked = Vec::new();
-        let plan = compile(&apps, &automations, no_pictures, |name| {
-            asked.push(name.to_owned());
-            if name == "button-1.png" {
-                Ok(png.clone())
-            } else {
-                Err(io::Error::from(io::ErrorKind::NotFound))
-            }
-        });
+        let plan = compile(
+            &apps,
+            &automations,
+            &mut LearnedByApp::new(),
+            no_pictures,
+            |name| {
+                asked.push(name.to_owned());
+                if name == "button-1.png" {
+                    Ok(png.clone())
+                } else {
+                    Err(io::Error::from(io::ErrorKind::NotFound))
+                }
+            },
+        );
         assert_eq!(asked, ["button-1.png", "gone-1.png"]);
         assert_eq!(plan.problems.len(), 1, "{:?}", plan.problems);
         assert!(
@@ -682,8 +666,56 @@ mod tests {
         assert_eq!(*example.runs.clicks, expected);
 
         let only_missing = file(vec![click("missing", picture("gone-1.png"))]);
-        let plan = compile(&apps, &only_missing, no_pictures, no_click_pictures);
+        let plan = compile(
+            &apps,
+            &only_missing,
+            &mut LearnedByApp::new(),
+            no_pictures,
+            no_click_pictures,
+        );
         assert_eq!(plan.apps.len(), 0, "a value only it watches is not read");
+    }
+
+    #[test]
+    fn what_was_learned_is_kept_only_for_applications_that_read() {
+        let icon = Image::new(Size::new(4, 2), vec![9; 32])
+            .expect("matching length")
+            .encode_png()
+            .expect("encodes");
+        let shown = CheckDef::State {
+            states: vec![StateDef {
+                name: "Shown".to_owned(),
+                image: "icon.png".to_owned(),
+            }],
+            tolerance: 0,
+        };
+        let one = app("One", vec![value("icon", shown)]);
+        let both = [stored("one", Ok(one.clone())), stored("two", Ok(one))];
+        let unreadable = [stored("one", Err("in use".to_owned())), both[1].clone()];
+        let automations = file(
+            ["one", "two"]
+                .map(|app| automation(app, app, "icon", TargetDef::State("Shown".to_owned())))
+                .into(),
+        );
+        let mut learned = LearnedByApp::new();
+        for (apps, expected) in [
+            (&both[..], &["one", "two"][..]),
+            (&unreadable, &["two"]),
+            (&both, &["one", "two"]),
+            (&both[..1], &["one"]),
+        ] {
+            let load = |learned: &mut LearnedByApp| {
+                compile(
+                    apps,
+                    &automations,
+                    learned,
+                    |_, _| Ok(icon.clone()),
+                    no_click_pictures,
+                )
+            };
+            assert_eq!(load(&mut learned), load(&mut LearnedByApp::new()));
+            assert_eq!(learned.keys().collect::<Vec<_>>(), expected);
+        }
     }
 
     #[test]
@@ -692,7 +724,7 @@ mod tests {
         let apps = AppStore::new(root.join("apps"));
         let automations = AutomationStore::new(root.join("automations.json"));
         assert_eq!(
-            load(&apps, &automations),
+            load(&apps, &automations, &mut LearnedByApp::new()),
             Ok(Plan::default()),
             "nothing saved yet"
         );
@@ -710,10 +742,10 @@ mod tests {
                 TargetDef::Number(5.0),
             )]))
             .expect("save the automations");
-        let plan = load(&apps, &automations).expect("loads");
+        let plan = load(&apps, &automations, &mut LearnedByApp::new()).expect("loads");
         assert!(plan.apps.contains_key("example"), "{plan:?}");
         fs::write(root.join("automations.json"), "not JSON").expect("break the file");
-        let broken = load(&apps, &automations).expect_err("unreadable");
+        let broken = load(&apps, &automations, &mut LearnedByApp::new()).expect_err("unreadable");
         assert!(
             broken.starts_with("the automations cannot be read: "),
             "{broken:?}"
@@ -723,7 +755,12 @@ mod tests {
         // through a file missing, which reads as an empty store, so the store
         // is the file itself.
         fs::write(&root, "a file where the folder should be").expect("block the folder");
-        let blocked = load(&AppStore::new(root.clone()), &automations).expect_err("unreadable");
+        let blocked = load(
+            &AppStore::new(root.clone()),
+            &automations,
+            &mut LearnedByApp::new(),
+        )
+        .expect_err("unreadable");
         fs::remove_file(&root).expect("clean up");
         assert!(
             blocked.starts_with("the applications cannot be read: "),

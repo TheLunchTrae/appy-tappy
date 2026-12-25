@@ -14,11 +14,12 @@ import {
   type StateSpec,
 } from './bindings.ts';
 import { type Box, boxLabels } from './boxes.ts';
-import { TOO_MANY, expectedSet, tooMany } from './expected.ts';
+import { expectedSet } from './expected.ts';
 import { AUTOMATIC, type PinChoice } from './pin.ts';
 import type { Color } from './pixels.ts';
 import { type Rect, type Size, sameRect } from './region.ts';
 import { sameSize, sizeText } from './sizes.ts';
+import { keysOf } from './tables.ts';
 import { DEFAULT_COLOR_MATCH, withStep } from './selection.ts';
 
 export type CheckKind = CheckDef['kind'];
@@ -220,11 +221,6 @@ export function recordBlocked(draft: Draft): string | null {
     : null;
 }
 
-/** Why Find more like it cannot search for text like `sample`, the selected box, yet, or null when it can. */
-export function findBlocked(sample: Box | null): string | null {
-  return sample === null ? 'Select a box around one sample first.' : null;
-}
-
 /**
  * Why a box cannot go on a screenshot of size `shown`, or null when it can: every box must be on a screenshot of the
  * size `reading`, the size the reference reads at, once it has one.
@@ -246,7 +242,7 @@ export type Built<Spec = CheckSpec> =
   | { readonly ok: true; readonly spec: Spec }
   | { readonly ok: false; readonly next: string };
 
-function missing(next: string): { readonly ok: false; readonly next: string } {
+export function missing(next: string): { readonly ok: false; readonly next: string } {
   return { ok: false, next };
 }
 
@@ -361,7 +357,7 @@ interface CheckEntry<Kind extends CheckKind> {
   readonly tolerance: number;
   readonly reads: ValueKind;
   /** The check `draft` describes at `region` for the saved application `app`, or the next thing it needs. */
-  readonly build: (draft: Draft, region: Rect, app: string) => Built;
+  readonly build: (draft: Draft, region: Rect) => Built;
   /** A saved check of the kind in a few words, with its application's `references`. */
   readonly summary: (check: SavedCheck<Kind>, references: readonly ReferenceDef[]) => CheckSummary;
   /** What a fix's draft keeps of the saved check it draws again: what reads the same at every size. */
@@ -385,11 +381,11 @@ export const CHECKS: { readonly [Kind in CheckKind]: CheckEntry<Kind> } = {
     label: 'Number',
     tolerance: 0,
     reads: 'number',
-    build: (draft, region, app) => {
+    build: (draft, region) => {
       if (draft.reference === null) {
         return missing(NEEDS_REFERENCE);
       }
-      const spec = { kind: 'number', region, reference: { app, id: draft.reference }, whole: draft.whole } as const;
+      const spec = { kind: 'number', region, reference: draft.reference, whole: draft.whole } as const;
       return {
         ok: true,
         spec: draft.characters.length === 0 ? spec : { ...spec, characters: draft.characters.join('') },
@@ -463,63 +459,30 @@ export const CHECKS: { readonly [Kind in CheckKind]: CheckEntry<Kind> } = {
           ? { ...spec, selection: { tolerance: draft.colorMatch, steps: state.steps } }
           : spec;
       });
-      const { drawnOn, tolerance } = draft;
-      return { ok: true, spec: { kind: 'state', region, drawnOn, states, tolerance } };
+      return { ok: true, spec: { kind: 'state', region, states, tolerance: draft.tolerance } };
     },
     summary: (check) => ({ name: `State: ${check.states.map((state) => state.name).join(', ')}`, colors: [] }),
     kept: (check) => ({ tolerance: check.tolerance, stateNames: check.states.map((state) => state.name) }),
   },
 };
 
-/**
- * The kinds of check, in the order the capture screen offers them, which is the table's. Every key is a kind; the
- * filter is there only to give the keys their type, which `Object.keys` leaves as `string`.
- */
-export const CHECK_KINDS: readonly CheckKind[] = Object.keys(CHECKS).filter(
-  (kind): kind is CheckKind => kind in CHECKS,
-);
+/** In the order the capture screen offers them. */
+export const CHECK_KINDS = keysOf(CHECKS);
 
-/**
- * Hands the saved `check` to `use` with its kind's entry: the one place a saved check meets its entry, since the
- * compiler cannot tell which entry a check of any kind indexes.
- */
-function described<Result>(
-  check: CheckDef,
-  use: <Kind extends CheckKind>(entry: CheckEntry<Kind>, check: SavedCheck<Kind>) => Result,
-): Result {
-  switch (check.kind) {
-    case 'number':
-      return use(CHECKS.number, check);
-    case 'barFill':
-      return use(CHECKS.barFill, check);
-    case 'color':
-      return use(CHECKS.color, check);
-    case 'state':
-      return use(CHECKS.state, check);
-  }
+/** The entry of `kind`, typed by it: the compiler takes a saved check of any kind for its own kind's entry. */
+function entryOf<Kind extends CheckKind>(kind: Kind): CheckEntry<Kind> {
+  return CHECKS[kind];
 }
 
 export function checkSummary(check: CheckDef, references: readonly ReferenceDef[]): CheckSummary {
-  return described(check, (entry, saved) => entry.summary(saved, references));
+  return entryOf(check.kind).summary(check, references);
 }
 
-/** The characters the saved `check` needs, as a draft holds them, or null for a check that is no number. */
-export function savedNeeds(check: CheckDef): readonly string[] | null {
-  return check.kind === 'number' ? expectedSet(check.characters ?? '') : null;
-}
-
-/**
- * The check `draft` describes for the saved application `app`, or the next thing it needs. A number's characters are
- * held to the most a value saves where they are set or changed: `saved` is what the value the draft changes or fixes
- * needs already, from {@link savedNeeds}, which stays however long it is.
- */
-export function buildSpec(draft: Draft, app: string, saved: readonly string[] | null = null): Built {
-  if (draft.region === null) {
-    return missing('Draw a region on a screenshot.');
-  }
-  const built = CHECKS[draft.kind].build(draft, draft.region, app);
-  const changed = saved === null || saved.join('') !== draft.characters.join('');
-  return built.ok && draft.kind === 'number' && changed && tooMany(draft.characters) ? missing(TOO_MANY) : built;
+/** The check `draft` describes, or the next thing it needs. */
+export function buildSpec(draft: Draft): Built {
+  return draft.region === null
+    ? missing('Draw a region on a screenshot.')
+    : CHECKS[draft.kind].build(draft, draft.region);
 }
 
 export function stateOn(draft: Draft, screenshot: number | null): number {
@@ -563,7 +526,7 @@ export function withStateStep(draft: Draft, screenshot: number, step: SelectStep
   if (state === undefined) {
     return draft;
   }
-  const steps = withStep(state.steps, screenshot, screenshot, step);
+  const steps = withStep(state.steps, step);
   if (steps === null) {
     return draft;
   }
@@ -589,12 +552,8 @@ export function withoutSample(draft: Draft, image: string): Draft {
  * region starts empty.
  */
 export function fixDraft(check: CheckDef): Draft {
-  return described(check, (entry, saved) => ({
-    ...EMPTY_DRAFT,
-    kind: saved.kind,
-    tolerance: entry.tolerance,
-    ...entry.kept(saved),
-  }));
+  const entry = entryOf(check.kind);
+  return { ...EMPTY_DRAFT, kind: check.kind, tolerance: entry.tolerance, ...entry.kept(check) };
 }
 
 /**

@@ -11,23 +11,25 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SendError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use appytappy_actions::Watched;
 use appytappy_config::paths::Locations;
 use appytappy_config::settings_file::{ReadInterval, SettingsFile, TraceCategory};
 use appytappy_config::store::{
     AppStore, AutomationStore, EnabledStore, RunOnceStore, SettingsStore,
 };
-use appytappy_platform::{Log, ReloadRequest, ReloadWatch, Tray, TrayEvent, TrayMenu, WindowWatch};
+use appytappy_platform::{
+    Log, ReloadRequest, Tray, TrayEvent, TrayMenu, WindowWatch, watch_reload_requests,
+};
 use appytappy_sources::HostSystem;
-use appytappy_sources::system::{System, shows};
+use appytappy_sources::system::System;
 
-use crate::lifecycle::{Change, Input, Lifecycle, Watchlist};
+use crate::lifecycle::{Change, Follow, Input, Lifecycle, Watchlist};
 use crate::model::{Model, Order, ReaderNumber, Refused, SessionId};
+use crate::plan::LearnedByApp;
 use crate::trace::switch::Switch;
-use crate::trace::writer::TraceReport;
+use crate::trace::writer::TraceFailed;
 use crate::trace::{Detail, Record, Trace, What};
 use crate::workers::act::ActionReport;
-use crate::workers::reader::{self, CHECK_AGAIN, Reader, Reading};
+use crate::workers::reader::{CHECK_AGAIN, Reader, Reading};
 use crate::workers::{act, join, spawn, tell_end};
 use crate::{lifecycle, note, plan, tray};
 
@@ -52,7 +54,7 @@ enum Event {
     /// actions can run.
     Actions(ActionReport),
     /// The trace writer stopped, because it could not write.
-    Trace(TraceReport),
+    Trace(TraceFailed),
     /// Wake up to recheck held automations, the trace's end time, or
     /// a retry of reading the saved files. The time limits the deadlines
     /// checked by this message to those due when it joined the queue.
@@ -113,8 +115,8 @@ impl From<ActionReport> for Event {
     }
 }
 
-impl From<TraceReport> for Event {
-    fn from(report: TraceReport) -> Self {
+impl From<TraceFailed> for Event {
+    fn from(report: TraceFailed) -> Self {
         Self::Trace(report)
     }
 }
@@ -127,7 +129,7 @@ enum Step {
     /// orders, and from now on in this run the settings no longer start
     /// automations as the tray last left them.
     Picked(Vec<Order>),
-    /// A timer is due, as [`wake`] lists them: carry out these orders,
+    /// A timer is due: carry out these orders,
     /// which held rules that were due at the time give, then read the saved
     /// files again if that retry was due then too.
     Due(Instant, Vec<Order>),
@@ -143,6 +145,8 @@ struct Stores {
     settings: SettingsStore,
     enabled: EnabledStore,
     run_once: RunOnceStore,
+    /// What the last read of the applications learned from their pictures.
+    learned: LearnedByApp,
 }
 
 struct Actor {
@@ -289,27 +293,6 @@ impl Crew {
             },
         }
     }
-
-    /// The job that starts `session`'s reader, and the trace the reader
-    /// starts with: the owner's own, so the reader records from its first
-    /// frame whenever the trace is on.
-    fn reader_job(
-        &self,
-        session: SessionId,
-        reader: ReaderNumber,
-        plan: Arc<plan::AppPlan>,
-        watched: Watched,
-        interval: ReadInterval,
-    ) -> (reader::Job, Trace) {
-        let job = reader::Job {
-            session,
-            reader,
-            plan,
-            watched,
-            interval,
-        };
-        (job, self.trace.clone())
-    }
 }
 
 /// The owner loop: detection, the tray, the reload watch, each reader, and
@@ -318,12 +301,13 @@ impl Crew {
 /// it to close, or when detection ends.
 #[mutants::skip]
 pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<()> {
-    let stores = Stores {
+    let mut stores = Stores {
         apps: AppStore::new(locations.apps()),
         automations: AutomationStore::new(locations.automations()),
         settings: SettingsStore::new(locations.settings()),
         enabled: EnabledStore::new(locations.enabled()),
         run_once: RunOnceStore::new(locations.run_once()),
+        learned: LearnedByApp::new(),
     };
     // A request that an earlier run did not take runs nothing now: only one
     // that comes with a reload in this run is answered. This comes before
@@ -347,19 +331,17 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
         .inspect_err(|error| note(log, &format!("no tray icon: {error}")))
         .ok();
     // Without the reload event the runtime still runs what it read at start.
-    let reload = ReloadWatch::start(sender.clone())
-        .inspect_err(|error| {
-            note(
-                log,
-                &format!("saving in the setup app cannot reach the runtime: {error}"),
-            );
-        })
-        .ok();
+    if let Err(error) = watch_reload_requests(sender.clone()) {
+        note(
+            log,
+            &format!("saving in the setup app cannot reach the runtime: {error}"),
+        );
+    }
     let mut reloads = Reloads::default();
     let mut tracing = Switch::new(locations.traces());
     // No app is attached yet, so the first read starts no reader.
     let first = read_saved(
-        &stores,
+        &mut stores,
         log,
         &mut model,
         &mut reloads,
@@ -370,6 +352,7 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
     show(tray.as_ref(), &model, &mut shown);
     let lifecycle = Lifecycle::new(first.watchlist.unwrap_or_default(), Instant::now());
     let detect = Arc::clone(&system);
+    let follower = windows.follower();
     let changes = sender.clone();
     let detector = spawn("lifecycle", move || {
         let detecting = || {
@@ -377,33 +360,16 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
                 lifecycle,
                 &input_events,
                 &changes,
-                || detect.processes(),
-                || detect.windows(),
-                |window| shows(detect.window_place(window)),
-                |process| detect.executable_build(process),
+                detect.as_ref(),
+                |follow| match follow {
+                    Follow::Start(process) => follower.follow(process.raw()),
+                    Follow::Stop(process) => follower.unfollow(process.raw()),
+                },
             );
         };
         tell_end(detecting, &changes, Event::DetectionEnded);
-    });
-    let actor = Actor::start(&system, sender.clone());
-    let (detector, actor) = match (detector, actor) {
-        (Ok(detector), Ok(actor)) => (detector, actor),
-        (detector, actor) => {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the spawn error is the one to report; the threads only need to end"
-            )]
-            let _ = (
-                tray.map(Tray::stop),
-                reload.map(ReloadWatch::stop),
-                windows.stop(),
-            );
-            return Err(detector
-                .and(actor)
-                .err()
-                .unwrap_or_else(|| io::Error::other("no thread")));
-        },
-    };
+    })?;
+    let actor = Actor::start(&system, sender.clone())?;
     let mut crew = Crew {
         system,
         events: sender,
@@ -421,7 +387,12 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
     carry(first.orders, &mut crew, log);
     let mut timer = OwnerTimer::default();
     loop {
-        let due = wake(model.next_due(), reloads.retry_at(), crew.tracing.until());
+        // A held rule or a release, a retry of the saved files, and the end of
+        // the trace each wake the owner with no event.
+        let due = [model.next_due(), reloads.retry_at(), crew.tracing.until()]
+            .into_iter()
+            .flatten()
+            .min();
         let Some(event) = timer.next(&events, &crew.events, due) else {
             break;
         };
@@ -458,7 +429,7 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
                 .wants(TraceCategory::Lifecycle)
                 .then(Instant::now);
             let saved = read_saved(
-                &stores,
+                &mut stores,
                 log,
                 &mut model,
                 &mut reloads,
@@ -507,7 +478,6 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
     let acted = actor.stop();
     let tray_stopped = tray.map_or(Ok(()), Tray::stop);
     // Dropping the inputs ends detection, so its join below returns.
-    let reload_stopped = reload.map_or(Ok(()), ReloadWatch::stop);
     let windows_stopped = windows.stop();
     drop(inputs);
     // Every reader is stopped, and the first that stopped badly says how.
@@ -522,7 +492,6 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
         .and(acted)
         .and(read)
         .and(tray_stopped)
-        .and(reload_stopped)
         .and(windows_stopped)
         .and(traced)
 }
@@ -598,18 +567,6 @@ impl OwnerTimer {
     }
 }
 
-/// When the owner wakes with no event, which a [`Step::Due`] then handles:
-/// the first of `next_due`, when a held rule or a release is due, `retry`,
-/// when it reads the saved files again, and `trace_ends`, when the trace's
-/// time is up, which the owner checks after every event.
-fn wake(
-    next_due: Option<Instant>,
-    retry: Option<Instant>,
-    trace_ends: Option<Instant>,
-) -> Option<Instant> {
-    [next_due, retry, trace_ends].into_iter().flatten().min()
-}
-
 /// What a read of the saved files gives the owner to put to use.
 #[derive(Debug)]
 struct Saved {
@@ -627,7 +584,7 @@ struct Saved {
 /// starts a reader over, and a new trace reaches the threads only after
 /// this returns, so it names every row.
 fn read_saved(
-    stores: &Stores,
+    stores: &mut Stores,
     log: &mut Option<Log>,
     model: &mut Model,
     reloads: &mut Reloads,
@@ -638,9 +595,9 @@ fn read_saved(
         settings: read.settings.then(|| read_settings(&stores.settings)),
         plan: read
             .files
-            .then(|| plan::load(&stores.apps, &stores.automations)),
+            .then(|| plan::load(&stores.apps, &stores.automations, &mut stores.learned)),
     };
-    let reloaded = reloads.reloaded(model, read, now, || stores.enabled.load());
+    let reloaded = reloads.reloaded(model, read, now, stores.enabled.load());
     for line in &reloaded.notes {
         note(log, line);
     }
@@ -700,184 +657,86 @@ fn read_settings(store: &SettingsStore) -> Result<(SettingsFile, ReadInterval), 
     Ok((settings, interval))
 }
 
-/// Why the runtime drops the setup app's request to run an automation once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Dropped {
-    /// The saved applications and automations did not read, so the plan
-    /// the runtime keeps may not be what the setup app saved.
-    Unread,
-    /// The model refuses the automation.
-    Refused(Refused),
-}
-
-impl Dropped {
-    /// The log's line for a request that runs nothing.
-    const fn line(self) -> &'static str {
-        match self {
-            Self::Unread => "asked to run an automation once: the saved files cannot be read",
-            Self::Refused(Refused::Disabled) => {
-                "asked to run an automation once: automations are disabled from the tray"
-            },
-            Self::Refused(Refused::NotRunning) => {
-                "asked to run an automation once: its application is not running, or it is not \
-                 saved, is turned off, or cannot run"
-            },
-        }
-    }
-}
-
-/// The orders that answer the setup app's request to run the actions of
-/// the automation with the ID `automation` once.
-///
-/// # Errors
-///
-/// Returns why nothing runs: the saved applications and automations did
-/// not read at the last try, or the model refuses.
-fn answer_once(model: &Model, reloads: &Reloads, automation: &str) -> Result<Vec<Order>, Dropped> {
-    if reloads.files_failing() {
-        return Err(Dropped::Unread);
-    }
-    model.run_once(automation).map_err(Dropped::Refused)
-}
-
-/// Answers the setup app's request to run one automation's actions once,
-/// if one waits: `request` is what taking its file gave. The orders are
-/// the one that runs the actions, as [`answer_once`] decides, or none. The
-/// log says that a run was asked for, before the order's own line names
-/// the automation, or why nothing runs.
+/// Answers the setup app's request to run one automation's actions once, if
+/// one waits: `request` is what taking its file gave. The log says that a run
+/// was asked for, before the order's own line names the automation, or why
+/// nothing runs.
 fn run_once(
     model: &Model,
     reloads: &Reloads,
     request: io::Result<Option<String>>,
     log: &mut Option<Log>,
 ) -> Vec<Order> {
-    let unreadable;
-    let (line, orders) = match request {
+    let automation = match request {
         Ok(None) => return Vec::new(),
-        Ok(Some(automation)) => match answer_once(model, reloads, &automation) {
-            Ok(orders) => ("the setup app asked to run an automation once", orders),
-            Err(dropped) => (dropped.line(), Vec::new()),
-        },
+        Ok(Some(automation)) => automation,
         Err(error) => {
-            unreadable = format!("a request to run an automation once cannot be read: {error}");
-            (unreadable.as_str(), Vec::new())
+            note(
+                log,
+                &format!("a request to run an automation once cannot be read: {error}"),
+            );
+            return Vec::new();
         },
     };
-    note(log, line);
-    orders
+    let refused = if reloads.files_failing() {
+        // The plan the runtime keeps may not be what the setup app saved.
+        "the saved files cannot be read"
+    } else {
+        match model.run_once(&automation) {
+            Ok(orders) => {
+                note(log, "the setup app asked to run an automation once");
+                return orders;
+            },
+            Err(Refused::Disabled) => "automations are disabled from the tray",
+            Err(Refused::NotRunning) => {
+                "its application is not running, or it is not saved, is turned off, or cannot run"
+            },
+        }
+    };
+    note(log, &format!("asked to run an automation once: {refused}"));
+    Vec::new()
 }
 
 /// Carries out `orders`: starts and stops readers and hands actions to the
-/// action thread, with the trace records [`records`] names for each and
-/// the one [`Crew::read`] makes for a reader that started.
-#[mutants::skip] // Starts threads; `records` and `Crew::read` hold its decisions.
+/// action thread, tracing each. A fired or released automation is recorded,
+/// then queued once the action thread has its job.
+#[mutants::skip] // Starts threads.
 fn carry(orders: Vec<Order>, crew: &mut Crew, log: &mut Option<Log>) {
     for order in orders {
         if let Some(line) = order_line(&order) {
             note(log, &line);
         }
-        let (before, after) = records(&order);
-        let subject = subject(&order);
-        if let Some(what) = before {
-            record(&mut crew.trace, what, subject);
-        }
         match order {
-            Order::Read {
-                session,
-                reader,
-                plan,
-                watched,
-                interval,
-            } => {
-                let name = plan.labels.name.clone();
-                crew.tracing.name(session, &plan);
-                let (job, trace) = crew.reader_job(session, reader, plan, watched, interval);
+            Order::Read(job) => {
+                let (session, reader) = (job.session, job.reader);
+                let name = job.plan.labels.name.clone();
+                crew.tracing.name(session, &job.plan);
                 let system = Arc::clone(&crew.system);
-                let started = Reader::start(CHECK_AGAIN, system, job, trace, crew.events.clone());
+                let (trace, events) = (crew.trace.clone(), crew.events.clone());
+                let started = Reader::start(CHECK_AGAIN, system, job, trace, events);
                 crew.read(session, reader, started, &name, log);
             },
-            Order::StopReading(id, name) => {
-                if let Some(Err(error)) = crew.readers.remove(&id).map(Reader::stop) {
+            Order::StopReading(session, name) => {
+                if let Some(Err(error)) = crew.readers.remove(&session).map(Reader::stop) {
                     note(log, &format!("{name}'s reader stopped badly: {error}"));
                 }
+                record(&mut crew.trace, What::Stopped, (session, None, None));
             },
-            Order::Run {
-                owner,
-                automation,
-                watched,
-                actions,
-                clicks,
-                keeps,
-                cause,
-            } => {
-                let job = act::Job::Run {
-                    owner,
-                    automation,
-                    watched,
-                    actions,
-                    clicks,
-                    keeps,
-                    cause,
+            Order::Act(job) => {
+                let ((session, rule), cause) = job.traced();
+                let subject = (session, Some(rule.0), cause);
+                let decided = match job {
+                    act::Job::Run { .. } => What::Fired,
+                    act::Job::Undo { .. } => What::Released,
                 };
+                record(&mut crew.trace, decided, subject);
                 crew.act(act::Control::Job(job), log);
+                record(&mut crew.trace, What::Queued, subject);
             },
-            Order::Undo {
-                owner,
-                automation,
-                watched,
-                steps,
-                clicks,
-                cause,
-            } => {
-                let job = act::Job::Undo {
-                    owner,
-                    automation,
-                    watched,
-                    steps,
-                    clicks,
-                    cause,
-                };
-                crew.act(act::Control::Job(job), log);
+            Order::Held((session, rule), cause) => {
+                record(&mut crew.trace, What::Held, (session, Some(rule.0), cause));
             },
-            Order::Held(..) => {},
         }
-        if let Some(what) = after {
-            record(&mut crew.trace, what, subject);
-        }
-    }
-}
-
-/// The trace records carrying out `order` makes: one before, and one after.
-/// A fired or released automation is recorded, then queued once the action
-/// thread has its job. A reader's record is [`Crew::read`]'s, since only a
-/// reader whose thread started is reading.
-const fn records(order: &Order) -> (Option<What>, Option<What>) {
-    match order {
-        Order::Read { .. } => (None, None),
-        Order::StopReading(..) => (None, Some(What::Stopped)),
-        Order::Run { .. } => (Some(What::Fired), Some(What::Queued)),
-        Order::Undo { .. } => (Some(What::Released), Some(What::Queued)),
-        Order::Held(..) => (Some(What::Held), None),
-    }
-}
-
-/// What an order's trace records name: its session, its rule's position
-/// for an order about a rule, and when the frame arrived whose reading
-/// caused it.
-const fn subject(order: &Order) -> (SessionId, Option<usize>, Option<Instant>) {
-    match *order {
-        Order::Read { session, .. } | Order::StopReading(session, _) => (session, None, None),
-        Order::Run {
-            owner: (session, rule),
-            cause,
-            ..
-        }
-        | Order::Undo {
-            owner: (session, rule),
-            cause,
-            ..
-        }
-        | Order::Held((session, rule), cause) => (session, Some(rule.0), cause),
     }
 }
 
@@ -916,33 +775,32 @@ fn handle(model: &mut Model, log: &mut Option<Log>, enabled: &EnabledStore, even
             note(log, &format!("the tray icon stopped: {reason}"));
             Step::Carry(Vec::new())
         },
-        Event::Tray(TrayEvent::Picked(id)) => match tray::command(id) {
-            Some(tray::Command::SetEnabled(on)) => {
+        Event::Tray(TrayEvent::Picked(id @ (tray::ENABLE | tray::DISABLE))) => {
+            let on = id == tray::ENABLE;
+            note(
+                log,
+                if on {
+                    "automations enabled"
+                } else {
+                    "automations disabled"
+                },
+            );
+            // The pick applies before it is kept, so a slow disk does not
+            // hold it up.
+            let orders = model.set_enabled(on);
+            if let Err(error) = enabled.save(on) {
                 note(
                     log,
-                    if on {
-                        "automations enabled"
-                    } else {
-                        "automations disabled"
-                    },
+                    &format!("whether automations are enabled cannot be kept: {error}"),
                 );
-                // The pick applies before it is kept, so a slow disk does not
-                // hold it up.
-                let orders = model.set_enabled(on);
-                if let Err(error) = enabled.save(on) {
-                    note(
-                        log,
-                        &format!("whether automations are enabled cannot be kept: {error}"),
-                    );
-                }
-                Step::Picked(orders)
-            },
-            Some(tray::Command::Quit) => {
-                note(log, "quit from the tray");
-                Step::Stop
-            },
-            None => Step::Carry(Vec::new()),
+            }
+            Step::Picked(orders)
         },
+        Event::Tray(TrayEvent::Picked(tray::QUIT)) => {
+            note(log, "quit from the tray");
+            Step::Stop
+        },
+        Event::Tray(TrayEvent::Picked(_)) => Step::Carry(Vec::new()),
         Event::DetectionEnded => Step::Stop,
         Event::Reload => {
             note(
@@ -1010,7 +868,7 @@ fn handle(model: &mut Model, log: &mut Option<Log>, enabled: &EnabledStore, even
             model.set_actions_can_run(can_run);
             Step::Carry(Vec::new())
         },
-        Event::Trace(TraceReport::Failed { id, message }) => {
+        Event::Trace(TraceFailed { id, message }) => {
             note(log, &message);
             Step::TraceFailed(id)
         },
@@ -1026,8 +884,9 @@ mod tests {
     use std::process;
     use std::time::Duration;
 
+    use appytappy_actions::{Keeps, Watched};
     use appytappy_config::process::ProcessId;
-    use appytappy_config::window_match::{MustMatch, Pattern, WindowMatch};
+    use appytappy_engine::RuleIndex;
 
     use super::*;
     use crate::model;
@@ -1035,9 +894,8 @@ mod tests {
 
     #[test]
     fn events_update_the_model_and_the_log_until_quit() {
-        let folder = env::temp_dir().join(format!("appytappy-handle-{}", process::id()));
-        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).ok();
-        let enabled = EnabledStore::new(folder.join("enabled.txt"));
+        let mut scratch = Scratch::new("handle");
+        let enabled = &scratch.stores.enabled;
         let mut model = Model::default();
         let started = Event::from(Change::Started {
             app: "example".to_owned(),
@@ -1059,7 +917,7 @@ mod tests {
         for event in [
             started, problem, failed, cannot_run, disable, unknown, ended,
         ] {
-            steps.push(handle(&mut model, &mut log, &enabled, event));
+            steps.push(handle(&mut model, &mut scratch.log, enabled, event));
         }
         let disabled = model.enabled();
         let kept_disabled = enabled.load();
@@ -1072,11 +930,10 @@ mod tests {
             Event::DetectionEnded,
         ];
         for event in ends {
-            steps.push(handle(&mut model, &mut log, &enabled, event));
+            steps.push(handle(&mut model, &mut scratch.log, enabled, event));
         }
         let kept_enabled = enabled.load();
-        let written = fs::read_to_string(folder.join("runtime.log")).expect("read");
-        fs::remove_dir_all(&folder).expect("clean up");
+        let written = scratch.log();
         let carry = || Step::Carry(Vec::new());
         let picked = || Step::Picked(Vec::new());
         assert_eq!(
@@ -1210,10 +1067,10 @@ mod tests {
             }))
             .expect("queue the unreadable frame");
         let mut timer = OwnerTimer::default();
-        let enabled = EnabledStore::new(scratch.folder.join("enabled.txt"));
+        let enabled = &scratch.stores.enabled;
         let event = timer.next(&events, &sender, Some(due)).expect("the frame");
         assert_eq!(
-            handle(&mut model, &mut scratch.log, &enabled, event),
+            handle(&mut model, &mut scratch.log, enabled, event),
             Step::Carry(Vec::new())
         );
         sender
@@ -1226,7 +1083,7 @@ mod tests {
             panic!("the queued timer: {event:?}");
         };
         assert_eq!(
-            handle(&mut model, &mut scratch.log, &enabled, event),
+            handle(&mut model, &mut scratch.log, enabled, event),
             Step::Due(at, Vec::new())
         );
         assert_eq!(model.next_due(), None, "the reading is unknown");
@@ -1240,25 +1097,24 @@ mod tests {
             .expect("a time before the cooldown");
         let mut model = with_held_rule(start);
         let due = model.next_due().expect("the rule is held");
-        let enabled = EnabledStore::new(scratch.folder.join("enabled.txt"));
+        let enabled = &scratch.stores.enabled;
 
         assert_eq!(
-            handle(&mut model, &mut scratch.log, &enabled, Event::Due(start)),
+            handle(&mut model, &mut scratch.log, enabled, Event::Due(start)),
             Step::Due(start, Vec::new()),
             "a marker queued before this rule was due must not run it"
         );
         assert_eq!(model.next_due(), Some(due));
         assert!(
-            matches!(handle(&mut model, &mut scratch.log, &enabled, Event::Due(due)),
-                Step::Due(_, orders) if matches!(orders.as_slice(), [Order::Run { .. }])),
+            matches!(handle(&mut model, &mut scratch.log, enabled, Event::Due(due)),
+                Step::Due(_, orders) if matches!(orders.as_slice(), [Order::Act(act::Job::Run { .. })])),
             "a marker queued after the deadline can run the rule"
         );
     }
 
     #[test]
     fn a_value_s_problem_is_logged_with_its_newest_name() {
-        let folder = env::temp_dir().join(format!("appytappy-value-names-{}", process::id()));
-        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).ok();
+        let mut scratch = Scratch::new("value-names");
         let named = |app: &str, value: &str| {
             let mut plan = app_plan(app, &["Pause"]);
             Arc::get_mut(&mut plan).expect("unshared").labels.values = vec![value.to_owned()];
@@ -1278,13 +1134,12 @@ mod tests {
                 problem: "cannot be read: too dark".to_owned(),
             })
         };
-        let enabled = EnabledStore::new(folder.join("enabled.txt"));
-        handle(&mut model, &mut log, &enabled, started);
-        handle(&mut model, &mut log, &enabled, problem());
+        let enabled = &scratch.stores.enabled;
+        handle(&mut model, &mut scratch.log, enabled, started);
+        handle(&mut model, &mut scratch.log, enabled, problem());
         assert_eq!(model.replan(named("Renamed", "Health")), []);
-        handle(&mut model, &mut log, &enabled, problem());
-        let written = fs::read_to_string(folder.join("runtime.log")).expect("read");
-        fs::remove_dir_all(&folder).expect("clean up");
+        handle(&mut model, &mut scratch.log, enabled, problem());
+        let written = scratch.log();
         let problems: Vec<&str> = written
             .lines()
             .filter(|line| line.contains("too dark"))
@@ -1306,9 +1161,9 @@ mod tests {
 
     #[test]
     fn only_the_reader_that_reads_a_session_is_logged_as_unseeing_or_ended() {
-        let folder = env::temp_dir().join(format!("appytappy-reader-ended-{}", process::id()));
-        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).ok();
-        let enabled = EnabledStore::new(folder.join("enabled.txt"));
+        let mut scratch = Scratch::new("reader-ended");
+        let enabled = &scratch.stores.enabled;
+        let path = scratch.folder.join("logs").join("runtime.log");
         let mut model = Model::default();
         model.replan(BTreeMap::from([(
             "example".to_owned(),
@@ -1319,13 +1174,13 @@ mod tests {
             process: ProcessId::new(7),
             executable: "Example.exe".to_owned(),
         });
-        handle(&mut model, &mut log, &enabled, started);
+        handle(&mut model, &mut scratch.log, enabled, started);
         let session = SessionId(0);
         let unseen = |reader| Event::from(Reading::Unseen { session, reader });
         let ended = |reader| Event::from(Reading::Ended { session, reader });
         // The log's lines about the session's reader, without their times.
         let said = || -> Vec<String> {
-            fs::read_to_string(folder.join("runtime.log"))
+            fs::read_to_string(&path)
                 .expect("read")
                 .lines()
                 .filter_map(|line| line.split_once("Example App: its "))
@@ -1336,11 +1191,11 @@ mod tests {
         let nothing = || Step::Carry(Vec::new());
 
         assert_eq!(
-            handle(&mut model, &mut log, &enabled, unseen(stale)),
+            handle(&mut model, &mut scratch.log, enabled, unseen(stale)),
             nothing()
         );
         assert_eq!(
-            handle(&mut model, &mut log, &enabled, ended(stale)),
+            handle(&mut model, &mut scratch.log, enabled, ended(stale)),
             nothing()
         );
         assert_eq!(
@@ -1351,19 +1206,17 @@ mod tests {
         assert_eq!(model.next_due(), None, "and no reader starts for it");
 
         assert_eq!(
-            handle(&mut model, &mut log, &enabled, unseen(reads)),
+            handle(&mut model, &mut scratch.log, enabled, unseen(reads)),
             nothing()
         );
         assert_eq!(
-            handle(&mut model, &mut log, &enabled, ended(reads)),
+            handle(&mut model, &mut scratch.log, enabled, ended(reads)),
             Step::Carry(vec![Order::StopReading(session, "Example App".to_owned())]),
             "the reader that ended is joined, which logs why it ended"
         );
         assert!(model.next_due().is_some(), "a reader starts after a wait");
-        let lines = said();
-        fs::remove_dir_all(&folder).expect("clean up");
         assert_eq!(
-            lines,
+            said(),
             [
                 "values can no longer be seen, so they are read again before any automation \
                  runs or is undone",
@@ -1373,34 +1226,11 @@ mod tests {
         );
     }
 
-    /// An app plan named `name` that reads no value, with an automation of
-    /// each name in `automations`.
+    /// An app plan named `name`, with an automation of each name in
+    /// `automations`.
     pub(super) fn app_plan(name: &str, automations: &[&str]) -> Arc<plan::AppPlan> {
-        Arc::new(plan::AppPlan {
-            labels: plan::Labels {
-                name: name.to_owned(),
-                values: Vec::new(),
-                checked: None,
-            },
-            runs: plan::Runs {
-                window: WindowMatch {
-                    title: Pattern::new("*"),
-                    class: Pattern::new("*"),
-                    executable: Pattern::new("Example.exe"),
-                    must_match: MustMatch {
-                        title: true,
-                        class: true,
-                    },
-                    fallback: false,
-                },
-                values: Vec::new(),
-                rules: automations
-                    .iter()
-                    .map(|&name| plan::examples::pause_at(name, 90.0, Duration::ZERO))
-                    .collect(),
-                clicks: Arc::default(),
-            },
-        })
+        let rule = |&name: &&str| plan::examples::pause_at(name, 90.0, Duration::ZERO);
+        plan::examples::plan_with(name, automations.iter().map(rule).collect())
     }
 
     /// The saved files in a scratch folder, which it removes when dropped.
@@ -1422,6 +1252,7 @@ mod tests {
                 settings: SettingsStore::new(folder.join("settings.json")),
                 enabled: EnabledStore::new(folder.join("enabled.txt")),
                 run_once: RunOnceStore::new(folder.join("run-once.txt")),
+                learned: LearnedByApp::new(),
             };
             let log = Log::open(&folder.join("logs"), "runtime", LOG_LIMIT).ok();
             let tracing = Switch::new(folder.join("traces"));
@@ -1444,7 +1275,7 @@ mod tests {
         fn read(&mut self, model: &mut Model, reloads: &mut Reloads, read: Stale) -> Saved {
             let (reports, _received) = mpsc::channel();
             read_saved(
-                &self.stores,
+                &mut self.stores,
                 &mut self.log,
                 model,
                 reloads,
@@ -1461,7 +1292,7 @@ mod tests {
 
     const NO_AUTOMATIONS: &str = "{\"format\":1,\"automations\":[]}";
 
-    const SETTINGS_ONLY: Stale = Stale {
+    pub(super) const SETTINGS_ONLY: Stale = Stale {
         files: false,
         settings: true,
     };
@@ -1521,31 +1352,7 @@ mod tests {
     fn settings_turn_the_trace_on_and_off_while_readers_keep_their_values() {
         let mut scratch = Scratch::new("trace");
         scratch.write("settings.json", r#"{"format":1,"trace":{"on":true}}"#);
-        let mut model = Model::default();
-        model.replan(BTreeMap::from([(
-            "a".to_owned(),
-            plan::examples::plan_with_cooldown("Example App", Duration::from_secs(60)),
-        )]));
-        model.apply(Change::Started {
-            app: "a".to_owned(),
-            process: ProcessId::new(7),
-            executable: "Example.exe".to_owned(),
-        });
-        let at = Instant::now();
-        let released = at
-            .checked_add(appytappy_config::rule::DEFAULT_RELEASE)
-            .expect("a test time fits in an Instant");
-        for (progress, at) in [(95.0, at), (10.0, at), (95.0, released)] {
-            if at == released {
-                model.recheck(released);
-            }
-            model.frame(
-                SessionId(0),
-                ReaderNumber(0),
-                [(0, Some(plan::examples::number(progress)))],
-                at,
-            );
-        }
+        let mut model = with_held_rule(Instant::now());
         let held = model.next_due();
         assert!(held.is_some(), "held back by its cooldown");
         let mut reloads = Reloads::default();
@@ -1639,37 +1446,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reader_starts_with_the_owners_trace() {
-        let (mut crew, _controls, _received, _heard) = crew();
-        let (trace, _entries) = Trace::for_test(1, &[TraceCategory::Readings]);
-        crew.trace = trace.clone();
-        let plan = app_plan("Example App", &[]);
-        let watched = Watched {
-            process: ProcessId::new(7),
-            executable: "Example.exe".to_owned(),
-        };
-        let interval = ReadInterval::DEFAULT;
-        let (job, started) = crew.reader_job(
-            SessionId(3),
-            ReaderNumber(1),
-            Arc::clone(&plan),
-            watched.clone(),
-            interval,
-        );
-        assert_eq!(started, trace);
-        assert_eq!(
-            job,
-            reader::Job {
-                session: SessionId(3),
-                reader: ReaderNumber(1),
-                plan,
-                watched,
-                interval,
-            }
-        );
-    }
-
-    #[test]
     fn a_reader_that_cannot_start_tells_the_owner_it_ended() {
         let (mut crew, _controls, _received, heard) = crew();
         let mut scratch = Scratch::new("reader-cannot-start");
@@ -1728,106 +1504,55 @@ mod tests {
     }
 
     #[test]
-    fn each_order_is_traced_before_and_after_it_is_carried_out() {
-        let owner = (SessionId(1), appytappy_engine::RuleIndex(2));
+    fn a_queued_job_reaches_the_action_thread_and_each_order_is_traced() {
+        let (mut crew, controls, _received, _heard) = crew();
+        let mut scratch = Scratch::new("queued-job");
+        let (trace, entries) = Trace::for_test(
+            1,
+            &[
+                TraceCategory::Rules,
+                TraceCategory::Actions,
+                TraceCategory::Lifecycle,
+            ],
+        );
+        crew.trace = trace;
         let cause = Some(Instant::now());
+        let owner = (SessionId(2), RuleIndex(4));
         let watched = Watched {
             process: ProcessId::new(1),
             executable: "Example.exe".to_owned(),
         };
-        let orders = [
-            Order::Read {
-                session: SessionId(1),
-                reader: ReaderNumber(0),
-                plan: app_plan("Example App", &[]),
-                watched: watched.clone(),
-                interval: ReadInterval::DEFAULT,
-            },
-            Order::StopReading(SessionId(1), "Example App".to_owned()),
-            Order::Run {
-                owner,
-                automation: "Mute".to_owned(),
-                watched: watched.clone(),
-                actions: Box::new([]),
-                clicks: Arc::default(),
-                keeps: appytappy_actions::Keeps::ForRelease,
-                cause,
-            },
-            Order::Undo {
-                owner,
-                automation: "Mute".to_owned(),
-                watched,
-                steps: Box::new([appytappy_config::rule::UndoStep::PutBack]),
-                clicks: Arc::default(),
-                cause,
-            },
-            Order::Held(owner, cause),
-        ];
-        assert_eq!(
-            orders
-                .each_ref()
-                .map(|order| (records(order), subject(order))),
-            [
-                ((None, None), (SessionId(1), None, None)),
-                ((None, Some(What::Stopped)), (SessionId(1), None, None)),
-                (
-                    (Some(What::Fired), Some(What::Queued)),
-                    (SessionId(1), Some(2), cause)
-                ),
-                (
-                    (Some(What::Released), Some(What::Queued)),
-                    (SessionId(1), Some(2), cause)
-                ),
-                ((Some(What::Held), None), (SessionId(1), Some(2), cause)),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_queued_job_reaches_the_action_thread_between_its_decision_and_queued() {
-        let (mut crew, controls, _received, _heard) = crew();
-        let mut scratch = Scratch::new("queued-job");
-        let (trace, entries) = Trace::for_test(1, &[TraceCategory::Rules, TraceCategory::Actions]);
-        crew.trace = trace;
-        let cause = Instant::now();
-        let owner = (SessionId(2), appytappy_engine::RuleIndex(4));
-        let watched = appytappy_actions::Watched {
-            process: ProcessId::new(1),
-            executable: "Example.exe".to_owned(),
-        };
-        let steps: Box<[appytappy_config::rule::UndoStep]> =
-            Box::new([appytappy_config::rule::UndoStep::PutBack]);
-        let clicks = Arc::default();
         let job = act::Job::Undo {
             owner,
             automation: "Mute".to_owned(),
-            watched: watched.clone(),
-            steps: steps.clone(),
-            clicks: Arc::clone(&clicks),
-            cause: Some(cause),
-        };
-        let undo = Order::Undo {
-            owner,
-            automation: "Mute".to_owned(),
             watched,
-            steps,
-            clicks,
-            cause: Some(cause),
+            steps: Box::new([appytappy_config::rule::UndoStep::PutBack]),
+            clicks: Arc::default(),
+            cause,
         };
-        carry(vec![undo], &mut crew, &mut scratch.log);
+        let orders = vec![
+            Order::Act(job.clone()),
+            Order::Held(owner, cause),
+            Order::StopReading(SessionId(2), "Example App".to_owned()),
+        ];
+        carry(orders, &mut crew, &mut scratch.log);
         assert!(
             matches!(controls.try_recv(), Ok(act::Control::Job(sent)) if sent == job),
             "the action thread gets the job"
         );
-        let sent = crate::trace::sent(&entries);
-        let what: Vec<What> = sent.iter().map(|record| record.what).collect();
-        assert_eq!(what, [What::Released, What::Queued]);
-        assert!(
-            sent.iter()
-                .all(|record| record.session == Some(SessionId(2))
-                    && record.item == Some(4)
-                    && record.cause == Some(cause)),
-            "{sent:?}"
+        let sent: Vec<_> = crate::trace::sent(&entries)
+            .into_iter()
+            .map(|record| (record.what, record.session, record.item, record.cause))
+            .collect();
+        let session = Some(SessionId(2));
+        assert_eq!(
+            sent,
+            [
+                (What::Released, session, Some(4), cause),
+                (What::Queued, session, Some(4), cause),
+                (What::Held, session, Some(4), cause),
+                (What::Stopped, session, None, None),
+            ]
         );
     }
 
@@ -1841,10 +1566,11 @@ mod tests {
         );
         join(ended).expect("the stand-in ends");
         let mut scratch = Scratch::new("action-thread-panicked");
-        let (trace, entries) = Trace::for_test(1, &[TraceCategory::Actions]);
+        let (trace, entries) = Trace::for_test(1, &[TraceCategory::Rules, TraceCategory::Actions]);
         crew.trace = trace;
-        let owner = (SessionId(2), appytappy_engine::RuleIndex(4));
-        let run = Order::Run {
+        let cause = Some(Instant::now());
+        let owner = (SessionId(2), RuleIndex(4));
+        let run = Order::Act(act::Job::Run {
             owner,
             automation: "Mute".to_owned(),
             watched: Watched {
@@ -1853,9 +1579,9 @@ mod tests {
             },
             actions: Box::new([]),
             clicks: Arc::default(),
-            keeps: appytappy_actions::Keeps::ForRelease,
-            cause: None,
-        };
+            keeps: Keeps::ForRelease,
+            cause,
+        });
         carry(vec![run], &mut crew, &mut scratch.log);
         let Crew { actor, .. } = crew;
         actor.stop().expect("the new thread runs the job and ends");
@@ -1867,17 +1593,15 @@ mod tests {
             "{:?}",
             scratch.log()
         );
-        let ran: Vec<(What, Option<SessionId>, Option<usize>)> = crate::trace::sent(&entries)
+        let ran: Vec<_> = crate::trace::sent(&entries)
             .into_iter()
             .filter(|record| record.what != What::Queued)
-            .map(|record| (record.what, record.session, record.item))
+            .map(|record| (record.what, record.session, record.item, record.cause))
             .collect();
+        let row = |what| (what, Some(SessionId(2)), Some(4), cause);
         assert_eq!(
             ran,
-            [
-                (What::Started, Some(SessionId(2)), Some(4)),
-                (What::Done, Some(SessionId(2)), Some(4)),
-            ],
+            [What::Fired, What::Started, What::Done].map(row),
             "the new thread records to the owner's trace and runs the job"
         );
     }
@@ -1966,23 +1690,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_retry_alone_wakes_the_owner() {
-        let now = Instant::now();
-        let soon = now.checked_add(Duration::from_secs(1)).expect("soon");
-        let later = now.checked_add(Duration::from_secs(3)).expect("later");
-        assert_eq!(wake(None, None, None), None);
-        assert_eq!(wake(None, Some(soon), None), Some(soon));
-        assert_eq!(wake(Some(later), Some(soon), None), Some(soon));
-        assert_eq!(wake(Some(soon), Some(later), None), Some(soon));
-        assert_eq!(wake(Some(soon), None, None), Some(soon));
-        assert_eq!(wake(None, None, Some(soon)), Some(soon), "the trace ends");
-        assert_eq!(wake(Some(later), Some(later), Some(soon)), Some(soon));
-    }
-
     /// A model that runs the automation Mute, with the ID `mute`, of an
     /// attached application.
-    fn muting() -> Model {
+    pub(super) fn muting() -> Model {
         let mut model = Model::default();
         model.replan(BTreeMap::from([(
             "a".to_owned(),
@@ -1997,44 +1707,6 @@ mod tests {
     }
 
     #[test]
-    fn a_request_to_run_once_is_dropped_unless_the_plan_is_what_was_saved() {
-        let model = muting();
-        let reloads = Reloads::default();
-        assert!(
-            matches!(
-                answer_once(&model, &reloads, "mute").as_deref(),
-                Ok([Order::Run { automation, .. }]) if automation == "Mute"
-            ),
-            "a planned automation of a running application runs"
-        );
-        assert_eq!(
-            answer_once(&model, &reloads, "pause"),
-            Err(Dropped::Refused(Refused::NotRunning)),
-            "one that was deleted since, or a file that names none"
-        );
-        let unread = Reloads::unread();
-        assert_eq!(
-            answer_once(&model, &unread, "mute"),
-            Err(Dropped::Unread),
-            "the plan it keeps may be older than the save"
-        );
-        let mut settings_only = Reloads::default();
-        settings_only.reloaded(
-            &mut muting(),
-            Read {
-                settings: Some(Err("the settings cannot be read".to_owned())),
-                ..Read::default()
-            },
-            Instant::now(),
-            || true,
-        );
-        assert!(
-            answer_once(&model, &settings_only, "mute").is_ok(),
-            "settings that do not read change no automation"
-        );
-    }
-
-    #[test]
     fn the_log_says_a_run_was_asked_for_or_why_nothing_runs() {
         let mut scratch = Scratch::new("run-once");
         let model = muting();
@@ -2043,7 +1715,7 @@ mod tests {
         let taken = scratch.stores.run_once.take();
         let ran = run_once(&model, &reloads, taken, &mut scratch.log);
         assert!(
-            matches!(ran.as_slice(), [Order::Run { automation, .. }] if automation == "Mute"),
+            matches!(ran.as_slice(), [Order::Act(act::Job::Run { automation, .. })] if automation == "Mute"),
             "{ran:?}"
         );
         let none = scratch.stores.run_once.take();
@@ -2061,7 +1733,13 @@ mod tests {
             run_once(&model, &unread, while_unread, &mut scratch.log),
             []
         );
-        note(&mut scratch.log, Dropped::Refused(Refused::Disabled).line());
+        let mut disabled = muting();
+        disabled.set_enabled(false);
+        let while_disabled = Ok(Some("mute".to_owned()));
+        assert_eq!(
+            run_once(&disabled, &reloads, while_disabled, &mut scratch.log),
+            []
+        );
         let nothing = "asked to run an automation once: ";
         let expected = [
             "the setup app asked to run an automation once".to_owned(),

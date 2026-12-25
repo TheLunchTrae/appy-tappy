@@ -1,17 +1,11 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { expect, jest, test } from 'bun:test';
+import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import { App } from '../../src/App.tsx';
-import { DEFAULT_SETTINGS } from '../../src/lib/bindings.ts';
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
+import { type AutomationSummary, DEFAULT_SETTINGS } from '../../src/lib/bindings.ts';
+import { PAUSE, player } from './player.ts';
 
 /** What the commands App calls answer, with `answers` in place of the usual ones. */
 function mockApp(answers: Readonly<Record<string, () => unknown>>): void {
@@ -74,4 +68,56 @@ test('no draft is said to have lost its application while the applications canno
     expect(screen.getByText('Access is denied.')).not.toBeNull();
     expect(screen.queryByText(/no longer saved/u)).toBeNull();
   }
+});
+
+test('lists read before a change never replace the lists read after it', async () => {
+  jest.useFakeTimers();
+  try {
+    const copy: AutomationSummary = {
+      ...PAUSE,
+      automation: { ...PAUSE.automation, id: 'copy', name: 'Pause music 2' },
+    };
+    const slow = Promise.withResolvers<readonly AutomationSummary[]>();
+    let reads = 0;
+    mockApp({
+      list_apps: () => [player()],
+      list_automations: () => {
+        reads += 1;
+        if (reads === 2) {
+          return slow.promise;
+        }
+        return reads === 1 ? [PAUSE] : [PAUSE, copy];
+      },
+    });
+    render(<App />);
+    await act(async () => {});
+    // The next timed read starts and stays unanswered while a copy is made and read.
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(reads).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate Pause music' }));
+    await act(async () => {});
+    expect(screen.getAllByRole('button', { name: 'Duplicate Pause music 2' })).toHaveLength(1);
+    await act(async () => {
+      slow.resolve([PAUSE]);
+      await slow.promise;
+    });
+    expect(screen.getAllByRole('button', { name: 'Duplicate Pause music 2' })).toHaveLength(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('the background part is said not to run only once that is known', async () => {
+  const warning = /background part isn.t running/u;
+  let runs: boolean | null = null;
+  mockApp({ list_automations: () => [PAUSE], runtime_runs: () => runs });
+  const first = render(<App />);
+  await screen.findAllByText('Pause music');
+  expect(screen.queryByText(warning)).toBeNull();
+  first.unmount();
+  runs = false;
+  render(<App />);
+  expect(await screen.findByText(warning)).not.toBeNull();
 });

@@ -126,13 +126,12 @@ fn left_out_note(left_out: usize) -> String {
 /// `region` of the screenshots looked at, each with its index, in the
 /// order they were taken, and how many were left out: of `screenshots`
 /// with the window size of screenshot `drawn_on`, that one and the newest
-/// `most` others. `screenshots` holds `None` where one was removed, so the
+/// [`MAX_OTHERS`] others. `screenshots` holds `None` where one was removed, so the
 /// others keep their indexes.
 fn frames(
     screenshots: &[Option<Image>],
     region: Region,
     drawn_on: usize,
-    most: usize,
 ) -> Result<(Vec<(usize, Image)>, usize), SpecError> {
     let kept = |index: usize| screenshots.get(index).and_then(Option::as_ref);
     let size = kept(drawn_on).ok_or(SpecError::NoScreenshot)?.size();
@@ -144,7 +143,7 @@ fn frames(
             index != drawn_on && kept(index).is_some_and(|screenshot| screenshot.size() == size)
         })
         .collect();
-    let left_out = others.len().saturating_sub(most);
+    let left_out = others.len().saturating_sub(MAX_OTHERS);
     let mut looked_at: Vec<usize> = others.into_iter().skip(left_out).collect();
     looked_at.push(drawn_on);
     looked_at.sort_unstable();
@@ -162,7 +161,7 @@ pub(crate) fn detect(
     region: RegionDef,
     drawn_on: usize,
 ) -> Result<BarDetection, SpecError> {
-    let (frames, left_out) = frames(screenshots, to_region(region)?, drawn_on, MAX_OTHERS)?;
+    let (frames, left_out) = frames(screenshots, to_region(region)?, drawn_on)?;
     let (drawn, others): (Vec<_>, Vec<_>) = frames
         .into_iter()
         .partition(|&(index, _)| index == drawn_on);
@@ -212,8 +211,8 @@ pub(crate) fn measure(
     empty: ColorDef,
 ) -> Result<BarMeasure, SpecError> {
     let bar = BarFill::new(filled.into(), empty.into())
-        .map_err(|_same| SpecError::Check(CheckDefError::SameColors))?;
-    let (frames, left_out) = frames(screenshots, to_region(region)?, drawn_on, MAX_OTHERS)?;
+        .ok_or(SpecError::Check(CheckDefError::SameColors))?;
+    let (frames, left_out) = frames(screenshots, to_region(region)?, drawn_on)?;
     let readings = frames
         .iter()
         .map(|(screenshot, image)| BarReading {
@@ -231,26 +230,14 @@ mod tests {
 
     use super::*;
 
-    const GREEN: Rgb = Rgb {
-        red: 40,
-        green: 210,
-        blue: 60,
-    };
-    const GRAY: Rgb = Rgb {
-        red: 55,
-        green: 55,
-        blue: 70,
-    };
-    const WHITE: Rgb = Rgb {
-        red: 255,
-        green: 255,
-        blue: 255,
-    };
+    const GREEN: Rgb = Rgb::new(40, 210, 60);
+    const GRAY: Rgb = Rgb::new(55, 55, 70);
+    const WHITE: Rgb = Rgb::new(255, 255, 255);
 
     /// A screenshot `width` wide and 4 high: white, but for a bar in the
     /// 20 by 2 region at (2, 1), `fill` in its first `filled` columns and
     /// gray after them.
-    fn shot(width: u32, filled: u32, fill: Rgb) -> Image {
+    fn shot(width: u32, filled: u32, fill: Rgb) -> Option<Image> {
         let mut bgra = Vec::new();
         for y in 0..4_u32 {
             for x in 0..width {
@@ -262,52 +249,26 @@ mod tests {
                 bgra.extend([color.blue, color.green, color.red, 0]);
             }
         }
-        Image::new(Size { width, height: 4 }, bgra).expect("four bytes a pixel")
+        Image::new(Size::new(width, 4), bgra).ok()
     }
 
     /// A screenshot whose bar is green.
-    fn screenshot(width: u32, filled: u32) -> Image {
+    fn screenshot(width: u32, filled: u32) -> Option<Image> {
         shot(width, filled, GREEN)
     }
 
-    const BAR: RegionDef = RegionDef {
-        x: 2,
-        y: 1,
-        width: 20,
-        height: 2,
-    };
-
-    /// `screenshots` as the session keeps them while none was removed.
-    fn kept(screenshots: &[Image]) -> Vec<Option<Image>> {
-        screenshots.iter().cloned().map(Some).collect()
+    /// The screenshot `screenshot(30, filled)` with `shade` in its bytes at
+    /// `at`, four to a pixel.
+    fn painted(filled: u32, at: impl IntoIterator<Item = usize>, shade: u8) -> Option<Image> {
+        let screenshot = screenshot(30, filled)?;
+        let mut bgra = screenshot.pixels().as_flattened().to_vec();
+        for byte in at {
+            bgra[byte] = shade;
+        }
+        Image::new(screenshot.size(), bgra).ok()
     }
 
-    fn frames(
-        screenshots: &[Image],
-        region: Region,
-        drawn_on: usize,
-        most: usize,
-    ) -> Result<(Vec<(usize, Image)>, usize), SpecError> {
-        super::frames(&kept(screenshots), region, drawn_on, most)
-    }
-
-    fn detect(
-        screenshots: &[Image],
-        region: RegionDef,
-        drawn_on: usize,
-    ) -> Result<BarDetection, SpecError> {
-        super::detect(&kept(screenshots), region, drawn_on)
-    }
-
-    fn measure(
-        screenshots: &[Image],
-        region: RegionDef,
-        drawn_on: usize,
-        filled: ColorDef,
-        empty: ColorDef,
-    ) -> Result<BarMeasure, SpecError> {
-        super::measure(&kept(screenshots), region, drawn_on, filled, empty)
-    }
+    const BAR: RegionDef = RegionDef::new(2, 1, 20, 2);
 
     fn found(detection: Result<BarDetection, SpecError>) -> serde_json::Value {
         serde_json::to_value(detection.expect("a region to look at")).expect("plain data")
@@ -383,11 +344,7 @@ mod tests {
 
     #[test]
     fn a_bar_that_changes_color_is_declined_by_the_screenshots_names() {
-        let red = Rgb {
-            red: 220,
-            green: 30,
-            blue: 30,
-        };
+        let red = Rgb::new(220, 30, 30);
         let screenshots = [screenshot(30, 15), screenshot(40, 10), shot(30, 5, red)];
         assert_eq!(
             declined(detect(&screenshots, BAR, 2)),
@@ -400,16 +357,7 @@ mod tests {
         // Three pixels of the bar's first row are black, as a label's are:
         // pixels 44 to 46 of the screenshot, in its empty part. Only the
         // bar's second row shows it from end to end.
-        let mut bgra = screenshot(30, 5).as_bgra().to_vec();
-        bgra[176..188].fill(0);
-        let labeled = Image::new(
-            Size {
-                width: 30,
-                height: 4,
-            },
-            bgra,
-        )
-        .expect("the same size");
+        let labeled = painted(5, 176..188, 0);
         let detection = found(detect(&[labeled], BAR, 0));
         assert_eq!(detection["around"], true);
         assert_eq!(
@@ -424,16 +372,7 @@ mod tests {
         // second screenshot: pixels 32 to 37. At the fill it shows, the
         // reader is 4 points off, and a fill that ends after those columns
         // would read 18 for 30.
-        let mut bgra = screenshot(30, 15).as_bgra().to_vec();
-        bgra[128..152].fill(255);
-        let covered = Image::new(
-            Size {
-                width: 30,
-                height: 4,
-            },
-            bgra,
-        )
-        .expect("the same size");
+        let covered = painted(15, 128..152, 255);
         assert_eq!(
             declined(detect(&[screenshot(30, 15), covered], BAR, 0)),
             "On screenshot 2, something lies over part of the bar, such as a label, an icon, or a shine in another shade. The two colors read that screenshot right, but would read other fills wrong. Draw the region over a strip of the bar that is clear from end to end, or pick the colors by hand."
@@ -445,18 +384,7 @@ mod tests {
         // Two of the bar's forty pixels, in different columns of its filled
         // part, are white: pixels 32 and 63 of the screenshot. So the reader
         // is 2.6 points off the half that the layout shows.
-        let mut bgra = screenshot(30, 10).as_bgra().to_vec();
-        for pixel in [128..132, 252..256] {
-            bgra[pixel].fill(255);
-        }
-        let dented = Image::new(
-            Size {
-                width: 30,
-                height: 4,
-            },
-            bgra,
-        )
-        .expect("the same size");
+        let dented = painted(10, (128..132).chain(252..256), 255);
         assert_eq!(found(detect(&[dented], BAR, 0))["rough"], true);
         assert_eq!(found(detect(&[screenshot(30, 10)], BAR, 0))["rough"], false);
     }
@@ -514,13 +442,12 @@ mod tests {
     #[test]
     fn a_removed_screenshot_is_skipped_and_the_others_keep_their_indexes() {
         // Screenshot 1 was removed.
-        let mut screenshots = kept(&[screenshot(30, 5), screenshot(30, 15)]);
-        screenshots.insert(1, None);
-        let detection = found(super::detect(&screenshots, BAR, 0));
+        let screenshots = [screenshot(30, 5), None, screenshot(30, 15)];
+        let detection = found(detect(&screenshots, BAR, 0));
         assert_eq!(detection["shownOn"], json!([0, 2]));
         assert_eq!(detection["without"], json!([]));
         assert_eq!(detection["moves"], true);
-        let measured = super::measure(&screenshots, BAR, 2, GREEN.into(), GRAY.into());
+        let measured = measure(&screenshots, BAR, 2, GREEN.into(), GRAY.into());
         assert_eq!(
             serde_json::to_value(measured.expect("a region")).expect("plain data")["readings"],
             json!([
@@ -529,7 +456,7 @@ mod tests {
             ])
         );
         assert_eq!(
-            super::detect(&screenshots, BAR, 1),
+            detect(&screenshots, BAR, 1),
             Err(SpecError::NoScreenshot),
             "the region was drawn on the one removed"
         );
@@ -539,15 +466,10 @@ mod tests {
     fn only_the_newest_screenshots_are_looked_at_beside_the_one_drawn_on() {
         // Ten screenshots of one size, each a column fuller, and one of
         // another size among them.
-        let mut screenshots: Vec<Image> = (5..15).map(|filled| screenshot(30, filled)).collect();
+        let mut screenshots: Vec<_> = (5..15).map(|filled| screenshot(30, filled)).collect();
         screenshots.insert(4, screenshot(40, 10));
-        let (frames, left_out) = frames(
-            &screenshots,
-            to_region(BAR).expect("a region"),
-            1,
-            MAX_OTHERS,
-        )
-        .expect("a region on the screenshot");
+        let (frames, left_out) = frames(&screenshots, to_region(BAR).expect("a region"), 1)
+            .expect("a region on the screenshot");
         let looked_at: Vec<usize> = frames.iter().map(|&(index, _)| index).collect();
         assert_eq!(looked_at, [1, 6, 7, 8, 9, 10]);
         assert_eq!(left_out, 4);
@@ -563,7 +485,7 @@ mod tests {
         );
         assert_eq!(measured["readings"].as_array().map(Vec::len), Some(6));
         // A refusal says so too.
-        let full: Vec<Image> = (0..8).map(|_| screenshot(30, 20)).collect();
+        let full: Vec<_> = (0..8).map(|_| screenshot(30, 20)).collect();
         assert!(
             declined(detect(&full, BAR, 0))
                 .ends_with("detect again. 2 older screenshots of this size were not looked at.")
@@ -579,12 +501,7 @@ mod tests {
     fn two_colors_are_read_on_each_screenshot_of_the_regions_window_size() {
         let screenshots = [screenshot(30, 5), screenshot(40, 10), screenshot(30, 15)];
         // One pixel wider and taller than the bar, so it holds white too.
-        let region = RegionDef {
-            x: 2,
-            y: 1,
-            width: 21,
-            height: 3,
-        };
+        let region = RegionDef::new(2, 1, 21, 3);
         let read = |filled: Rgb, empty: Rgb, region| {
             let measured =
                 measure(&screenshots, region, 0, filled.into(), empty.into()).expect("a region");
@@ -609,12 +526,7 @@ mod tests {
             ])
         );
         // A region with neither color reads nothing.
-        let corner = RegionDef {
-            x: 0,
-            y: 0,
-            width: 2,
-            height: 1,
-        };
+        let corner = RegionDef::new(0, 0, 2, 1);
         assert_eq!(
             read(GREEN, GRAY, corner)["readings"],
             json!([

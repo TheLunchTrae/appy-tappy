@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode, useCallback, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useRef, useState } from 'react';
 
 import { errorText } from '../../lib/api.ts';
 import type { DraftShot } from '../../lib/bindings.ts';
@@ -8,7 +8,9 @@ import type { Size } from '../../lib/region.ts';
 import { background } from '../../lib/repeat.ts';
 import { useScreenshotShortcut } from '../../lib/useScreenshotShortcut.ts';
 import { useScreenshots } from '../../lib/useScreenshots.ts';
+import { shotNumber } from '../../lib/words.ts';
 import { LiveCanvas, PictureCanvas } from '../canvas.tsx';
+import { Problem } from '../Problem.tsx';
 import { ZoomView } from '../ZoomView.tsx';
 import { ScreenshotStrip } from './ScreenshotStrip.tsx';
 import { StageBar } from './StageBar.tsx';
@@ -26,14 +28,14 @@ export function useScreenshotStage(restored: readonly DraftShot[] = []) {
   const [liveError, setLiveError] = useState<string | null>(null);
   // Whether the live view holds still for a press, as of the last event, for a screen that draws over it.
   const liveFrozen = useRef<() => boolean>(() => false);
-  const onFrame = useCallback((width: number, height: number): void => {
+  const onFrame = (width: number, height: number): void => {
     setLiveError(null);
     const frozen = liveFrozen.current();
     setLiveSize((current) => liveSizeAfter(current, { width, height }, frozen));
-  }, []);
-  const onLiveError = useCallback((error: unknown): void => {
+  };
+  const onLiveError = (error: unknown): void => {
     setLiveError(errorText(error));
-  }, []);
+  };
   const { selected, full } = screenshots;
   /** The screenshot shown at its own pixels, or null for the live window and until the pixels arrive. */
   const shownPicture = selected === null ? null : (full.get(selected) ?? null);
@@ -54,8 +56,6 @@ interface Props {
    * waits. The screenshots still show.
    */
   readonly absent?: { readonly panel: ReactNode; readonly reason: string } | null;
-  /** Hears each failure of the live view, for a screen that looks for its window again once it closed. */
-  readonly onLiveFailed?: (() => void) | null;
   /**
    * What shows in place of the picture, such as a recording's review: its buttons, which take the bar, and its
    * content. The picture is hidden rather than removed, so the view keeps its measured size.
@@ -91,7 +91,6 @@ export function ScreenshotStage({
   onTake,
   watching = true,
   absent = null,
-  onLiveFailed = null,
   sheet = null,
   notes = null,
   held = { frozen: false, picture: null },
@@ -101,18 +100,10 @@ export function ScreenshotStage({
   foot = null,
 }: Props) {
   const { screenshots, shownPicture } = stage;
-  const { selected, setSelected, position } = screenshots;
+  const { selected, setSelected } = screenshots;
   const windowShows = watching && absent === null;
   const take = onTake ?? screenshots.take;
   const shortcut = useScreenshotShortcut(windowShows ? take : null);
-  const { onLiveError } = stage;
-  const liveFailed = useCallback(
-    (error: unknown): void => {
-      onLiveError(error);
-      onLiveFailed?.();
-    },
-    [onLiveError, onLiveFailed],
-  );
   const sheeted = sheet !== null;
   return (
     <section className="stage" aria-label={label}>
@@ -150,21 +141,9 @@ export function ScreenshotStage({
       <p className="note" role="status">
         {shortcut.choosing ? 'Press the new shortcut, or Esc to keep this one.' : null}
       </p>
-      {shortcut.error === null ? null : (
-        <p className="warn" role="alert">
-          {shortcut.error}
-        </p>
-      )}
-      {shortcut.saveError === null ? null : (
-        <p className="warn" role="alert">
-          {shortcut.saveError}
-        </p>
-      )}
-      {screenshots.error === null ? null : (
-        <p className="warn" role="alert">
-          {screenshots.error}
-        </p>
-      )}
+      <Problem text={shortcut.error} />
+      <Problem text={shortcut.saveError} />
+      <Problem text={screenshots.error} />
       {notes}
       {sheet?.content}
       {absent === null || selected !== null ? (
@@ -178,7 +157,7 @@ export function ScreenshotStage({
             <>
               {sheeted || !watching ? null : selected !== null ? (
                 shownPicture === null ? null : (
-                  <PictureCanvas picture={shownPicture} label={`Screenshot ${position(selected)}`} />
+                  <PictureCanvas picture={shownPicture} label={`Screenshot ${shotNumber(selected)}`} />
                 )
               ) : held.picture !== null ? (
                 <PictureCanvas picture={held.picture} label="The screenshot the region goes on" />
@@ -187,7 +166,7 @@ export function ScreenshotStage({
                   maxWidth={Math.min(LIVE_MAX_WIDTH, Math.max(1, Math.round(layout.space.width * devicePixelRatio)))}
                   paused={held.frozen}
                   onFrame={stage.onFrame}
-                  onError={liveFailed}
+                  onError={stage.onLiveError}
                 />
               )}
               {children(layout)}
@@ -201,7 +180,6 @@ export function ScreenshotStage({
         shots={strip.shots ?? screenshots.shots}
         selected={selected}
         live={windowShows}
-        position={position}
         hidden={sheeted}
         removal={strip.removal ?? null}
         note={strip.note}

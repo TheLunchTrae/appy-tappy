@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { type AppSummary, NO_STATE, type ReadingDetails, type WhenDef } from '../lib/bindings.ts';
 import {
@@ -35,29 +35,28 @@ import {
   readsState,
   readsText,
   undoActions,
-  unfinished,
   valueChoices,
   withSource,
 } from '../lib/automation.ts';
-import { clickApps, returnsFocus, targetSummary } from '../lib/click.ts';
+import { savedApps, returnsFocus, targetSummary } from '../lib/click.ts';
 import { type AutomationFlow, automationDraft, startOf } from '../lib/flow.ts';
-import { ACTIONS_HINT, COOLDOWN_HINT, DRAFT_HINT, RELEASE_HINT, UNDO_HINT, WHEN_HINT } from '../lib/hints.ts';
+import { ACTIONS_HINT, COOLDOWN_HINT, RELEASE_HINT, UNDO_HINT, WHEN_HINT } from '../lib/hints.ts';
 import { editorLanding, useLanding } from '../lib/landing.ts';
 import { background, useRepeat } from '../lib/repeat.ts';
 import { ask, useMounted } from '../lib/request.ts';
-import { frontOf, NOT_ASKED, RUN_NOW_HINT, type RunAsk, runNowView, runStep } from '../lib/runNow.ts';
+import { frontOf, NOT_ASKED, RUN_NOW_HINT, type RunAsk, runNowView } from '../lib/runNow.ts';
 import { type LiveWatchEvent, NOT_WATCHING, liveWatchStep } from '../lib/liveWatch.ts';
 import { type LiveState, liveAnnouncement, liveText } from '../lib/reading.ts';
 import { ClickPictureThumb } from '../components/ClickPictureThumb.tsx';
 import { ClickTarget } from '../components/ClickTarget.tsx';
-import { DeleteDraft } from '../components/Drafts.tsx';
+import { DraftButtons } from '../components/DraftButtons.tsx';
 import { Hint } from '../components/Hint.tsx';
 import { RuntimeWarning } from '../components/RuntimeWarning.tsx';
 import { ReadingDetailsBox } from '../components/ReadingDetails.tsx';
 import { type Held, held, useReportHeld } from '../lib/unsaved.ts';
 import { type ReportDraft, useDraft } from '../lib/drafts.ts';
 import { actionKeys } from '../lib/shortcut.ts';
-import { arrived, readiness, returned, watchApps, watchGuide, watchStep, watching } from '../lib/watch.ts';
+import { arrived, returned, watchGuide, watchStep, watching } from '../lib/watch.ts';
 
 interface KeysFieldProps {
   readonly label: string;
@@ -198,7 +197,7 @@ interface ClickFieldsProps {
 }
 
 function ClickFields({ action, label, apps, onChange, onTarget }: ClickFieldsProps) {
-  const choices = clickApps(apps);
+  const choices = savedApps(apps);
   const known = choices.some((choice) => choice.id === action.clickApp);
   const hintApp = `hint-click-app-${action.key}`;
   const hintTarget = `hint-click-target-${action.key}`;
@@ -287,7 +286,7 @@ interface ActionRowProps {
   readonly onTarget: () => void;
   /** Hears the row's action, which it runs rather than putting back. */
   readonly onChange: (action: ActionDraft) => void;
-  readonly onPutBack: () => void;
+  readonly onPutBack?: () => void;
   readonly onMove: (by: -1 | 1) => void;
   readonly onRemove: () => void;
 }
@@ -349,7 +348,7 @@ function ActionRow({
         value={putBack === true ? PUT_BACK_CHOICE : ACTION_CHOICES.findIndex((choice) => isPicked(choice, action))}
         onChange={(event) => {
           if (event.target.value === PUT_BACK_CHOICE) {
-            onPutBack();
+            onPutBack?.();
             return;
           }
           const picked = ACTION_CHOICES[Number(event.target.value)];
@@ -524,8 +523,6 @@ export function AutomationEditor({
   // The value the draft picked because a flow just saved it, which the card names.
   const [justPicked, setJustPicked] = useState<string | null>(null);
   const card = useRef<HTMLElement>(null);
-  const [nextKey, setNextKey] = useState(() => unusedKey(draft.actions));
-  const [nextUndoKey, setNextUndoKey] = useState(() => unusedKey(draft.undo));
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // A draft keeps what the flow holds of its automation, as it would wait under a flow the editor opens.
@@ -563,8 +560,8 @@ export function AutomationEditor({
     [],
   );
 
-  const choices = useMemo(() => valueChoices(apps), [apps]);
-  const saved = useMemo(() => watchApps(apps), [apps]);
+  const choices = valueChoices(apps);
+  const saved = savedApps(apps);
   // The value a flow just saved is picked as soon as the saved values list it. The state is set while rendering,
   // so no frame shows the card between the two.
   const landed = arrived({ choices, chosen: chosenApp, handed });
@@ -579,8 +576,8 @@ export function AutomationEditor({
   const watched = 'app' in step ? step.app.id : 'id' in step ? step.id : null;
   useLanding(continued, editorLanding(step), card);
   const built = buildAutomation(draft, choices, existing?.id ?? '', apps);
-  const ready = readiness(built, step);
-  const missing = unfinished(draft, choices, apps);
+  // While what a flow saved is still read, nothing is saved, whatever the draft would build.
+  const arriving = step.kind === 'arriving';
   const typedWhen = choice === null ? null : buildWhen(draft, choice);
   const liveWhen = typeof typedWhen === 'string' ? null : typedWhen;
   const undoWords = built.ok ? undoText(built.automation.actions) : null;
@@ -641,7 +638,7 @@ export function AutomationEditor({
   };
 
   const save = async (): Promise<void> => {
-    if (!built.ok || !ready.ready) {
+    if (!built.ok || arriving) {
       return;
     }
     setSaving(true);
@@ -656,12 +653,12 @@ export function AutomationEditor({
   };
 
   const runNow = async (id: string): Promise<void> => {
-    setRunAsk((now) => runStep(now, { kind: 'pressed' }));
+    setRunAsk({ kind: 'asking' });
     try {
       await runAutomationOnce(id);
-      setRunAsk((now) => runStep(now, { kind: 'heard' }));
+      setRunAsk({ kind: 'asked' });
     } catch (error: unknown) {
-      setRunAsk((now) => runStep(now, { kind: 'refused', message: errorText(error) }));
+      setRunAsk({ kind: 'failed', message: errorText(error) });
     }
   };
 
@@ -924,18 +921,8 @@ export function AutomationEditor({
                 onChange={(changed) => {
                   setActions((actions) => actions.map((old) => (old.key === action.key ? changed : old)));
                 }}
-                onPutBack={() => {
-                  // Putting back is not offered among the actions.
-                }}
                 onMove={(by) => {
-                  setActions((actions) => {
-                    const moved = [...actions];
-                    const [row] = moved.splice(index, 1);
-                    if (row !== undefined) {
-                      moved.splice(index + by, 0, row);
-                    }
-                    return moved;
-                  });
+                  setActions((actions) => actions.toSpliced(index, 1).toSpliced(index + by, 0, action));
                 }}
                 onRemove={() => {
                   setActions((actions) => actions.filter((old) => old.key !== action.key));
@@ -982,8 +969,7 @@ export function AutomationEditor({
             type="button"
             className="btn add"
             onClick={() => {
-              setActions((actions) => [...actions, newAction(nextKey)]);
-              setNextKey((key) => key + 1);
+              setActions((actions) => [...actions, newAction(unusedKey(actions))]);
             }}
           >
             Add an action
@@ -1046,14 +1032,7 @@ export function AutomationEditor({
                   changeRow('undo', row.key, { putBack: true });
                 }}
                 onMove={(by) => {
-                  setUndo((undo) => {
-                    const moved = [...undo];
-                    const [taken] = moved.splice(index, 1);
-                    if (taken !== undefined) {
-                      moved.splice(index + by, 0, taken);
-                    }
-                    return moved;
-                  });
+                  setUndo((undo) => undo.toSpliced(index, 1).toSpliced(index + by, 0, row));
                 }}
                 onRemove={() => {
                   setUndo((undo) => undo.filter((old) => old.key !== row.key));
@@ -1065,8 +1044,7 @@ export function AutomationEditor({
             type="button"
             className="btn add"
             onClick={() => {
-              setUndo((undo) => [...undo, newUndo(nextUndoKey, !undo.some((old) => old.putBack))]);
-              setNextUndoKey((key) => key + 1);
+              setUndo((undo) => [...undo, newUndo(unusedKey(undo), !undo.some((old) => old.putBack))]);
             }}
           >
             Add an undo step
@@ -1119,13 +1097,13 @@ export function AutomationEditor({
         <div className="editor-foot">
           {/* Both regions stay mounted, so a screen reader announces each change of their text. */}
           <div className="missing-list" role="status">
-            {saveError !== null ? null : built.ok || step.kind === 'arriving' ? (
-              <span className="note">{ready.text}</span>
+            {saveError !== null ? null : built.ok || arriving ? (
+              <span className="note">{arriving ? guide?.text : 'Ready to save.'}</span>
             ) : (
               <>
                 <span className="note">Save it as a draft to finish later. Before it can run:</span>
                 <ul>
-                  {missing.map((part) => (
+                  {built.missing.map((part) => (
                     <li key={part} className="warn">
                       {part}
                     </li>
@@ -1140,29 +1118,20 @@ export function AutomationEditor({
           <button type="button" className="btn" disabled={busy} onClick={onCancel}>
             Cancel
           </button>
-          {resumed === null ? null : (
-            <DeleteDraft changes={existing !== null} disabled={busy} onDelete={drafting.discard} />
-          )}
-          <span className="with-hint">
-            <button
-              type="button"
-              className="btn"
-              disabled={holds !== 'unsaved'}
-              aria-describedby="hint-draft"
-              onClick={() => {
-                background(drafting.saveAndClose());
-              }}
-            >
-              Save as draft
-            </button>
-            <Hint topic="Save as draft" id="hint-draft">
-              {DRAFT_HINT}
-            </Hint>
-          </span>
+          <DraftButtons
+            resumed={resumed !== null}
+            changes={existing !== null}
+            busy={busy}
+            unsaved={holds === 'unsaved'}
+            onDelete={drafting.discard}
+            onSave={() => {
+              background(drafting.saveAndClose());
+            }}
+          />
           <button
             type="button"
             className="btn primary"
-            disabled={!ready.ready || busy}
+            disabled={!built.ok || arriving || busy}
             onClick={() => {
               background(save());
             }}

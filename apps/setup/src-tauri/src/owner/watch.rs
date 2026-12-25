@@ -25,11 +25,12 @@ use appytappy_sources::screen::{
 use serde::Serialize;
 
 use crate::debug::workings::{self, ReadingDetails};
-use crate::reading::{Reading, at_size, cant_build, cant_read_saved, reference_of};
+use crate::reading::{Reading, at_size, cant_read_saved, reference_of};
 use crate::ticket::{Running, Ticket};
 
 use super::capture::{self, Capture, FrameStream};
 use super::host::Host;
+use super::values::value_at;
 use super::{Owner, WATCH_INTERVAL};
 
 /// What a watched value reads on the newest frame, for the automation
@@ -88,16 +89,6 @@ impl<S: CaptureSession> Watching<S> {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn assert_frame_consumed(&self) {
-        if let WatchCapture::Running(stream) = &self.capture {
-            assert!(
-                stream.session.frames.try_recv().is_err(),
-                "the previous watch frame is still queued"
-            );
-        }
-    }
-
     /// The ticket of the capture, while it runs.
     pub(super) const fn ticket(&self) -> Option<Ticket> {
         match &self.capture {
@@ -107,10 +98,9 @@ impl<S: CaptureSession> Watching<S> {
     }
 
     /// Stops the capture, if it runs.
-    pub(super) fn close(self) -> io::Result<()> {
-        match self.capture {
-            WatchCapture::Running(running) => running.close(),
-            WatchCapture::Lost(_) => Ok(()),
+    pub(super) fn close(self) {
+        if let WatchCapture::Running(running) = self.capture {
+            running.close();
         }
     }
 
@@ -122,11 +112,7 @@ impl<S: CaptureSession> Watching<S> {
         {
             // Nothing needs this capture, even if it would go on: the editor
             // watches again, or another takes its place.
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the watch says why its capture stopped, whatever its thread ended with"
-            )]
-            let _ = running.close();
+            running.close();
         }
     }
 }
@@ -189,23 +175,16 @@ impl<H: Host> Owner<H> {
     pub(crate) fn watch(&mut self, app: &str, value: &str) -> Result<u64, String> {
         let found = self.stores()?.app(app)?;
         let file = &found.file;
-        let saved = file
-            .values
-            .iter()
-            .find(|saved| saved.id == value)
-            .ok_or_else(|| format!("{} no longer has that value.", file.name))?;
+        let (_, saved) = value_at(file, value)?;
         let check = saved::build(
             &saved.screen,
             &mut saved::Readers::new(&file.references),
             file.size_changes,
             |name| found.picture(name),
         )
-        .map_err(|error| format!("{} can't be read: {}.", saved.name, cant_build(&error)))?;
-        let (processes, windows) = self.desktop()?;
+        .map_err(|error| format!("{} can't be read: {error}.", saved.name))?;
         let window = self
-            .host
-            .read_window(&file.window.to_match(), processes, windows)
-            .map(|read| read.entry.handle)
+            .read_window(&file.window)?
             .ok_or_else(|| format!("Open {} to see what {} reads.", file.name, saved.name))?;
         // A value reads where it was first drawn, at the size it was drawn
         // at, until frames settle at another size.
@@ -449,30 +428,29 @@ mod tests {
     use crate::debug::workings::WorkingsView;
     use crate::owner::test_support::{
         BAR, FakeHost, Harness, STATE, WINDOW, add_example_app, capturing, example_build,
-        frame_image, harness_with, scratch_store, spec, with_saved_bar,
+        frame_image, harness_with, larger_image, scratch_store, spec, with_saved_bar,
     };
 
     use super::*;
 
-    fn watch(app: &str, value: &str) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<u64, String> {
-        let (app, value) = (app.to_owned(), value.to_owned());
-        move |owner: &mut Owner<FakeHost>| owner.watch(&app, &value)
+    fn watch(owner: &mut Owner<FakeHost>, app: &str, value: &str) -> Result<u64, String> {
+        owner.watch(app, value)
     }
 
-    fn explain(
-        watch: u64,
-    ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<Option<ReadingDetails>, String> {
-        move |owner: &mut Owner<FakeHost>| owner.explain_watched(watch)
+    fn explain(owner: &Owner<FakeHost>, watch: u64) -> Result<Option<ReadingDetails>, String> {
+        owner.explain_watched(watch)
     }
 
     fn watched(
+        owner: &mut Owner<FakeHost>,
         watch: u64,
         when: Option<WhenDef>,
-    ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<Live, String> {
-        move |owner: &mut Owner<FakeHost>| {
-            owner.watched_reading(watch, when.map(Box::new).as_deref())
-        }
+    ) -> Result<Live, String> {
+        owner.watched_reading(watch, when.as_ref())
     }
+
+    /// The size of [`larger_image`].
+    const LARGE: Size = Size::new(8, 4);
 
     /// The condition that `value` of `example` is at least `target`.
     fn at_least(value: &str, target: f64) -> WhenDef {
@@ -487,9 +465,7 @@ mod tests {
     /// Watches `Progress bar` and returns the watch and its capture's
     /// handler, checking it captures only the value's region.
     fn watch_bar(harness: &mut Harness) -> (u64, FrameHandler) {
-        let watch = harness
-            .ask(watch("example", "progress_bar"))
-            .expect("watches");
+        let watch = watch(&mut harness.owner, "example", "progress_bar").expect("watches");
         let started = harness.handlers.try_recv().expect("capture started");
         assert_eq!(
             (started.window, started.crop, started.interval),
@@ -506,26 +482,25 @@ mod tests {
     fn the_editor_reads_a_saved_value_on_its_window_and_tests_the_condition() {
         let (mut harness, root) = with_saved_bar("watch");
         assert_eq!(
-            harness.ask(watch("gone", "progress_bar")),
+            watch(&mut harness.owner, "gone", "progress_bar"),
             Err("That application is no longer saved.".to_owned())
         );
         assert_eq!(
-            harness.ask(watch("example", "gone")),
+            watch(&mut harness.owner, "example", "gone"),
             Err("Example App no longer has that value.".to_owned())
         );
         assert_eq!(
-            harness.ask(watched(0, None)),
+            watched(&mut harness.owner, 0, None),
             Err("No value is watched.".to_owned())
         );
 
         let (watch, mut handler) = watch_bar(&mut harness);
         assert_eq!(harness.closed.try_recv(), Ok(7), "the capture was replaced");
-        assert_eq!(harness.ask(watched(watch, None)), Ok(Live::Waiting));
-        assert_eq!(harness.ask(explain(watch)), Ok(None), "no frame yet");
+        assert_eq!(watched(&mut harness.owner, watch, None), Ok(Live::Waiting));
+        assert_eq!(explain(&harness.owner, watch), Ok(None), "no frame yet");
         harness.deliver_at(&mut handler, Ok((WINDOW, &frame_image())), WATCH_INTERVAL);
         harness.wait(Duration::from_millis(20));
-        let details = harness
-            .ask(explain(watch))
+        let details = explain(&harness.owner, watch)
             .expect("explains")
             .expect("read at its size");
         assert_eq!(details.frame_age_ms, 20, "by the owner's clock");
@@ -537,7 +512,7 @@ mod tests {
             "{details:?}"
         );
         assert_eq!(
-            harness.ask(explain(watch.wrapping_add(1))),
+            explain(&harness.owner, watch.wrapping_add(1)),
             Err("No value is watched.".to_owned())
         );
         let read = |holds| {
@@ -546,63 +521,68 @@ mod tests {
                 holds,
             })
         };
-        assert_eq!(harness.ask(watched(watch, None)), read(None));
+        assert_eq!(watched(&mut harness.owner, watch, None), read(None));
         harness.owner.host.minimized = true;
         assert_eq!(
-            harness.ask(watched(watch, None)),
+            watched(&mut harness.owner, watch, None),
             Ok(Live::Problem {
                 message: "Restore Example App to see what Progress bar reads.".to_owned()
             }),
             "a minimized window sends no frames, so its last reading is old"
         );
-        assert_eq!(harness.ask(explain(watch)), Ok(None));
+        assert_eq!(explain(&harness.owner, watch), Ok(None));
         harness.owner.host.minimized = false;
         assert_eq!(
-            harness.ask(watched(watch, Some(at_least("progress_bar", 50.0)))),
+            watched(
+                &mut harness.owner,
+                watch,
+                Some(at_least("progress_bar", 50.0))
+            ),
             read(Some(true))
         );
         assert_eq!(
-            harness.ask(watched(watch, Some(at_least("progress_bar", 51.0)))),
+            watched(
+                &mut harness.owner,
+                watch,
+                Some(at_least("progress_bar", 51.0))
+            ),
             read(Some(false))
         );
         // A condition on another value says nothing about this one.
         assert_eq!(
-            harness.ask(watched(watch, Some(at_least("other", 0.0)))),
+            watched(&mut harness.owner, watch, Some(at_least("other", 0.0))),
             read(None)
         );
         let mut elsewhere = at_least("progress_bar", 0.0);
         "other".clone_into(&mut elsewhere.app);
-        assert_eq!(harness.ask(watched(watch, Some(elsewhere))), read(None));
         assert_eq!(
-            harness.ask(watched(watch.wrapping_add(1), None)),
+            watched(&mut harness.owner, watch, Some(elsewhere)),
+            read(None)
+        );
+        assert_eq!(
+            watched(&mut harness.owner, watch.wrapping_add(1), None),
             Err("No value is watched.".to_owned()),
             "another watch's number reads nothing"
         );
 
         // As wide again but as tall, the bar pinned left reads where it was
         // drawn, so the capture goes on.
-        let wider = Size {
-            width: 6,
-            height: 2,
-        };
+        let wider = Size::new(6, 2);
         harness.deliver_at(&mut handler, Ok((wider, &frame_image())), WATCH_INTERVAL);
         assert_eq!(
-            harness.ask(watched(watch, None)),
+            watched(&mut harness.owner, watch, None),
             Ok(Live::Waiting),
             "until the size settles"
         );
         assert_eq!(
-            harness.ask(explain(watch)),
+            explain(&harness.owner, watch),
             Ok(None),
             "a frame of another size than the value was placed at"
         );
         harness.wait(SETTLE);
-        assert_eq!(harness.ask(watched(watch, None)), read(None));
+        assert_eq!(watched(&mut harness.owner, watch, None), read(None));
         assert!(harness.closed.try_recv().is_err(), "the capture goes on");
-        let narrower = Size {
-            width: 3,
-            height: 2,
-        };
+        let narrower = Size::new(3, 2);
         harness.deliver_at(
             &mut handler,
             Err(OutsideWindow {
@@ -613,7 +593,7 @@ mod tests {
         );
         harness.wait(SETTLE);
         assert_eq!(
-            harness.ask(watched(watch, None)),
+            watched(&mut harness.owner, watch, None),
             Ok(Live::Problem {
                 message: "Progress bar can't be read at 3 × 2, the window's size now: scaled to this window size, its \
                           region reaches outside the window. Fix the value at this size on the \
@@ -625,21 +605,21 @@ mod tests {
         // it again is read at once, as the runtime reads it, and a frame of
         // the size the bar does not read at says why at once.
         harness.deliver_at(&mut handler, Ok((wider, &frame_image())), WATCH_INTERVAL);
-        assert_eq!(harness.ask(watched(watch, None)), read(None));
-        assert!(harness.ask(explain(watch)).expect("explains").is_some());
+        assert_eq!(watched(&mut harness.owner, watch, None), read(None));
+        assert!(explain(&harness.owner, watch).expect("explains").is_some());
         harness.deliver_at(&mut handler, Ok((narrower, &frame_image())), WATCH_INTERVAL);
         assert!(
             matches!(
-                harness.ask(watched(watch, None)),
+                watched(&mut harness.owner, watch, None),
                 Ok(Live::Problem { message }) if message.starts_with("Progress bar can't be read at 3 × 2, the window's size now: ")
             ),
             "its region still fits, and it is not read there all the same"
         );
-        assert_eq!(harness.ask(explain(watch)), Ok(None));
+        assert_eq!(explain(&harness.owner, watch), Ok(None));
         let white = Image::new(WINDOW, vec![255; 32]).expect("matching length");
         harness.deliver_at(&mut handler, Ok((WINDOW, &white)), WATCH_INTERVAL);
         harness.wait(SETTLE);
-        let Ok(Live::Problem { message }) = harness.ask(watched(watch, None)) else {
+        let Ok(Live::Problem { message }) = watched(&mut harness.owner, watch, None) else {
             panic!("a bar of neither color cannot be read");
         };
         assert_eq!(
@@ -650,20 +630,20 @@ mod tests {
         // The capture reads at another size since, so a frame that only
         // passes the size the bar was not read at says nothing of it.
         harness.deliver_at(&mut handler, Ok((narrower, &frame_image())), WATCH_INTERVAL);
-        assert_eq!(harness.ask(watched(watch, None)), Ok(Live::Waiting));
+        assert_eq!(watched(&mut harness.owner, watch, None), Ok(Live::Waiting));
         harness.deliver_at(
             &mut handler,
             Err(io::Error::other("the window closed")),
             WATCH_INTERVAL,
         );
         assert_eq!(
-            harness.ask(watched(watch, None)),
+            watched(&mut harness.owner, watch, None),
             Ok(Live::Lost {
                 message: "Progress bar can't be read: the window closed.".to_owned()
             })
         );
         assert_eq!(
-            harness.ask(explain(watch)),
+            explain(&harness.owner, watch),
             Ok(None),
             "a failed capture's last frame is not explained"
         );
@@ -682,27 +662,20 @@ mod tests {
         assert_eq!(harness.closed.try_recv(), Ok(7), "the pick's capture");
         // Twice the height, the bar doubles, and the capture starts again
         // for its region there.
-        let large = Size {
-            width: 8,
-            height: 4,
-        };
-        let red = Image::new(large, [0, 0, 255, 0].repeat(32)).expect("matching length");
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        let red = larger_image();
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         assert!(harness.closed.try_recv().is_err(), "not settled yet");
         // A drag passes another size, which starts the wait again; the
         // editor's poll places the value once it settled, with no frame.
         harness.wait(SETTLE / 2);
-        let between = Size {
-            width: 6,
-            height: 3,
-        };
+        let between = Size::new(6, 3);
         harness.deliver_at(&mut handler, Ok((between, &red)), WATCH_INTERVAL);
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         harness.wait(SETTLE / 2);
-        assert_eq!(harness.ask(watched(watch, None)), Ok(Live::Waiting));
+        assert_eq!(watched(&mut harness.owner, watch, None), Ok(Live::Waiting));
         assert!(harness.closed.try_recv().is_err(), "the wait started again");
         harness.wait(SETTLE);
-        assert_eq!(harness.ask(watched(watch, None)), Ok(Live::Waiting));
+        assert_eq!(watched(&mut harness.owner, watch, None), Ok(Live::Waiting));
         assert_eq!(harness.closed.try_recv(), Ok(7));
         let started = harness.handlers.try_recv().expect("capture started again");
         assert!(harness.handlers.try_recv().is_err(), "once");
@@ -710,15 +683,14 @@ mod tests {
             started.crop,
             Crop::Layout(Layout::one(Region::new(0, 0, 8, 4).expect("not empty")))
         );
-        assert_eq!(harness.ask(watched(watch, None)), Ok(Live::Waiting));
+        assert_eq!(watched(&mut harness.owner, watch, None), Ok(Live::Waiting));
         // A late frame of the old capture is dropped.
         harness.deliver_stale(&mut handler);
         assert!(harness.handlers.try_recv().is_err(), "no capture starts");
         let mut handler = started.handler;
-        let region = Image::new(large, [0, 0, 255, 0].repeat(32)).expect("matching length");
-        harness.deliver_at(&mut handler, Ok((large, &region)), WATCH_INTERVAL);
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         assert_eq!(
-            harness.ask(watched(watch, None)),
+            watched(&mut harness.owner, watch, None),
             Ok(Live::Read {
                 reading: Reading::Number(100.0),
                 holds: None,
@@ -730,15 +702,15 @@ mod tests {
         file.size_changes = appytappy_config::app_file::SizeChangesDef::Rarely;
         stores.apps.save("example", &file, &[]).expect("saves");
         let (watch, mut handler) = watch_bar(&mut harness);
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         harness.wait(SETTLE);
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         assert!(
             harness.handlers.try_recv().is_err(),
             "nothing to copy there"
         );
         assert_eq!(
-            harness.ask(watched(watch, None)),
+            watched(&mut harness.owner, watch, None),
             Ok(Live::Problem {
                 message: "Progress bar can't be read at 8 × 4, the window's size now: it is read only at the window sizes \
                           it was drawn at. Resize the window, or fix the value at this size on \
@@ -756,16 +728,12 @@ mod tests {
         assert_eq!(harness.closed.try_recv(), Ok(7), "the pick's capture");
         // The window settles at a size where the bar's region is another,
         // and the capture for that region cannot start.
-        let large = Size {
-            width: 8,
-            height: 4,
-        };
-        let red = Image::new(large, [0, 0, 255, 0].repeat(32)).expect("matching length");
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        let red = larger_image();
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         harness.wait(SETTLE);
         harness.owner.host.refuse = true;
         assert_eq!(
-            harness.ask(watched(watch, None)),
+            watched(&mut harness.owner, watch, None),
             Ok(Live::Lost {
                 message: "Progress bar can't be read: no capture here.".to_owned()
             })
@@ -782,12 +750,8 @@ mod tests {
         assert_eq!(harness.closed.try_recv(), Ok(7), "the pick's capture");
         // The window takes a size where the bar's region is another, and
         // its capture stops before that size settles.
-        let large = Size {
-            width: 8,
-            height: 4,
-        };
-        let red = Image::new(large, [0, 0, 255, 0].repeat(32)).expect("matching length");
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        let red = larger_image();
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         harness.deliver_at(
             &mut handler,
             Err(io::Error::other("the window closed")),
@@ -798,12 +762,12 @@ mod tests {
             message: "Progress bar can't be read: the window closed.".to_owned(),
         });
         harness.wait(SETTLE);
-        assert_eq!(harness.ask(watched(watch, None)), lost);
+        assert_eq!(watched(&mut harness.owner, watch, None), lost);
         assert!(harness.handlers.try_recv().is_err(), "no capture starts");
         // What the stopped capture still sends is dropped.
         harness.deliver_stale(&mut handler);
         harness.wait(SETTLE);
-        assert_eq!(harness.ask(watched(watch, None)), lost);
+        assert_eq!(watched(&mut harness.owner, watch, None), lost);
         assert!(harness.handlers.try_recv().is_err(), "nor then");
         assert!(harness.closed.try_recv().is_err(), "and none is left open");
         std::fs::remove_dir_all(root).expect("clean up");
@@ -813,19 +777,20 @@ mod tests {
     fn a_watch_takes_the_place_of_the_picked_window_and_what_it_kept() {
         let (mut harness, mut handler, root) = capturing("watch-replaces-pick");
         harness
-            .ask(|owner| owner.save(&spec("example", "Progress bar", BAR)))
+            .owner
+            .save(&spec("example", "Progress bar", BAR))
             .expect("saves");
         harness.deliver(&mut handler, Ok(&frame_image()));
-        assert!(harness.ask(Owner::screenshot).is_ok());
+        assert!(harness.owner.screenshot().is_ok());
         let (watch, _watching) = watch_bar(&mut harness);
         let kept = |owner: &mut Owner<FakeHost>| {
             (owner.preview(4), owner.screenshot_pixels(0, 4).is_some())
         };
-        assert_eq!(harness.ask(kept), (Ok(None), false));
+        assert_eq!(kept(&mut harness.owner), (Ok(None), false));
         // The pick's capture sends a frame late.
         harness.deliver_stale(&mut handler);
-        assert_eq!(harness.ask(kept), (Ok(None), false));
-        assert_eq!(harness.ask(watched(watch, None)), Ok(Live::Waiting));
+        assert_eq!(kept(&mut harness.owner), (Ok(None), false));
+        assert_eq!(watched(&mut harness.owner, watch, None), Ok(Live::Waiting));
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -835,8 +800,15 @@ mod tests {
         // Another copy's window fits as well and is listed first, but it is
         // minimized, so the runtime reads window 7.
         harness.owner.host.twin = Some(40);
-        let apps = harness.ask(Owner::apps).expect("lists");
-        assert_eq!(apps[0].windows, [7, 6]);
+        let apps = harness.owner.apps().expect("lists");
+        assert_eq!(
+            apps[0]
+                .fits
+                .iter()
+                .map(|fit| fit.handle)
+                .collect::<Vec<_>>(),
+            [7, 6]
+        );
         assert_eq!(apps[0].running.as_ref(), Some(&example_build()));
         let (_watch, _handler) = watch_bar(&mut harness);
         std::fs::remove_dir_all(root).expect("clean up");
@@ -850,29 +822,29 @@ mod tests {
         assert_eq!(harness.closed.try_recv(), Ok(7));
         assert_eq!(harness.closed.try_recv(), Ok(7), "the first watch stopped");
         assert_eq!(
-            harness.ask(watched(first, None)),
+            watched(&mut harness.owner, first, None),
             Err("No value is watched.".to_owned())
         );
         // A late stop of the first watch leaves the second running.
-        harness.ask(|owner| owner.stop_watching(first));
+        harness.owner.stop_watching(first);
         assert!(harness.closed.try_recv().is_err());
-        assert_eq!(harness.ask(watched(second, None)), Ok(Live::Waiting));
+        assert_eq!(watched(&mut harness.owner, second, None), Ok(Live::Waiting));
         // Frames from the first watch's capture are dropped.
         harness.deliver_stale(&mut stale);
-        assert_eq!(harness.ask(watched(second, None)), Ok(Live::Waiting));
+        assert_eq!(watched(&mut harness.owner, second, None), Ok(Live::Waiting));
         harness.deliver_at(&mut handler, Ok((WINDOW, &frame_image())), WATCH_INTERVAL);
         // Picking a window for a new value stops the watch, and a stop of a
         // watch that a pick replaced leaves the pick's capture running.
         let _picked = harness.pick();
         assert_eq!(harness.closed.try_recv(), Ok(7));
-        harness.ask(|owner| owner.stop_watching(second));
+        harness.owner.stop_watching(second);
         assert!(harness.closed.try_recv().is_err());
         let (third, _handler) = watch_bar(&mut harness);
         assert_eq!(harness.closed.try_recv(), Ok(7));
-        harness.ask(|owner| owner.stop_watching(third));
+        harness.owner.stop_watching(third);
         assert_eq!(harness.closed.try_recv(), Ok(7));
         assert_eq!(
-            harness.ask(watched(third, None)),
+            watched(&mut harness.owner, third, None),
             Err("No value is watched.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
@@ -886,18 +858,14 @@ mod tests {
         add_example_app(&mut harness);
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        let save = |spec| move |owner: &mut Owner<FakeHost>| owner.save(&spec);
-        harness
-            .ask(save(spec("example", "Icon visible", STATE)))
-            .expect("saves");
+        assert_eq!(harness.owner.screenshot(), Ok(0));
+        let save = |owner: &mut Owner<FakeHost>, spec| owner.save(&spec);
+        save(&mut harness.owner, spec("example", "Icon visible", STATE)).expect("saves");
         let folder = apps.folder("example");
-        let picture = folder.join("icon_visible-1.png");
+        let picture = folder.join("icon_visible-1-1.png");
         let bytes = std::fs::read(&picture).expect("saved picture");
         std::fs::remove_file(&picture).expect("remove");
-        let missing = harness
-            .ask(watch("example", "icon_visible"))
-            .expect_err("no picture");
+        let missing = watch(&mut harness.owner, "example", "icon_visible").expect_err("no picture");
         assert!(
             missing.starts_with("Icon visible can't be read: ") && missing.ends_with('.'),
             "{missing}"
@@ -916,24 +884,24 @@ mod tests {
         });
         apps.save("example", &file, &[]).expect("saves");
         assert_eq!(
-            harness.ask(watch("example", "icon_visible")),
+            watch(&mut harness.owner, "example", "icon_visible"),
             Err("Open Example App to see what Icon visible reads.".to_owned())
         );
         file.window = saved_window;
         apps.save("example", &file, &[]).expect("saves");
         harness.owner.host.unlisted = true;
         assert_eq!(
-            harness.ask(watch("example", "icon_visible")),
+            watch(&mut harness.owner, "example", "icon_visible"),
             Err("no windows here".to_owned())
         );
         harness.owner.host.unlisted = false;
         harness.owner.host.refuse = true;
         assert_eq!(
-            harness.ask(watch("example", "icon_visible")),
+            watch(&mut harness.owner, "example", "icon_visible"),
             Err("no capture here".to_owned())
         );
         assert_eq!(
-            harness.ask(watched(1, None)),
+            watched(&mut harness.owner, 1, None),
             Err("No value is watched.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");

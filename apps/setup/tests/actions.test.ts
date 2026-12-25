@@ -20,29 +20,10 @@ import {
   unusedKey,
 } from '../src/lib/actions.ts';
 import type { ActionDef, AntiCheatClass, AppSummary } from '../src/lib/bindings.ts';
+import { appFile, savedApp } from './fixtures.ts';
 
 function app(id: string, name: string, antiCheat: AntiCheatClass): AppSummary {
-  return {
-    id,
-    file: {
-      format: 1,
-      name,
-      window: {
-        title: name,
-        class: '',
-        executable: `${name}.exe`,
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat,
-      values: [],
-      references: [],
-    },
-    error: null,
-    windows: [],
-    running: null,
-  };
+  return savedApp(id, appFile(name, { antiCheat }));
 }
 
 /** A saved action of every kind and how it reads, so a kind the Rust side adds does not compile until it is here. */
@@ -112,12 +93,13 @@ describe('a row says what to fill in next', () => {
 
   test('for the application a media or volume action names', () => {
     expect(next({ target: 'app', app: '  ' })).toBe('Name the application for action 2, such as Player.exe.');
-    const longest = `${'a'.repeat(252)}.exe`;
+    // Counted in UTF-8 bytes, of which each é takes two.
+    const longest = `éé${'a'.repeat(248)}.exe`;
     expect(next({ target: 'app', app: ` ${longest} ` })).toEqual({ kind: 'media', command: 'pause', app: longest });
     expect(next({ target: 'app', app: `a${longest}` })).toBe(
       'The application name in action 2 is too long to save. Shorten it.',
     );
-    expect(next({ kind: 'volume', target: 'app', app: 'Player\t.exe' })).toBe(
+    expect(next({ kind: 'volume', target: 'app', app: 'Player\u0085.exe' })).toBe(
       'The application name in action 2 has a tab or line break in it. Remove it.',
     );
     // A name typed before the row went back to whatever is playing is not used.
@@ -163,7 +145,7 @@ describe('a row says what to fill in next', () => {
         'Action 2 opens a program or file by its full path, such as C:\\Tools\\Timer.exe, or a link that starts with http:// or https://.',
       );
     }
-    const longest = `https://${'a'.repeat(2040)}`;
+    const longest = `https://éé${'a'.repeat(2036)}`;
     expect(opens(longest)).toEqual({ kind: 'open', target: longest });
     expect(opens(`${longest}a`)).toBe('The path or link in action 2 is too long to save. Shorten it.');
   });
@@ -175,7 +157,7 @@ describe('a row says what to fill in next', () => {
     for (const file of ['Ding.wav', 'C:\\Sounds\\Ding.mp3', 'https://example.com/ding.wav', '\\\\server\\ding.wav']) {
       expect(plays(file)).toBe('Action 2 plays a WAV file by its full path, such as C:\\Sounds\\Ding.wav.');
     }
-    expect(plays('C:\\Sounds\tDing.wav')).toBe(
+    expect(plays('C:\\Sounds\u0085Ding.wav')).toBe(
       'The path or link in action 2 has a tab or line break in it. Remove it.',
     );
   });

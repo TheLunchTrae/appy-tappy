@@ -12,6 +12,7 @@ use appytappy_platform::{LOG_LIMIT, LocalTime, Log};
 /// of a drag. A success of one of them that took less than [`SLOW`] is left
 /// out, so the log keeps what the user did rather than the page's repeats.
 pub(crate) const REPEATED: &[&str] = &[
+    "capture_ended",
     "debug_overview",
     "explain_reading",
     "explain_watched",
@@ -24,7 +25,6 @@ pub(crate) const REPEATED: &[&str] = &[
     "live_values",
     "look_recording_state",
     "match_pixels",
-    "match_windows",
     "overlay_state",
     "preview",
     "read_log",
@@ -38,6 +38,7 @@ pub(crate) const REPEATED: &[&str] = &[
     "trace_metrics",
     "trace_rows",
     "watched_reading",
+    "window_scores",
     "window_size",
 ];
 

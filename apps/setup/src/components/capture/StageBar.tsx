@@ -32,8 +32,8 @@ export function StageBar({ path, current, status, size, children }: BarProps) {
         {path.join(' / ')} / <b>{current}</b>
       </span>
       {status.kind === 'recording' ? (
-        <span className="pill recording">
-          <span className="dot" />
+        <span className="pill">
+          <span className="dot live" />
           Recording {clock(status.elapsedMs)}
         </span>
       ) : status.kind === 'checking' ? (

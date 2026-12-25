@@ -19,7 +19,7 @@ use crate::recording::Recorder;
 use crate::screenshots::Screenshots;
 use crate::selection::{self, SelectionSpec, SelectionView};
 use crate::ticket::{Running, Ticket, Tickets};
-use crate::window_list::{self, WindowChoice, WindowFit, WindowList, WindowScore};
+use crate::window_list::{self, WindowList, WindowScore};
 use crate::words::sentence;
 use appytappy_config::app_file::{ColorDef, RegionDef};
 
@@ -130,7 +130,10 @@ impl<S> Capture<S> {
                 picked.capture.session.frames.try_recv().is_err(),
                 "the previous preview frame is still queued"
             ),
-            Self::Watching(watching) => watching.assert_frame_consumed(),
+            Self::Watching(watching) => assert!(
+                watching.next_frame().is_none(),
+                "the previous watch frame is still queued"
+            ),
             Self::Idle => {},
         }
     }
@@ -249,27 +252,12 @@ impl<H: Host> Owner<H> {
     /// Stops the capture, if one runs, and forgets what the slot kept: the
     /// picked window's frames, screenshots, recording, search, and check,
     /// or the watch.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error the capture's thread ended with.
-    pub(super) fn end_capture(&mut self) -> io::Result<()> {
+    pub(crate) fn stop(&mut self) {
         match mem::replace(&mut self.capture, Capture::Idle) {
-            Capture::Idle => Ok(()),
+            Capture::Idle => {},
             Capture::Picked(picked) => picked.capture.close(),
             Capture::Watching(watching) => watching.close(),
         }
-    }
-
-    /// Stops the capture and forgets its frames, screenshots, recording,
-    /// search, and check.
-    pub(crate) fn stop(&mut self) {
-        // A capture that failed already said why; what comes next matters now.
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the old capture's error is moot once the user moved on"
-        )]
-        let _ = self.end_capture();
     }
 
     /// Stops capture `capture`, the number [`Owner::pick`] answered, unless
@@ -332,11 +320,7 @@ impl<H: Host> Owner<H> {
             let replaced = mem::replace(&mut picked.capture, capture);
             picked.latest = None;
             picked.failure = None;
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the earlier capture's error is moot once another took its place"
-            )]
-            let _ = replaced.close();
+            replaced.close();
         }
         Ok(number)
     }
@@ -577,34 +561,16 @@ impl<H: Host> Owner<H> {
             .map_err(|error| error.to_string())
     }
 
-    /// The running windows that `window` matches, the one a new session
-    /// would read first.
-    pub(crate) fn match_windows(&self, window: &WindowDef) -> Result<Vec<WindowFit>, String> {
-        let (offered, read) = self.offered_and_read(window)?;
-        Ok(window_list::matching(&offered, window, read))
-    }
-
-    /// How each open window compares with `window`, for the debug details.
+    /// How each window the user can pick compares with `window`, and how
+    /// the match takes it.
     pub(crate) fn window_scores(&self, window: &WindowDef) -> Result<Vec<WindowScore>, String> {
-        let (offered, read) = self.offered_and_read(window)?;
-        Ok(window_list::scores(&offered, window, read))
-    }
-
-    /// The windows the user can pick, and the one a new session would read
-    /// for `window`, if any.
-    fn offered_and_read(
-        &self,
-        window: &WindowDef,
-    ) -> Result<(Vec<WindowChoice>, Option<u64>), String> {
         let (processes, windows) = self.desktop()?;
         let read = self
             .host
-            .read_window(&window.to_match(), processes.clone(), windows.clone())
+            .read_window(&window.to_match(), &processes, &windows)
             .map(|read| read.entry.handle);
-        Ok((
-            window_list::list(windows, &processes, self.own_process).windows,
-            read,
-        ))
+        let offered = window_list::list(windows, &processes, self.own_process).windows;
+        Ok(window_list::scores(&offered, window, read))
     }
 
     /// The window a new session would read for `window`, or `None` while
@@ -613,7 +579,7 @@ impl<H: Host> Owner<H> {
         let (processes, windows) = self.desktop()?;
         Ok(self
             .host
-            .read_window(&window.to_match(), processes, windows)
+            .read_window(&window.to_match(), &processes, &windows)
             .map(|read| read.entry.handle))
     }
 }
@@ -630,17 +596,15 @@ mod tests {
         trial,
     };
     use crate::pixels;
-    use crate::window_list::WindowFit;
+
     use appytappy_config::app_file::RegionDef;
 
     use super::*;
 
     #[test]
     fn lists_windows_without_the_setup_apps_own() {
-        let mut harness = harness(false);
-        let list = harness
-            .ask(|owner| owner.window_list())
-            .expect("the host answers");
+        let harness = harness(false);
+        let list = harness.owner.window_list().expect("the host answers");
         assert_eq!(list.windows.len(), 1);
         assert_eq!(list.windows[0].executable, "Example.exe");
     }
@@ -650,9 +614,11 @@ mod tests {
         let mut harness = harness(false);
         let mut handler = harness.pick();
         let preview = |owner: &mut Owner<FakeHost>| owner.preview(100);
-        assert_eq!(harness.ask(preview), Ok(None));
+        assert_eq!(preview(&mut harness.owner), Ok(None));
         harness.deliver(&mut handler, Ok(&frame_image()));
-        let bytes = harness.ask(preview).expect("running").expect("a frame");
+        let bytes = preview(&mut harness.owner)
+            .expect("running")
+            .expect("a frame");
         assert_eq!(bytes, pixels::rgba(&frame_image(), 100));
     }
 
@@ -663,13 +629,13 @@ mod tests {
         let (newest, mut handler) = harness.pick_numbered();
         harness.deliver(&mut handler, Ok(&frame_image()));
         let preview = |owner: &mut Owner<FakeHost>| owner.preview(100);
-        harness.ask(move |owner| owner.stop_capture(older));
+        harness.owner.stop_capture(older);
         assert!(
-            harness.ask(preview).expect("running").is_some(),
+            preview(&mut harness.owner).expect("running").is_some(),
             "the newer capture keeps its frame"
         );
-        harness.ask(move |owner| owner.stop_capture(newest));
-        assert_eq!(harness.ask(preview), Ok(None));
+        harness.owner.stop_capture(newest);
+        assert_eq!(preview(&mut harness.owner), Ok(None));
     }
 
     #[test]
@@ -679,18 +645,21 @@ mod tests {
         let preview = |owner: &mut Owner<FakeHost>| owner.preview(100);
         harness.deliver(&mut handler, Ok(&frame_image()));
         harness.deliver(&mut handler, Err(io::Error::other("a frame was lost")));
-        assert_eq!(harness.ask(preview), Err("a frame was lost".to_owned()));
         assert_eq!(
-            harness.ask(Owner::screenshot),
+            preview(&mut harness.owner),
+            Err("a frame was lost".to_owned())
+        );
+        assert_eq!(
+            harness.owner.screenshot(),
             Err("A frame was lost. Take it once the window shows again.".to_owned()),
             "no screenshot of a frame from before the failure"
         );
         harness.deliver(&mut handler, Ok(&frame_image()));
         assert!(
-            harness.ask(preview).is_ok(),
+            preview(&mut harness.owner).is_ok(),
             "the next good frame clears it"
         );
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
 
         harness.deliver(
             &mut handler,
@@ -701,12 +670,12 @@ mod tests {
         );
         harness.deliver(&mut handler, Ok(&frame_image()));
         assert_eq!(
-            harness.ask(preview),
+            preview(&mut harness.owner),
             Err("the captured window closed".to_owned()),
             "a closed window is final"
         );
         assert_eq!(
-            harness.ask(Owner::screenshot),
+            harness.owner.screenshot(),
             Err("The captured window closed.".to_owned())
         );
     }
@@ -716,8 +685,8 @@ mod tests {
         let mut harness = harness(false);
         let (earlier, mut closed) = harness.pick_numbered();
         harness.deliver(&mut closed, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        assert!(!harness.ask(|owner| owner.capture_ended()));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
+        assert!(!harness.owner.capture_ended());
         harness.deliver(
             &mut closed,
             Err(io::Error::new(
@@ -725,35 +694,31 @@ mod tests {
                 "the captured window closed",
             )),
         );
-        assert!(harness.ask(|owner| owner.capture_ended()));
+        assert!(harness.owner.capture_ended());
 
-        let again = harness.ask(move |owner| owner.pick_again(7, earlier));
+        let again = harness.owner.pick_again(7, earlier);
         let again = again.expect("capture starts");
         assert_ne!(again, earlier, "the capture is another one");
-        assert!(!harness.ask(|owner| owner.capture_ended()));
+        assert!(!harness.owner.capture_ended());
         let preview = |owner: &mut Owner<FakeHost>| owner.preview(100);
         harness.deliver_stale(&mut closed);
         assert_eq!(
-            harness.ask(preview),
+            preview(&mut harness.owner),
             Ok(None),
             "the closed capture's frames are dropped"
         );
         assert!(
-            harness
-                .ask(|owner| owner.screenshot_pixels(0, 100))
-                .is_some(),
+            harness.owner.screenshot_pixels(0, 100).is_some(),
             "the session's screenshot stays"
         );
 
-        let fresh = harness.ask(move |owner| owner.pick_again(7, earlier));
+        let fresh = harness.owner.pick_again(7, earlier);
         assert!(
             fresh.is_ok(),
             "a capture another took the place of picks afresh"
         );
         assert!(
-            harness
-                .ask(|owner| owner.screenshot_pixels(0, 100))
-                .is_none(),
+            harness.owner.screenshot_pixels(0, 100).is_none(),
             "a fresh pick drops the screenshots"
         );
     }
@@ -791,42 +756,33 @@ mod tests {
         let image = frame_image();
         let fresh_message = harness.sent(&mut fresh, Ok((image.size(), &image)), PREVIEW_INTERVAL);
         assert!(harness.owner.handle(stale).is_continue());
-        assert_eq!(harness.ask(|owner| owner.preview(4)), Ok(None));
+        assert_eq!(harness.owner.preview(4), Ok(None));
         assert!(harness.owner.handle(fresh_message).is_continue());
-        assert!(
-            harness
-                .ask(|owner| owner.preview(4))
-                .expect("preview")
-                .is_some()
-        );
+        assert!(harness.owner.preview(4).expect("preview").is_some());
     }
 
     #[test]
     fn a_capture_that_cannot_start_says_why() {
         let mut harness = harness(true);
-        assert_eq!(
-            harness.ask(|owner| owner.pick(7)),
-            Err("no capture here".to_owned())
-        );
+        assert_eq!(harness.owner.pick(7), Err("no capture here".to_owned()));
     }
 
     #[test]
     fn screenshots_keep_frames_until_another_window_is_picked() {
         let mut harness = harness(false);
         let mut handler = harness.pick();
-        assert_eq!(harness.ask(Owner::screenshot), Err(NOT_SHOWN.to_owned()));
+        assert_eq!(harness.owner.screenshot(), Err(NOT_SHOWN.to_owned()));
         harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(1));
-        let pixels_of =
-            |index| move |owner: &mut Owner<FakeHost>| owner.screenshot_pixels(index, 2);
+        assert_eq!(harness.owner.screenshot(), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(1));
+        let pixels_of = |owner: &mut Owner<FakeHost>, index| owner.screenshot_pixels(index, 2);
         assert_eq!(
-            harness.ask(pixels_of(1)),
+            pixels_of(&mut harness.owner, 1),
             Some(pixels::rgba(&frame_image(), 2))
         );
-        assert_eq!(harness.ask(pixels_of(2)), None);
+        assert_eq!(pixels_of(&mut harness.owner, 2), None);
         let _next = harness.pick();
-        assert_eq!(harness.ask(pixels_of(0)), None);
+        assert_eq!(pixels_of(&mut harness.owner, 0), None);
     }
 
     #[test]
@@ -834,22 +790,19 @@ mod tests {
         let mut harness = harness(false);
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        let select = |screenshot, x| {
-            move |owner: &mut Owner<FakeHost>| {
-                owner.select(
-                    screenshot,
-                    &serde_json::from_value(serde_json::json!({
-                        "tolerance": 10,
-                        "steps": [{"kind": "click", "x": x, "y": 0}]
-                    }))
-                    .expect("the UI's spelling"),
-                )
-            }
+        assert_eq!(harness.owner.screenshot(), Ok(0));
+        let select = |owner: &mut Owner<FakeHost>, screenshot, x| {
+            owner.select(
+                screenshot,
+                &serde_json::from_value(serde_json::json!({
+                    "tolerance": 10,
+                    "steps": [{"kind": "click", "x": x, "y": 0, "combine": "replace"}]
+                }))
+                .expect("the UI's spelling"),
+            )
         };
         assert_eq!(
-            harness
-                .ask(select(0, 3))
+            select(&mut harness.owner, 0, 3)
                 .map(|view| view.map(|view| serde_json::to_value(view).expect("plain data"))),
             Ok(Some(serde_json::json!({
                 "region": {"x": 2, "y": 0, "width": 2, "height": 2},
@@ -858,12 +811,12 @@ mod tests {
             "the click picks the gray half"
         );
         assert_eq!(
-            harness.ask(select(0, 9)),
+            select(&mut harness.owner, 0, 9),
             Ok(None),
             "a click off the screenshot"
         );
         let gone = "That screenshot is gone. Take a new one and try again.";
-        assert_eq!(harness.ask(select(1, 0)), Err(gone.to_owned()));
+        assert_eq!(select(&mut harness.owner, 1, 0), Err(gone.to_owned()));
         let area: RegionDef =
             serde_json::from_str(r#"{"x":0,"y":0,"width":4,"height":2}"#).expect("valid JSON");
         let red: MatchRule = serde_json::from_str(
@@ -871,9 +824,7 @@ mod tests {
         )
         .expect("the UI's spelling");
         assert_eq!(
-            harness
-                .ask(|owner| owner.match_pixels(1, area, red))
-                .map(drop),
+            harness.owner.match_pixels(1, area, red).map(drop),
             Err(gone.to_owned())
         );
     }
@@ -890,9 +841,9 @@ mod tests {
             executable: "Other.exe".to_owned(),
             ..window.clone()
         };
-        assert_eq!(harness.ask(|owner| owner.read_window(&elsewhere)), Ok(None));
+        assert_eq!(harness.owner.read_window(&elsewhere), Ok(None));
         harness.owner.host.unlisted = true;
-        assert!(harness.ask(|owner| owner.read_window(&window)).is_err());
+        assert!(harness.owner.read_window(&window).is_err());
     }
 
     #[test]
@@ -907,32 +858,23 @@ mod tests {
             executable: "Example.exe",
         });
         // The two copies fit equally well, so each ties with the one read.
-        let fit = |handle, best| WindowFit {
-            handle,
-            fallback: false,
-            best,
-            tied: true,
-        };
-        assert_eq!(
-            harness.ask(|owner| owner.match_windows(&window)),
-            Ok(vec![fit(7, true), fit(6, false)])
-        );
-        assert_eq!(harness.ask(|owner| owner.read_window(&window)), Ok(Some(7)));
-        let scores = harness
-            .ask(|owner| owner.window_scores(&window))
-            .expect("scores");
-        assert_eq!(
+        let scored = |owner: &Owner<FakeHost>| {
+            let scores = owner.window_scores(&window).expect("scores");
             scores
                 .iter()
-                .map(|score| (score.handle, score.fit.map(|fit| fit.best)))
-                .collect::<Vec<_>>(),
-            [(6, Some(false)), (7, Some(true))],
+                .map(|score| (score.handle, score.fit.map(|fit| (fit.best, fit.tied))))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            scored(&harness.owner),
+            [(6, Some((false, true))), (7, Some((true, true)))],
             "each listed window, with the one the runtime reads marked"
         );
+        assert_eq!(harness.owner.read_window(&window), Ok(Some(7)));
         harness.owner.host.minimized = true;
         assert_eq!(
-            harness.ask(|owner| owner.match_windows(&window)),
-            Ok(vec![fit(6, true), fit(7, false)]),
+            scored(&harness.owner),
+            [(6, Some((true, true))), (7, Some((false, true)))],
             "neither shows, so the first listed"
         );
     }
@@ -943,16 +885,19 @@ mod tests {
         let left: RegionDef =
             serde_json::from_str(r#"{"x":0,"y":0,"width":4,"height":6}"#).expect("valid JSON");
         harness
-            .ask(|owner| owner.start_recording(characters_in(left), false))
+            .owner
+            .start_recording(characters_in(left), false)
             .expect("records");
         harness.deliver(&mut handler, Ok(&text_frame()));
         harness
-            .ask(|owner| owner.set_check(&trial(STATE)))
+            .owner
+            .set_check(&trial(STATE))
             .expect("a valid check");
         // The page asks for a reading's pixels by its recording's number, which
         // it still holds after the stop.
         let recording = harness
-            .ask(Owner::recording_state)
+            .owner
+            .recording_state()
             .expect("a recording runs")
             .id;
         // What the page can ask for of the picked window: the newest frame,
@@ -967,7 +912,7 @@ mod tests {
                 owner.reading().expect("reads").is_some(),
             ]
         };
-        assert_eq!(harness.ask(held), [true; 5]);
+        assert_eq!(held(&mut harness.owner), [true; 5]);
 
         // The stop that `stop_capture` runs for the capture that still
         // runs, sent as a command reaches the owner when a flow closes or
@@ -977,11 +922,11 @@ mod tests {
         assert!(harness.owner.handle(stop).is_continue());
         assert_eq!(answer.try_recv(), Ok(()));
         assert_eq!(harness.closed.try_recv(), Ok(7));
-        assert_eq!(harness.ask(held), [false; 5]);
+        assert_eq!(held(&mut harness.owner), [false; 5]);
         // A frame the stopped capture sends late is not kept either.
         harness.deliver_stale(&mut handler);
-        assert_eq!(harness.ask(held), [false; 5]);
-        assert_eq!(harness.ask(Owner::screenshot), Err(NO_WINDOW.to_owned()));
+        assert_eq!(held(&mut harness.owner), [false; 5]);
+        assert_eq!(harness.owner.screenshot(), Err(NO_WINDOW.to_owned()));
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -1002,7 +947,7 @@ mod tests {
             .messages
             .send(Message::Shutdown)
             .expect("owner listens");
-        assert!(run(owner, &messages).is_ok());
+        run(owner, &messages);
         assert_eq!(closed.try_recv(), Ok(7));
     }
 }

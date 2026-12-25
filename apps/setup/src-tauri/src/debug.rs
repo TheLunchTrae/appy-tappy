@@ -78,14 +78,15 @@ pub(crate) fn log_tail(path: &Path) -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, process};
+    use std::fs;
+
+    use crate::stores::scratch_folder;
 
     use super::*;
 
     #[test]
     fn a_log_tail_keeps_whole_lines_and_a_missing_log_is_empty() {
-        let folder = env::temp_dir().join(format!("appytappy-log-tail-{}", process::id()));
-        fs::create_dir_all(&folder).expect("folder");
+        let folder = scratch_folder("log-tail");
         let path = folder.join("runtime.log");
         assert_eq!(log_tail(&path).expect("missing"), "");
         fs::write(&path, "first\nsecond\n").expect("write");

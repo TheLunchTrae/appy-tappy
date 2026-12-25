@@ -10,7 +10,6 @@
 //! authoring files never hold an unfinished item. The page keeps what each
 //! flow had set up in the draft's `state`, which this side stores as it is.
 
-use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -84,7 +83,6 @@ pub(crate) struct DraftSummary {
     pub(crate) draft: Option<DraftDef>,
     /// Why its file cannot be read, or null.
     pub(crate) problem: Option<String>,
-    pub(crate) screenshots: u32,
 }
 
 /// Whether `id` can name a draft: lowercase letters, digits and dashes, so
@@ -150,12 +148,7 @@ impl DraftStore {
                 Ok(draft) => (Some(draft), None),
                 Err(error) => (None, Some(error)),
             };
-            drafts.push(DraftSummary {
-                screenshots: u32::try_from(shots(&folder).len()).unwrap_or(u32::MAX),
-                id,
-                draft,
-                problem,
-            });
+            drafts.push(DraftSummary { id, draft, problem });
         }
         // IDs are made from the time, so they sort in the order the drafts
         // were first saved.
@@ -180,19 +173,14 @@ impl DraftStore {
         screenshots: &[(DraftShot, Vec<u8>)],
     ) -> io::Result<String> {
         let existing = self.list()?;
-        let id = if let Some(id) = id {
-            self.draft_folder(id)?;
-            id.to_owned()
-        } else {
-            let taken: HashSet<&str> = existing.iter().map(|summary| summary.id.as_str()).collect();
-            new_id(&taken)
-        };
-        let folder = self.draft_folder(&id)?;
-        // Each save has folders of its own, so one a stopped save left, and
-        // could not remove yet, never mixes with this one.
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos());
+        // Made from the time, so new IDs sort in the order drafts are made.
+        let id = id.map_or_else(|| format!("{stamp:016x}"), ToOwned::to_owned);
+        let folder = self.draft_folder(&id)?;
+        // Each save has folders of its own, so one a stopped save left, and
+        // could not remove yet, never mixes with this one.
         let staging = self.folder.join(format!("{id}.{stamp}{SAVING}"));
         fs::create_dir_all(&staging)?;
         for (shot, bytes) in screenshots {
@@ -307,7 +295,7 @@ impl DraftStore {
     /// said of it, lowest index first.
     pub(crate) fn screenshots(&self, id: &str) -> io::Result<Vec<(DraftShot, Vec<u8>)>> {
         let folder = self.draft_folder(id)?;
-        shots(&folder)
+        shots(&folder)?
             .into_iter()
             .map(|shot| Ok((shot, fs::read(folder.join(shot_name(shot)))?)))
             .collect()
@@ -391,31 +379,14 @@ fn read_draft(folder: &Path) -> Result<DraftDef, String> {
 
 /// The screenshots `folder` holds, lowest index first. A capture leaves the
 /// index of a screenshot the user removed empty, so the indexes can have
-/// gaps. A folder that cannot be listed holds none.
-fn shots(folder: &Path) -> Vec<DraftShot> {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut shots: Vec<DraftShot> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().to_str().and_then(draft_shot))
-        .collect();
+/// gaps.
+fn shots(folder: &Path) -> io::Result<Vec<DraftShot>> {
+    let mut shots = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        shots.extend(entry?.file_name().to_str().and_then(draft_shot));
+    }
     shots.sort_unstable_by_key(|shot| shot.index);
-    shots
-}
-
-/// A new draft ID that `taken` does not hold, made from the time so the IDs
-/// sort in the order drafts are made.
-fn new_id(taken: &HashSet<&str>) -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis());
-    // One more stamp than `taken` holds is sure to find one it doesn't.
-    let span = u128::try_from(taken.len()).unwrap_or(u128::MAX);
-    (now..=now.saturating_add(span))
-        .map(|stamp| format!("{stamp:016x}"))
-        .find(|id| !taken.contains(id.as_str()))
-        .unwrap_or_default()
+    Ok(shots)
 }
 
 #[cfg(test)]
@@ -493,7 +464,6 @@ mod tests {
                 id: id.clone(),
                 draft: Some(saved.clone()),
                 problem: None,
-                screenshots: 3,
             }]
         );
         assert_eq!(
@@ -520,6 +490,7 @@ mod tests {
         store.delete(&id).expect("deletes");
         store.delete(&id).expect("one already gone is fine");
         assert_eq!(store.list().expect("lists"), []);
+        assert!(store.screenshots(&id).is_err(), "no folder to list");
         fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -828,14 +799,5 @@ mod tests {
         assert!(is_draft_id(&"a".repeat(MAX_ID_LEN)));
         assert!(!root.join("outside").exists());
         assert!(!root.exists(), "nothing was written");
-    }
-
-    #[test]
-    fn new_ids_skip_taken_ones_and_sort_by_time() {
-        let first = new_id(&HashSet::new());
-        let taken = HashSet::from([first.as_str()]);
-        let second = new_id(&taken);
-        assert_ne!(first, second);
-        assert!(is_draft_id(&first) && is_draft_id(&second));
     }
 }

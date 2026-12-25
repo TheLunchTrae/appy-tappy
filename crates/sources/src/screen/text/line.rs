@@ -121,41 +121,23 @@ impl Near {
 #[cfg(test)]
 mod tests {
     use super::super::super::digits::DigitReader;
-    use super::super::super::{Image, Size};
+    use super::super::super::digits::drawn::draw_in;
 
     use super::*;
 
-    /// The line of a 6 by 7 drawing, white where `ink` says so and black
-    /// elsewhere, with a pixel of black all around it.
-    fn line(ink: impl Fn(usize, usize) -> bool) -> Option<Line> {
-        let pixels = (0..9_usize)
-            .flat_map(|y| (0..8_usize).map(move |x| (x, y)))
-            .flat_map(|(x, y)| {
-                let drawn = x
-                    .checked_sub(1)
-                    .zip(y.checked_sub(1))
-                    .is_some_and(|(x, y)| x < 6 && y < 7 && ink(x, y));
-                if drawn { [255; 4] } else { [0, 0, 0, 255] }
-            })
-            .collect();
-        let image = Image::new(
-            Size {
-                width: 8,
-                height: 9,
-            },
-            pixels,
-        )
-        .expect("matching length");
-        Line::of(&DigitReader::new().ink(&image))
+    /// The ink of `rows` of `#`, with a pixel of background all around them.
+    fn ink(rows: &[&str]) -> Ink {
+        DigitReader::new().ink(&draw_in(rows, [255; 3], [0; 3]))
     }
 
     #[test]
     fn the_line_is_the_text_s_rows_in_black_on_white_with_a_margin() {
-        // Text at columns 2 and 3 of rows 3 and 4, with a gap in its second
-        // row, a mark one blank row under it, and a stray pixel on row 0
-        // further left.
-        let text = |x: usize, y: usize| (y == 3 && (2..4).contains(&x)) || (y == 4 && x == 3);
-        let line = line(|x, y| text(x, y) || [(2, 6), (0, 0)].contains(&(x, y))).expect("ink");
+        // Text two by two with a gap in its second row, a mark one blank row
+        // under it, and a stray pixel above it, further left.
+        let line = Line::of(&ink(&[
+            "#...", "....", "....", "..##", "...#", "....", "..#.",
+        ]))
+        .expect("ink");
         assert_eq!(
             (line.width, line.height),
             (6, 8),
@@ -171,34 +153,10 @@ mod tests {
         assert!(line.pixels.iter().all(|&pixel| pixel == 0 || pixel == 255));
     }
 
-    /// The rows of the line in ink drawn as `#`, one string a row, counted
-    /// from the first string. The image has a pixel of background all
-    /// around the drawing.
+    /// The rows of the line in ink drawn as `#`, counted from the first of
+    /// `drawn`.
     fn rows_in(drawn: &[&str]) -> Option<Range<u32>> {
-        let width = drawn[0].len();
-        let blank = ".".repeat(width);
-        let size = Size {
-            width: u32::try_from(width.checked_add(2).expect("narrow")).expect("narrow"),
-            height: u32::try_from(drawn.len().checked_add(2).expect("short")).expect("short"),
-        };
-        let pixels = std::iter::once(&blank.as_str())
-            .chain(drawn)
-            .chain(std::iter::once(&blank.as_str()))
-            .flat_map(|row| {
-                std::iter::once(b'.')
-                    .chain(row.bytes())
-                    .chain(std::iter::once(b'.'))
-            })
-            .flat_map(|cell| {
-                if cell == b'#' {
-                    [255; 4]
-                } else {
-                    [0, 0, 0, 255]
-                }
-            })
-            .collect();
-        let image = Image::new(size, pixels).expect("matching length");
-        let rows = rows(&DigitReader::new().ink(&image))?;
+        let rows = rows(&ink(drawn))?;
         Some(rows.start.checked_sub(1)?..rows.end.checked_sub(1)?)
     }
 
@@ -253,6 +211,6 @@ mod tests {
 
     #[test]
     fn an_image_without_ink_has_no_line() {
-        assert_eq!(line(|_, _| false), None);
+        assert_eq!(Line::of(&ink(&["..."])), None);
     }
 }

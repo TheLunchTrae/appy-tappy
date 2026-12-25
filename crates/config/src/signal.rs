@@ -102,25 +102,19 @@ impl StateName {
     /// Returns [`InvalidStateName`] naming the rule `name` breaks.
     pub fn new(name: &str) -> Result<Self, InvalidStateName> {
         let problem = if name.trim().is_empty() {
-            Some(StateNameProblem::Empty)
+            "is empty".to_owned()
         } else if name.trim() != name {
-            Some(StateNameProblem::Spaced)
+            "starts or ends with a space".to_owned()
         } else if name.chars().any(char::is_control) {
-            Some(StateNameProblem::Control)
+            "has a control character".to_owned()
         } else if name.chars().count() > MAX_STATE_NAME_LEN {
-            Some(StateNameProblem::Long)
+            format!("is longer than {MAX_STATE_NAME_LEN} characters")
         } else if name.eq_ignore_ascii_case(NO_STATE) {
-            Some(StateNameProblem::Reserved)
+            format!("is {NO_STATE:?}, which stands for no state")
         } else {
-            None
+            return Ok(Self(name.into()));
         };
-        match problem {
-            None => Ok(Self(name.into())),
-            Some(problem) => Err(InvalidStateName {
-                name: name.into(),
-                problem,
-            }),
-        }
+        Err(InvalidStateName(format!("state name {name:?} {problem}")))
     }
 
     /// Validates `name`, the state an automation compares a value with:
@@ -158,37 +152,13 @@ impl fmt::Display for StateName {
     }
 }
 
-/// A state name broke the naming rules.
+/// Which naming rule a state name broke, as a clause.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InvalidStateName {
-    name: Box<str>,
-    problem: StateNameProblem,
-}
-
-/// The rule a state name breaks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StateNameProblem {
-    Empty,
-    Spaced,
-    Control,
-    Long,
-    Reserved,
-}
+pub struct InvalidStateName(String);
 
 impl fmt::Display for InvalidStateName {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "state name {:?} ", self.name)?;
-        match self.problem {
-            StateNameProblem::Empty => formatter.write_str("is empty"),
-            StateNameProblem::Spaced => formatter.write_str("starts or ends with a space"),
-            StateNameProblem::Control => formatter.write_str("has a control character"),
-            StateNameProblem::Long => {
-                write!(formatter, "is longer than {MAX_STATE_NAME_LEN} characters")
-            },
-            StateNameProblem::Reserved => {
-                write!(formatter, "is {NO_STATE:?}, which stands for no state")
-            },
-        }
+        formatter.write_str(&self.0)
     }
 }
 

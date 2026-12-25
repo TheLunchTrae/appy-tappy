@@ -45,13 +45,13 @@ export interface ValueChoice {
 
 /** Every saved value of the applications whose files read fine, in the order the Values page lists them. */
 export function valueChoices(apps: readonly AppSummary[]): readonly ValueChoice[] {
-  return apps.flatMap((app) =>
-    app.file === null
+  return apps.flatMap(({ id, file }) =>
+    file === null
       ? []
-      : app.file.values.map((value) => ({
-          app: app.id,
-          appName: app.file?.name ?? app.id,
-          antiCheat: app.file?.antiCheat ?? 'unknown',
+      : file.values.map((value) => ({
+          app: id,
+          appName: file.name,
+          antiCheat: file.antiCheat,
           value,
           kind: CHECKS[value.screen.check.kind].reads,
           states: value.screen.check.kind === 'state' ? value.screen.check.states.map((state) => state.name) : [],
@@ -155,11 +155,6 @@ export function toDraft(automation: AutomationDef): Draft {
   };
 }
 
-/** The draft the editor starts with: the saved automation's, or a new one. */
-export function startingDraft(existing: AutomationDef | null): Draft {
-  return existing === null ? EMPTY_DRAFT : toDraft(existing);
-}
-
 /** Whether the state check `choice` reads the state `name`: one of its own, or none. */
 export function readsState(choice: ValueChoice, name: string): boolean {
   return choice.kind === 'state' && (name === NO_STATE || choice.states.includes(name));
@@ -222,14 +217,15 @@ export function undoActions(draft: Draft): readonly UndoDraft[] {
   return draft.undo.filter((row) => !row.putBack);
 }
 
-/** The automation a draft describes, or the next thing to fill in. */
+/** The automation a draft describes, or what it still needs, a sentence each. */
 export type Built =
   | { readonly ok: true; readonly automation: AutomationDef }
-  | { readonly ok: false; readonly next: string };
+  | { readonly ok: false; readonly missing: readonly string[] };
 
 /**
  * Builds the automation `draft` describes, watching a value among `choices`; `id` is the saved one's, or empty.
- * `apps` are the saved applications a click may click in.
+ * `apps` are the saved applications a click may click in. A name, a value and an action are asked for together, and
+ * the rest one at a time.
  */
 export function buildAutomation(
   draft: Draft,
@@ -238,25 +234,24 @@ export function buildAutomation(
   apps: readonly AppSummary[],
 ): Built {
   const name = draft.name.trim();
-  if (name === '') {
-    return { ok: false, next: 'Name the automation.' };
-  }
   const choice = draft.source === null ? null : findValue(choices, draft.source);
-  if (choice === null) {
-    return { ok: false, next: 'Pick the value to watch.' };
+  const missing = [
+    name === '' ? 'Name the automation.' : null,
+    choice === null ? 'Pick the value to watch.' : null,
+    draft.actions.length === 0 ? 'Add an action.' : null,
+  ].filter((part) => part !== null);
+  if (choice === null || missing.length > 0) {
+    return { ok: false, missing };
   }
   const when = buildWhen(draft, choice);
   if (typeof when === 'string') {
-    return { ok: false, next: when };
-  }
-  if (draft.actions.length === 0) {
-    return { ok: false, next: 'Add an action.' };
+    return { ok: false, missing: [when] };
   }
   const actions: ActionDef[] = [];
   for (const [index, action] of draft.actions.entries()) {
     const built = buildAction(action, `action ${index + 1}`);
     if (typeof built === 'string') {
-      return { ok: false, next: built };
+      return { ok: false, missing: [built] };
     }
     actions.push(built);
   }
@@ -264,13 +259,13 @@ export function buildAutomation(
   for (const [index, row] of draft.undo.entries()) {
     const built = buildUndo(row, index + 1);
     if (typeof built === 'string') {
-      return { ok: false, next: built };
+      return { ok: false, missing: [built] };
     }
     undo.push(built.step);
   }
   const refused = undo.includes('putBack') ? undoRefused(actions) : null;
   if (refused !== null) {
-    return { ok: false, next: refused };
+    return { ok: false, missing: [refused] };
   }
   const [blocked] = inputBlocked(
     [...draft.actions, ...undoActions(draft)],
@@ -278,7 +273,7 @@ export function buildAutomation(
     apps,
   );
   if (blocked !== undefined) {
-    return { ok: false, next: blocked };
+    return { ok: false, missing: [blocked] };
   }
   const steps = [
     ...actions.map((action, index) => ({ action, step: `action ${index + 1}` })),
@@ -288,18 +283,20 @@ export function buildAutomation(
   ];
   for (const { action, step } of steps) {
     if (action.kind === 'click' && !apps.some((app) => app.id === action.app && app.file !== null)) {
-      return { ok: false, next: `The application ${step} clicks in is not saved. Pick another.` };
+      return { ok: false, missing: [`The application ${step} clicks in is not saved. Pick another.`] };
     }
   }
   const cooldown = typedNumber(draft.cooldown);
   if (cooldown === null || cooldown < 0 || cooldown > MAX_COOLDOWN_SECONDS) {
-    return { ok: false, next: `Set the wait before it runs again in seconds, from 0 to ${MAX_COOLDOWN_SECONDS}.` };
+    return { ok: false, missing: [`Set the wait before it runs again in seconds, from 0 to ${MAX_COOLDOWN_SECONDS}.`] };
   }
   const release = typedNumber(draft.release);
   if (release === null || release < MIN_RELEASE_SECONDS || release > MAX_RELEASE_SECONDS) {
     return {
       ok: false,
-      next: `Set the wait after it stops being true in seconds, from ${MIN_RELEASE_SECONDS} to ${MAX_RELEASE_SECONDS}.`,
+      missing: [
+        `Set the wait after it stops being true in seconds, from ${MIN_RELEASE_SECONDS} to ${MAX_RELEASE_SECONDS}.`,
+      ],
     };
   }
   return {
@@ -315,27 +312,6 @@ export function buildAutomation(
       releaseMs: Math.round(release * 1000),
     },
   };
-}
-
-/**
- * What `draft` still needs before it can be saved, a sentence each: a name, a value and an action, or else the
- * first thing {@link buildAutomation} asks for. Empty once it can be saved.
- */
-export function unfinished(
-  draft: Draft,
-  choices: readonly ValueChoice[],
-  apps: readonly AppSummary[],
-): readonly string[] {
-  const missing = [
-    draft.name.trim() === '' ? 'Name the automation.' : null,
-    draft.source === null || findValue(choices, draft.source) === null ? 'Pick the value to watch.' : null,
-    draft.actions.length === 0 ? 'Add an action.' : null,
-  ].filter((part) => part !== null);
-  if (missing.length > 0) {
-    return missing;
-  }
-  const built = buildAutomation(draft, choices, '', apps);
-  return built.ok ? [] : [built.next];
 }
 
 /** The click pictures `draft`'s actions and undo click on, which a draft of it keeps. */

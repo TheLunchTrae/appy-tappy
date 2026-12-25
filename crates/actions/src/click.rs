@@ -48,16 +48,6 @@ const CLICK_HOLD: Duration = Duration::from_millis(40);
 /// for a double click up again between the two.
 const PRESS_HOLD: Duration = Duration::from_millis(20);
 
-/// How many windows deep a click sent as messages looks for the window
-/// under its place, so windows that keep answering with another child
-/// cannot hold up the actions behind it. Windows nests windows far less
-/// deeply.
-const MAX_DEPTH: usize = 64;
-
-/// How many child windows of one window a click sent as messages looks
-/// through, for the same reason. A window has far fewer.
-const MAX_SIBLINGS: usize = 4096;
-
 /// How long the windows under a click sent as messages may take in all to
 /// answer where its place is on them, so a click cannot hold up the actions
 /// behind it for longer, however many windows it asks.
@@ -337,12 +327,12 @@ fn click_in_front<I: Input>(input: &mut I, click: &PlacedClick) -> Result<(), Ac
 fn press_buttons<I: Input>(input: &mut I, presses: &[Press]) -> Result<(), ActionError> {
     let mut last: Option<Press> = None;
     for (sent, &press) in presses.iter().enumerate() {
-        let failed = match input.send_presses(&[press]) {
-            Ok(0) => ActionError::ButtonsDropped {
+        let failed = match input.send_press(press) {
+            Ok(false) => ActionError::ButtonsDropped {
                 sent,
                 of: presses.len(),
             },
-            Ok(_) => {
+            Ok(true) => {
                 if press.down || sent < presses.len().saturating_sub(1) {
                     input.hold(PRESS_HOLD);
                 }
@@ -358,7 +348,7 @@ fn press_buttons<I: Input>(input: &mut I, presses: &[Press]) -> Result<(), Actio
                 clippy::let_underscore_must_use,
                 reason = "the click already failed, and its error says why"
             )]
-            let _ = input.send_presses(&[last.reversed()]);
+            let _ = input.send_press(last.reversed());
         }
         return Err(failed);
     }
@@ -382,22 +372,10 @@ fn landing<I: Input>(input: &mut I, click: &PlacedClick) -> Result<Landing, Acti
     let (x, y) = click.at;
     let place = input.own_place(click.window, x, y)?;
     let started = input.now();
-    let walk = Walk {
-        app: &click.app,
-        // A clock that cannot count that far leaves no time to ask.
-        deadline: started.checked_add(WALK_TIME).unwrap_or(started),
-    };
-    under(input, click.window, place, MAX_DEPTH, walk)?
+    // A clock that cannot count that far leaves no time to ask.
+    let deadline = started.checked_add(WALK_TIME).unwrap_or(started);
+    under(input, click.window, place, &click.app, deadline)?
         .ok_or_else(|| ActionError::Unreachable(click.app.clone()))
-}
-
-/// What looking for the window under a click keeps all the way down.
-#[derive(Debug, Clone, Copy)]
-struct Walk<'click> {
-    /// The application's name, for messages.
-    app: &'click str,
-    /// When the windows must have answered.
-    deadline: Instant,
 }
 
 /// How long a window asked at `now` may take to answer, or `None` once
@@ -422,39 +400,32 @@ fn ask_time(now: Instant, deadline: Instant) -> Option<Duration> {
 /// click goes on to the window behind; or on another part, such as a title
 /// bar, a border, or a scroll bar, which gets other messages that a click
 /// does not send. A window gets [`ASK_TIME`] to answer, and no longer than
-/// what is left until `walk`'s deadline.
+/// what is left until `deadline`.
 fn under<I: Input>(
     input: &mut I,
     window: u64,
     place: (i32, i32),
-    depth: usize,
-    walk: Walk<'_>,
+    app: &str,
+    deadline: Instant,
 ) -> Result<Option<Landing>, ActionError> {
-    let Walk { app, deadline } = walk;
     let unreachable = || ActionError::Unreachable(app.to_owned());
     let too_slow = || ActionError::TooSlow(app.to_owned());
-    let Some(deeper) = depth.checked_sub(1) else {
-        return Err(unreachable());
-    };
     let point = input.client_point(window, place.0, place.1)?;
     if inside(point, input.client_size(window)?) {
         let mut next = input.top_child(window)?;
-        for _ in 0..MAX_SIBLINGS {
-            let Some(child) = next else {
-                break;
-            };
+        while let Some(child) = next {
+            // Windows whose order keeps changing could name a next one
+            // forever.
+            ask_time(input.now(), deadline).ok_or_else(too_slow)?;
             let style = input.style(child)?;
             if !hidden(style)
                 && !disabled(style)
                 && holds(input.bounds(child)?, place)
-                && let Some(found) = under(input, child, place, deeper, walk)?
+                && let Some(found) = under(input, child, place, app, deadline)?
             {
                 return Ok(Some(found));
             }
             next = input.below(child)?;
-        }
-        if next.is_some() {
-            return Err(unreachable());
         }
     }
     let asked = short(place).ok_or_else(unreachable)?;
@@ -505,7 +476,7 @@ fn short((x, y): (i32, i32)) -> Option<(i16, i16)> {
 
 /// What a window answered to where a place is on it: the low 32 bits of
 /// its answer, which is all a 32-bit program's window gives.
-const fn hit_code(answer: usize) -> i32 {
+pub(crate) const fn hit_code(answer: usize) -> i32 {
     let [first, second, third, fourth, ..] = answer.to_le_bytes();
     i32::from_le_bytes([first, second, third, fourth])
 }
@@ -612,27 +583,15 @@ mod tests {
         }
     }
 
-    /// The windows a click sent as messages finds.
-    #[derive(Default, PartialEq, Eq)]
-    enum Windows {
-        /// Those in [`Desk::panes`].
-        #[default]
-        Panes,
-        /// Every window has another child under every place.
-        Endless,
-        /// Window 9 has hidden children without end.
-        Crowded,
-    }
-
     /// A screen with a cursor, a window in front, and the windows a click
     /// sent as messages looks through, which logs what a click does to it.
     #[derive(Default)]
     struct Desk {
         focused: Option<u32>,
         held: Vec<Modifier>,
-        /// How many presses each next send takes, first first; once it runs
-        /// out, a send takes them all.
-        takes: Vec<usize>,
+        /// Whether each next press is taken, first first; once it runs out,
+        /// every press is.
+        takes: Vec<bool>,
         mouse_broken: bool,
         front: Option<u64>,
         /// The window that shows at every place.
@@ -649,14 +608,14 @@ mod tests {
         panes: BTreeMap<u64, Pane>,
         /// How far the windows' own pixels start from the screen's.
         own: (i32, i32),
-        /// Which windows a click sent as messages finds.
-        windows: Windows,
         /// How asking a window where a place is on it fails, if it does.
         asking_fails: Option<io::ErrorKind>,
         /// When the clock started, once it was read.
         started: Option<Instant>,
         /// How long the clock has run since.
         elapsed: Duration,
+        /// How far the clock moves each time it is read.
+        clock_step: Duration,
         /// How long each window takes to answer where a place is on it.
         answer_takes: Duration,
         /// How long each window asked was given to answer.
@@ -722,29 +681,19 @@ mod tests {
             Ok(self.button_down)
         }
 
-        fn send_presses(&mut self, presses: &[Press]) -> io::Result<usize> {
+        fn send_press(&mut self, press: Press) -> io::Result<bool> {
             if self.mouse_broken {
                 return Err(io::Error::other("input blocked"));
             }
-            let sent = if self.takes.is_empty() {
-                presses.len()
-            } else {
-                self.takes.remove(0).min(presses.len())
-            };
-            let words: Vec<String> = presses
-                .iter()
-                .take(sent)
-                .map(|press| {
-                    let arrow = if press.down { "↓" } else { "↑" };
-                    format!("{:?}{arrow}", press.button)
-                })
-                .collect();
-            self.log.push(format!("buttons {}", words.join(" ")));
-            // A click brings the window it lands in to the front.
-            if sent > 0 {
-                self.front = self.under;
+            if !self.takes.is_empty() && !self.takes.remove(0) {
+                self.log.push("dropped".to_owned());
+                return Ok(false);
             }
-            Ok(sent)
+            let arrow = if press.down { "↓" } else { "↑" };
+            self.log.push(format!("buttons {:?}{arrow}", press.button));
+            // A click brings the window it lands in to the front.
+            self.front = self.under;
+            Ok(true)
         }
 
         fn hold(&mut self, time: Duration) {
@@ -759,9 +708,6 @@ mod tests {
         }
 
         fn client_point(&mut self, window: u64, x: i32, y: i32) -> io::Result<(i32, i32)> {
-            if self.windows == Windows::Endless {
-                return Ok((0, 0));
-            }
             let (left, top) = self.pane(window)?.origin;
             Ok((
                 x.checked_sub(left).expect("on the screen"),
@@ -770,29 +716,14 @@ mod tests {
         }
 
         fn client_size(&mut self, window: u64) -> io::Result<(i32, i32)> {
-            if self.windows == Windows::Endless {
-                return Ok((1, 1));
-            }
             Ok(self.pane(window)?.size)
         }
 
         fn top_child(&mut self, window: u64) -> io::Result<Option<u64>> {
-            if self.windows == Windows::Endless {
-                return Ok(Some(window.checked_add(1).expect("few windows")));
-            }
-            if self.windows == Windows::Crowded && window == 9 {
-                return Ok(Some(1000));
-            }
             Ok(self.pane(window)?.children.first().copied())
         }
 
         fn below(&mut self, window: u64) -> io::Result<Option<u64>> {
-            if self.windows == Windows::Endless {
-                return Ok(None);
-            }
-            if self.windows == Windows::Crowded {
-                return Ok(Some(window.checked_add(1).expect("few windows")));
-            }
             Ok(self.panes.values().find_map(|pane| {
                 let mut after = pane.children.iter().skip_while(|child| **child != window);
                 after.next()?;
@@ -801,12 +732,6 @@ mod tests {
         }
 
         fn style(&mut self, window: u64) -> io::Result<u32> {
-            if self.windows == Windows::Endless {
-                return Ok(STYLE_VISIBLE | STYLE_OTHER);
-            }
-            if self.windows == Windows::Crowded && window != 9 {
-                return Ok(STYLE_OTHER);
-            }
             let pane = self.pane(window)?;
             let visible = if pane.hidden { 0 } else { STYLE_VISIBLE };
             let disabled = if pane.disabled { STYLE_DISABLED } else { 0 };
@@ -814,13 +739,14 @@ mod tests {
         }
 
         fn bounds(&mut self, window: u64) -> io::Result<(i32, i32, i32, i32)> {
-            if self.windows == Windows::Endless {
-                return Ok((i32::MIN, i32::MIN, i32::MAX, i32::MAX));
-            }
             Ok(self.pane(window)?.edges())
         }
 
         fn now(&mut self) -> Instant {
+            self.elapsed = self
+                .elapsed
+                .checked_add(self.clock_step)
+                .expect("a short time");
             self.started
                 .get_or_insert_with(Instant::now)
                 .checked_add(self.elapsed)
@@ -1071,10 +997,10 @@ mod tests {
     #[test]
     fn a_button_that_went_down_goes_up_when_presses_are_dropped() {
         for (takes, sent, of, release) in [
-            (vec![1, 0], 1, 2, Some("buttons Left↑")),
-            (vec![0], 0, 2, None),
-            (vec![1, 1, 0], 2, 4, None),
-            (vec![1, 1, 1, 0], 3, 4, Some("buttons Left↑")),
+            (vec![true, false], 1, 2, Some("buttons Left↑")),
+            (vec![false], 0, 2, None),
+            (vec![true, true, false], 2, 4, None),
+            (vec![true, true, true, false], 3, 4, Some("buttons Left↑")),
         ] {
             let mut desk = screen(7);
             desk.takes = takes;
@@ -1091,7 +1017,7 @@ mod tests {
             let log = &desk.log;
             let after = log
                 .iter()
-                .skip_while(|line| *line != "buttons ")
+                .skip_while(|line| *line != "dropped")
                 .nth(1)
                 .map(String::as_str);
             assert_eq!(
@@ -1495,16 +1421,17 @@ mod tests {
     }
 
     #[test]
-    fn windows_without_end_get_no_message() {
+    fn windows_whose_order_never_ends_get_no_message() {
         let mut desk = behind();
-        desk.windows = Windows::Endless;
+        // The window below window 12 is window 12 again.
+        desk.panes.entry(9).or_default().children = vec![12, 12];
+        desk.panes.entry(12).or_default().hidden = true;
+        desk.clock_step = Duration::from_millis(1);
         let sent = first(&mut desk, (100, 200));
-        assert!(unreachable(&sent), "{sent:?}");
-        assert_eq!(desk.log, Vec::<String>::new());
-        let mut desk = behind();
-        desk.windows = Windows::Crowded;
-        let sent = first(&mut desk, (100, 200));
-        assert!(unreachable(&sent), "{sent:?}");
+        assert!(
+            matches!(&sent, Err(ActionError::TooSlow(app)) if app == "Target App"),
+            "{sent:?}"
+        );
         assert_eq!(desk.log, Vec::<String>::new());
     }
 

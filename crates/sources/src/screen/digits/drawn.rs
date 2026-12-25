@@ -6,6 +6,8 @@
 //! each time, as it does in an application that scales its interface or
 //! centers a number whose width changes. The strokes are made up here, so
 //! the tests carry no application's font.
+//!
+//! [`paint`] draws from rows of cells instead, for a test about single pixels.
 
 use crate::screen::{Image, Size};
 
@@ -48,17 +50,6 @@ impl Colors {
 /// pixels.
 type Stroke = [(f64, f64); 2];
 
-/// How a `%` is drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Percent {
-    /// Its slash runs under one ring and over the other, so the three
-    /// share columns and read as one character.
-    Joined,
-    /// Its rings stand clear of its slash, with blank columns between the
-    /// three marks.
-    Apart,
-}
-
 /// Where and how large text is drawn.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pen {
@@ -68,8 +59,6 @@ pub(crate) struct Pen {
     /// Where the first character's center lines start: pixels across and
     /// down the canvas, fractions included.
     pub(crate) at: (f64, f64),
-    /// How each `%` is drawn.
-    pub(crate) percent: Percent,
     pub(crate) colors: Colors,
     /// The space between two characters' outlines, in digit heights. Below
     /// zero the outlines run into each other, as they do in a game that
@@ -84,7 +73,6 @@ impl Pen {
         Self {
             height,
             at: (across, height * 0.25),
-            percent: Percent::Joined,
             colors: Colors::PLAIN,
             gap: GAP,
         }
@@ -132,7 +120,7 @@ const SIX: [(f64, f64); 12] = [
 
 /// The strokes of `character` and the width of their center lines, in digit
 /// heights.
-fn glyph(character: char, percent: Percent) -> (Vec<Stroke>, f64) {
+fn glyph(character: char) -> (Vec<Stroke>, f64) {
     match character {
         '0' => (
             strokes(
@@ -248,19 +236,13 @@ fn glyph(character: char, percent: Percent) -> (Vec<Stroke>, f64) {
         '.' => (vec![[(0.0, 0.97), (0.0, 0.97)]], 0.0),
         ',' => (vec![[(0.08, 0.97), (0.0, 1.2)]], 0.08),
         '-' => (vec![[(0.0, 0.55), (0.3, 0.55)]], 0.3),
-        '%' => match percent {
-            Percent::Joined => {
-                let mut all = ring(0.16, 0.2, 0.16);
-                all.extend(ring(0.74, 0.8, 0.16));
-                all.push([(0.15, 1.0), (0.75, 0.0)]);
-                (all, 0.9)
-            },
-            Percent::Apart => {
-                let mut all = ring(0.16, 0.2, 0.16);
-                all.extend(ring(1.24, 0.8, 0.16));
-                all.push([(0.62, 1.0), (0.78, 0.0)]);
-                (all, 1.4)
-            },
+        // The slash runs under one ring and over the other, so the three share
+        // columns and read as one character.
+        '%' => {
+            let mut all = ring(0.16, 0.2, 0.16);
+            all.extend(ring(0.74, 0.8, 0.16));
+            all.push([(0.15, 1.0), (0.75, 0.0)]);
+            (all, 0.9)
         },
         other => panic!("no glyph for {other:?}"),
     }
@@ -285,7 +267,7 @@ pub(crate) fn draw(text: &str, pen: Pen, canvas: Size) -> Image {
     let mut placed: Vec<Stroke> = Vec::new();
     let (mut across, down) = pen.at;
     for character in text.chars() {
-        let (all, width) = glyph(character, pen.percent);
+        let (all, width) = glyph(character);
         placed.extend(all.into_iter().map(|stroke| {
             stroke.map(|(x, y)| (x.mul_add(pen.height, across), y.mul_add(pen.height, down)))
         }));
@@ -322,7 +304,7 @@ pub(crate) fn draw(text: &str, pen: Pen, canvas: Size) -> Image {
 /// the mean of its sub-samples, each ink within a stroke, the outline's
 /// color within the outline around it, and background elsewhere.
 fn pixel(near: &[Stroke], (left, top): (f64, f64), height: f64, colors: Colors) -> Bgr {
-    let (mut sum, mut samples) = ([0_u32; 3], 0_u32);
+    let mut sum = [0_u32; 3];
     let offset = |index: u32| (f64::from(index) + 0.5) / f64::from(SAMPLES);
     for row in 0..SAMPLES {
         for column in 0..SAMPLES {
@@ -341,12 +323,46 @@ fn pixel(near: &[Stroke], (left, top): (f64, f64), height: f64, colors: Colors) 
             for (sum, channel) in sum.iter_mut().zip(color) {
                 *sum = sum.saturating_add(u32::from(channel));
             }
-            samples = samples.saturating_add(1);
         }
     }
-    sum.map(|sum| {
-        sum.checked_div(samples)
-            .and_then(|mean| u8::try_from(mean).ok())
-            .expect("a mean of bytes")
-    })
+    sum.map(|sum| u8::try_from(sum.div_euclid(SAMPLES * SAMPLES)).expect("a mean of bytes"))
+}
+
+/// The picture of `rows` whose cells have the colors `palette` gives them.
+pub(crate) fn paint(rows: &[impl AsRef<str>], palette: impl Fn(char) -> Bgr) -> Image {
+    let size = Size::new(
+        u32::try_from(rows[0].as_ref().len()).unwrap(),
+        u32::try_from(rows.len()).unwrap(),
+    );
+    let bgra = rows
+        .iter()
+        .flat_map(|row| row.as_ref().chars())
+        .flat_map(|cell| {
+            let [blue, green, red] = palette(cell);
+            [blue, green, red, 255]
+        })
+        .collect();
+    Image::new(size, bgra).unwrap()
+}
+
+/// `rows` with a blank cell on every side: a reader takes none of an image's
+/// outermost pixels for ink.
+pub(crate) fn margined(rows: &[impl AsRef<str>]) -> Vec<String> {
+    let mut all: Vec<String> = rows
+        .iter()
+        .map(|row| format!(".{}.", row.as_ref()))
+        .collect();
+    let blank = ".".repeat(all[0].len());
+    all.insert(0, blank.clone());
+    all.push(blank);
+    all
+}
+
+/// Draws `rows` of `#` in `ink` and `.` in `paper`, with a margin of `paper`
+/// a pixel wide around them.
+pub(crate) fn draw_in(rows: &[impl AsRef<str>], ink: Bgr, paper: Bgr) -> Image {
+    paint(
+        &margined(rows),
+        |cell| if cell == '#' { ink } else { paper },
+    )
 }

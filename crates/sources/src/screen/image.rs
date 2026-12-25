@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 
 use appytappy_config::app_file::{ColorDef, RegionDef, SizeDef};
 
-use super::mask::{self, Mask, MaskError};
+use super::mask::{Mask, MaskError};
 
 /// The widest or tallest picture AppyTappy reads or writes, in pixels.
 const MAX_PNG_SIDE: u32 = 8192;
@@ -43,10 +43,22 @@ pub struct Size {
 }
 
 impl Size {
+    /// `width` by `height` pixels.
+    #[must_use]
+    pub const fn new(width: u32, height: u32) -> Self {
+        Self { width, height }
+    }
+
     /// The number of pixels.
     #[must_use]
     pub const fn pixels(self) -> u64 {
         (self.width as u64).saturating_mul(self.height as u64)
+    }
+
+    /// The number of pixels, if as many fit in memory.
+    #[must_use]
+    pub fn pixels_in_memory(self) -> Option<usize> {
+        usize::try_from(self.pixels()).ok()
     }
 
     /// Whether AppyTappy reads and writes a picture of this size: no wider
@@ -64,10 +76,7 @@ impl Size {
 
     /// The number of bytes an image of this size holds, if it fits in memory.
     fn bytes(self) -> Option<usize> {
-        usize::try_from(self.width)
-            .ok()?
-            .checked_mul(usize::try_from(self.height).ok()?)?
-            .checked_mul(BYTES_PER_PIXEL)
+        self.pixels_in_memory()?.checked_mul(BYTES_PER_PIXEL)
     }
 }
 
@@ -101,6 +110,12 @@ pub struct Rgb {
 }
 
 impl Rgb {
+    /// The color with these channels.
+    #[must_use]
+    pub const fn new(red: u8, green: u8, blue: u8) -> Self {
+        Self { red, green, blue }
+    }
+
     /// The color of `pixel`, as `[blue, green, red, unused]` like
     /// [`Image::pixels`] holds it.
     #[must_use]
@@ -296,22 +311,8 @@ impl Image {
         let index = usize::try_from(y)
             .ok()?
             .checked_mul(usize::try_from(self.size.width).ok()?)?
-            .checked_add(usize::try_from(x).ok()?)?
-            .checked_mul(BYTES_PER_PIXEL)?;
-        match self.bgra.get(index..)? {
-            [blue, green, red, ..] => Some(Rgb {
-                red: *red,
-                green: *green,
-                blue: *blue,
-            }),
-            _ => None,
-        }
-    }
-
-    /// The pixels as blue, green, red, and unused bytes, row by row.
-    #[must_use]
-    pub fn as_bgra(&self) -> &[u8] {
-        &self.bgra
+            .checked_add(usize::try_from(x).ok()?)?;
+        self.pixels().get(index).copied().map(Rgb::of_pixel)
     }
 
     /// The pixels as `[blue, green, red, unused]`, row by row.
@@ -320,15 +321,23 @@ impl Image {
         self.bgra.as_chunks().0
     }
 
+    /// This image with each pixel's unused byte 0.
+    pub(super) fn without_unused(mut self) -> Self {
+        for [.., unused] in self.bgra.as_chunks_mut::<BYTES_PER_PIXEL>().0 {
+            *unused = 0;
+        }
+        self
+    }
+
     /// The rows of the image, from the top.
     pub(super) fn rows(&self) -> impl Iterator<Item = &[[u8; BYTES_PER_PIXEL]]> {
         let width = usize::try_from(self.size.width).unwrap_or(usize::MAX);
         self.pixels().chunks_exact(width.max(1))
     }
 
-    /// A copy of `region`, or `None` when the region does not fit.
-    #[must_use]
-    pub fn crop(&self, region: Region) -> Option<Self> {
+    /// The rows of `region`, from its top, or `None` when the region does
+    /// not fit.
+    fn rows_of(&self, region: Region) -> Option<impl Iterator<Item = &[[u8; BYTES_PER_PIXEL]]>> {
         if !region.fits(self.size) {
             return None;
         }
@@ -336,13 +345,30 @@ impl Image {
         let end = usize::try_from(region.right()).ok()?;
         let top = usize::try_from(region.y()).ok()?;
         let height = usize::try_from(region.size().height).ok()?;
+        let rows = self.rows().skip(top).take(height);
+        Some(rows.filter_map(move |row| row.get(start..end)))
+    }
+
+    /// A copy of `region`, or `None` when the region does not fit.
+    #[must_use]
+    pub fn crop(&self, region: Region) -> Option<Self> {
         let mut bgra = Vec::with_capacity(region.size().bytes()?);
-        for row in self.rows().skip(top).take(height) {
-            bgra.extend_from_slice(row.get(start..end)?.as_flattened());
+        for row in self.rows_of(region)? {
+            bgra.extend_from_slice(row.as_flattened());
         }
         Some(Self {
             size: region.size(),
             bgra,
+        })
+    }
+
+    /// Whether [`Image::crop`] of `region` would give exactly `part`, told
+    /// without the copy.
+    #[must_use]
+    pub fn shows(&self, region: Region, part: &Self) -> bool {
+        self.rows_of(region).is_some_and(|rows| {
+            rows.map(<[_]>::as_flattened)
+                .eq(part.rows().map(<[_]>::as_flattened))
         })
     }
 
@@ -400,15 +426,9 @@ impl Image {
         let info = reader
             .next_frame(&mut scanlines)
             .map_err(ImageError::Decode)?;
-        let channels = match info.color_type {
-            png::ColorType::Grayscale => 1,
-            png::ColorType::GrayscaleAlpha => 2,
-            // The expand transformation turns palette images into RGB.
-            png::ColorType::Rgb | png::ColorType::Indexed => 3,
-            png::ColorType::Rgba => 4,
-        };
+        let channels = info.color_type.samples();
         let mut bgra = Vec::with_capacity(size.bytes().ok_or(ImageError::TooLarge { size })?);
-        let mut alpha = Vec::with_capacity(mask::pixels(size).unwrap_or_default());
+        let mut alpha = Vec::with_capacity(size.pixels_in_memory().unwrap_or_default());
         let width = usize::try_from(size.width)
             .ok()
             .ok_or(ImageError::TooLarge { size })?;
@@ -477,6 +497,9 @@ impl Image {
         let mut encoder = png::Encoder::new(&mut file, self.size.width, self.size.height);
         encoder.set_color(color);
         encoder.set_depth(png::BitDepth::Eight);
+        // The user waits while the setup app encodes whole screenshots, and
+        // the default is over 20 times slower on a busy one.
+        encoder.set_compression(png::Compression::Fast);
         let mut writer = encoder.write_header().map_err(ImageError::Encode)?;
         writer.write_image_data(data).map_err(ImageError::Encode)?;
         writer.finish().map_err(ImageError::Encode)?;
@@ -516,17 +539,9 @@ pub struct FrameBuffer {
 }
 
 impl FrameBuffer {
-    /// Returns the bytes to fill for a region of `size`, keeping the existing
-    /// allocation when it is large enough.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ImageError::Empty`] for a zero width or height and
-    /// [`ImageError::TooLarge`] when the size does not fit in memory.
-    pub fn prepare(&mut self, size: Size) -> Result<&mut [u8], ImageError> {
-        if size.width == 0 || size.height == 0 {
-            return Err(ImageError::Empty);
-        }
+    /// The bytes to fill for a region of `size`, which is not empty, keeping
+    /// the existing allocation when it is large enough.
+    pub(super) fn prepare(&mut self, size: Size) -> Result<&mut [u8], ImageError> {
         let length = size.bytes().ok_or(ImageError::TooLarge { size })?;
         let image = self.image.get_or_insert_with(|| Image {
             size,
@@ -570,9 +585,8 @@ impl FrameBuffer {
     ///
     /// # Errors
     ///
-    /// Returns what [`FrameBuffer::pitched_len`] and
-    /// [`FrameBuffer::prepare`] do, and [`ImageError::Length`] when `source`
-    /// ends before the last row.
+    /// Returns what [`FrameBuffer::pitched_len`] does, and
+    /// [`ImageError::Length`] when `source` ends before the last row.
     pub fn fill_pitched(
         &mut self,
         size: Size,
@@ -589,8 +603,7 @@ impl FrameBuffer {
         Ok(())
     }
 
-    /// The image the last [`FrameBuffer::prepare`] sized, or `None` before
-    /// the first one.
+    /// The image filled last, or `None` before the first one.
     #[must_use]
     pub const fn image(&self) -> Option<&Image> {
         self.image.as_ref()
@@ -711,15 +724,12 @@ mod tests {
             .iter()
             .flat_map(|&[red, green, blue]| [blue, green, red, u8::MAX])
             .collect();
-        Image::new(Size { width, height }, bgra).unwrap()
+        Image::new(Size::new(width, height), bgra).unwrap()
     }
 
     #[test]
     fn a_region_outside_the_window_carries_the_windows_size() {
-        let window_size = Size {
-            width: 640,
-            height: 480,
-        };
+        let window_size = Size::new(640, 480);
         let error = io::Error::from(OutsideWindow { window_size });
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(
@@ -736,27 +746,21 @@ mod tests {
 
     #[test]
     fn a_color_is_as_far_as_its_farthest_channel() {
-        let color = |red, green, blue| Rgb { red, green, blue };
-        let red = color(200, 20, 20);
-        assert_eq!(red.farthest_channel(color(197, 25, 20)), 5);
-        assert_eq!(red.farthest_channel(color(200, 20, 13)), 7);
-        assert_eq!(red.farthest_channel(color(209, 20, 20)), 9);
+        let red = Rgb::new(200, 20, 20);
+        assert_eq!(red.farthest_channel(Rgb::new(197, 25, 20)), 5);
+        assert_eq!(red.farthest_channel(Rgb::new(200, 20, 13)), 7);
+        assert_eq!(red.farthest_channel(Rgb::new(209, 20, 20)), 9);
         // Exactly the tolerance is near; one more is not, on any channel.
-        assert!(red.near(color(210, 10, 30), 10));
-        assert!(!red.near(color(211, 20, 20), 10));
-        assert!(!red.near(color(200, 9, 20), 10));
-        assert!(!red.near(color(200, 20, 31), 10));
-        assert_eq!(Rgb::of_pixel([3, 2, 1, 255]), color(1, 2, 3));
+        assert!(red.near(Rgb::new(210, 10, 30), 10));
+        assert!(!red.near(Rgb::new(211, 20, 20), 10));
+        assert!(!red.near(Rgb::new(200, 9, 20), 10));
+        assert!(!red.near(Rgb::new(200, 20, 31), 10));
+        assert_eq!(Rgb::of_pixel([3, 2, 1, 255]), Rgb::new(1, 2, 3));
     }
 
     #[test]
     fn a_saved_region_converts_field_by_field() {
-        let region = RegionDef {
-            x: 1,
-            y: 2,
-            width: 3,
-            height: 4,
-        };
+        let region = RegionDef::new(1, 2, 3, 4);
         assert_eq!(
             Region::try_from(region),
             Ok(Region::new(1, 2, 3, 4).unwrap())
@@ -784,10 +788,7 @@ mod tests {
 
     #[test]
     fn a_region_fits_only_inside_the_frame() {
-        let frame = Size {
-            width: 10,
-            height: 5,
-        };
+        let frame = Size::new(10, 5);
         assert!(Region::new(8, 3, 2, 2).unwrap().fits(frame));
         assert!(!Region::new(9, 3, 2, 2).unwrap().fits(frame));
         assert!(!Region::new(8, 4, 2, 2).unwrap().fits(frame));
@@ -796,22 +797,13 @@ mod tests {
 
     #[test]
     fn images_hold_four_bytes_per_pixel() {
-        let size = Size {
-            width: 2,
-            height: 1,
-        };
+        let size = Size::new(2, 1);
         assert!(matches!(
             Image::new(size, vec![0; 7]),
             Err(ImageError::Length { .. })
         ));
         assert!(matches!(
-            Image::new(
-                Size {
-                    width: 0,
-                    height: 1
-                },
-                Vec::new()
-            ),
+            Image::new(Size::new(0, 1), Vec::new()),
             Err(ImageError::Empty)
         ));
         assert!(Image::new(size, vec![0; 8]).is_ok());
@@ -831,19 +823,34 @@ mod tests {
                 [16, 17, 18],
             ],
         );
-        assert_eq!(
-            picture.pixel(2, 1),
-            Some(Rgb {
-                red: 16,
-                green: 17,
-                blue: 18
-            })
-        );
+        assert_eq!(picture.pixel(2, 1), Some(Rgb::new(16, 17, 18)));
         assert_eq!(picture.pixel(3, 0), None);
         assert_eq!(picture.pixel(0, 2), None);
         let cropped = picture.crop(Region::new(1, 1, 2, 1).unwrap()).unwrap();
         assert_eq!(cropped, image(2, 1, &[[13, 14, 15], [16, 17, 18]]));
         assert_eq!(picture.crop(Region::new(2, 0, 2, 1).unwrap()), None);
+    }
+
+    #[test]
+    fn a_region_shows_only_the_very_pixels_a_crop_of_it_gives() {
+        let picture = |last| {
+            image(
+                3,
+                2,
+                &[[1; 3], [2; 3], [3; 3], [4; 3], [5; 3], [6, 6, last]],
+            )
+        };
+        let region = |width, height| Region::new(1, 0, width, height).unwrap();
+        let square = picture(6).crop(region(2, 2)).unwrap();
+        assert!(picture(6).shows(region(2, 2), &square));
+        assert!(!picture(7).shows(region(2, 2), &square), "one byte differs");
+        // Regions that start with the same pixels, and one outside.
+        assert!(!picture(6).shows(region(2, 1), &square));
+        assert!(!picture(6).shows(region(1, 2), &square));
+        assert!(!picture(6).shows(region(3, 2), &square));
+        // What lies around the region does not count.
+        let left = picture(6).crop(Region::new(0, 0, 2, 2).unwrap()).unwrap();
+        assert!(picture(7).shows(Region::new(0, 0, 2, 2).unwrap(), &left));
     }
 
     #[test]
@@ -856,7 +863,7 @@ mod tests {
         writer.write_image_data(&[10, 0, 200, 255]).unwrap();
         writer.finish().unwrap();
         let decoded = Image::decode_png(&file).unwrap();
-        assert_eq!(decoded.as_bgra(), [10, 10, 10, 255, 200, 200, 200, 255]);
+        assert_eq!(decoded.pixels(), [[10, 10, 10, 255], [200, 200, 200, 255]]);
         let (masked, mask) = Image::decode_png_masked(&file).unwrap();
         assert_eq!(masked, decoded);
         assert_eq!(mask.unwrap().kept(), [false, true]);
@@ -904,14 +911,7 @@ mod tests {
             picture.encode_png_masked(&full).unwrap(),
             picture.encode_png().unwrap()
         );
-        let other = Mask::new(
-            Size {
-                width: 1,
-                height: 1,
-            },
-            vec![true],
-        )
-        .unwrap();
+        let other = Mask::new(Size::new(1, 1), vec![true]).unwrap();
         assert!(matches!(
             picture.encode_png_masked(&other),
             Err(ImageError::Mask(MaskError::SizeMismatch { .. }))
@@ -953,7 +953,7 @@ mod tests {
         ));
         assert!(Image::decode_png(&gray_png(MAX_PNG_SIDE, 1)).is_ok());
         assert!(Image::decode_png(&gray_png(1, MAX_PNG_SIDE)).is_ok());
-        let size = |width, height| Size { width, height };
+        let size = |width, height| Size::new(width, height);
         // 4050 by 8192 is exactly as many pixels as the largest picture.
         for fits in [
             LARGEST_PICTURE,
@@ -995,10 +995,7 @@ mod tests {
 
     #[test]
     fn a_picture_larger_than_appytappy_reads_is_not_written() {
-        let size = Size {
-            width: 7681,
-            height: 4320,
-        };
+        let size = Size::new(7681, 4320);
         let length = size.bytes().unwrap();
         // The refusal reads none of the pixels, so the zeroed memory is
         // never touched.
@@ -1007,7 +1004,7 @@ mod tests {
             picture.encode_png(),
             Err(ImageError::TooLarge { size: refused }) if refused == size
         ));
-        let mut kept = vec![false; mask::pixels(size).unwrap()];
+        let mut kept = vec![false; size.pixels_in_memory().unwrap()];
         kept[0] = true;
         let mask = Mask::new(size, kept).unwrap();
         assert!(matches!(
@@ -1065,44 +1062,33 @@ mod tests {
     fn a_frame_buffer_reuses_its_allocation() {
         let mut buffer = FrameBuffer::default();
         assert!(buffer.image().is_none());
-        let large = Size {
-            width: 4,
-            height: 4,
-        };
+        let large = Size::new(4, 4);
         buffer.prepare(large).unwrap().fill(7);
         let capacity = buffer.image().unwrap().bgra.capacity();
-        let small = Size {
-            width: 2,
-            height: 1,
-        };
+        let small = Size::new(2, 1);
         assert_eq!(buffer.prepare(small).unwrap().len(), 8);
         let image = buffer.image().unwrap();
         assert_eq!(image.size(), small);
         assert_eq!(image.bgra.capacity(), capacity);
-        assert!(
-            buffer
-                .prepare(Size {
-                    width: 0,
-                    height: 1
-                })
-                .is_err()
-        );
     }
 
     #[test]
     fn a_frame_buffer_copies_pitched_rows() {
         let mut buffer = FrameBuffer::default();
-        let size = Size {
-            width: 1,
-            height: 2,
-        };
+        let size = Size::new(1, 2);
         // Two four-byte rows, each padded to six bytes; the last row needs no
         // padding after it.
         let source = [1, 2, 3, 4, 0, 0, 5, 6, 7, 8];
         buffer.fill_pitched(size, &source, 6).unwrap();
-        assert_eq!(buffer.image().unwrap().as_bgra(), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(
+            buffer.image().unwrap().pixels(),
+            [[1, 2, 3, 4], [5, 6, 7, 8]]
+        );
         buffer.fill_pitched(size, &source[..8], 4).unwrap();
-        assert_eq!(buffer.image().unwrap().as_bgra(), [1, 2, 3, 4, 0, 0, 5, 6]);
+        assert_eq!(
+            buffer.image().unwrap().pixels(),
+            [[1, 2, 3, 4], [0, 0, 5, 6]]
+        );
         assert!(matches!(
             buffer.fill_pitched(size, &source, 3),
             Err(ImageError::Length { .. })
@@ -1115,10 +1101,7 @@ mod tests {
 
     #[test]
     fn pitched_rows_end_with_the_last_row_s_pixels() {
-        let size = Size {
-            width: 2,
-            height: 3,
-        };
+        let size = Size::new(2, 3);
         assert_eq!(FrameBuffer::pitched_len(size, 8).unwrap(), 24);
         assert_eq!(FrameBuffer::pitched_len(size, 12).unwrap(), 32);
         assert!(matches!(
@@ -1129,16 +1112,7 @@ mod tests {
             FrameBuffer::pitched_len(size, usize::MAX),
             Err(ImageError::TooLarge { .. })
         ));
-        for empty in [
-            Size {
-                width: 0,
-                height: 3,
-            },
-            Size {
-                width: 2,
-                height: 0,
-            },
-        ] {
+        for empty in [Size::new(0, 3), Size::new(2, 0)] {
             assert!(matches!(
                 FrameBuffer::pitched_len(empty, 8),
                 Err(ImageError::Empty)

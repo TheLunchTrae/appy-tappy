@@ -34,8 +34,6 @@ pub(crate) struct Job {
     pub(crate) near: Region,
     /// What tells text like the recording's from the rest of the frame.
     pub(crate) tone: Tone,
-    /// Splits each run of text it finds into characters.
-    pub(crate) reader: DigitReader,
 }
 
 /// One run of text a look found.
@@ -59,7 +57,7 @@ pub(crate) fn look(job: &Job) -> Vec<Seen> {
             spot: region,
             size,
             reading: digits::cut(&job.frame, region).and_then(|crop| {
-                let shapes = job.reader.shapes(&crop).ok()?.characters().to_vec();
+                let shapes = DigitReader::new().shapes(&crop).ok()?;
                 Some((crop, shapes))
             }),
         })
@@ -95,18 +93,11 @@ mod tests {
 
     use super::*;
 
-    const RED: Tone = Tone::Color(Rgb {
-        red: 255,
-        green: 0,
-        blue: 0,
-    });
+    const RED: Tone = Tone::Color(Rgb::new(255, 0, 0));
 
     #[test]
     fn a_look_that_panics_answers_that_it_failed_and_the_next_is_looked_over() {
-        let size = appytappy_sources::screen::Size {
-            width: 2,
-            height: 2,
-        };
+        let size = appytappy_sources::screen::Size::new(2, 2);
         let at = Instant::now();
         let job = |recording| Job {
             recording: Ticket::numbered(recording),
@@ -115,7 +106,6 @@ mod tests {
             sizes: Sizes::of(2),
             near: Region::new(0, 0, 2, 2).expect("not empty"),
             tone: RED,
-            reader: DigitReader::new(),
         };
         let (jobs, inbox) = mpsc::channel();
         let (sender, messages) = mpsc::channel();

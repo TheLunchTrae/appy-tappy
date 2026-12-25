@@ -1,51 +1,11 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
-import type { AppSummary, AutomationDef } from '../../src/lib/bindings.ts';
+import type { AutomationDef } from '../../src/lib/bindings.ts';
 import { AutomationEditor } from '../../src/pages/AutomationEditor.tsx';
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
-
-const player: AppSummary = {
-  id: 'player',
-  error: null,
-  running: null,
-  windows: [],
-  file: {
-    format: 1,
-    name: 'Player',
-    window: {
-      title: 'Player',
-      class: 'Window',
-      executable: 'Player.exe',
-      mustMatch: { title: false, class: false },
-      fallback: 'none',
-    },
-    sizeChanges: 'often',
-    antiCheat: 'none',
-    references: [],
-    values: [
-      {
-        id: 'icon',
-        name: 'Playback icon',
-        origin: { kind: 'byHand' },
-        screen: {
-          windowSize: { width: 640, height: 480 },
-          region: { x: 4, y: 5, width: 10, height: 10 },
-          check: { kind: 'color', color: { red: 255, green: 255, blue: 255 }, tolerance: 10 },
-          fixes: [],
-        },
-      },
-    ],
-  },
-};
+import { player } from './player.ts';
 
 const pause: AutomationDef = {
   id: 'pause',
@@ -74,7 +34,7 @@ test('why a draft was not saved shows in place of why the automation was not', a
   const user = userEvent.setup();
   render(
     <AutomationEditor
-      apps={[player]}
+      apps={[player()]}
       listed={1}
       readError={null}
       runtime={null}

@@ -1,20 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 
 import { LIMITS, NO_STATE } from '../src/lib/bindings.ts';
-import { TOO_MANY } from '../src/lib/expected.ts';
-import { boxStep } from '../src/lib/boxes.ts';
 import {
   type Draft,
   type DraftState,
   buildCharacters,
   buildReferenceSave,
   buildSpec,
-  savedNeeds,
   CHECKS,
   CHECK_KINDS,
   EMPTY_DRAFT,
   boxBlocked,
-  findBlocked,
   fixDraft,
   onPicture,
   newestOfSize,
@@ -56,7 +52,7 @@ describe('the kinds of check', () => {
       states: [{ name: 'Paused', screenshot: 1, steps: [] }],
     };
     for (const kind of CHECK_KINDS) {
-      const built = buildSpec(withKind(complete, kind), 'example');
+      const built = buildSpec(withKind(complete, kind));
       expect(built.ok ? built.spec.kind : built.next).toBe(kind);
     }
   });
@@ -64,48 +60,34 @@ describe('the kinds of check', () => {
 
 describe('buildSpec', () => {
   test('asks for a region first', () => {
-    expect(buildSpec(EMPTY_DRAFT, 'example')).toEqual({ ok: false, next: 'Draw a region on a screenshot.' });
+    expect(buildSpec(EMPTY_DRAFT)).toEqual({ ok: false, next: 'Draw a region on a screenshot.' });
   });
 
   test("builds a number from the application's reference and whether it is whole", () => {
-    expect(buildSpec({ ...EMPTY_DRAFT, region }, 'example')).toEqual({ ok: false, next: NEEDS_REFERENCE });
-    expect(buildSpec({ ...EMPTY_DRAFT, region, reference: 'percent', whole: true }, 'example')).toEqual({
+    expect(buildSpec({ ...EMPTY_DRAFT, region })).toEqual({ ok: false, next: NEEDS_REFERENCE });
+    expect(buildSpec({ ...EMPTY_DRAFT, region, reference: 'percent', whole: true })).toEqual({
       ok: true,
-      spec: { kind: 'number', region, reference: percent, whole: true },
+      spec: { kind: 'number', region, reference: 'percent', whole: true },
     });
   });
 
-  test('a number names the characters it needs once some are chosen, up to the most a value saves', () => {
+  test('a number names the characters it needs once some are chosen', () => {
     const number = { ...EMPTY_DRAFT, region, reference: 'percent' };
-    expect(buildSpec({ ...number, characters: ['1', '2', '%'] }, 'example')).toEqual({
+    expect(buildSpec({ ...number, characters: ['1', '2', '%'] })).toEqual({
       ok: true,
-      spec: { kind: 'number', region, reference: percent, whole: false, characters: '12%' },
+      spec: { kind: 'number', region, reference: 'percent', whole: false, characters: '12%' },
     });
-    expect(buildSpec({ ...number, characters: [] }, 'example')).toEqual({
+    expect(buildSpec({ ...number, characters: [] })).toEqual({
       ok: true,
-      spec: { kind: 'number', region, reference: percent, whole: false },
+      spec: { kind: 'number', region, reference: 'percent', whole: false },
     });
-    const most = Array.from({ length: LIMITS.maxExpectedCharacters }, (_, index) =>
-      String.fromCodePoint(0x100 + index),
-    );
-    expect(buildSpec({ ...number, characters: most }, 'example').ok).toBe(true);
-    const over = [...most, '%'];
-    expect(buildSpec({ ...number, characters: over }, 'example')).toEqual({ ok: false, next: TOO_MANY });
-    // A saved value keeps a longer list through an edit or a fix that leaves it as it is.
-    expect(buildSpec({ ...number, characters: over }, 'example', over).ok).toBe(true);
-    expect(buildSpec({ ...number, characters: over }, 'example', most)).toEqual({ ok: false, next: TOO_MANY });
-    expect(savedNeeds({ kind: 'number', reference: 'percent', whole: false, characters: '%1 1' })).toEqual(['1', '%']);
-    expect(savedNeeds({ kind: 'number', reference: 'percent', whole: false })).toEqual([]);
-    expect(savedNeeds({ kind: 'color', color: red, tolerance: 4 })).toBeNull();
-    // What needs a reference still comes first.
-    expect(buildSpec({ ...number, reference: null, characters: over }, 'example').ok).toBe(false);
   });
 
   test('builds a bar fill from both colors', () => {
     const bar = withKind({ ...EMPTY_DRAFT, region }, 'barFill');
-    expect(buildSpec(bar, 'example')).toEqual({ ok: false, next: "Pick the bar's filled color." });
-    expect(buildSpec({ ...bar, filled: red }, 'example')).toEqual({ ok: false, next: "Pick the bar's empty color." });
-    expect(buildSpec({ ...bar, filled: red, empty: gray }, 'example')).toEqual({
+    expect(buildSpec(bar)).toEqual({ ok: false, next: "Pick the bar's filled color." });
+    expect(buildSpec({ ...bar, filled: red })).toEqual({ ok: false, next: "Pick the bar's empty color." });
+    expect(buildSpec({ ...bar, filled: red, empty: gray })).toEqual({
       ok: true,
       spec: { kind: 'barFill', region, filled: red, empty: gray },
     });
@@ -113,8 +95,8 @@ describe('buildSpec', () => {
 
   test('builds a color check', () => {
     const color = withKind({ ...EMPTY_DRAFT, region }, 'color');
-    expect(buildSpec(color, 'example')).toEqual({ ok: false, next: 'Pick the color to look for.' });
-    expect(buildSpec({ ...color, color: red }, 'example')).toEqual({
+    expect(buildSpec(color)).toEqual({ ok: false, next: 'Pick the color to look for.' });
+    expect(buildSpec({ ...color, color: red })).toEqual({
       ok: true,
       spec: { kind: 'color', region, color: red, tolerance: CHECKS.color.tolerance },
     });
@@ -122,15 +104,14 @@ describe('buildSpec', () => {
 
   test('builds a state check from its named states', () => {
     const empty = withKind({ ...EMPTY_DRAFT, region, drawnOn: 1 }, 'state');
-    expect(buildSpec(empty, 'example')).toEqual({ ok: false, next: 'Add a state from a screenshot that shows it.' });
+    expect(buildSpec(empty)).toEqual({ ok: false, next: 'Add a state from a screenshot that shows it.' });
     const two = withState(withState(empty, 1), 3);
     expect(two.states.map((state) => state.name)).toEqual(['State 1', 'State 2']);
-    expect(buildSpec(two, 'example')).toEqual({
+    expect(buildSpec(two)).toEqual({
       ok: true,
       spec: {
         kind: 'state',
         region,
-        drawnOn: 1,
         states: [
           { name: 'State 1', screenshot: 1 },
           { name: 'State 2', screenshot: 3 },
@@ -139,9 +120,9 @@ describe('buildSpec', () => {
       },
     });
     const named = withStateAt(two, 0, (state) => ({ ...state, name: '  Paused ' }));
-    const built = buildSpec(named, 'example');
+    const built = buildSpec(named);
     expect(built.ok && built.spec.kind === 'state' ? built.spec.states[0]?.name : null).toBe('Paused');
-    expect(buildSpec({ ...two, drawnOn: null }, 'example')).toEqual({
+    expect(buildSpec({ ...two, drawnOn: null })).toEqual({
       ok: false,
       next: 'Draw a region on a screenshot.',
     });
@@ -154,12 +135,11 @@ describe('buildSpec', () => {
       ...withStateStep(withState(withKind({ ...EMPTY_DRAFT, region, drawnOn: 3 }, 'state'), 2), 3, step),
       colorMatch: 30,
     };
-    expect(buildSpec(draft, 'app')).toEqual({
+    expect(buildSpec(draft)).toEqual({
       ok: true,
       spec: {
         kind: 'state',
         region,
-        drawnOn: 3,
         states: [
           { name: 'State 1', screenshot: 2 },
           { name: 'State 2', screenshot: 3, selection: { tolerance: 30, steps } },
@@ -167,7 +147,7 @@ describe('buildSpec', () => {
         tolerance: CHECKS.state.tolerance,
       },
     });
-    const ignoring = buildSpec({ ...draft, ignoreBackground: false }, 'app');
+    const ignoring = buildSpec({ ...draft, ignoreBackground: false });
     expect(ignoring.ok && ignoring.spec.kind === 'state' ? ignoring.spec.states[1] : null).toEqual({
       name: 'State 2',
       screenshot: 3,
@@ -222,7 +202,6 @@ describe('buildCharacters', () => {
     const other = { x: 40, y: 50, width: 30, height: 12 };
     const draft = {
       ...EMPTY_DRAFT,
-      ink: red,
       boxes: [
         { id: 4, screenshot: 2, region, text: ' 87% ' },
         { id: 1, screenshot: 0, region: other, text: '12%' },
@@ -250,7 +229,6 @@ describe('buildCharacters', () => {
   test('teaches kept recorded readings alone, in reading order', () => {
     const draft = {
       ...EMPTY_DRAFT,
-      ink: red,
       boxes: [{ id: 0, screenshot: 0, region, text: '' }],
       recorded: new Map([
         [4, '9%'],
@@ -371,45 +349,11 @@ describe('a stopped recording', () => {
     expect(newestOfSize(screenshots, { width: 800, height: 600 })).toBeNull();
   });
 
-  // A reference reads at its first box.
-  const first = { id: 0, screenshot: 0, region, text: '87%' };
-  const other = { id: 1, screenshot: 0, region: { ...region, y: 40 }, text: '12' };
-  const alone = { ...EMPTY_DRAFT, boxes: [first, other] };
   const sizes = [
     [0, big],
     [1, small],
     [2, big],
   ] as const;
-
-  /** `draft` after Use settings, with `boxId` the box the recording read at. */
-  function usedSettings(draft: Draft, boxId: number | null): Draft {
-    const on = draft.boxes.find((box) => box.id === boxId)?.screenshot ?? null;
-    const place = recordedPlace(settings, on, sizes);
-    const { boxes } =
-      place === null
-        ? draft
-        : boxStep(
-            { boxes: draft.boxes, selectedId: null, recordedId: boxId },
-            { type: 'restore', screenshot: place, region: settings.region },
-          );
-    return { ...draft, boxes };
-  }
-
-  test('using its settings moves the reading box back', () => {
-    // The reading box was moved, then deleted.
-    const moved = { ...alone, boxes: [{ ...first, region: { ...region, x: 9 } }, other] };
-    const deleted = { ...alone, boxes: [other] };
-    for (const changed of [moved, deleted]) {
-      expect(settingsDiffer(changed, settings, big)).toBe(true);
-      const back = usedSettings(changed, 0);
-      expect(settingsDiffer(back, settings, big)).toBe(false);
-      expect(back.boxes).toHaveLength(2);
-    }
-    // The box keeps its text and the other box stays; a deleted box comes back with none.
-    expect(usedSettings(moved, 0).boxes).toEqual([first, other]);
-    // It goes on the newest screenshot of the size recorded at.
-    expect(usedSettings(deleted, 0).boxes).toEqual([{ id: 2, screenshot: 2, region, text: '' }, other]);
-  });
 
   test('the reading box goes back on a screenshot of the size recorded at', () => {
     // Its own screenshot when that has the size, or else the newest that has, or nowhere when none has.
@@ -512,9 +456,9 @@ describe('state names', () => {
     expect(stateNamesNext(['Ready', 'Paused'])).toBeNull();
     for (const name of [' ', 'ready', NO_STATE, 'a\tb', `${longest}a`]) {
       expect(stateNamesNext(['Ready', name])).toBe(next);
-      expect(buildSpec(second(name), 'example')).toEqual({ ok: false, next });
+      expect(buildSpec(second(name))).toEqual({ ok: false, next });
     }
-    expect(buildSpec(second('Paused'), 'example').ok).toBe(true);
+    expect(buildSpec(second('Paused')).ok).toBe(true);
   });
 });
 
@@ -525,11 +469,6 @@ test('recording waits for a box to read at', () => {
     'Draw a box around the characters on a screenshot to record them.',
   );
   expect(recordBlocked({ ...EMPTY_DRAFT, boxes: [{ id: 0, screenshot: 1, region, text: '' }] })).toBeNull();
-});
-
-test('finding more like it waits for a selected box', () => {
-  expect(findBlocked({ id: 0, screenshot: 0, region, text: '' })).toBeNull();
-  expect(findBlocked(null)).toBe('Select a box around one sample first.');
 });
 
 test('boxes go on screenshots of the size the reference reads at, once it has one', () => {

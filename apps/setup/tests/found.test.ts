@@ -6,7 +6,7 @@ import {
   askable,
   asLabels,
   fitsNeeds,
-  flaggedFinds,
+  whyFlagged,
   foundRows,
   keepAll,
   keptFound,
@@ -145,7 +145,10 @@ describe('adding found text', () => {
       { screenshot: 2, region: at(40), text: '1205' },
       { screenshot: 2, region: at(80), text: '60%' },
     ]);
-    const learned = flaggedFinds(asked, [null, 'It shows 1 character but the text has 4.', null]);
+    const learned = whyFlagged(
+      asked.map((row) => row.index),
+      [null, 'It shows 1 character but the text has 4.', null],
+    );
     expect([...learned]).toEqual([[1, 'It shows 1 character but the text has 4.']]);
     expect(addBlocked(rows, rowFlags(rows, learned), true)).toBe('Fix or leave out the flagged one to add them.');
     expect(addBlocked(rows, rowFlags(rows, new Map()), false)).toBe('Checking the text…');

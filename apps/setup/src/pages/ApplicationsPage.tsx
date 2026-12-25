@@ -1,13 +1,15 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
 import type { AntiCheatClass, AppSummary, DraftSummary } from '../lib/bindings.ts';
 import { AntiCheatMenu } from '../components/AntiCheatMenu.tsx';
-import { Question, useQuestion } from '../components/Question.tsx';
-import { errorText, removeApp, setAntiCheat, setOverlay } from '../lib/api.ts';
+import { DeleteActions } from '../components/DeleteActions.tsx';
+import { Problem } from '../components/Problem.tsx';
+import { removeApp, setAntiCheat, setOverlay } from '../lib/api.ts';
 import { Hint } from '../components/Hint.tsx';
 import { ANTI_CHEAT_HINT, PICTURE_IN_PICTURE_HINT } from '../lib/hints.ts';
 import { type AppKept, matchSummary } from '../lib/matching.ts';
 import { background } from '../lib/repeat.ts';
+import { usePageActions } from '../lib/usePageActions.ts';
 import { ExportShared } from '../components/ExportShared.tsx';
 import { ImportShared } from '../components/ImportShared.tsx';
 import {
@@ -20,53 +22,6 @@ import {
   removalLoses,
 } from '../lib/drafts.ts';
 import { DraftActions, DraftChanges, DraftChangesAction, DraftNote, DraftPill } from '../components/Drafts.tsx';
-
-interface RemoveCellProps {
-  readonly name: string;
-  /** What else goes with the application, said in the question. */
-  readonly loses: string;
-  readonly confirming: boolean;
-  readonly onConfirm: (confirming: boolean) => void;
-  readonly onRemove: () => void;
-  /** Whether the removal is under way, which locks both answers. */
-  readonly busy: boolean;
-}
-
-/** Removing an application, which asks first, in the button's place, since its values go with it. */
-function RemoveCell({ name, loses, confirming, onConfirm, onRemove, busy }: RemoveCellProps) {
-  const { control, refs } = useQuestion<HTMLButtonElement>(confirming);
-  if (confirming) {
-    return (
-      <Question
-        refs={refs}
-        label={`Remove ${name}?`}
-        keepLabel="Keep"
-        actLabel="Remove"
-        busy={busy}
-        onKeep={() => {
-          onConfirm(false);
-        }}
-        onAct={onRemove}
-      >
-        Remove {name}? {loses}
-      </Question>
-    );
-  }
-  return (
-    <button
-      ref={control}
-      type="button"
-      className="btn small"
-      disabled={busy}
-      aria-label={`Remove ${name}`}
-      onClick={() => {
-        onConfirm(true);
-      }}
-    >
-      Remove
-    </button>
-  );
-}
 
 interface Props {
   readonly apps: readonly AppSummary[] | null;
@@ -112,8 +67,8 @@ function DraftRow({
       <td className="note">Not set</td>
       <td className="note">Off</td>
       <td className="note">Not watched</td>
-      <td className="row-actions">
-        <DraftActions name={def.name} problem={problem} onFinish={onFinish} onDelete={onDelete} />
+      <td className="end">
+        <DraftActions name={def.name} onFinish={problem === null ? onFinish : null} onDelete={onDelete} />
       </td>
     </tr>
   );
@@ -129,92 +84,61 @@ export function ApplicationsPage({
   onFinish,
   onDeleteDraft,
 }: Props) {
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  // A removed application's row goes, so focus moves to Add application.
-  const add = useRef<HTMLButtonElement>(null);
-  const [setError, setSetError] = useState<string | null>(null);
+  const page = usePageActions(onChanged, onDeleteDraft);
+  const [askingAntiCheat, setAskingAntiCheat] = useState<string | null>(null);
   const [settingAntiCheat, setSettingAntiCheat] = useState<string | null>(null);
   const [settingPanel, setSettingPanel] = useState<string | null>(null);
   const [exporting, setExporting] = useState<{ readonly id: string; readonly name: string } | null>(null);
 
   const set = async (app: string, antiCheat: AntiCheatClass): Promise<void> => {
     setSettingAntiCheat(app);
-    try {
-      await setAntiCheat(app, antiCheat);
-      setSetError(null);
-      setConfirming(null);
-      await onChanged();
-    } catch (error: unknown) {
-      setSetError(errorText(error));
-    } finally {
-      setSettingAntiCheat(null);
+    if (await page.run(() => setAntiCheat(app, antiCheat))) {
+      setAskingAntiCheat((current) => (current === app ? null : current));
     }
-  };
-
-  const remove = async (app: string): Promise<void> => {
-    setBusy(true);
-    try {
-      setSetError(await removeApp(app));
-      add.current?.focus();
-      await onChanged();
-    } catch (error: unknown) {
-      setSetError(errorText(error));
-    } finally {
-      setBusy(false);
-      setRemoving(null);
-    }
+    setSettingAntiCheat(null);
   };
 
   const showPanel = async (app: string, shown: boolean): Promise<void> => {
     setSettingPanel(app);
-    try {
-      setSetError(await setOverlay(app, shown));
-      await onChanged();
-    } catch (error: unknown) {
-      setSetError(errorText(error));
-    } finally {
-      setSettingPanel(null);
+    let warning: string | null = null;
+    const set = await page.run(async () => {
+      warning = await setOverlay(app, shown);
+    });
+    if (set) {
+      page.setError(warning);
     }
+    setSettingPanel(null);
   };
 
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const removeDraft = async (id: string): Promise<void> => {
-    try {
-      await onDeleteDraft(id);
-      setSetError(null);
-      // The deleted row took the focused button with it.
-      headingRef.current?.focus();
-    } catch (error: unknown) {
-      setSetError(errorText(error));
-    }
+  const remove = async (app: string): Promise<void> => {
+    let warning: string | null = null;
+    await page.remove(app, async () => {
+      warning = await removeApp(app);
+    });
+    page.setError(warning);
   };
+
   const fresh = newDrafts(
     drafts,
     'application',
     (id) => apps?.some((app) => app.id === id && app.file !== null) ?? false,
   );
 
-  const removeCell = (app: AppSummary, name: string) => (
-    <RemoveCell
-      name={name}
-      loses={removalLoses(app.file?.values.length ?? 0, draftsWith(drafts, app.id))}
-      confirming={removing === app.id}
-      busy={busy}
-      onConfirm={(now) => {
-        setRemoving(now ? app.id : null);
-      }}
-      onRemove={() => {
-        background(remove(app.id));
-      }}
-    />
-  );
+  const removal = (app: AppSummary) => ({
+    verb: 'Remove' as const,
+    actLabel: 'Remove',
+    loses: removalLoses(app.file?.values.length ?? 0, draftsWith(drafts, app.id)),
+    confirming: page.confirming === app.id,
+    onConfirm: (asking: boolean) => {
+      page.setConfirming(asking ? app.id : null);
+    },
+    onDelete: () => remove(app.id),
+  });
 
   return (
     <main className="page">
       <div className="page-head">
-        <h1 ref={headingRef} tabIndex={-1}>
+        <h1 ref={page.heading} tabIndex={-1}>
           Applications
         </h1>
         <span className="lead">
@@ -223,17 +147,13 @@ export function ApplicationsPage({
         </span>
         <div className="end">
           <ImportShared onImported={onChanged} />
-          <button ref={add} type="button" className="btn primary" onClick={onAdd}>
+          <button type="button" className="btn primary" onClick={onAdd}>
             Add application
           </button>
         </div>
       </div>
       {loadError === null ? null : <p className="warn">{loadError}</p>}
-      {setError === null ? null : (
-        <p className="warn" role="alert">
-          {setError}
-        </p>
-      )}
+      <Problem text={page.error} />
       {apps?.length === 0 && fresh.length === 0 ? (
         <div className="empty">
           <h2>No applications yet</h2>
@@ -279,7 +199,11 @@ export function ApplicationsPage({
                       </span>
                       {app.error === null ? null : <span className="note">{app.error}</span>}
                     </td>
-                    <td className="row-actions">{removeCell(app, app.id)}</td>
+                    <td className="end">
+                      <DeleteActions name={app.id} {...removal(app)}>
+                        {null}
+                      </DeleteActions>
+                    </td>
                   </tr>
                 );
               }
@@ -302,9 +226,9 @@ export function ApplicationsPage({
                       name={file.name}
                       label={`${file.name}: anti-cheat`}
                       antiCheat={file.antiCheat}
-                      confirming={confirming === app.id}
+                      confirming={askingAntiCheat === app.id}
                       onConfirm={(now) => {
-                        setConfirming(now ? app.id : null);
+                        setAskingAntiCheat(now ? app.id : null);
                       }}
                       onSet={(antiCheat) => {
                         background(set(app.id, antiCheat));
@@ -316,7 +240,7 @@ export function ApplicationsPage({
                     {/* A toggle: pressed while the panel shows, so the label stays the same either way. */}
                     <button
                       type="button"
-                      className="btn small pressable"
+                      className="btn small"
                       aria-pressed={file.overlay?.enabled === true}
                       aria-busy={settingPanel === app.id}
                       aria-label={`Show picture in picture for ${file.name}`}
@@ -329,38 +253,35 @@ export function ApplicationsPage({
                     </button>
                   </td>
                   <td>
-                    {app.windows.length > 0 ? (
-                      <span className="ok">
-                        {app.windows.length === 1 ? '1 window' : `${app.windows.length} windows`}
-                      </span>
+                    {app.fits.length > 0 ? (
+                      <span className="ok">{app.fits.length === 1 ? '1 window' : `${app.fits.length} windows`}</span>
                     ) : (
                       <span className="note">No</span>
                     )}
                   </td>
-                  <td className="row-actions">
-                    {removing === app.id || changes === null ? null : (
-                      <DraftChangesAction
-                        name={file.name}
-                        problem={changesProblem}
-                        onFinish={() => {
-                          onFinish(changes);
-                        }}
-                        onDelete={() => removeDraft(changes.id)}
-                      />
-                    )}
-                    {removing === app.id || changes !== null ? null : (
-                      <button
-                        type="button"
-                        className="btn small"
-                        aria-label={`Edit ${file.name}`}
-                        onClick={() => {
-                          onEdit(app);
-                        }}
-                      >
-                        Edit
-                      </button>
-                    )}
-                    {removing === app.id ? null : (
+                  <td className="end">
+                    <DeleteActions name={file.name} {...removal(app)}>
+                      {changes === null ? (
+                        <button
+                          type="button"
+                          className="btn small"
+                          aria-label={`Edit ${file.name}`}
+                          onClick={() => {
+                            onEdit(app);
+                          }}
+                        >
+                          Edit
+                        </button>
+                      ) : (
+                        <DraftChangesAction
+                          name={file.name}
+                          problem={changesProblem}
+                          onFinish={() => {
+                            onFinish(changes);
+                          }}
+                          onDelete={() => page.removeDraft(changes.id)}
+                        />
+                      )}
                       <button
                         type="button"
                         className="btn small"
@@ -371,8 +292,7 @@ export function ApplicationsPage({
                       >
                         Export
                       </button>
-                    )}
-                    {removeCell(app, file.name)}
+                    </DeleteActions>
                   </td>
                 </tr>
               );
@@ -385,7 +305,7 @@ export function ApplicationsPage({
                   onFinish(resumed);
                 }}
                 onDelete={async () => {
-                  await removeDraft(resumed.id);
+                  await page.removeDraft(resumed.id);
                 }}
               />
             ))}

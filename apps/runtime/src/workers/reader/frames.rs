@@ -1,6 +1,7 @@
 //! The capture's frame handler: reads each value from a frame and sends
 //! what changed.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
@@ -14,10 +15,10 @@ use appytappy_sources::schedule::{Activity, ReadSchedule};
 use appytappy_sources::screen::check::{Check, CheckError};
 use appytappy_sources::screen::digits::{DigitReader, ReadError};
 use appytappy_sources::screen::saved::Unread;
-use appytappy_sources::screen::{Frame, FrameMeaning, NextFrame, Placed, Size};
+use appytappy_sources::screen::{Frame, FrameMeaning, Image, NextFrame, Placed, Size};
 
 use super::guesses::{Guesses, Start};
-use super::{Control, Job, RESTART_AFTER, Reading, Recovery, send};
+use super::{Control, Job, Lost, RESTART_AFTER, Reading, Recovery, send};
 use crate::model::{ReaderNumber, SessionId};
 use crate::plan::AppPlan;
 use crate::trace::{Record, Trace, What};
@@ -78,6 +79,18 @@ pub(super) fn not_read(unread: Unread) -> String {
     format!("is not read at the window's size now: {unread}; {advice}")
 }
 
+/// The most pixels a [`LastCheck`] holds, 1 MB of them. A value with a
+/// larger region is checked on every frame.
+const LARGEST_KEPT: u64 = 1 << 18;
+
+/// The pixels a value's region showed when it was last checked, and what
+/// the check read from them. A check depends on its pixels and its reader
+/// alone, so it reads the same from the same pixels.
+struct LastCheck {
+    pixels: Image,
+    read: Result<Value, CheckError>,
+}
+
 /// How far a capture that the reader started again after the last one
 /// ended has got toward telling the reader that it reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +116,9 @@ pub(super) struct FrameReader<E> {
     /// show the size it reads at again.
     told: Option<Size>,
     last: Vec<Option<Value>>,
+    /// Each value's last check, unless its region is larger than
+    /// [`LARGEST_KEPT`] or it waits for the text reader's answer.
+    last_checks: Vec<Option<LastCheck>>,
     /// The problems said for each value since it was last read, by the
     /// captures before this one too. The reader is told when they change.
     problems: Problems,
@@ -151,6 +167,7 @@ impl<E: From<Reading>> FrameReader<E> {
             placed,
             told: None,
             last: vec![None; count],
+            last_checks: (0..count).map(|_| None).collect(),
             problems: vec![Vec::new(); count],
             heard,
             frame_problem: None,
@@ -183,9 +200,12 @@ impl<E: From<Reading>> FrameReader<E> {
                 next
             },
             Err(payload) => {
-                let reason = crate::workers::panic_reason(payload.as_ref()).to_owned();
+                let reason = appytappy_platform::panic_reason(payload.as_ref());
                 self.unseen();
-                self.tell(Control::Panicked(reason));
+                self.lost(
+                    format!("reading a frame panicked, so its capture starts again: {reason}"),
+                    None,
+                );
                 NextFrame::Never
             },
         }
@@ -219,7 +239,7 @@ impl<E: From<Reading>> FrameReader<E> {
             },
             Err(error) if error.kind() == io::ErrorKind::NotConnected => {
                 self.unseen();
-                self.tell(Control::Lost(format!("its capture ended: {error}")));
+                self.lost(format!("its capture ended: {error}"), None);
                 NextFrame::Never
             },
             Err(error) => {
@@ -230,7 +250,13 @@ impl<E: From<Reading>> FrameReader<E> {
                 }
                 self.failures = 0;
                 self.unseen();
-                self.tell(Control::Failing(error.to_string()));
+                self.lost(
+                    format!(
+                        "{RESTART_AFTER} frames in a row cannot be read, so its capture starts \
+                         again: {error}"
+                    ),
+                    Some(error.to_string()),
+                );
                 NextFrame::Never
             },
         }
@@ -266,28 +292,27 @@ impl<E: From<Reading>> FrameReader<E> {
         let mut changes = Vec::new();
         let mut problems = self.guessed(frame.received);
         let mut news_again = false;
-        // The clock is read only when each reading is traced.
+        // The clock is read only when each check is traced.
         let timed = self.trace.wants(TraceCategory::Readings);
         let session = self.session;
         for position in 0..self.plan.runs.values.len() {
-            let started = timed.then(Instant::now);
+            let checks = !self.still_shows_last_check(position, frame.image);
+            let started = (timed && checks).then(Instant::now);
             let reading = match self.read(position, frame) {
                 Some(Ok(value)) => {
                     if let Some(said) = self.problems.get_mut(position) {
                         news_again |= !said.is_empty();
                         said.clear();
                     }
-                    if let Some(started) = started {
-                        let took = started.elapsed();
-                        self.trace.record(What::Read, |record| Record {
-                            session: Some(session),
-                            item: Some(position),
-                            value: Some(value.clone()),
-                            took: Some(took),
-                            cause: Some(frame.received),
-                            ..record
-                        });
-                    }
+                    let took = started.map(|started| started.elapsed());
+                    self.trace.record(What::Read, |record| Record {
+                        session: Some(session),
+                        item: Some(position),
+                        value: Some(value.clone()),
+                        took,
+                        cause: Some(frame.received),
+                        ..record
+                    });
                     Some(value)
                 },
                 Some(Err(problem)) => {
@@ -365,30 +390,60 @@ impl<E: From<Reading>> FrameReader<E> {
         let problem = frame_problem(error);
         if self.frame_problem.as_ref() != Some(&problem) {
             self.frame_problem = Some(problem.clone());
-            self.problem(problem);
+            send(
+                &self.events,
+                Reading::Problem {
+                    session: self.session,
+                    problem,
+                },
+            );
         }
         self.schedule.after_read(Activity::Steady)
     }
 
+    /// Whether the value at `position` has a last check, and `image` shows
+    /// the pixels it checked. A last check of other pixels is dropped.
+    fn still_shows_last_check(&mut self, position: usize, image: &Image) -> bool {
+        let Some(last) = self.last_checks.get_mut(position) else {
+            return false;
+        };
+        last.take_if(|last| !self.placed.shows(position, image, &last.pixels));
+        last.is_some()
+    }
+
+    /// A value that has a last check still shows its pixels, so it is not
+    /// checked again.
     fn read(&mut self, position: usize, frame: &Frame<'_>) -> Option<Result<Value, Unreadable>> {
         let value = self.plan.runs.values.get(position)?;
         let at = match self.placed.values().get(position)? {
             Ok(at) => at,
             Err(unread) => return Some(Err(Unreadable::NotRead(*unread))),
         };
-        let image = self.placed.cropped(position, frame.image)?;
         let check = value.check.check(at);
-        let read = match (check, self.guesses.reader(position)) {
-            (Check::Number { whole, .. }, Some(guessed)) => guessed
-                .read(&image, *whole)
-                .map(Value::Number)
-                .map_err(CheckError::Number),
-            (_, _) => check.read(&image),
+        let last = self.last_checks.get_mut(position)?;
+        let (pixels, read) = if let Some(LastCheck { pixels, read }) = last.take() {
+            (Cow::Owned(pixels), read)
+        } else {
+            let pixels = self.placed.cropped(position, frame.image)?;
+            let read = match (check, self.guesses.reader(position)) {
+                (Check::Number { whole, .. }, Some(guessed)) => guessed
+                    .read(&pixels, *whole)
+                    .map(Value::Number)
+                    .map_err(CheckError::Number),
+                (_, _) => check.read(&pixels),
+            };
+            (pixels, read)
         };
         if let (Check::Number { reader, .. }, Err(CheckError::Number(error))) = (check, &read)
             && matches!(error, ReadError::UnknownCharacter { .. })
         {
-            self.guesses.ask(position, reader, &image, frame.received);
+            self.guesses.ask(position, reader, &pixels, frame.received);
+        }
+        if pixels.size().pixels() <= LARGEST_KEPT && !self.guesses.awaits_answer(position) {
+            *last = Some(LastCheck {
+                pixels: pixels.into_owned(),
+                read: read.clone(),
+            });
         }
         Some(read.map_err(|error| {
             Unreadable::Check {
@@ -435,16 +490,22 @@ impl<E: From<Reading>> FrameReader<E> {
     fn unseen(&mut self) {
         if self.seen {
             self.last.fill(None);
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a failed send means the owner stopped this session"
-            )]
-            let _ = self.events.send(E::from(Reading::Unseen {
-                session: self.session,
-                reader: self.reader,
-            }));
+            send(
+                &self.events,
+                Reading::Unseen {
+                    session: self.session,
+                    reader: self.reader,
+                },
+            );
             self.seen = false;
         }
+    }
+
+    fn lost(&self, problem: String, frame_error: Option<String>) {
+        self.tell(Control::Lost(Lost {
+            problem,
+            frame_error,
+        }));
     }
 
     fn tell(&self, control: Control) {
@@ -453,17 +514,6 @@ impl<E: From<Reading>> FrameReader<E> {
             reason = "a failed send means the reader already stopped"
         )]
         let _ = self.control.send(control);
-    }
-
-    fn problem(&self, problem: String) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a failed send means the owner stopped this session"
-        )]
-        let _ = self.events.send(E::from(Reading::Problem {
-            session: self.session,
-            problem,
-        }));
     }
 }
 
@@ -497,7 +547,7 @@ mod tests {
     use super::*;
 
     use super::super::examples::*;
-    use super::super::guesses::{Answer, Ask, FIRST_WAIT};
+    use super::super::guesses::Ask;
     use super::super::*;
 
     fn no_text() -> Start {
@@ -656,7 +706,21 @@ mod tests {
                 (What::Read, session, Some(1), off.clone(), true, cause),
                 (What::Changed, session, Some(1), off, false, cause),
             ],
-            "a read says how long it took; a change does not"
+            "a read says how long its check took; a change does not"
+        );
+        frames.handle(Ok(frame(&frame_image(8, 4, |x, y| x < 2 && y < 4), WINDOW)));
+        let rows: Vec<_> = crate::trace::sent(&entries)
+            .into_iter()
+            .map(|record| (record.what, record.item, record.took.is_some()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (What::Read, Some(0), false),
+                (What::Read, Some(1), true),
+                (What::Changed, Some(1), false),
+            ],
+            "a value whose pixels did not change is read without a check"
         );
         retrace.send(Trace::OFF).expect("the handler listens");
         frames.handle(Ok(frame(&frame_image(8, 4, |_, _| false), WINDOW)));
@@ -665,6 +729,57 @@ mod tests {
             [],
             "the handler records to the trace it was given last"
         );
+    }
+
+    #[test]
+    fn a_value_is_checked_again_only_once_its_own_pixels_change() {
+        let (events, readings) = mpsc::channel::<Reading>();
+        let job = job(vec![red_at("left", 10, 20), red_at("right", 16, 22)]);
+        let mut frames = frames_at(&job, WINDOW, events, mpsc::channel().0);
+        let left_red = frame_image(2, 4, |_, y| y < 2);
+        frames.handle(Ok(frame(&left_red, WINDOW)));
+        assert_eq!(
+            flags(&readings),
+            [(0, Value::Flag(true)), (1, Value::Flag(false))]
+        );
+        // A reading no check would give shows which values are not checked.
+        for last in frames.last_checks.iter_mut().flatten() {
+            last.read = Err(CheckError::NoBar);
+        }
+        let both_red = frame_image(2, 4, |_, _| true);
+        frames.handle(Ok(frame(&both_red, WINDOW)));
+        let changes = readings.try_iter().find_map(|reading| match reading {
+            Reading::Frame { changes, .. } => Some(changes),
+            _ => None,
+        });
+        assert_eq!(
+            changes,
+            Some(vec![(0, None), (1, Some(Value::Flag(true)))]),
+            "only the right square changed"
+        );
+        frames.handle(Ok(frame(&frame_image(2, 4, |_, _| false), WINDOW)));
+        assert_eq!(
+            flags(&readings),
+            [(0, Value::Flag(false)), (1, Value::Flag(false))],
+            "both squares changed"
+        );
+    }
+
+    #[test]
+    fn a_value_keeps_the_pixels_of_a_region_up_to_a_megabyte() {
+        for (width, kept) in [(512, true), (513, false)] {
+            let mut value = red_at("wide", 0, 0);
+            value.check.drawn.region = Region::new(0, 0, width, 512).expect("not empty");
+            let job = job(vec![value]);
+            let mut frames = frames_at(&job, WINDOW, mpsc::channel().0, mpsc::channel().0);
+            let red = frame_image(width, 512, |_, _| true);
+            frames.handle(Ok(frame(&red, WINDOW)));
+            assert_eq!(
+                frames.last_checks.iter().flatten().count(),
+                usize::from(kept),
+                "{width} pixels wide"
+            );
+        }
     }
 
     #[test]
@@ -736,7 +851,7 @@ mod tests {
         let (events, readings) = mpsc::channel::<Reading>();
         let (control, told) = mpsc::channel();
         let job = job(vec![red_at("large", 0, 0), drawn_at("small", 4, 6, SMALL)]);
-        let mut frames = frames_at(&job, WINDOW, events, control);
+        let (mut frames, said) = frames_with(&job, WINDOW, events, control);
         let red = frame_image(2, 2, |_, _| true);
         frames.handle(Ok(frame(&red, WINDOW)));
         frames.handle(Ok(frame(&red, WINDOW)));
@@ -746,11 +861,11 @@ mod tests {
             [Control::Said(vec![Vec::new(), vec![NOT_DRAWN.to_owned()]])],
             "the reader is told what was said, once"
         );
+        // What the reader said at an earlier size came too late to count.
+        said.send(vec![Vec::new(), Vec::new()])
+            .expect("the handler listens");
         frames.handle(Ok(frame(&red, SMALL)));
-        let other = Size {
-            width: 320,
-            height: 240,
-        };
+        let other = Size::new(320, 240);
         frames.handle(Ok(frame(&red, other)));
         frames.handle(Ok(frame(&red, WINDOW)));
         assert_eq!(
@@ -880,36 +995,9 @@ mod tests {
         (frames, readings, asked)
     }
 
-    /// A bar, and beside it, when `hooked`, a hook, a shape unlike the bar.
-    fn bar(hooked: bool) -> appytappy_sources::screen::Image {
-        frame_image(12, 7, |x, y| {
-            let hook = hooked && (x == 6 || (y == 5 && (6..10).contains(&x)));
-            (1..6).contains(&y) && ((1..3).contains(&x) || hook)
-        })
-    }
-
-    /// A reader that knows the bar as a 1.
-    fn knows_the_bar() -> DigitReader {
-        let mut reader = DigitReader::new();
-        reader.learn(&bar(false), "1").expect("one character");
-        reader
-    }
-
-    /// Answers `ask` with `said`.
-    fn reply(ask: Ask, said: Result<&str, &str>) {
-        ask.reply
-            .send(Answer {
-                value: ask.value,
-                since: ask.since,
-                image: ask.image,
-                said: said.map(str::to_owned).map_err(str::to_owned),
-            })
-            .expect("the frame reader listens");
-    }
-
     #[test]
     fn a_number_whose_reference_guesses_reads_once_the_text_reader_says_what_it_shows() {
-        let (mut frames, readings, asked) = guessing(knows_the_bar().with_guesses(None, None));
+        let (mut frames, readings, asked) = guessing(knowing());
         let hooked = bar(true);
         let again = |next: NextFrame| matches!(next, NextFrame::Again(_));
         // While it waits for the answer, it asks for its frame again,
@@ -933,7 +1021,7 @@ mod tests {
     #[test]
     fn a_number_asks_the_text_reader_only_about_a_shape_its_guessing_reference_has_not_learned() {
         // A read that fails another way: the region shows nothing.
-        let (mut frames, readings, asked) = guessing(knows_the_bar().with_guesses(None, None));
+        let (mut frames, readings, asked) = guessing(knowing());
         frames.handle(Ok(frame(&frame_image(12, 7, |_, _| false), WINDOW)));
         assert_eq!(problems(&readings).len(), 1);
         assert_eq!(asked.try_iter().count(), 0);
@@ -949,7 +1037,7 @@ mod tests {
 
     #[test]
     fn a_text_reader_that_cannot_answer_is_a_problem_of_the_value_said_once() {
-        let (mut frames, readings, asked) = guessing(knows_the_bar().with_guesses(None, None));
+        let (mut frames, readings, asked) = guessing(knowing());
         let hooked = bar(true);
         let start = Instant::now();
         let at = |after: Duration| Frame {
@@ -966,12 +1054,12 @@ mod tests {
         assert_eq!(problems(&readings), ["value 0 cannot guess: no model"]);
         assert_eq!(asked.try_iter().count(), 0, "it waits before it asks again");
         // The same failure again is not said again.
-        frames.handle(Ok(at(FIRST_WAIT)));
+        frames.handle(Ok(at(Duration::from_secs(1))));
         reply(
             asked.try_recv().expect("it asks again"),
             Err("cannot guess: no model"),
         );
-        frames.handle(Ok(at(FIRST_WAIT)));
+        frames.handle(Ok(at(Duration::from_secs(1))));
         assert_eq!(problems(&readings), [] as [&str; 0]);
     }
 
@@ -1030,9 +1118,10 @@ mod tests {
         assert_eq!(frames.handle(Err(closed)), NextFrame::Never);
         assert_eq!(
             told.try_recv(),
-            Ok(Control::Lost(
-                "its capture ended: the captured window closed".to_owned()
-            ))
+            Ok(Control::Lost(Lost {
+                problem: "its capture ended: the captured window closed".to_owned(),
+                frame_error: None,
+            }))
         );
         assert_eq!(
             readings.try_recv(),
@@ -1081,7 +1170,7 @@ mod tests {
         let (control, told) = mpsc::channel();
         let icon = job(vec![red_at("icon", 0, 0)]);
         let mut frames = frames_at(&icon, WINDOW, events, control);
-        let mut recovery = Recovery::new();
+        let mut recovery = Recovery::default();
         recovery.failed(
             "the capture starts again".to_owned(),
             Some("the copy failed".to_owned()),

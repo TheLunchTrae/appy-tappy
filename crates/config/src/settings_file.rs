@@ -7,8 +7,6 @@
 //! before a setting existed still reads.
 
 use std::collections::BTreeSet;
-use std::error::Error;
-use std::fmt;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -84,7 +82,6 @@ pub struct TraceDef {
     /// record until it is turned off. The setup app sets it when the trace
     /// is turned on, so a forgotten trace ends without the runtime writing
     /// this file.
-    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub until: Option<u64>,
     /// What the runtime records.
     pub record: BTreeSet<TraceCategory>,
@@ -187,45 +184,31 @@ impl ReadIntervalDef {
     ///
     /// # Errors
     ///
-    /// Returns [`SettingsError::Setting`] with what to fix when a wait is
-    /// outside [`FASTEST_READ_MS`] to [`SLOWEST_READ_MS`], or the fastest
+    /// Returns what to fix, as a sentence, when a wait is outside
+    /// [`FASTEST_READ_MS`] to [`SLOWEST_READ_MS`], or the fastest
     /// wait is longer than the slowest.
-    pub fn checked(self) -> Result<ReadInterval, SettingsError> {
+    pub fn checked(self) -> Result<ReadInterval, String> {
         let range = FASTEST_READ_MS..=SLOWEST_READ_MS;
         if !range.contains(&self.fastest_ms) || !range.contains(&self.slowest_ms) {
-            return Err(SettingsError::Setting(format!(
+            return Err(format!(
                 "Reads must wait between {FASTEST_READ_MS} and {SLOWEST_READ_MS} ms."
-            )));
+            ));
         }
         ReadInterval::new(
             Duration::from_millis(self.fastest_ms.into()),
             Duration::from_millis(self.slowest_ms.into()),
         )
-        .ok_or_else(|| {
-            SettingsError::Setting(
-                "The fastest read cannot wait longer than the slowest.".to_owned(),
-            )
-        })
-    }
-}
-
-impl From<ReadInterval> for ReadIntervalDef {
-    /// The interval in whole milliseconds. A wait too long to write is
-    /// written as the longest a file can hold, which
-    /// [`ReadIntervalDef::checked`] refuses.
-    fn from(interval: ReadInterval) -> Self {
-        let millis = |wait: Duration| u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
-        Self {
-            fastest_ms: millis(interval.min),
-            slowest_ms: millis(interval.max),
-        }
+        .ok_or_else(|| "The fastest read cannot wait longer than the slowest.".to_owned())
     }
 }
 
 impl Default for ReadIntervalDef {
     /// [`ReadInterval::DEFAULT`].
     fn default() -> Self {
-        ReadInterval::DEFAULT.into()
+        Self {
+            fastest_ms: 16,
+            slowest_ms: 500,
+        }
     }
 }
 
@@ -234,12 +217,11 @@ impl SettingsFile {
     ///
     /// # Errors
     ///
-    /// Returns [`SettingsError::Json`] when the text does not fit the format,
-    /// and [`SettingsError::Format`] or [`SettingsError::Setting`] from
-    /// [`SettingsFile::check`].
-    pub fn parse(json: &str) -> Result<Self, SettingsError> {
-        let file: Self =
-            serde_json::from_str(json).map_err(|error| SettingsError::Json(error.to_string()))?;
+    /// Returns why the file cannot be used: the text does not fit the format,
+    /// or [`SettingsFile::check`] refuses it.
+    pub fn parse(json: &str) -> Result<Self, String> {
+        let file: Self = serde_json::from_str(json)
+            .map_err(|error| format!("the settings file is not valid: {error}"))?;
         file.check()?;
         Ok(file)
     }
@@ -247,46 +229,40 @@ impl SettingsFile {
     /// The file as pretty JSON, ending with a newline.
     #[must_use]
     pub fn to_json(&self) -> String {
-        // The format holds only strings, whole numbers, and booleans, so
-        // serializing cannot fail; an empty object stands in should that
-        // ever change.
-        let mut json = serde_json::to_string_pretty(self).unwrap_or_else(|_error| "{}".to_owned());
-        json.push('\n');
-        json
+        crate::pretty_json(self)
     }
 
     /// Checks the format version and each setting.
     ///
     /// # Errors
     ///
-    /// Returns [`SettingsError::Format`] for another version, and
-    /// [`SettingsError::Setting`] with what to fix for a setting out of
-    /// range.
-    pub fn check(&self) -> Result<(), SettingsError> {
+    /// Returns that the version is another one, or what to fix, as a
+    /// sentence, for a setting out of range.
+    pub fn check(&self) -> Result<(), String> {
         if self.format != FORMAT {
-            return Err(SettingsError::Format(self.format));
+            return Err(format!(
+                "the settings file has format {}, but this version of AppyTappy reads format \
+                 {FORMAT}",
+                self.format
+            ));
         }
         self.read_interval.checked()?;
         if self.trace.record.is_empty() {
-            return Err(SettingsError::Setting(
-                "A trace must record at least one thing.".to_owned(),
-            ));
+            return Err("A trace must record at least one thing.".to_owned());
         }
         if !(1..=MAX_TRACE_FILE_MB).contains(&self.trace.file_limit_mb) {
-            return Err(SettingsError::Setting(format!(
+            return Err(format!(
                 "A trace file must hold between 1 and {MAX_TRACE_FILE_MB} MB."
-            )));
+            ));
         }
         if !(1..=MAX_TRACE_FILES).contains(&self.trace.keep_files) {
-            return Err(SettingsError::Setting(format!(
-                "Keep between 1 and {MAX_TRACE_FILES} trace files."
-            )));
+            return Err(format!("Keep between 1 and {MAX_TRACE_FILES} trace files."));
         }
         if !is_shortcut(&self.screenshot_shortcut) {
-            return Err(SettingsError::Setting(format!(
+            return Err(format!(
                 "The screenshot shortcut must be F1 to F{MAX_FUNCTION_KEY}, Print Screen, or Pause, \
                  or a letter, digit, or other key with any of Ctrl, Alt, Shift and Win."
-            )));
+            ));
         }
         Ok(())
     }
@@ -345,33 +321,6 @@ fn is_shortcut(shortcut: &str) -> bool {
     modifiers_in_order && (alone || (typing && !parts.is_empty()))
 }
 
-/// Why a settings file cannot be used.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SettingsError {
-    /// The JSON does not fit the format.
-    Json(String),
-    /// The file has a format version this build does not know.
-    Format(u32),
-    /// A setting is out of range; the text says what to fix, as a sentence.
-    Setting(String),
-}
-
-impl fmt::Display for SettingsError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Json(error) => write!(formatter, "the settings file is not valid: {error}"),
-            Self::Format(format) => write!(
-                formatter,
-                "the settings file has format {format}, but this version of AppyTappy reads \
-                 format {FORMAT}"
-            ),
-            Self::Setting(problem) => write!(formatter, "{problem}"),
-        }
-    }
-}
-
-impl Error for SettingsError {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,19 +363,21 @@ mod tests {
 
     #[test]
     fn an_unknown_setting_is_refused() {
-        assert!(matches!(
-            SettingsFile::parse(r#"{"format": 1, "theme": "light"}"#),
-            Err(SettingsError::Json(_))
-        ));
+        let error = SettingsFile::parse(r#"{"format": 1, "theme": "light"}"#).expect_err("unknown");
+        assert!(
+            error.starts_with("the settings file is not valid: "),
+            "{error}"
+        );
     }
 
     #[test]
     fn another_format_is_refused() {
-        let error = SettingsFile::parse(r#"{"format": 2}"#).expect_err("format 2");
-        assert_eq!(error, SettingsError::Format(2));
         assert_eq!(
-            error.to_string(),
-            "the settings file has format 2, but this version of AppyTappy reads format 1"
+            SettingsFile::parse(r#"{"format": 2}"#),
+            Err(
+                "the settings file has format 2, but this version of AppyTappy reads format 1"
+                    .to_owned()
+            )
         );
     }
 
@@ -447,9 +398,7 @@ mod tests {
         for (fastest, slowest) in [(0, 500), (16, 10_001), (0, 0)] {
             assert_eq!(
                 with_interval(fastest, slowest).check(),
-                Err(SettingsError::Setting(
-                    "Reads must wait between 1 and 10000 ms.".to_owned()
-                )),
+                Err("Reads must wait between 1 and 10000 ms.".to_owned()),
                 "{fastest}..{slowest}"
             );
         }
@@ -459,9 +408,7 @@ mod tests {
     fn the_fastest_read_cannot_be_slower_than_the_slowest() {
         assert_eq!(
             with_interval(600, 500).check(),
-            Err(SettingsError::Setting(
-                "The fastest read cannot wait longer than the slowest.".to_owned()
-            ))
+            Err("The fastest read cannot wait longer than the slowest.".to_owned())
         );
     }
 
@@ -482,15 +429,9 @@ mod tests {
 
     #[test]
     fn the_saved_default_is_the_default_read_interval() {
-        let saved = ReadIntervalDef::default();
-        assert_eq!(saved.checked(), Ok(ReadInterval::DEFAULT));
-        let long = ReadInterval::new(Duration::ZERO, Duration::MAX).unwrap();
         assert_eq!(
-            ReadIntervalDef::from(long),
-            ReadIntervalDef {
-                fastest_ms: 0,
-                slowest_ms: u32::MAX
-            }
+            ReadIntervalDef::default().checked(),
+            Ok(ReadInterval::DEFAULT)
         );
     }
 
@@ -572,7 +513,7 @@ mod tests {
         ] {
             assert_eq!(
                 with(limit, keep).check(),
-                Err(SettingsError::Setting(problem.to_owned())),
+                Err(problem.to_owned()),
                 "{limit} {keep}"
             );
         }
@@ -589,9 +530,7 @@ mod tests {
         };
         assert_eq!(
             nothing.check(),
-            Err(SettingsError::Setting(
-                "A trace must record at least one thing.".to_owned()
-            ))
+            Err("A trace must record at least one thing.".to_owned())
         );
     }
 }

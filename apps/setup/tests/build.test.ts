@@ -2,25 +2,11 @@ import { describe, expect, test } from 'bun:test';
 
 import type { AppFile, BuildDef } from '../src/lib/bindings.ts';
 import { buildState, checkedText } from '../src/lib/build.ts';
+import { appFile } from './fixtures.ts';
 
 const checked: BuildDef = { version: '1.4.2.0', size: 1024, modified: 1_762_500_000 };
 
-const file: AppFile = {
-  format: 1,
-  name: 'Example App',
-  window: {
-    title: 'Example App',
-    class: 'ExampleWindow',
-    executable: 'Example.exe',
-    mustMatch: { title: false, class: false },
-    fallback: 'none',
-  },
-  sizeChanges: 'often',
-  antiCheat: 'unknown',
-  values: [],
-  references: [],
-  checked: { build: checked, at: 1_762_600_000 },
-};
+const file = appFile('Example App', { checked: { build: checked, at: 1_762_600_000 } });
 
 const { checked: _, ...unchecked } = file;
 const { version: __, ...unversioned } = checked;

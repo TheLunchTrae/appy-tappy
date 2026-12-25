@@ -5,7 +5,7 @@ use std::io;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use appytappy_config::app_file::{BuildDef, SizeChangesDef, WindowDef};
+use appytappy_config::app_file::{AppFile, BuildDef, FixDef, SizeChangesDef, SizeDef, WindowDef};
 use appytappy_config::click::{ClickButton, ClickDelivery, Spot};
 use appytappy_config::process::ProcessId;
 use appytappy_config::window_match::WindowMatch;
@@ -23,7 +23,8 @@ use crate::stores::{self, Stores};
 use crate::ticket::Ticket;
 use appytappy_config::app_file::RegionDef;
 
-use super::host::{ClickNow, ClickedWindow, Host};
+use super::clicks::ClickSent;
+use super::host::{ClickNow, Host};
 use super::messages::{Event, Message};
 use super::{Owner, PREVIEW_INTERVAL};
 use super::{RecordSpec, ReferenceTrial, SaveSpec, TrialSpec};
@@ -217,7 +218,7 @@ impl Host for FakeHost {
         })
     }
 
-    fn click(&self, click: ClickNow<'_>) -> Result<ClickedWindow, String> {
+    fn click(&self, click: ClickNow<'_>) -> Result<ClickSent, String> {
         let spot = match click.target {
             Target::Spot(spot) => Some(spot),
             Target::Picture(_) => None,
@@ -233,8 +234,8 @@ impl Host for FakeHost {
             .expect("test listens");
         match &self.unclicked {
             Some(why) => Err(why.clone()),
-            None => Ok(ClickedWindow {
-                handle: 7,
+            None => Ok(ClickSent {
+                window: 7,
                 title: "Example App".to_owned(),
             }),
         }
@@ -281,7 +282,7 @@ pub(super) fn scratch_store(name: &str) -> (Stores, std::path::PathBuf) {
 
 /// What a [`harness`] answers to anything that needs its stores.
 pub(super) const NO_STORE: &str =
-    "AppyTappy cannot find where to keep your values: no store in this test.";
+    "AppyTappy cannot find where its files are kept: no store in this test.";
 
 pub(super) fn harness(refuse: bool) -> Harness {
     harness_with(refuse, Err("no store in this test".to_owned()))
@@ -345,83 +346,81 @@ pub(super) fn found_text(search: u64, index: usize, text: Text) -> Message<FakeH
     }
 }
 
+/// A `width` by `height` gray frame whose pixels are red where `red` says so.
+fn red_where(width: u32, height: u32, red: impl Fn(u32, u32) -> bool) -> Image {
+    let pixels = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .flat_map(|(x, y)| {
+            if red(x, y) {
+                [0, 0, 255, 0]
+            } else {
+                [40, 40, 40, 0]
+            }
+        })
+        .collect();
+    Image::new(Size::new(width, height), pixels).expect("matching length")
+}
+
 /// A 76 by 34 frame with three marks of red on a gray background, each
 /// 32 tall: a 32 wide block at x 1, the same block less the pixel of its
 /// top right corner at x 35, and a 4 wide bar at x 69.
 pub(super) fn near_twins() -> Image {
-    let red = [0, 0, 255, 0];
-    let gray = [40, 40, 40, 0];
-    let pixels = (0..34_u32)
-        .flat_map(|y| {
-            (0..76_u32).flat_map(move |x| {
-                let tall = (1..33).contains(&y);
-                let block = tall && (1..33).contains(&x);
-                let corner = x == 66 && y == 1;
-                let twin = tall && (35..67).contains(&x) && !corner;
-                let bar = tall && (69..73).contains(&x);
-                if block || twin || bar { red } else { gray }
-            })
-        })
-        .collect();
-    Image::new(
-        Size {
-            width: 76,
-            height: 34,
-        },
-        pixels,
-    )
-    .expect("matching length")
+    red_where(76, 34, |x, y| {
+        let mark = (1..33).contains(&x) || (35..67).contains(&x) || (69..73).contains(&x);
+        mark && (1..33).contains(&y) && (x, y) != (66, 1)
+    })
 }
 
 /// An 8 by 6 gray frame with two red strokes, each 2 wide and 4 tall with
 /// gray all around it: two characters of one shape, the first in the
 /// frame's left half and the second in its right.
 pub(super) fn text_frame() -> Image {
-    let red = [0, 0, 255, 0];
-    let gray = [40, 40, 40, 0];
-    let pixels = (0..6_u32)
-        .flat_map(|y| {
-            (0..8_u32).flat_map(move |x| {
-                let stroke = (1..5).contains(&y) && matches!(x, 1 | 2 | 5 | 6);
-                if stroke { red } else { gray }
-            })
-        })
-        .collect();
-    Image::new(
-        Size {
-            width: 8,
-            height: 6,
-        },
-        pixels,
-    )
-    .expect("matching length")
+    red_where(8, 6, |x, y| {
+        (1..5).contains(&y) && matches!(x, 1 | 2 | 5 | 6)
+    })
+}
+
+pub(super) fn region(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
+    RegionDef::new(x, y, width, height)
 }
 
 /// A 4 by 2 frame: its left half red and its right half gray.
 pub(super) fn frame_image() -> Image {
-    let red = [0, 0, 255, 0];
-    let gray = [40, 40, 40, 0];
-    let row = [red, red, gray, gray].concat();
-    Image::new(
-        Size {
-            width: 4,
-            height: 2,
-        },
-        [row.clone(), row].concat(),
-    )
-    .expect("matching length")
+    red_where(4, 2, |x, _| x < 2)
+}
+
+pub(super) const LARGER: SizeDef = SizeDef::new(8, 4);
+
+/// A frame of `size`, all red.
+pub(super) fn red_image(size: SizeDef) -> Image {
+    let (width, height) = (size.width, size.height);
+    let pixels = usize::try_from(width.checked_mul(height).expect("small")).expect("fits");
+    Image::new(Size::new(width, height), [0, 0, 255, 0].repeat(pixels)).expect("matching length")
+}
+
+/// An 8 by 4 frame, twice the size of [`frame_image`], all red.
+pub(super) fn larger_image() -> Image {
+    red_image(LARGER)
+}
+
+pub(super) fn saved_file(harness: &Harness) -> AppFile {
+    harness
+        .owner
+        .stores()
+        .expect("stores")
+        .app("example")
+        .expect("saved")
+        .file
+}
+
+pub(super) fn fixes_of(harness: &Harness) -> Vec<FixDef> {
+    saved_file(harness).values.swap_remove(0).screen.fixes
 }
 
 impl Harness {
     /// Moves the owner's clock on by `time`, as if that long passed.
     pub(super) fn wait(&mut self, time: Duration) {
         self.owner.host.clock = self.owner.host.clock.checked_add(time).expect("in range");
-    }
-
-    /// Calls `command` on the owner directly and returns its answer. How a
-    /// `Run` reaches the owner is tested in `messages.rs`.
-    pub(super) fn ask<T>(&mut self, command: impl FnOnce(&mut Owner<FakeHost>) -> T) -> T {
-        command(&mut self.owner)
     }
 
     /// Forgets the reloads that arrived so far, so a later
@@ -457,7 +456,7 @@ impl Harness {
     /// Picks window 7 and returns the capture's number, as the page gets
     /// it, with the capture's handler.
     pub(super) fn pick_numbered(&mut self) -> (u64, FrameHandler) {
-        let capture = self.ask(|owner| owner.pick(7)).expect("capture starts");
+        let capture = self.owner.pick(7).expect("capture starts");
         let started = self.handlers.try_recv().expect("capture started");
         assert_eq!(
             (started.window, started.crop, started.interval),
@@ -583,7 +582,7 @@ pub(super) fn capturing(name: &str) -> (Harness, FrameHandler, std::path::PathBu
     let (mut harness, root) = with_example_app(name);
     let mut handler = harness.pick();
     harness.deliver(&mut handler, Ok(&frame_image()));
-    assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+    assert_eq!(harness.owner.screenshot(), Ok(0));
     (harness, handler, root)
 }
 
@@ -593,7 +592,7 @@ pub(super) fn capturing_text(name: &str) -> (Harness, FrameHandler, std::path::P
     let (mut harness, root) = with_example_app(name);
     let mut handler = harness.pick();
     harness.deliver(&mut handler, Ok(&text_frame()));
-    assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+    assert_eq!(harness.owner.screenshot(), Ok(0));
     (harness, handler, root)
 }
 
@@ -615,12 +614,32 @@ pub(super) fn example_app(size_changes: SizeChangesDef) -> AppSpec {
 /// Saves `Example App`, with no values and a window that changes size
 /// often, as the application `example`.
 pub(super) fn add_example_app(harness: &mut Harness) {
-    let saved = harness.ask(|owner| owner.save_app(None, example_app(SizeChangesDef::Often)));
+    let saved = harness
+        .owner
+        .save_app(None, example_app(SizeChangesDef::Often));
     assert_eq!(saved, Ok("example".to_owned()));
 }
 
+/// Saves `Other App`, with no values, as the application `other`.
+pub(super) fn add_other_app(harness: &mut Harness) {
+    let saved = harness.owner.save_app(
+        None,
+        AppSpec {
+            name: "Other App".to_owned(),
+            window: WindowDef::exact(appytappy_config::window_match::WindowFacts {
+                title: "Other App",
+                class: "OtherWindow",
+                executable: "Other.exe",
+            }),
+            size_changes: SizeChangesDef::Often,
+            anti_cheat: None,
+        },
+    );
+    assert_eq!(saved, Ok("other".to_owned()));
+}
+
 pub(super) const STATE: &str = r#"{"kind":"state","region":{"x":0,"y":0,"width":2,"height":2},
-    "drawnOn":0,"states":[{"name":"Shown","screenshot":0}],"tolerance":0}"#;
+    "states":[{"name":"Shown","screenshot":0}],"tolerance":0}"#;
 
 pub(super) const BAR: &str = r#"{"kind":"barFill","region":{"x":0,"y":0,"width":4,"height":2},
     "filled":{"red":255,"green":0,"blue":0},"empty":{"red":40,"green":40,"blue":40}}"#;
@@ -630,15 +649,13 @@ pub(super) const BAR: &str = r#"{"kind":"barFill","region":{"x":0,"y":0,"width":
 pub(super) fn with_saved_bar(name: &str) -> (Harness, std::path::PathBuf) {
     let (mut harness, _handler, root) = capturing(name);
     harness
-        .ask(|owner| owner.save(&spec("example", "Progress bar", BAR)))
+        .owner
+        .save(&spec("example", "Progress bar", BAR))
         .expect("saves");
     (harness, root)
 }
 
-pub(super) const WINDOW: Size = Size {
-    width: 4,
-    height: 2,
-};
+pub(super) const WINDOW: Size = Size::new(4, 2);
 
 /// Saves `Other App`, on the same window as `Example App`, as the
 /// application `example-2`, with the bar `Progress bar` of its own.
@@ -646,10 +663,11 @@ pub(super) fn add_other_bar(harness: &mut Harness) {
     let mut other = example_app(SizeChangesDef::Often);
     "Other App".clone_into(&mut other.name);
     assert_eq!(
-        harness.ask(|owner| owner.save_app(None, other)),
+        harness.owner.save_app(None, other),
         Ok("example-2".to_owned())
     );
     harness
-        .ask(|owner| owner.save(&spec("example-2", "Progress bar", BAR)))
+        .owner
+        .save(&spec("example-2", "Progress bar", BAR))
         .expect("saves");
 }

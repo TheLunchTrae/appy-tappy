@@ -231,27 +231,44 @@ mod tests {
         assert_eq!(read, shown);
     }
 
+    /// What a reader without its model answers `jobs`, each a reading's
+    /// source and index.
+    fn answers(jobs: impl IntoIterator<Item = (Source, usize)>) -> Vec<Message> {
+        let (sender, inbox) = mpsc::channel();
+        let (messages, outbox) = mpsc::channel();
+        for (source, index) in jobs {
+            sender
+                .send(Job {
+                    source,
+                    index,
+                    line: Line {
+                        width: 1,
+                        height: 1,
+                        pixels: vec![0],
+                    },
+                })
+                .expect("reader listens");
+        }
+        drop(sender);
+        run(&inbox, &messages, &missing_model());
+        outbox.try_iter().collect()
+    }
+
+    fn missing_model() -> std::path::PathBuf {
+        std::env::temp_dir().join("appytappy-no-model.onnx")
+    }
+
     #[test]
     fn a_missing_model_says_why_for_each_reading_and_the_reader_ends_with_its_jobs() {
-        let (jobs, inbox) = mpsc::channel();
-        let (messages, outbox) = mpsc::channel();
-        let model = std::env::temp_dir().join("appytappy-no-model.onnx");
-        for index in 0..2 {
-            jobs.send(Job {
-                source: Source::Recording(Ticket::numbered(4)),
-                index,
-                line: Line {
-                    width: 1,
-                    height: 1,
-                    pixels: vec![0],
-                },
-            })
-            .expect("reader listens");
-        }
-        drop(jobs);
-        run(&inbox, &messages, &model);
-        for expected in 0..2 {
-            match outbox.try_recv().expect("one answer per reading") {
+        let recording = Source::Recording(Ticket::numbered(4));
+        let cause = TextReader::load(&missing_model())
+            .expect_err("no such file")
+            .cause()
+            .to_string();
+        let answers = answers([(recording, 0), (recording, 1)]);
+        assert_eq!(answers.len(), 2, "one answer per reading");
+        for (expected, answer) in answers.into_iter().enumerate() {
+            match answer {
                 Message::Sent {
                     ticket,
                     event:
@@ -262,76 +279,25 @@ mod tests {
                 } => {
                     assert_eq!((ticket.number(), index), (4, expected));
                     assert!(why.contains("appytappy-no-model.onnx"), "{why}");
-                    let cause = TextReader::load(&model)
-                        .expect_err("no such file")
-                        .cause()
-                        .to_string();
                     assert!(why.contains(&format!("({cause})")), "{why}");
                 },
-                other => panic!("unexpected {other:?}"),
+                _ => panic!("only readings are answered"),
             }
         }
     }
 
     #[test]
-    fn a_newer_recording_skips_the_older_ones_jobs() {
-        let (jobs, inbox) = mpsc::channel();
-        let (messages, outbox) = mpsc::channel();
-        let model = std::env::temp_dir().join("appytappy-no-model.onnx");
-        for (recording, index) in [(1, 0), (1, 1), (2, 0), (1, 2)] {
-            jobs.send(Job {
-                source: Source::Recording(Ticket::numbered(recording)),
-                index,
-                line: Line {
-                    width: 1,
-                    height: 1,
-                    pixels: vec![0],
-                },
-            })
-            .expect("reader listens");
-        }
-        drop(jobs);
-        run(&inbox, &messages, &model);
-        let answered: Vec<(u64, usize)> = outbox
-            .try_iter()
-            .map(|message| match message {
-                Message::Sent {
-                    ticket,
-                    event: Event::Recognized { index, .. },
-                } => (ticket.number(), index),
-                other => panic!("unexpected {other:?}"),
-            })
-            .collect();
-        assert_eq!(answered, [(2, 0)]);
-    }
-
-    #[test]
-    fn a_search_skips_only_older_searches_and_answers_as_a_find() {
-        let (jobs, inbox) = mpsc::channel();
-        let (messages, outbox) = mpsc::channel();
-        let model = std::env::temp_dir().join("appytappy-no-model.onnx");
+    fn a_search_or_a_recording_skips_only_older_ones_of_its_kind() {
         let sources = [
             Source::Search(Ticket::numbered(1)),
+            Source::Recording(Ticket::numbered(4)),
             Source::Recording(Ticket::numbered(5)),
             Source::Search(Ticket::numbered(2)),
             Source::Search(Ticket::numbered(1)),
+            Source::Recording(Ticket::numbered(4)),
         ];
-        for (index, source) in sources.into_iter().enumerate() {
-            jobs.send(Job {
-                source,
-                index,
-                line: Line {
-                    width: 1,
-                    height: 1,
-                    pixels: vec![0],
-                },
-            })
-            .expect("reader listens");
-        }
-        drop(jobs);
-        run(&inbox, &messages, &model);
-        let answered: Vec<String> = outbox
-            .try_iter()
+        let answered: Vec<String> = answers(sources.into_iter().zip(0..))
+            .into_iter()
             .map(|message| match message {
                 Message::Sent {
                     ticket,
@@ -341,10 +307,9 @@ mod tests {
                     ticket,
                     event: Event::FoundText { index, .. },
                 } => format!("search {} find {index}", ticket.number()),
-                other => panic!("unexpected {other:?}"),
+                _ => panic!("only readings are answered"),
             })
             .collect();
-        // The newer search does not drop the recording's reading.
-        assert_eq!(answered, ["recording 5 reading 1", "search 2 find 2"]);
+        assert_eq!(answered, ["recording 5 reading 2", "search 2 find 3"]);
     }
 }

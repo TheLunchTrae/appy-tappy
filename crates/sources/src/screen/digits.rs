@@ -13,18 +13,20 @@ use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt;
 use std::ops::Range;
+use std::sync::Arc;
 
 use appytappy_config::app_file::is_label_character;
 use appytappy_config::signal::Number;
 
 use self::layers::{Layer, Layers};
-use self::shape::{Bounds, FARTHEST, Line, Place, Sample};
+use self::shape::{Bounds, FARTHEST, Line, Look, Place, Sample};
 use super::{Image, Region, Rgb, Size};
 
 #[cfg(test)]
 pub(crate) mod drawn;
 mod ink;
 mod layers;
+mod pieces;
 mod shade;
 mod shape;
 
@@ -36,9 +38,6 @@ pub const MAX_CHARACTERS: usize = 24;
 
 /// The most glyphs a reader learns.
 pub const MAX_GLYPHS: usize = 256;
-
-/// The longest number a read assembles, in characters.
-const MAX_NUMBER_LEN: usize = 24;
 
 /// How far a shape may be from a glyph and still be its character, in the
 /// thousandths [`GlyphScore::distance`] counts.
@@ -81,24 +80,13 @@ impl Tone {
     }
 }
 
-/// The shapes of an image's characters, from [`DigitReader::shapes`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Shapes(Vec<Shape>);
-
-impl Shapes {
-    /// Each character's shape, left to right. Two characters with equal
-    /// shapes look the same to a reader, so a picture whose shapes a
-    /// reader has all seen teaches it next to nothing.
-    #[must_use]
-    pub fn characters(&self) -> &[Shape] {
-        &self.0
-    }
-}
-
+/// One learned character and what a read compares its shape by, which every
+/// reader made from the one that learned it shares: each number value of a
+/// reference has a reader of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Glyph {
     character: char,
-    sample: Sample,
+    look: Arc<Look>,
 }
 
 /// What a read takes one character's shape for.
@@ -134,8 +122,8 @@ struct Sight {
 
 impl Sight {
     fn sample(&self, layers: &Layers, mark: &Mark) -> Sample {
-        let share = |x, y| layers.share(self.layer, &self.ink, x, y);
-        Sample::of(share, &mark.bounds, mark.place)
+        let shares = layers.shares(self.layer, &self.ink, &mark.bounds.grown());
+        Sample::of(&shares, &mark.bounds, mark.place)
     }
 
     fn samples<'a>(&'a self, layers: &'a Layers) -> impl Iterator<Item = Sample> + 'a {
@@ -167,7 +155,7 @@ impl Attempt {
     /// `attempts`. One that it knows less than half as much of as another
     /// is no contender: a speck that happens to match, or the inside of a
     /// `0`.
-    fn contenders(attempts: &[Self]) -> impl Iterator<Item = &Self> {
+    fn contenders(attempts: &[Self]) -> impl DoubleEndedIterator<Item = &Self> {
         let most = attempts.iter().map(Self::known).max().unwrap_or(0);
         attempts
             .iter()
@@ -195,7 +183,7 @@ impl Attempt {
             contenders.iter().any(|&other| std::ptr::eq(other, attempt))
                 || (digit(attempt) && !contenders.iter().any(|other| attempt.shares_columns(other)))
         };
-        let mut whole = attempts
+        let whole = attempts
             .iter()
             .filter(|attempt| {
                 !attempt
@@ -204,16 +192,15 @@ impl Attempt {
                     .any(|taken| matches!(taken, Taken::Unknown(_)))
             })
             .filter(|attempt| counts(attempt));
-        let most = |attempts: &mut dyn Iterator<Item = &'a Self>, digit: &dyn Fn(&Self) -> bool| {
-            attempts.fold(None, |best: Option<&'a Self>, attempt| match best {
-                Some(best) if (digit(best), best.known()) >= (digit(attempt), attempt.known()) => {
-                    Some(best)
-                },
-                _ => Some(attempt),
-            })
-        };
-        let chosen = most(&mut whole, &digit)
-            .or_else(|| most(&mut Self::contenders(attempts), &|_| false))?;
+        // The last of equals is the greatest, so backward it is the earliest.
+        let chosen = whole
+            .rev()
+            .max_by_key(|&attempt| (digit(attempt), attempt.known()))
+            .or_else(|| {
+                Self::contenders(attempts)
+                    .rev()
+                    .max_by_key(|attempt| attempt.known())
+            })?;
         if chosen.known() > 0 {
             return Some(chosen);
         }
@@ -311,15 +298,16 @@ impl Attempt {
     }
 
     /// The characters this layer holds as the reader made them out.
-    fn read(&self) -> ReadText {
-        let mut read = ReadText::default();
-        for taken in &self.taken {
-            read.push(match *taken {
+    fn read(&self) -> String {
+        let read: Vec<char> = self
+            .taken
+            .iter()
+            .map(|taken| match *taken {
                 Taken::Kept(character) | Taken::LeftOut(character) => character,
-                Taken::Unknown(_) => ReadText::UNKNOWN,
-            });
-        }
-        read
+                Taken::Unknown(_) => UNKNOWN,
+            })
+            .collect();
+        listed(&read)
     }
 }
 
@@ -410,8 +398,9 @@ impl DigitReader {
         let sight = lesson(&layers, expected.clone().count())?;
         let mut learned = self.glyphs.clone();
         for (character, sample) in expected.zip(sight.samples(&layers)) {
-            let close = |glyph: &Glyph| glyph.sample.distance(&sample) <= SAME_GLYPH;
-            learned.retain(|glyph| glyph.character == character || glyph.sample != sample);
+            let look = sample.into_look();
+            let close = |glyph: &Glyph| glyph.look.distance(&look) <= SAME_GLYPH;
+            learned.retain(|glyph| glyph.character == character || *glyph.look != look);
             if learned
                 .iter()
                 .any(|glyph| glyph.character == character && close(glyph))
@@ -421,8 +410,12 @@ impl DigitReader {
             if learned.len() >= MAX_GLYPHS {
                 return Err(LearnError::Full);
             }
-            learned.push(Glyph { character, sample });
+            learned.push(Glyph {
+                character,
+                look: Arc::new(look),
+            });
         }
+        learned.shrink_to_fit();
         self.glyphs = learned;
         Ok(())
     }
@@ -502,7 +495,7 @@ impl DigitReader {
                 Taken::Unknown(_) => {
                     let glyph = Glyph {
                         character: said,
-                        sample: attempt.sight.sample(&layers, mark),
+                        look: Arc::new(attempt.sight.sample(&layers, mark).into_look()),
                     };
                     if holds(value, said) {
                         guessed.glyphs.push(glyph);
@@ -539,7 +532,7 @@ impl DigitReader {
                 let pair = (glyph.character, other.character);
                 if pair.0 != pair.1
                     && !pairs.iter().any(|&(a, b)| (a, b) == pair || (b, a) == pair)
-                    && GlyphScore::of(&glyph.sample, other).distance < CLEAR_BY
+                    && GlyphScore::of(&glyph.look, other).distance < CLEAR_BY
                 {
                     pairs.push(pair);
                 }
@@ -573,37 +566,40 @@ impl DigitReader {
         let attempts = self.attempts(&layers)?;
         let chosen = Attempt::chosen(&attempts, &layers).ok_or(ReadError::NoInk)?;
         let (said, end) = chosen.number(whole);
-        let (number, read) = said?;
+        let (number, mut read) = said?;
         if let Some(other) = Attempt::contenders(&attempts).find(|other| chosen.disagrees(other)) {
             return Err(ReadError::ColorsDisagree {
-                read,
-                other: Box::new(other.read()),
+                read: listed(&read),
+                other: other.read(),
             });
         }
         match chosen.beside(&attempts, &layers, end) {
-            Some(position) => Err(ReadError::UnknownCharacter {
-                position,
-                closest: None,
-                read: read.with_unknown_at(position),
-            }),
+            Some(position) => {
+                read.insert(position, UNKNOWN);
+                Err(ReadError::UnknownCharacter {
+                    position,
+                    closest: None,
+                    read: listed(&read),
+                })
+            },
             None => Ok(number),
         }
     }
 
     /// The shapes of the characters in `image`, left to right, as a read
     /// samples them: those of the layer it knows the most of, or of the
-    /// layer with the most ink while it knows none.
+    /// layer with the most ink while it knows none. Two characters with
+    /// equal shapes look the same to a reader, so a picture whose shapes a
+    /// reader has all seen teaches it next to nothing.
     ///
     /// # Errors
     ///
     /// [`ReadError::NoInk`] when the image has no ink, and
     /// [`ReadError::TooManyCharacters`] when it has more characters than a
     /// read takes.
-    pub fn shapes(&self, image: &Image) -> Result<Shapes, ReadError> {
+    pub fn shapes(&self, image: &Image) -> Result<Vec<Shape>, ReadError> {
         let placed = self.placed(image)?;
-        Ok(Shapes(
-            placed.into_iter().map(|(shape, _columns)| shape).collect(),
-        ))
+        Ok(placed.into_iter().map(|(shape, _columns)| shape).collect())
     }
 
     /// The characters of `image`, left to right, as a read splits and
@@ -663,7 +659,7 @@ impl DigitReader {
         Ok(attempt
             .sight
             .samples(&layers)
-            .map(|sample| self.score(&sample))
+            .map(|sample| self.score(sample.look()))
             .collect())
     }
 
@@ -715,15 +711,15 @@ impl DigitReader {
             .glyphs
             .iter()
             .chain(&self.left_out)
-            .all(|glyph| glyph.sample.place().unlike(mark.place));
+            .all(|glyph| glyph.look.place().unlike(mark.place));
         if unlike_all {
             Taken::Unknown(None)
         } else {
-            self.take(&sight.sample(layers, mark))
+            self.take(sight.sample(layers, mark).look())
         }
     }
 
-    /// What a read takes `sample` for. The closest glyph among those the
+    /// What a read takes `look` for. The closest glyph among those the
     /// value reads and the digits it leaves out says which character it
     /// is, when it matches and no glyph of another character among them is
     /// about as close: a left-out digit is matched beside the kept glyphs,
@@ -732,40 +728,36 @@ impl DigitReader {
     /// matches. A left-out letter or symbol never wins over a kept glyph
     /// that matches, so a value of digits reads a `0` that is closer to
     /// the font's `O` as `0`.
-    fn take(&self, sample: &Sample) -> Taken {
-        let kept = Ranked::among(&self.glyphs, sample);
+    fn take(&self, look: &Look) -> Taken {
+        let kept = Ranked::among(&self.glyphs, look);
         let ranked = if self.left_out_digits().next().is_some() {
-            self.ranked(sample)
+            self.ranked(look)
         } else {
             kept
         };
         // A glyph as far as any shape can be is no closer than another.
-        let kept = || kept.best.filter(|kept| kept.distance < FARTHEST);
-        let unknown = || Taken::Unknown(kept().map(|kept| kept.character));
+        let closest = || kept.best.filter(|kept| kept.distance < FARTHEST);
+        let unknown = || Taken::Unknown(closest().map(|kept| kept.character));
         match ranked.best {
             Some(best) if ranked.reads() => {
-                let is_kept = self
-                    .glyphs
-                    .iter()
-                    .any(|glyph| glyph.character == best.character);
-                if is_kept {
+                if Some(best) == kept.best {
                     Taken::Kept(best.character)
                 } else {
                     Taken::LeftOut(best.character)
                 }
             },
             Some(best) if best.matches() => unknown(),
-            _ => Ranked::among(&self.left_out, sample)
+            _ => Ranked::among(&self.left_out, look)
                 .best
                 .filter(|left_out| left_out.matches())
                 .map_or_else(unknown, |left_out| Taken::LeftOut(left_out.character)),
         }
     }
 
-    /// The glyphs closest to `sample` among those the value reads and the
+    /// The glyphs closest to `look` among those the value reads and the
     /// digits it leaves out.
-    fn ranked(&self, sample: &Sample) -> Ranked {
-        Ranked::among(self.glyphs.iter().chain(self.left_out_digits()), sample)
+    fn ranked(&self, look: &Look) -> Ranked {
+        Ranked::among(self.glyphs.iter().chain(self.left_out_digits()), look)
     }
 
     fn left_out_digits(&self) -> impl Iterator<Item = &Glyph> {
@@ -774,17 +766,17 @@ impl DigitReader {
             .filter(|glyph| glyph.character.is_ascii_digit())
     }
 
-    /// The closest glyph to `sample`, and the closest of another character,
+    /// The closest glyph to `look`, and the closest of another character,
     /// as [`Self::take`] ranks them: among the glyphs the value reads and
     /// the digits it leaves out or, when a read takes the shape for a
     /// character the value leaves out, among those it leaves out. Of
     /// equals, the glyph learned first.
-    fn score(&self, sample: &Sample) -> CharacterScore {
-        let left_out = matches!(self.take(sample), Taken::LeftOut(_));
+    fn score(&self, look: &Look) -> CharacterScore {
+        let left_out = matches!(self.take(look), Taken::LeftOut(_));
         let Ranked { best, runner_up } = if left_out {
-            Ranked::among(&self.left_out, sample)
+            Ranked::among(&self.left_out, look)
         } else {
-            self.ranked(sample)
+            self.ranked(look)
         };
         CharacterScore {
             best,
@@ -798,13 +790,13 @@ impl Attempt {
     /// The number this layer's characters hold, read as
     /// [`DigitReader::read`] describes, with the characters it made out,
     /// and the column the number ends at: what is past it is not read.
-    fn number(&self, whole: bool) -> (Result<(Number, ReadText), ReadError>, u32) {
+    fn number(&self, whole: bool) -> (Result<(Number, Vec<char>), ReadError>, u32) {
         let mut number = NumberText::new(whole);
         // The number as it reads with the characters the value leaves out
         // too. Where it is another number than `number`, one of them is a
         // part of it, and the read fails.
         let mut with_left_out = NumberText::new(whole);
-        let mut read = ReadText::default();
+        let mut read = Vec::new();
         // The first character that matched no glyph, and the glyph closest
         // to it. The read then fails, whatever `number` holds; the
         // characters after it are still matched, for the error, up to
@@ -830,7 +822,7 @@ impl Attempt {
                     with_left_out.push(character);
                 },
                 Taken::Unknown(closest) => {
-                    read.push(ReadText::UNKNOWN);
+                    read.push(UNKNOWN);
                     if unknown.is_none() {
                         unknown = Some((position, closest));
                     }
@@ -842,18 +834,23 @@ impl Attempt {
                 Err(ReadError::UnknownCharacter {
                     position,
                     closest,
-                    read,
+                    read: listed(&read),
                 }),
                 end,
             );
         }
         let parsed = number.parse();
         let said = if parsed == with_left_out.parse() {
-            parsed
-                .map(|number| (number, read))
-                .ok_or(ReadError::NoNumber { read })
+            match parsed {
+                Some(number) => Ok((number, read)),
+                None => Err(ReadError::NoNumber {
+                    read: listed(&read),
+                }),
+            }
         } else {
-            Err(ReadError::LeftOut { read })
+            Err(ReadError::LeftOut {
+                read: listed(&read),
+            })
         };
         (said, end)
     }
@@ -1107,20 +1104,26 @@ struct Ranked {
 }
 
 impl Ranked {
-    /// How `sample` ranks among `glyphs`: the earliest of glyphs as close.
-    fn among<'a>(glyphs: impl IntoIterator<Item = &'a Glyph>, sample: &Sample) -> Self {
+    /// How `look` ranks among `glyphs`: the earliest of glyphs as close.
+    fn among<'a>(glyphs: impl IntoIterator<Item = &'a Glyph>, look: &Look) -> Self {
         let mut best: Option<GlyphScore> = None;
         // The closest glyph of each other character than the closest
         // glyph's is the runner-up, so the closest two characters so far
         // are kept: `best` and `next`.
         let mut next: Option<GlyphScore> = None;
         for glyph in glyphs {
-            let score = GlyphScore::of(sample, glyph);
+            // A glyph no closer than `next` is neither.
+            let limit = next.map_or(u16::MAX, |next| next.distance);
+            let Some(distance) = look.distance_below(&glyph.look, limit) else {
+                continue;
+            };
+            let score = GlyphScore {
+                character: glyph.character,
+                distance,
+            };
             match best {
                 Some(closest) if score.distance >= closest.distance => {
-                    if score.character != closest.character
-                        && next.is_none_or(|next| score.distance < next.distance)
-                    {
+                    if score.character != closest.character {
                         next = Some(score);
                     }
                 },
@@ -1161,20 +1164,6 @@ pub struct CharacterScore {
     pub left_out: bool,
 }
 
-impl CharacterScore {
-    /// Whether a read takes the character for its closest glyph's: the
-    /// glyph matches, and the closest glyph of another character is
-    /// clearly further off.
-    #[must_use]
-    pub fn reads(&self) -> bool {
-        Ranked {
-            best: self.best,
-            runner_up: self.runner_up,
-        }
-        .reads()
-    }
-}
-
 /// How close a character is to one learned glyph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GlyphScore {
@@ -1189,17 +1178,16 @@ pub struct GlyphScore {
 }
 
 impl GlyphScore {
-    fn of(sample: &Sample, glyph: &Glyph) -> Self {
+    fn of(look: &Look, glyph: &Glyph) -> Self {
         Self {
             character: glyph.character,
-            distance: sample.distance(&glyph.sample),
+            distance: look.distance(&glyph.look),
         }
     }
 
     /// Whether the character is close enough to be this glyph's, by the
     /// same rule as [`DigitReader::read`]. A read also asks that no glyph
-    /// of another character is about as close
-    /// ([`CharacterScore::reads`]).
+    /// of another character is about as close.
     #[must_use]
     pub const fn matches(self) -> bool {
         self.distance <= MATCH_WITHIN
@@ -1217,11 +1205,10 @@ enum Segmentation {
     TooMany,
 }
 
-/// The characters of a number as a read finds them, held on the stack.
+/// The characters of a number as a read finds them.
 #[derive(Debug, Default)]
 struct NumberText {
-    text: [u8; MAX_NUMBER_LEN],
-    len: usize,
+    text: String,
     digits: bool,
     ended: bool,
     point: Point,
@@ -1258,16 +1245,10 @@ enum Point {
     Ends,
 }
 
-impl Point {
-    const fn for_whole(whole: bool) -> Self {
-        if whole { Self::Ends } else { Self::Starts }
-    }
-}
-
 impl NumberText {
     fn new(whole: bool) -> Self {
         Self {
-            point: Point::for_whole(whole),
+            point: if whole { Point::Ends } else { Point::Starts },
             ..Self::default()
         }
     }
@@ -1291,7 +1272,7 @@ impl NumberText {
             // The `.` started no number, so it is skipped like any other
             // character before one, as in `...`.
             self.lead = Lead::Plain;
-            self.len = 0;
+            self.text.clear();
         }
         if character != ',' && !character.is_ascii_digit() && !self.close_groups() {
             self.ended = true;
@@ -1311,7 +1292,7 @@ impl NumberText {
                 self.run = self.run.saturating_add(1);
                 true
             },
-            '-' => self.len == 0,
+            '-' => self.text.is_empty(),
             // A number may start with its point, such as `.5`, which reads
             // as `0.5` once its digit comes.
             '.' if !self.digits && self.lead == Lead::Plain => {
@@ -1323,7 +1304,7 @@ impl NumberText {
                 true
             },
             ',' if self.starts_group() => {
-                self.group = Some(self.len);
+                self.group = Some(self.text.len());
                 self.run = 0;
                 return;
             },
@@ -1334,23 +1315,14 @@ impl NumberText {
         if !accepted {
             self.ended = self.digits;
             if !self.digits {
-                self.len = 0;
+                self.text.clear();
                 if character.is_alphabetic() {
                     self.lead = Lead::Letter;
                 }
             }
             return;
         }
-        let Ok(byte) = u8::try_from(character) else {
-            return;
-        };
-        match self.text.get_mut(self.len) {
-            Some(slot) => {
-                *slot = byte;
-                self.len = self.len.saturating_add(1);
-            },
-            None => self.ended = true,
-        }
+        self.text.push(character);
     }
 
     /// Whether a `,` here separates digit groups, as in `1,234`: it comes
@@ -1377,7 +1349,7 @@ impl NumberText {
         let short = self.short_group();
         self.group = None;
         if let Some(start) = short {
-            self.len = start;
+            self.text.truncate(start);
         }
         short.is_none()
     }
@@ -1386,70 +1358,24 @@ impl NumberText {
         if !self.digits {
             return None;
         }
-        let len = self.short_group().unwrap_or(self.len);
-        let text = std::str::from_utf8(self.text.get(..len)?).ok()?;
+        let end = self.short_group().unwrap_or(self.text.len());
+        let text = self.text.get(..end)?;
         Number::new(text.trim_end_matches('.').parse().ok()?)
     }
 }
 
-/// The characters a read made out, left to right, with a `?` for each
-/// whose shape matched no learned glyph. It shows as `8 7 ?`.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub struct ReadText {
-    characters: [char; MAX_CHARACTERS],
-    len: usize,
+/// Stands for a character whose shape matched no learned glyph among the
+/// characters a read made out.
+const UNKNOWN: char = '?';
+
+/// The `characters` a read made out as its error shows them: `8 7 ?`.
+fn listed(characters: &[char]) -> String {
+    let characters: Vec<String> = characters.iter().map(char::to_string).collect();
+    characters.join(" ")
 }
 
-impl ReadText {
-    /// Stands for a character whose shape matched no learned glyph.
-    const UNKNOWN: char = '?';
-
-    /// Adds `character` at the right. A segmented image holds no more
-    /// characters than there is room for.
-    fn push(&mut self, character: char) {
-        if let Some(slot) = self.characters.get_mut(self.len) {
-            *slot = character;
-            self.len = self.len.saturating_add(1);
-        }
-    }
-}
-
-impl ReadText {
-    /// These characters with a [`Self::UNKNOWN`] before the one at
-    /// `position`, or after the last when there are no more.
-    fn with_unknown_at(self, position: usize) -> Self {
-        let mut read = Self::default();
-        let known = || self.characters.iter().take(self.len).copied();
-        known()
-            .take(position)
-            .for_each(|character| read.push(character));
-        read.push(Self::UNKNOWN);
-        known()
-            .skip(position)
-            .for_each(|character| read.push(character));
-        read
-    }
-}
-
-impl fmt::Debug for ReadText {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "ReadText({self})")
-    }
-}
-
-impl fmt::Display for ReadText {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (position, character) in self.characters.iter().take(self.len).enumerate() {
-            if position > 0 {
-                formatter.write_str(" ")?;
-            }
-            write!(formatter, "{character}")?;
-        }
-        Ok(())
-    }
-}
-
-/// A screenshot could not teach a reader its glyphs.
+/// A screenshot could not teach a reader its glyphs. Its text ends a sentence
+/// that says what the reader can't learn from, without the full stop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LearnError {
     /// No pixel was ink.
@@ -1479,21 +1405,35 @@ pub enum LearnError {
 
 impl fmt::Display for LearnError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let shown = |found: usize| {
+            if found == 1 {
+                "1 character".to_owned()
+            } else {
+                format!("{found} characters")
+            }
+        };
         match self {
-            Self::NoInk => formatter.write_str(NO_INK),
-            Self::TooManyCharacters => formatter.write_str(TOO_MANY),
+            Self::NoInk => formatter.write_str("nothing in it stands out from its background"),
+            Self::TooManyCharacters => {
+                write!(formatter, "it shows more than {MAX_CHARACTERS} characters")
+            },
             Self::FewerCharacters { found, expected } => write!(
                 formatter,
-                "the region shows {found} characters but the text has {expected}; characters \
-                 that touch count as one"
+                "it shows {} but the text has {expected}. Characters that touch count as one",
+                shown(*found)
             ),
             Self::MoreCharacters { found, expected } => write!(
                 formatter,
-                "the region shows {found} characters but the text has {expected}; a character \
-                 drawn as separate marks side by side, as some percent signs are, counts once \
-                 for each mark, and so does anything else that stands out as the characters do"
+                "it shows {} but the text has {expected}. A character drawn as separate marks \
+                 side by side, as some percent signs are, counts once for each mark, and so does \
+                 anything else that stands out as the characters do",
+                shown(*found)
             ),
-            Self::Full => write!(formatter, "a reader learns at most {MAX_GLYPHS} glyphs"),
+            Self::Full => write!(
+                formatter,
+                "the reference holds {MAX_GLYPHS} character shapes already, the most one can \
+                 hold. Remove boxes, readings, or saved pictures it doesn't need"
+            ),
         }
     }
 }
@@ -1523,27 +1463,26 @@ pub enum ReadError {
         /// it is in another color than the number.
         closest: Option<char>,
         /// Every character the read made out.
-        read: ReadText,
+        read: String,
     },
     /// A character the value does not read is a part of the number: with
     /// it, the characters hold another number.
     LeftOut {
         /// Every character the read made out.
-        read: ReadText,
+        read: String,
     },
     /// Every character matched a learned glyph, but they held no number.
     NoNumber {
         /// The characters.
-        read: ReadText,
+        read: String,
     },
     /// Two colors of the region each hold characters the reader knows,
     /// and they read as different text.
     ColorsDisagree {
         /// The characters in the color the read took.
-        read: ReadText,
-        /// The characters in the other. Boxed so that a read's error stays
-        /// small beside its number.
-        other: Box<ReadText>,
+        read: String,
+        /// The characters in the other.
+        other: String,
     },
 }
 
@@ -1603,7 +1542,7 @@ impl Error for ReadError {}
 mod tests {
     use proptest::prelude::*;
 
-    use super::drawn::{Bgr, Colors, Pen, Percent, draw as draw_text};
+    use super::drawn::{Bgr, Colors, Pen, draw as draw_text, draw_in, margined, paint};
     use super::*;
     use crate::screen::Size;
 
@@ -1614,15 +1553,42 @@ mod tests {
             .any(|glyph| glyph.character == character)
     }
 
-    /// The characters of `text` as a read made them out.
-    fn read_text(text: &str) -> ReadText {
-        let mut read = ReadText::default();
-        text.chars().for_each(|character| read.push(character));
-        read
+    /// The characters of `text` as a read's error shows them.
+    fn read_text(text: &str) -> String {
+        listed(&text.chars().collect::<Vec<_>>())
     }
 
     fn number(value: f64) -> Number {
         Number::new(value).unwrap()
+    }
+
+    #[test]
+    fn a_refused_lesson_says_what_to_do() {
+        for (error, message) in [
+            (
+                LearnError::FewerCharacters {
+                    found: 1,
+                    expected: 3,
+                },
+                "it shows 1 character but the text has 3. Characters that touch count as one",
+            ),
+            (
+                LearnError::MoreCharacters {
+                    found: 5,
+                    expected: 3,
+                },
+                "it shows 5 characters but the text has 3. A character drawn as separate marks \
+                 side by side, as some percent signs are, counts once for each mark, and so does \
+                 anything else that stands out as the characters do",
+            ),
+            (
+                LearnError::Full,
+                "the reference holds 256 character shapes already, the most one can hold. Remove \
+                 boxes, readings, or saved pictures it doesn't need",
+            ),
+        ] {
+            assert_eq!(error.to_string(), message);
+        }
     }
 
     #[test]
@@ -1673,7 +1639,7 @@ mod tests {
             (
                 ReadError::ColorsDisagree {
                     read: read_text("12"),
-                    other: Box::new(read_text("7")),
+                    other: read_text("7"),
                 },
                 "two colors in the region read as different text",
                 ": it read `1 2` and `7`",
@@ -1684,54 +1650,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_read_keeps_no_more_characters_than_an_image_holds() {
-        let crowded = "9".repeat(MAX_CHARACTERS + 1);
-        assert_eq!(read_text(&crowded), read_text(&"9".repeat(MAX_CHARACTERS)));
-        assert_eq!(read_text("").to_string(), "");
-        assert_eq!(format!("{:?}", read_text("8?")), "ReadText(8 ?)");
-        assert_eq!(read_text("12").with_unknown_at(1), read_text("1?2"));
-        assert_eq!(read_text("12").with_unknown_at(2), read_text("12?"));
-    }
-
     const WHITE: Bgr = [255, 255, 255];
     const BLACK: Bgr = [0, 0, 0];
 
-    fn paint(rows: &[&str], palette: impl Fn(char) -> Bgr) -> Image {
-        let size = Size {
-            width: u32::try_from(rows[0].len()).unwrap(),
-            height: u32::try_from(rows.len()).unwrap(),
-        };
-        let bgra = rows
-            .iter()
-            .flat_map(|row| row.chars())
-            .flat_map(|cell| {
-                let [blue, green, red] = palette(cell);
-                [blue, green, red, 255]
-            })
-            .collect();
-        Image::new(size, bgra).unwrap()
-    }
-
-    /// `rows` with a blank cell on every side: a reader takes none of an
-    /// image's outermost pixels for ink.
-    fn margined(rows: &[&str]) -> Vec<String> {
-        let mut all: Vec<String> = rows.iter().map(|row| format!(".{row}.")).collect();
-        let blank = ".".repeat(all[0].len());
-        all.insert(0, blank.clone());
-        all.push(blank);
-        all
-    }
-
-    /// Draws `rows` of `#` in `ink` and `.` in `paper`, with a margin of
-    /// `paper` a pixel wide around them.
-    fn draw_in(rows: &[&str], ink: Bgr, paper: Bgr) -> Image {
-        let rows = margined(rows);
-        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
-        paint(&rows, |cell| if cell == '#' { ink } else { paper })
-    }
-
-    fn draw(rows: &[&str]) -> Image {
+    fn draw(rows: &[impl AsRef<str>]) -> Image {
         draw_in(rows, WHITE, BLACK)
     }
 
@@ -1748,10 +1670,7 @@ mod tests {
     }
 
     fn number_text(characters: &str, whole: bool) -> NumberText {
-        let mut number = NumberText {
-            point: Point::for_whole(whole),
-            ..NumberText::default()
-        };
+        let mut number = NumberText::new(whole);
         characters
             .chars()
             .for_each(|character| number.push(character));
@@ -1771,11 +1690,6 @@ mod tests {
         assert_eq!(parsed("-%5"), Number::new(5.0));
         assert_eq!(parsed("%-"), None);
         assert_eq!(parsed("1-2"), Number::new(1.0));
-        let longest = "9".repeat(MAX_NUMBER_LEN);
-        assert_eq!(
-            parsed(&"9".repeat(MAX_NUMBER_LEN + 4)),
-            Number::new(longest.parse().unwrap())
-        );
     }
 
     #[test]
@@ -1834,10 +1748,11 @@ mod tests {
         assert!(!number_text("3.", false).ended);
     }
 
-    fn scaled(rows: &[&str], scale: usize) -> Vec<String> {
+    fn scaled(rows: &[impl AsRef<str>], scale: usize) -> Vec<String> {
         rows.iter()
             .flat_map(|row| {
                 let wide: String = row
+                    .as_ref()
                     .chars()
                     .flat_map(|cell| std::iter::repeat_n(cell, scale))
                     .collect();
@@ -1909,6 +1824,43 @@ mod tests {
     }
 
     #[test]
+    fn shapes_no_read_tells_apart_are_still_two_lessons() {
+        // A gap in every fifth cell of a line: from the first cell or the
+        // second, each cell of the grid has as much ink around it.
+        let dashed = |down: bool, start: usize| {
+            let gaps: Vec<(usize, usize)> = (start..32)
+                .step_by(5)
+                .map(|at| if down { (7, at) } else { (at, 7) })
+                .collect();
+            block(32, &gaps)
+        };
+        for down in [true, false] {
+            let (one, other) = (dashed(down, 0), dashed(down, 1));
+            let mut reader = DigitReader::new();
+            reader.learn(&one, "1").unwrap();
+            reader.learn(&other, "7").unwrap();
+            // Neither lesson takes the other's place, so neither shape
+            // reads, rather than both as the last one learned.
+            assert_eq!(reader.lookalikes(), [('1', '7')]);
+            assert!(reader.read(&one, false).is_err());
+            assert!(reader.read(&other, false).is_err());
+            // The same picture under another character does.
+            reader.learn(&other, "4").unwrap();
+            assert_eq!(reader.lookalikes(), [('1', '4')]);
+        }
+    }
+
+    #[test]
+    fn readers_made_from_one_share_its_shapes() {
+        let reader = twelve();
+        let only_two = reader.clone().reading(Some("2")).unwrap();
+        for glyph in only_two.glyphs.iter().chain(&only_two.left_out) {
+            let shared = |own: &Glyph| Arc::ptr_eq(&own.look, &glyph.look);
+            assert!(reader.glyphs.iter().any(shared), "{}", glyph.character);
+        }
+    }
+
+    #[test]
     fn reading_fails_on_unknown_characters_and_missing_digits() {
         let mut reader = DigitReader::new();
         reader
@@ -1970,12 +1922,10 @@ mod tests {
             .zip(ring(41))
             .map(|(letter, digit)| format!("{letter}.{digit}"))
             .collect();
-        let rows: Vec<&str> = both.iter().map(String::as_str).collect();
         let mut reader = DigitReader::new();
-        reader.learn(&draw(&rows), "O0").unwrap();
+        reader.learn(&draw(&both), "O0").unwrap();
         assert_eq!(reader.lookalikes(), [('O', '0')]);
-        let letter = ring(40);
-        let letter = draw(&letter.iter().map(String::as_str).collect::<Vec<_>>());
+        let letter = draw(&ring(40));
         // A reader of both takes the shape for neither.
         assert_eq!(
             reader.read(&letter, false),
@@ -2039,11 +1989,8 @@ mod tests {
             _ => BLACK,
         };
         let rows: Vec<String> = TWELVE.iter().map(|row| format!("{row}...w")).collect();
-        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
         for scale in [1, 2] {
-            let rows = scaled(&rows, scale);
-            let rows = margined(&rows.iter().map(String::as_str).collect::<Vec<_>>());
-            let image = paint(&rows.iter().map(String::as_str).collect::<Vec<_>>(), colors);
+            let image = paint(&margined(&scaled(&rows, scale)), colors);
             assert_eq!(twelve().read(&image, false), Ok(number(121.0)), "{scale}");
             assert_eq!(DigitReader::new().learn(&image, "121"), Ok(()), "{scale}");
         }
@@ -2058,11 +2005,7 @@ mod tests {
             'b' => [255, 0, 0],
             _ => BLACK,
         };
-        let read = |rows: &[String]| {
-            let rows = margined(&rows.iter().map(String::as_str).collect::<Vec<_>>());
-            let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
-            reader.read(&paint(&rows, colors), false)
-        };
+        let read = |rows: &[String]| reader.read(&paint(&margined(rows), colors), false);
         // A red "1" three columns to the right of a white "12": the reader
         // knows every character of the two colors together.
         let after: Vec<String> = TWELVE.iter().map(|row| format!("{row}...r")).collect();
@@ -2088,7 +2031,7 @@ mod tests {
             read(&specked),
             Err(ReadError::ColorsDisagree {
                 read: read_text("2"),
-                other: Box::new(read_text("1?2")),
+                other: read_text("1?2"),
             })
         );
         // A red shape the reader does not know, between the two digits.
@@ -2114,7 +2057,7 @@ mod tests {
                 TWELVE.map(|row| format!("{row}{}rr", ".".repeat(scale))),
                 TWELVE.map(|row| format!("rr{}{row}", ".".repeat(scale))),
             ] {
-                let mut rows = scaled(&rows.iter().map(String::as_str).collect::<Vec<_>>(), scale);
+                let mut rows = scaled(&rows, scale);
                 // One blank column between the number and the shape.
                 let blank = if rows[0].starts_with('r') {
                     2 * scale..3 * scale - 1
@@ -2148,7 +2091,7 @@ mod tests {
     fn shapes_tell_characters_apart_but_not_their_size_or_color() {
         let reader = DigitReader::new();
         let twelve = reader.shapes(&draw(&TWELVE)).unwrap();
-        let [one, two] = twelve.characters() else {
+        let [one, two] = twelve.as_slice() else {
             panic!("two characters, not {twelve:?}");
         };
         assert_ne!(one, two);
@@ -2156,7 +2099,6 @@ mod tests {
         noisy.extend([".....", "....#"]);
         assert_eq!(reader.shapes(&draw(&noisy)), Ok(twelve.clone()));
         let big = scaled(&TWELVE, 4);
-        let big: Vec<&str> = big.iter().map(String::as_str).collect();
         assert_eq!(
             reader.shapes(&draw_in(&big, [40, 200, 250], [90, 30, 10])),
             Ok(twelve.clone())
@@ -2178,10 +2120,7 @@ mod tests {
         // The image has a margin a pixel wide.
         assert_eq!(columns, [1..2, 3..6]);
         let shapes: Vec<Shape> = placed.into_iter().map(|(shape, _)| shape).collect();
-        assert_eq!(
-            shapes,
-            reader.shapes(&image).expect("the same image").characters()
-        );
+        assert_eq!(shapes, reader.shapes(&image).expect("the same image"));
         assert_eq!(reader.placed(&draw(&["..."])), Err(ReadError::NoInk));
     }
 
@@ -2256,11 +2195,7 @@ mod tests {
         let tone = DigitReader::new()
             .tone(&banded, Region::new(1, 1, 3, 4).unwrap())
             .unwrap();
-        let dark = Rgb {
-            red: 20,
-            green: 20,
-            blue: 20,
-        };
+        let dark = Rgb::new(20, 20, 20);
         assert_eq!(tone, Tone::Unlike(dark));
         let like = tone.ink(&banded);
         assert!(like.at(2, 1) && like.at(2, 4) && !like.at(1, 1));
@@ -2400,10 +2335,7 @@ mod tests {
 
     #[test]
     fn a_region_is_read_from_the_pixels_around_it_too() {
-        let window = Size {
-            width: 20,
-            height: 10,
-        };
+        let window = Size::new(20, 10);
         let region = |x, y, width, height| Region::new(x, y, width, height).unwrap();
         for (drawn, read) in [
             (region(5, 3, 4, 2), region(4, 2, 6, 4)),
@@ -2453,10 +2385,10 @@ mod tests {
     }
 
     fn canvas(height: u32) -> Size {
-        Size {
-            width: height.checked_mul(9).expect("a small canvas"),
-            height: height.checked_mul(2).expect("a small canvas"),
-        }
+        Size::new(
+            height.checked_mul(9).expect("a small canvas"),
+            height.checked_mul(2).expect("a small canvas"),
+        )
     }
 
     /// A pen for digits `height` pixels tall, starting `across` pixels
@@ -2607,7 +2539,7 @@ mod tests {
                     .collect()
             })
             .collect();
-        draw(&rows.iter().map(String::as_str).collect::<Vec<_>>())
+        draw(&rows)
     }
 
     /// The pixels of a square `side` pixels long whose first is at
@@ -2645,11 +2577,7 @@ mod tests {
                 .into_iter()
                 .map(|layer| layers.color(layer))
                 .collect();
-            let white = Rgb {
-                red: 255,
-                green: 255,
-                blue: 255,
-            };
+            let white = Rgb::new(255, 255, 255);
             assert_eq!(colors, [Some(white), None]);
         }
     }
@@ -2896,7 +2824,6 @@ mod tests {
         let both: Vec<String> = (0..32)
             .map(|row| format!("{}.{}", three(row), nine(row)))
             .collect();
-        let both: Vec<&str> = both.iter().map(String::as_str).collect();
         let nine = draw(&(0..32).map(nine).collect::<Vec<_>>());
         let mut reader = DigitReader::new();
         reader.learn(&draw(&both), "39").unwrap();
@@ -2919,7 +2846,7 @@ mod tests {
                 .runner_up
                 .is_some_and(|next| next.character == '3' && next.matches())
         );
-        assert!(!score.reads() && !score.left_out);
+        assert!(!score.left_out);
         // A value of 3 alone does not take it for its 3.
         assert_eq!(
             threes.read(&nine, false),
@@ -2941,13 +2868,10 @@ mod tests {
             .iter()
             .map(|score| {
                 let best = score.best.unwrap();
-                (best.character, score.reads(), score.left_out)
+                (best.character, score.left_out)
             })
             .collect();
-        assert_eq!(
-            shown,
-            [('5', true, false), ('3', true, false), ('%', true, true)]
-        );
+        assert_eq!(shown, [('5', false), ('3', false), ('%', true)]);
         // The other glyphs the value leaves out are what it is ranked
         // among.
         assert_eq!(scores[2].runner_up.map(|score| score.character), Some('.'));
@@ -2959,7 +2883,6 @@ mod tests {
         let unread = no_eight.explain(&drawn("8", 28, 3.3)).unwrap();
         assert!(!unread[0].left_out);
         assert!(unread[0].best.is_some_and(|best| !best.matches()));
-        assert!(!unread[0].reads());
         assert_eq!(
             DigitReader::new().explain(&image).unwrap()[0],
             CharacterScore {
@@ -2968,29 +2891,6 @@ mod tests {
                 left_out: false,
             }
         );
-    }
-
-    #[test]
-    fn a_percent_sign_drawn_as_three_marks_is_three_characters() {
-        let apart = |text: &str| {
-            let pen = Pen {
-                percent: Percent::Apart,
-                ..pen(20, 3.0)
-            };
-            draw_text(text, pen, canvas(20))
-        };
-        let mut reader = DigitReader::new();
-        assert_eq!(
-            reader.learn(&apart("87%"), "87%"),
-            Err(LearnError::MoreCharacters {
-                found: 5,
-                expected: 3
-            })
-        );
-        // A character typed for each mark teaches it, and the first of
-        // them ends the number.
-        reader.learn(&apart("87%"), "87o/o").unwrap();
-        assert_eq!(reader.read(&apart("778%"), false), Ok(number(778.0)));
     }
 
     /// What a reader that learned [`LABELS`] at `learned` pixels makes of
@@ -3051,10 +2951,7 @@ mod tests {
             .iter()
             .map(|&(text, colors, wide)| {
                 let width = height.checked_mul(wide).expect("a small canvas");
-                let size = Size {
-                    width,
-                    height: tall,
-                };
+                let size = Size::new(width, tall);
                 let pen = Pen {
                     colors,
                     ..pen(height, 0.3)
@@ -3078,14 +2975,7 @@ mod tests {
             }
         }
         let width = drawn.iter().map(|&(_, width)| width).sum();
-        Image::new(
-            Size {
-                width,
-                height: tall,
-            },
-            pixels,
-        )
-        .expect("a pixel for each of the canvas's")
+        Image::new(Size::new(width, tall), pixels).expect("a pixel for each of the canvas's")
     }
 
     #[test]
@@ -3200,7 +3090,7 @@ mod tests {
             read("80"),
             Err(ReadError::ColorsDisagree {
                 read: read_text("80"),
-                other: Box::new(read_text("5")),
+                other: read_text("5"),
             })
         );
         assert_eq!(
@@ -3257,9 +3147,7 @@ mod tests {
     /// `rows` with a margin, in white for `#`, gold for `g`, and red for
     /// `r`, on black.
     fn in_three_colors(rows: &[&str]) -> Image {
-        let rows = margined(rows);
-        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
-        paint(&rows, |cell| match cell {
+        paint(&margined(rows), |cell| match cell {
             '#' => WHITE,
             'g' => [0, 215, 255],
             'r' => [0, 0, 255],

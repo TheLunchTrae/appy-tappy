@@ -105,9 +105,10 @@ counted together in a last bar, so the rest stay readable.
 
 Under it, a table lists each value: how often it changed, when it last
 changed, and, with each read recorded, how often it was read and how long its
-check took. Another lists each automation: how often its actions ran, how
-often its cooldown held it back, how often its actions failed, and its frame
-to action times.
+check took. A value whose pixels hold still is read without another check, so
+its check times come only from the reads that needed one. Another table lists
+each automation: how often its actions ran, how often its cooldown held it
+back, how often its actions failed, and its frame to action times.
 
 Times come from the newest 20,000 of each kind, and the page says so when a
 range holds more.

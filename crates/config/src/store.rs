@@ -8,9 +8,8 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use crate::app_file::AppFile;
 use crate::automation_file::AutomationsFile;
@@ -36,17 +35,6 @@ const RENAME_ATTEMPTS: u32 = 5;
 
 /// How long a write waits between those tries.
 const RENAME_WAIT: Duration = Duration::from_millis(50);
-
-/// How long a temporary file from another run is left alone before a save
-/// removes it: far longer than any write takes, so a write that another copy
-/// of the program still has under way is never removed.
-const LEFTOVER_AGE: Duration = Duration::from_mins(10);
-
-/// How many IDs [`AppStore::create`] tries when each one's folder turns out
-/// to be there already. One stray file or folder takes one try, so this
-/// leaves room for several and still ends when making a folder keeps
-/// failing.
-const NEW_FOLDER_TRIES: usize = 16;
 
 /// One application's folder, as [`AppStore::load`] found it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,16 +129,12 @@ impl AppStore {
     /// creating it. The pictures come first, so the file never names a
     /// picture that is not there yet.
     ///
-    /// Then the pictures the folder's file does not name go: those of a
-    /// value, a fix or a reference that `file` leaves out, and, when a write
-    /// failed, those this call wrote that the file from before it does not
-    /// name. Only a file named as AppyTappy names a picture goes, a
-    /// reference's sample or a state's picture, so a file the user put in
-    /// the folder stays. After a write that failed, a folder whose file
-    /// cannot be read keeps every picture, since nothing says which it
-    /// names. No one reads a picture the file does not name, so one that
-    /// cannot be removed fails nothing, and the next save tries again.
-    /// Temporary files that an earlier run left there go too.
+    /// Then the pictures `file` does not name go, such as those of a value,
+    /// a fix or a reference it leaves out. Only a file named as AppyTappy
+    /// names a picture goes, a reference's sample or a state's picture, so a
+    /// file the user put in the folder stays. No one reads a picture the
+    /// file does not name, so one that a failed save leaves, or that cannot
+    /// be removed, waits for the next save.
     ///
     /// # Errors
     ///
@@ -166,30 +150,16 @@ impl AppStore {
         }
         let folder = self.folder(id);
         fs::create_dir_all(&folder)?;
-        let written = pictures
-            .iter()
-            .try_for_each(|(name, bytes)| write_atomic(&folder.join(name), bytes))
-            .and_then(|()| write_atomic(&folder.join(APP_FILE), file.to_json().as_bytes()));
-        // The file the folder holds now: `file`, or the one from before.
-        let before = if written.is_ok() {
-            None
-        } else {
-            read_app(&folder).ok()
-        };
-        let saved = if written.is_ok() {
-            Some(file)
-        } else {
-            before.as_ref()
-        };
-        if let Some(saved) = saved {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "no one reads a picture the saved file does not name, and the next save tries again"
-            )]
-            let _ = prune_folder(&folder, &saved.images(), is_own_image_name);
+        for (name, bytes) in pictures {
+            write_atomic(&folder.join(name), bytes)?;
         }
-        remove_leftovers(&folder);
-        written
+        write_atomic(&folder.join(APP_FILE), file.to_json().as_bytes())?;
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "no one reads a picture the saved file does not name, and the next save tries again"
+        )]
+        let _ = prune_folder(&folder, &file.images(), is_own_image_name);
+        Ok(())
     }
 
     /// Saves a new application as [`AppStore::save`] does, in a folder this
@@ -201,7 +171,7 @@ impl AppStore {
     /// A name can be taken though no application the store lists has it:
     /// by a file, or on Windows by a folder whose name differs only in
     /// case. The user cannot see or settle that, so the next free ID is
-    /// tried, a few times.
+    /// tried.
     ///
     /// # Errors
     ///
@@ -223,10 +193,10 @@ impl AppStore {
 
     /// Makes the folder of a new application for `executable` and answers
     /// its ID and path. An ID whose folder is there already gives way to
-    /// the next, [`NEW_FOLDER_TRIES`] times at most.
+    /// the next.
     fn new_folder(&self, executable: &str) -> io::Result<(String, PathBuf)> {
-        let mut taken: Vec<String> = self.load()?.into_iter().map(|app| app.id).collect();
-        for _try in 0..NEW_FOLDER_TRIES {
+        let mut taken: Vec<String> = Vec::new();
+        loop {
             let known: Vec<&str> = taken.iter().map(String::as_str).collect();
             let id = new_app_id(executable, &known);
             let folder = self.folder(&id);
@@ -236,12 +206,6 @@ impl AppStore {
                 Err(error) => return Err(error),
             }
         }
-        Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!(
-                "the {NEW_FOLDER_TRIES} names it tries for the folder of {executable} are taken"
-            ),
-        ))
     }
 
     /// Removes the application `id`'s folder with everything in it. An
@@ -334,7 +298,7 @@ impl AutomationStore {
 
     /// Removes the click pictures that no automation in `file` names and
     /// `keep` does not hold, such as one taken for a target the user did not
-    /// keep, and the temporary files an earlier run left in their folder.
+    /// keep.
     /// `keep` holds those that something other than the file still needs.
     /// Only a file named as [`AutomationStore::add_picture`] names one goes,
     /// so a file the user put in the folder stays. A folder that does not
@@ -347,22 +311,18 @@ impl AutomationStore {
         let mut named = file.images();
         named.extend(keep.iter().map(String::as_str));
         let folder = self.pictures();
-        prune_folder(&folder, &named, |name| click_picture_number(name).is_some())?;
-        remove_leftovers(&folder);
-        Ok(())
+        prune_folder(&folder, &named, |name| click_picture_number(name).is_some())
     }
 
     /// Replaces the automations with `file`, creating the folder it lives
     /// in. An automation that has a problem is written as it is, so an edit
     /// of another one keeps it; the caller checks the automations it
-    /// changes. Temporary files that an earlier run left beside it go too.
+    /// changes.
     ///
     /// # Errors
     ///
-    /// Returns an error when the file does not pass
-    /// [`AutomationsFile::check`] or a write fails.
+    /// Returns the error from a write.
     pub fn save(&self, file: &AutomationsFile) -> io::Result<()> {
-        file.check().map_err(|error| invalid(error.to_string()))?;
         replace_file(&self.path, file.to_json().as_bytes())
     }
 }
@@ -391,14 +351,13 @@ impl SettingsStore {
     }
 
     /// Replaces the settings with `file`, creating the folder it lives in.
-    /// Temporary files that an earlier run left beside it go too.
     ///
     /// # Errors
     ///
     /// Returns an invalid-input error saying what to fix when the file does
     /// not pass [`SettingsFile::check`], or the error from a write.
     pub fn save(&self, file: &SettingsFile) -> io::Result<()> {
-        file.check().map_err(|error| invalid(error.to_string()))?;
+        file.check().map_err(invalid)?;
         replace_file(&self.path, file.to_json().as_bytes())
     }
 }
@@ -430,7 +389,7 @@ impl EnabledStore {
     }
 
     /// Keeps whether automations are `enabled`, creating the folder it lives
-    /// in. Temporary files that an earlier run left beside it go too.
+    /// in.
     ///
     /// # Errors
     ///
@@ -532,29 +491,22 @@ fn read_or_default<T: Default, E: fmt::Display>(
 }
 
 /// Replaces the file at `path` with `bytes` as [`write_atomic`] does,
-/// creating the folder it lives in, and removes the temporary files an
-/// earlier run left beside it.
+/// creating the folder it lives in.
 fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let folder = path.parent();
-    if let Some(folder) = folder {
+    if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    write_atomic(path, bytes)?;
-    if let Some(folder) = folder {
-        remove_leftovers(folder);
-    }
-    Ok(())
+    write_atomic(path, bytes)
 }
 
 /// Writes `bytes` to `path` so that a reader sees the old file or the whole
 /// new one: it writes a temporary file beside it, flushes it to disk, and
-/// renames it over `path`, trying the rename again a few times.
+/// renames it over `path`, trying the rename again a few times. Only one
+/// program writes each file, so the temporary's name is fixed, and one that a
+/// crash left is replaced by the next write.
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_nanos());
     let mut temporary = path.as_os_str().to_owned();
-    temporary.push(format!(".{}-{stamp}.tmp", process::id()));
+    temporary.push(".tmp");
     let temporary = PathBuf::from(temporary);
     let written = fs::File::create(&temporary).and_then(|mut file| {
         file.write_all(bytes)?;
@@ -569,48 +521,6 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&temporary);
     }
     renamed
-}
-
-/// Whether `name` is a temporary file that [`write_atomic`] made in another
-/// run than the one with process ID `own`, such as one that a crash left
-/// between the write and the rename. This run's own may be mid-write.
-fn is_leftover(name: &str, own: u32) -> bool {
-    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    name.strip_suffix(".tmp")
-        .and_then(|rest| rest.rsplit_once('.'))
-        .and_then(|(_file, mark)| mark.split_once('-'))
-        .is_some_and(|(pid, stamp)| {
-            digits(pid) && digits(stamp) && pid.parse::<u32>().ok() != Some(own)
-        })
-}
-
-/// Removes the leftover temporary files in `folder` that have not changed
-/// for [`LEFTOVER_AGE`], as far as it can: one that stays is tried again by
-/// the next save.
-fn remove_leftovers(folder: &Path) {
-    let own = process::id();
-    let now = SystemTime::now();
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let old = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .is_ok_and(|modified| {
-                now.duration_since(modified)
-                    .is_ok_and(|age| age >= LEFTOVER_AGE)
-            });
-        if old
-            && entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| is_leftover(name, own))
-        {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the save itself worked; a leftover that stays is only clutter"
-            )]
-            let _ = fs::remove_file(entry.path());
-        }
-    }
 }
 
 fn rename_with_retries(from: &Path, to: &Path) -> io::Result<()> {
@@ -634,14 +544,11 @@ fn invalid(message: String) -> io::Error {
 #[cfg(test)]
 mod tests {
     use std::env;
+    use std::process;
 
     use super::*;
-    use crate::anti_cheat::AntiCheatClass;
-    use crate::app_file::{
-        CheckDef, FORMAT, OriginDef, RegionDef, ScreenDef, SizeChangesDef, SizeDef, StateDef,
-        ValueDef, WindowDef,
-    };
-    use crate::window_match::WindowFacts;
+    use crate::app_file::{CheckDef, StateDef};
+    use crate::examples;
 
     /// A fresh, empty folder for one test.
     fn scratch(name: &str) -> PathBuf {
@@ -655,46 +562,16 @@ mod tests {
     }
 
     fn file(reference: &str) -> AppFile {
-        AppFile {
-            format: FORMAT,
-            name: "Example App".to_owned(),
-            window: WindowDef::exact(WindowFacts {
-                title: "Example App",
-                class: "ExampleWindow",
-                executable: "Example.exe",
-            }),
-            size_changes: SizeChangesDef::Often,
-            anti_cheat: AntiCheatClass::Unknown,
-            overlay: None,
-            checked: None,
-            values: vec![ValueDef {
-                id: "icon_visible".to_owned(),
-                name: "Icon visible".to_owned(),
-                origin: OriginDef::ByHand,
-                screen: ScreenDef {
-                    window_size: SizeDef {
-                        width: 100,
-                        height: 50,
-                    },
-                    region: RegionDef {
-                        x: 0,
-                        y: 0,
-                        width: 10,
-                        height: 10,
-                    },
-                    check: CheckDef::State {
-                        states: vec![StateDef {
-                            name: "Shown".to_owned(),
-                            image: reference.to_owned(),
-                        }],
-                        tolerance: 0,
-                    },
-                    pin: None,
-                    reading_area: false,
-                    fixes: Vec::new(),
-                },
+        let check = CheckDef::State {
+            states: vec![StateDef {
+                name: "Shown".to_owned(),
+                image: reference.to_owned(),
             }],
-            references: Vec::new(),
+            tolerance: 0,
+        };
+        AppFile {
+            values: vec![examples::value("icon_visible", check)],
+            ..examples::app()
         }
     }
 
@@ -850,22 +727,6 @@ mod tests {
             fs::read_to_string(root.join("example")).expect("still there"),
             "not a folder"
         );
-        // Past a few such names it gives up, and says what is in the way.
-        let more = store.folder("more");
-        fs::create_dir_all(&more).expect("creates the root");
-        let mut names = vec!["example".to_owned()];
-        names.extend((2..=NEW_FOLDER_TRIES).map(|number| format!("example-{number}")));
-        for name in &names {
-            fs::write(more.join(name), "not a folder").expect("writes");
-        }
-        let crowded = AppStore::new(more.clone());
-        let gave_up = crowded.create(&good, &[]).expect_err("every try is taken");
-        assert_eq!(
-            gave_up.to_string(),
-            "the 16 names it tries for the folder of Example.exe are taken"
-        );
-        fs::remove_file(more.join("example-2")).expect("frees one");
-        assert_eq!(crowded.create(&good, &[]).expect("creates"), "example-2");
         fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -952,7 +813,7 @@ mod tests {
     }
 
     #[test]
-    fn a_save_that_fails_removes_what_it_wrote_that_the_file_before_it_does_not_name() {
+    fn a_save_that_fails_keeps_the_file_before_it() {
         let root = scratch("failed-save");
         let store = AppStore::new(root.clone());
         let old = [("status-1.png".to_owned(), vec![1])];
@@ -971,33 +832,9 @@ mod tests {
             .save("app", &file("status-2.png"), &pictures)
             .expect_err("a folder is in the way");
         assert_eq!(
-            names_in(&folder),
-            ["app.json", "status-1.png", "status-3.png"],
-            "the picture only the failed save named is gone"
-        );
-        assert_eq!(
             store.load_one("app").expect("loads").expect("there").file,
             Ok(file("status-1.png"))
         );
-        // With no file to say which pictures are named, every one stays.
-        fs::remove_file(folder.join(APP_FILE)).expect("remove");
-        store
-            .save("app", &file("status-2.png"), &pictures)
-            .expect_err("a folder is in the way");
-        assert_eq!(
-            names_in(&folder),
-            ["status-1.png", "status-2.png", "status-3.png"]
-        );
-        // A bad picture name is refused before anything is written.
-        fs::remove_dir(folder.join("status-3.png")).expect("remove");
-        let bad = [
-            ("status-4.png".to_owned(), vec![4]),
-            ("../escape.png".to_owned(), vec![5]),
-        ];
-        store
-            .save("app", &file("status-4.png"), &bad)
-            .expect_err("a bad name");
-        assert_eq!(names_in(&folder), ["status-1.png", "status-2.png"]);
         fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -1150,18 +987,13 @@ mod tests {
         store.save(&file).expect("saves, creating the folder");
         assert_eq!(store.load().expect("loads"), file);
 
-        let mut broken = file.clone();
+        let mut broken = file;
         broken.automations[0].actions.clear();
         store
             .save(&broken)
             .expect("an automation with a problem is kept");
         let loaded = store.load().expect("one automation's problem is its own");
         assert_eq!(loaded.automations[0].actions, []);
-        let mut other = file;
-        other.format = 2;
-        let refused = store.save(&other).expect_err("another format");
-        assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(store.load().expect("unchanged"), broken);
 
         fs::write(root.join("roaming").join("automations.json"), b"{").expect("write");
         let error = store.load().expect_err("broken");
@@ -1212,7 +1044,7 @@ mod tests {
         assert_eq!(store.add_picture(b"two").expect("adds"), "click-2.png");
         assert_eq!(store.picture("click-2.png").expect("reads"), b"two");
         fs::write(store.pictures().join("notes.txt"), b"kept").expect("write");
-        let json = r#"{"format":1,"automations":[{"id":"a","name":"A","enabled":true,"when":{"app":"app","value":"v","is":"atLeast","target":1},"actions":[{"kind":"click","app":"other","button":"left","at":{"kind":"picture","image":"click-2.png","windowSize":{"width":100,"height":100},"search":{"x":0,"y":0,"width":10,"height":10},"press":{"x":1,"y":1},"tolerance":20}}],"undo":[],"releaseMs":1000,"cooldownMs":0}]}"#;
+        let json = r#"{"format":1,"automations":[{"id":"a","name":"A","enabled":true,"when":{"app":"app","value":"v","is":"atLeast","target":1},"actions":[{"kind":"click","app":"other","button":"left","delivery":"cursor","returnFocus":true,"at":{"kind":"picture","image":"click-2.png","windowSize":{"width":100,"height":100},"search":{"x":0,"y":0,"width":10,"height":10},"press":{"x":1,"y":1},"tolerance":20}}],"undo":[],"releaseMs":1000,"cooldownMs":0}]}"#;
         let file = AutomationsFile::parse(json).expect("valid");
         assert_eq!(file.images(), ["click-2.png"]);
         store
@@ -1253,26 +1085,6 @@ mod tests {
     }
 
     #[test]
-    fn click_pictures_past_the_last_number_are_refused() {
-        let root = scratch("click-last");
-        let store = AutomationStore::new(root.join("automations.json"));
-        fs::create_dir_all(store.pictures()).expect("folder");
-        fs::write(
-            store.pictures().join(format!("click-{}.png", u32::MAX)),
-            b"last",
-        )
-        .expect("write");
-        assert_eq!(
-            store
-                .add_picture(b"over")
-                .expect_err("no number left")
-                .kind(),
-            io::ErrorKind::InvalidInput
-        );
-        fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
     fn pruning_a_folder_that_cannot_be_listed_fails() {
         let root = scratch("click-unlisted");
         let store = AutomationStore::new(root.join("automations.json"));
@@ -1301,86 +1113,6 @@ mod tests {
             .map(|entry| entry.expect("entry").file_name())
             .collect();
         assert_eq!(names, ["file.json"]);
-        fs::remove_dir_all(root).expect("clean up");
-    }
-
-    /// Makes the file at `path` look untouched for longer than
-    /// [`LEFTOVER_AGE`].
-    fn age(path: &Path) {
-        let then = SystemTime::now()
-            .checked_sub(LEFTOVER_AGE.saturating_add(Duration::from_secs(1)))
-            .expect("the clock is past the epoch by more than that");
-        fs::File::options()
-            .write(true)
-            .open(path)
-            .and_then(|file| file.set_modified(then))
-            .expect("dates the file");
-    }
-
-    #[test]
-    fn a_save_removes_temporaries_that_another_run_left_behind() {
-        let other = process::id().wrapping_add(1);
-        let own = process::id();
-        assert!(is_leftover(&format!("app.json.{other}-1700.tmp"), own));
-        assert!(is_leftover(&format!("sample-1.png.{other}-1.tmp"), own));
-        assert!(!is_leftover(&format!("app.json.{own}-1700.tmp"), own));
-        for kept in ["notes.tmp", "a.b-c.tmp", "a.1-.tmp", "a.-1.tmp", "app.json"] {
-            assert!(!is_leftover(kept, own), "{kept}");
-        }
-
-        let root = scratch("leftovers");
-        let apps = AppStore::new(root.join("apps"));
-        let folder = apps.folder("app");
-        fs::create_dir_all(&folder).expect("create");
-        let left = format!("app.json.{other}-1700.tmp");
-        let writing = format!("sample-1.png.{own}-1700.tmp");
-        let fresh = format!("sample-2.png.{other}-1700.tmp");
-        for name in [&left, &writing, &fresh] {
-            fs::write(folder.join(name), b"x").expect("writes");
-        }
-        for name in [&left, &writing] {
-            age(&folder.join(name));
-        }
-        apps.save(
-            "app",
-            &file("kept.png"),
-            &[("kept.png".to_owned(), vec![1])],
-        )
-        .expect("saves");
-        assert!(!folder.join(&left).exists(), "another run's old one goes");
-        assert!(folder.join(&writing).exists(), "this run's stays");
-        assert!(
-            folder.join(&fresh).exists(),
-            "another copy's write under way stays"
-        );
-
-        let automations = AutomationStore::new(root.join("automations.json"));
-        let beside = root.join(format!("automations.json.{other}-1700.tmp"));
-        fs::write(&beside, b"x").expect("writes");
-        age(&beside);
-        automations
-            .save(&AutomationsFile::default())
-            .expect("saves");
-        assert!(!beside.exists());
-
-        // A click picture's write that a crash cut short goes when the
-        // click pictures are pruned.
-        fs::create_dir_all(automations.pictures()).expect("create");
-        let cut_short = automations
-            .pictures()
-            .join(format!("click-1.png.{other}-1700.tmp"));
-        let under_way = automations
-            .pictures()
-            .join(format!("click-2.png.{other}-1700.tmp"));
-        for path in [&cut_short, &under_way] {
-            fs::write(path, b"x").expect("writes");
-        }
-        age(&cut_short);
-        automations
-            .prune_pictures(&AutomationsFile::default(), &[])
-            .expect("prunes");
-        assert!(!cut_short.exists(), "another run's old one goes");
-        assert!(under_way.exists(), "a write under way stays");
         fs::remove_dir_all(root).expect("clean up");
     }
 

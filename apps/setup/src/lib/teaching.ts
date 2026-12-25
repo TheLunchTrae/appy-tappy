@@ -36,11 +36,3 @@ export function referenceSave(save: ReferenceSave): { readonly can: boolean; rea
   }
   return { can: ready && waits === null, waits };
 }
-
-/**
- * The label of the button that closes the character check: it goes back to the recording's review it was opened
- * from while one is open, `reviewing`, and to the screenshot otherwise.
- */
-export function checkBackLabel(reviewing: boolean): string {
-  return reviewing ? 'Back to review' : 'Back to the screenshot';
-}

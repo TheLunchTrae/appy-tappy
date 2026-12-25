@@ -11,7 +11,7 @@ import type {
 } from '../lib/bindings.ts';
 import { errorText, listWindows, saveApp } from '../lib/api.ts';
 import { AntiCheatMenu } from '../components/AntiCheatMenu.tsx';
-import { DeleteDraft } from '../components/Drafts.tsx';
+import { DraftButtons } from '../components/DraftButtons.tsx';
 import { Hint } from '../components/Hint.tsx';
 import {
   type AppKept,
@@ -38,10 +38,12 @@ import { background } from '../lib/repeat.ts';
 import { SIZE_CHANGES, SIZE_CHANGES_HINT, SIZE_CHANGE_TEXT } from '../lib/sizes.ts';
 import { type Held, held, useReportHeld } from '../lib/unsaved.ts';
 import { type ReportDraft, type Resumed, isKept, keep, useDraft } from '../lib/drafts.ts';
-import { ANTI_CHEAT_HINT, DRAFT_HINT } from '../lib/hints.ts';
+import { ANTI_CHEAT_HINT } from '../lib/hints.ts';
 import { pickAntiCheat, shownAntiCheat } from '../lib/antiCheat.ts';
+import { Problem } from '../components/Problem.tsx';
 import { Trail } from '../components/Trail.tsx';
-import { WindowsPanel, useWindowFits, useWindowScores } from '../components/WindowsPanel.tsx';
+import { useSettings } from '../lib/settings.ts';
+import { WindowsPanel, useWindowScores } from '../components/WindowsPanel.tsx';
 
 function keptSetup(resumed: Resumed | null): AppSetup | null {
   return resumed !== null && isKept<AppKept>(resumed.def.state, 'application') ? resumed.def.state.state : null;
@@ -87,8 +89,9 @@ export function ApplicationEditor({
   const [confirmingNone, setConfirmingNone] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { fits, error: fitError } = useWindowFits(window, listed);
-  const scores = useWindowScores(window, listed);
+  const { showDebug } = useSettings().settings;
+  const { scores, error: fitError } = useWindowScores(window, listed);
+  const fits = scores?.flatMap(({ fit }) => (fit === null ? [] : [fit])) ?? null;
   const setup: AppSetup = { name, window, sizeChanges, antiCheat };
   const savedAntiCheat = saved?.antiCheat ?? null;
   const missing = unfinishedApp(setup);
@@ -190,7 +193,7 @@ export function ApplicationEditor({
           selected={selected}
           fits={fits}
           onChoose={choose}
-          scores={scores === null || window === null ? null : { windows: scores, rules: window }}
+          scores={!showDebug || scores === null || window === null ? null : { windows: scores, rules: window }}
         />
         <aside className="side" aria-label="Application">
           <h2>Application</h2>
@@ -354,34 +357,21 @@ export function ApplicationEditor({
               </ul>
             </div>
           )}
-          {saveError === null && drafting.error === null ? null : (
-            <p className="warn" role="alert">
-              {saveError ?? drafting.error}
-            </p>
-          )}
+          <Problem text={saveError ?? drafting.error} />
           <div className="actions">
             <button type="button" className="btn" disabled={busy || drafting.saving} onClick={onCancel}>
               Cancel
             </button>
-            {resumed === null ? null : (
-              <DeleteDraft changes={existing !== null} disabled={busy || drafting.saving} onDelete={drafting.discard} />
-            )}
-            <span className="with-hint">
-              <button
-                type="button"
-                className="btn"
-                disabled={holds !== 'unsaved'}
-                aria-describedby="hint-draft"
-                onClick={() => {
-                  background(drafting.saveAndClose());
-                }}
-              >
-                Save as draft
-              </button>
-              <Hint topic="Save as draft" id="hint-draft">
-                {DRAFT_HINT}
-              </Hint>
-            </span>
+            <DraftButtons
+              resumed={resumed !== null}
+              changes={existing !== null}
+              busy={busy || drafting.saving}
+              unsaved={holds === 'unsaved'}
+              onDelete={drafting.discard}
+              onSave={() => {
+                background(drafting.saveAndClose());
+              }}
+            />
             <button
               type="button"
               className="btn primary"

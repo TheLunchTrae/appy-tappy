@@ -104,7 +104,6 @@ pub struct CheckedDef {
     /// The build.
     pub build: BuildDef,
     /// When the user checked them, in seconds since 1970 began in UTC.
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub at: u64,
 }
 
@@ -123,11 +122,9 @@ pub struct BuildDef {
     #[cfg_attr(feature = "ts", ts(optional))]
     pub version: Option<String>,
     /// The executable's size in bytes.
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub size: u64,
     /// When the executable was last written, in seconds since 1970 began in
     /// UTC.
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub modified: u64,
 }
 
@@ -213,11 +210,21 @@ pub enum FallbackDef {
 }
 
 impl WindowDef {
-    /// The window as the setup app picked it, requiring what
-    /// [`WindowMatch::exact`] does.
+    /// A match for `window` that requires only its executable, which suits
+    /// the many apps whose title changes as they run; the title and class
+    /// still pick between the executable's windows.
     #[must_use]
     pub fn exact(window: WindowFacts<'_>) -> Self {
-        Self::from(&WindowMatch::exact(window))
+        Self {
+            title: window.title.to_owned(),
+            class: window.class.to_owned(),
+            executable: window.executable.to_owned(),
+            must_match: MustMatch {
+                title: false,
+                class: false,
+            },
+            fallback: FallbackDef::None,
+        }
     }
 
     /// The matcher this describes. Spaces around the executable are left
@@ -296,22 +303,6 @@ impl fmt::Display for WindowDefError {
 }
 
 impl Error for WindowDefError {}
-
-impl From<&WindowMatch> for WindowDef {
-    fn from(matcher: &WindowMatch) -> Self {
-        Self {
-            title: matcher.title.as_str().to_owned(),
-            class: matcher.class.as_str().to_owned(),
-            executable: matcher.executable.as_str().to_owned(),
-            must_match: matcher.must_match,
-            fallback: if matcher.fallback {
-                FallbackDef::Executable
-            } else {
-                FallbackDef::None
-            },
-        }
-    }
-}
 
 /// How often an application's window changes size, as the user answered.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -639,6 +630,14 @@ pub struct SizeDef {
     pub height: u32,
 }
 
+impl SizeDef {
+    /// `width` by `height` pixels.
+    #[must_use]
+    pub const fn new(width: u32, height: u32) -> Self {
+        Self { width, height }
+    }
+}
+
 /// A rectangle in pixels from the window's top-left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -654,6 +653,19 @@ pub struct RegionDef {
     pub height: u32,
 }
 
+impl RegionDef {
+    /// `width` by `height` pixels whose first is at (`x`, `y`).
+    #[must_use]
+    pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
 /// A color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -665,6 +677,14 @@ pub struct ColorDef {
     pub green: u8,
     /// The blue channel.
     pub blue: u8,
+}
+
+impl ColorDef {
+    /// The color with these channels.
+    #[must_use]
+    pub const fn new(red: u8, green: u8, blue: u8) -> Self {
+        Self { red, green, blue }
+    }
 }
 
 /// How a value is read from its region.
@@ -795,7 +815,7 @@ impl CheckDef {
     /// Returns a [`CheckDefError`] naming the first problem.
     pub fn check(&self) -> Result<(), CheckDefError> {
         match self {
-            Self::BarFill { filled, empty } => check_bar(*filled, *empty),
+            Self::BarFill { filled, empty } if filled == empty => Err(CheckDefError::SameColors),
             Self::State { states, .. } => {
                 let names: Vec<&str> = states.iter().map(|state| state.name.as_str()).collect();
                 check_states(&names)
@@ -804,7 +824,7 @@ impl CheckDef {
                 characters: Some(characters),
                 ..
             } if !characters.chars().any(is_label_character) => Err(CheckDefError::NoCharacters),
-            Self::Number { .. } | Self::Color { .. } => Ok(()),
+            Self::Number { .. } | Self::BarFill { .. } | Self::Color { .. } => Ok(()),
         }
     }
 }
@@ -829,16 +849,6 @@ fn check_states(names: &[&str]) -> Result<(), CheckDefError> {
         }
     }
     Ok(())
-}
-
-/// Checks that a bar's `filled` and `empty` colors differ, so its fill can
-/// be told.
-fn check_bar(filled: ColorDef, empty: ColorDef) -> Result<(), CheckDefError> {
-    if filled == empty {
-        Err(CheckDefError::SameColors)
-    } else {
-        Ok(())
-    }
 }
 
 /// A value's check breaks a rule of its own settings.
@@ -935,12 +945,7 @@ impl AppFile {
     /// The file as pretty JSON, ending with a newline.
     #[must_use]
     pub fn to_json(&self) -> String {
-        // The format holds only strings, numbers, and lists, all of which
-        // JSON can write, so serializing cannot fail; an empty object stands
-        // in should that ever change.
-        let mut json = serde_json::to_string_pretty(self).unwrap_or_else(|_error| "{}".to_owned());
-        json.push('\n');
-        json
+        crate::pretty_json(self)
     }
 
     /// The file names of every picture the file names: its references'
@@ -1115,11 +1120,7 @@ mod tests {
     use crate::names::sample_name;
     use crate::signal::MAX_STATE_NAME_LEN;
 
-    const RED: ColorDef = ColorDef {
-        red: 255,
-        green: 0,
-        blue: 0,
-    };
+    const RED: ColorDef = ColorDef::new(255, 0, 0);
 
     fn states(states: &[(&str, &str)]) -> CheckDef {
         CheckDef::State {
@@ -1152,16 +1153,8 @@ mod tests {
                 name: "Progress".to_owned(),
                 origin: OriginDef::ByHand,
                 screen: ScreenDef {
-                    window_size: SizeDef {
-                        width: 1920,
-                        height: 1080,
-                    },
-                    region: RegionDef {
-                        x: 1146,
-                        y: 8,
-                        width: 74,
-                        height: 38,
-                    },
+                    window_size: SizeDef::new(1920, 1080),
+                    region: RegionDef::new(1146, 8, 74, 38),
                     check: CheckDef::Number {
                         reference: "percent".to_owned(),
                         whole: true,
@@ -1322,11 +1315,7 @@ mod tests {
         let json = file.to_json();
         assert!(!json.contains("readingArea"), "{json}");
         assert_eq!(AppFile::parse(&json), Ok(file.clone()));
-        let black = ColorDef {
-            red: 0,
-            green: 0,
-            blue: 0,
-        };
+        let black = ColorDef::new(0, 0, 0);
         let bar = CheckDef::BarFill {
             filled: RED,
             empty: black,
@@ -1360,16 +1349,8 @@ mod tests {
 
     fn fix(images: &[&str]) -> FixDef {
         FixDef {
-            window_size: SizeDef {
-                width: 3440,
-                height: 1440,
-            },
-            region: RegionDef {
-                x: 1500,
-                y: 10,
-                width: 98,
-                height: 50,
-            },
+            window_size: SizeDef::new(3440, 1440),
+            region: RegionDef::new(1500, 10, 98, 50),
             images: images.iter().map(|&image| image.to_owned()).collect(),
             reference: None,
         }
@@ -1435,21 +1416,8 @@ mod tests {
 
     #[test]
     fn a_pin_guess_takes_the_third_the_regions_center_is_in() {
-        let window = SizeDef {
-            width: 300,
-            height: 90,
-        };
-        let at = |x, y| {
-            PinDef::guess(
-                RegionDef {
-                    x,
-                    y,
-                    width: 2,
-                    height: 2,
-                },
-                window,
-            )
-        };
+        let window = SizeDef::new(300, 90);
+        let at = |x, y| PinDef::guess(RegionDef::new(x, y, 2, 2), window);
         // A center at 99 across is in the first third, at 100 in the second,
         // at 199 still in the second, and at 200 in the last; down, 29, 30,
         // 59 and 60 split the same way.
@@ -1569,11 +1537,7 @@ mod tests {
         let checks = [
             CheckDef::BarFill {
                 filled: RED,
-                empty: ColorDef {
-                    red: 40,
-                    green: 40,
-                    blue: 40,
-                },
+                empty: ColorDef::new(40, 40, 40),
             },
             CheckDef::Color {
                 color: RED,
@@ -1615,7 +1579,6 @@ mod tests {
                 let matcher = def.to_match();
                 assert_eq!(matcher.must_match, MustMatch { title, class });
                 assert_eq!(matcher.fallback, takes_any);
-                assert_eq!(WindowDef::from(&matcher), def);
             }
         }
     }
@@ -1750,7 +1713,7 @@ mod tests {
     }
 
     #[test]
-    fn a_state_check_needs_a_few_states_named_once_and_a_bar_two_colors() {
+    fn a_state_check_needs_a_few_states_named_once() {
         assert_eq!(check_states(&[]), Err(CheckDefError::NoStates));
         let names: Vec<String> = (0..=MAX_STATES).map(|state| format!("S{state}")).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -1773,13 +1736,6 @@ mod tests {
                 })
             );
         }
-        let gray = ColorDef {
-            red: 40,
-            green: 40,
-            blue: 40,
-        };
-        assert_eq!(check_bar(RED, RED), Err(CheckDefError::SameColors));
-        assert_eq!(check_bar(RED, gray), Ok(()));
     }
 
     #[test]

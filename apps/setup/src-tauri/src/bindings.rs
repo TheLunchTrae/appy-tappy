@@ -9,7 +9,10 @@
 //! arguments under the keys Tauri reads; the test checks those keys against
 //! the command's own parameters.
 //!
-//! The test renders both files and fails when a checked-in one differs, so
+//! `apps/setup/tests/parseCases.ts` holds what the Rust side makes of a list
+//! of samples that page tests check the page reads the same.
+//!
+//! The test renders the files and fails when a checked-in one differs, so
 //! the gate's `cargo test` catches drift. With `UPDATE_BINDINGS=1` set, it
 //! writes them instead.
 
@@ -23,16 +26,15 @@ use std::path::PathBuf;
 
 use appytappy_config::action::MediaCommand;
 use appytappy_config::action::{
-    AppName, KeyChord, MAX_APP_NAME_LEN, MAX_FUNCTION_KEY, MAX_TARGET_LEN, Modifier, NAMED_KEYS,
-    OpenTarget, SoundFile,
+    KeyChord, MAX_APP_NAME_LEN, MAX_FUNCTION_KEY, MAX_TARGET_LEN, Modifier, NAMED_KEYS, OpenTarget,
+    SoundFile,
 };
 use appytappy_config::anti_cheat::AntiCheatClass;
-use appytappy_config::app_file::{AppFile, MAX_STATES, SizeDef, WindowDef, is_label_character};
+use appytappy_config::app_file::{MAX_STATES, SizeDef, WindowDef, is_label_character};
 use appytappy_config::automation_file::{
-    ActionDef, AutomationDef, ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef,
-    MAX_COOLDOWN_MS, WhenDef,
+    ActionDef, AutomationDef, ClickAtDef, ClickDeliveryDef, MAX_COOLDOWN_MS, WhenDef,
 };
-use appytappy_config::click::{MAX_SEARCH_PIXELS, Spot};
+use appytappy_config::click::{ClickButton, Corner, MAX_SEARCH_PIXELS, Spot};
 use appytappy_config::rule::{DEFAULT_RELEASE, MAX_RELEASE, MIN_RELEASE};
 use appytappy_config::settings_file::{
     FASTEST_READ_MS, MAX_TRACE_FILE_MB, MAX_TRACE_FILES, SHORTCUT_ALONE_KEYS, SHORTCUT_MODIFIERS,
@@ -50,8 +52,7 @@ use crate::applications::AppSpec;
 use crate::automations::AutomationSummary;
 use crate::check_spec::bar::{BarDetection, BarMeasure};
 use crate::check_spec::{
-    CharactersSpec, CheckSpec, Label, MAX_EXPECTED_CHARACTERS, ReferenceRef, UnlearnedSample,
-    expected_characters,
+    CharactersSpec, Label, ReferenceRef, UnlearnedSample, expected_characters,
 };
 use crate::commands::Upload;
 use crate::debug::bundle::BundleSpec;
@@ -66,9 +67,9 @@ use crate::overlay::OverlayView;
 use crate::overlay::window::PANEL_PREFIX;
 use crate::owner::{
     AppSummary, AppWindows, ClickPictureView, ClickSent, ClickSpec, EditPreview, EditSpec,
-    ExportScope, ExportView, FixSpec, FoundClick, FoundView, ImportSpec, Live, ReadingRisks,
-    RecordSpec, ReferenceSaveSpec, ReferenceSettingsSpec, ReferenceTrial, SaveSpec,
-    SavedReferenceId, SavedValue, SharedView, TrialSpec,
+    ExportScope, ExportView, FixSpec, FoundClick, FoundView, ImportSpec, Live, RecordSpec,
+    ReferenceSaveSpec, ReferenceSettingsSpec, ReferenceTrial, SaveSpec, SavedValue, SharedView,
+    TrialSpec,
 };
 use crate::pixels::{self, HEADER_BYTES};
 use crate::reading::Reading;
@@ -79,7 +80,7 @@ use crate::selection::{SelectionSpec, SelectionView};
 use crate::settings::{SettingsView, StartsWithWindows};
 use crate::sharing::MAX_SHARED_BYTES;
 use crate::updates::UpdateOffer;
-use crate::window_list::{WindowFit, WindowList, WindowScore};
+use crate::window_list::{WindowList, WindowScore};
 use crate::{commands, updates};
 use appytappy_config::app_file::{ColorDef, RegionDef};
 
@@ -90,8 +91,15 @@ fn source() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn page_file(name: &str) -> PathBuf {
-    source().join("../src/lib").join(name)
+/// A checked-in file of the page's, by its path in `apps/setup`.
+fn page_file(path: &str) -> PathBuf {
+    source().join("..").join(path)
+}
+
+/// How ts-rs writes the types: a `u64`, such as a window's handle or a time,
+/// reaches the page as a number, since each stays far below 2^53.
+fn typescript() -> Config {
+    Config::new().with_large_int("number")
 }
 
 /// How a command's argument or answer crosses to the page: the Rust type
@@ -160,29 +168,6 @@ enum Sent {
     Upload,
 }
 
-/// A `u64` that the page sends and reads as a number, such as a window's
-/// handle or a watch's number, which stay far below 2^53.
-struct U64AsNumber;
-
-impl Wire for U64AsNumber {
-    type Rust = u64;
-    fn ts(_cfg: &Config) -> String {
-        "number".to_owned()
-    }
-    fn visit(_found: &mut Declarations<'_>) {}
-}
-
-/// A [`U64AsNumber`] that can be missing, which the page reads as null.
-struct OptionalU64AsNumber;
-
-impl Wire for OptionalU64AsNumber {
-    type Rust = Option<u64>;
-    fn ts(cfg: &Config) -> String {
-        format!("{} | null", U64AsNumber::ts(cfg))
-    }
-    fn visit(_found: &mut Declarations<'_>) {}
-}
-
 struct Command {
     /// The module that defines it, `commands` or `updates`.
     module: &'static str,
@@ -240,20 +225,13 @@ fn commands(cfg: &Config) -> Vec<Command> {
     commands::table::with_commands!(rows)
 }
 
-/// The names of the parameters `module`'s command `name` takes after its
-/// app handle, as its source spells them, which Tauri reads its arguments
-/// by. The command must be a plain `#[tauri::command]`, since an attribute
-/// such as `rename_all` changes the keys Tauri reads.
-fn parameters(module: &str, name: &str) -> Vec<String> {
-    let file = source().join("src").join(format!("{module}.rs"));
-    let text = fs::read_to_string(&file).expect("the command's module can be read");
-    let opening = format!(" async fn {name}(");
-    assert_eq!(
-        text.matches(&opening).count(),
-        1,
-        "{module}.rs should define the command {name} once"
-    );
-    let (before, rest) = text.split_once(&opening).expect("counted once");
+/// The text of `name`, a command written out as a function, after its app
+/// handle. It must be a plain `#[tauri::command]`, since an attribute such
+/// as `rename_all` changes the keys Tauri reads.
+fn written_out<'text>(text: &'text str, name: &str) -> &'text str {
+    let (before, rest) = text
+        .split_once(&format!(" async fn {name}("))
+        .unwrap_or_else(|| panic!("no command {name}"));
     let (attributes, _visibility) = before
         .rsplit_once('\n')
         .expect("the command starts a line of its own");
@@ -267,31 +245,6 @@ fn parameters(module: &str, name: &str) -> Vec<String> {
         Some("#[tauri::command]"),
         "the command {name} should be a plain #[tauri::command], so Tauri reads its arguments under camelCase keys"
     );
-    let mut depth = 0_usize;
-    let mut parts = vec![String::new()];
-    for character in rest.chars() {
-        match character {
-            '(' | '<' | '[' => depth = depth.checked_add(1).expect("shallow"),
-            ')' if depth == 0 => break,
-            ')' | '>' | ']' => depth = depth.checked_sub(1).expect("balanced"),
-            ',' if depth == 0 => {
-                parts.push(String::new());
-                continue;
-            },
-            _ => {},
-        }
-        parts.last_mut().expect("one part at least").push(character);
-    }
-    let mut names = parts
-        .iter()
-        .filter_map(|part| part.split_once(':'))
-        .map(|(name, _type)| name.trim().to_owned());
-    assert_eq!(
-        names.next().as_deref(),
-        Some("app"),
-        "the command {name} takes the app's handle first"
-    );
-    let names: Vec<String> = names.collect();
     let body = rest.split_once("\n}\n").map_or(rest, |(body, _after)| body);
     for call in body.split("ask(&app, ").skip(1) {
         assert!(
@@ -299,6 +252,29 @@ fn parameters(module: &str, name: &str) -> Vec<String> {
             "the command {name} should name itself where it asks the owner, as setup.log records it"
         );
     }
+    rest.trim_start()
+        .strip_prefix("app: AppHandle")
+        .unwrap_or_else(|| panic!("the command {name} takes the app's handle first"))
+}
+
+/// The names of the parameters `module`'s command `name` takes after its
+/// app handle, as its source spells them, which Tauri reads its arguments
+/// by: a row of the `commands!` macro, or a function.
+fn parameters(module: &str, name: &str) -> Vec<String> {
+    let file = source().join("src").join(format!("{module}.rs"));
+    let text = fs::read_to_string(&file).expect("the command's module can be read");
+    let row = ["ask", "try"]
+        .iter()
+        .find_map(|kind| text.split_once(&format!("\n    {kind} {name}(")));
+    let rest = row.map_or_else(|| written_out(&text, name), |(_before, rest)| rest);
+    let (parameters, _answer) = rest
+        .split_once(") -> ")
+        .expect("the command names its answer");
+    let names: Vec<String> = parameters
+        .split_whitespace()
+        .filter_map(|word| word.strip_suffix(':'))
+        .map(ToOwned::to_owned)
+        .collect();
     assert!(
         names.iter().all(|name| !name.starts_with('_')),
         "Tauri drops the leading underscore of {name}'s argument key, which the page's key keeps; rename the parameter"
@@ -494,11 +470,14 @@ fn declarations(cfg: &Config, commands: &[Command]) -> BTreeMap<String, String> 
     found.declared
 }
 
-/// `value` as its JSON text, which TypeScript reads as a literal. Every
-/// character beyond ASCII is escaped, so a sample's invisible or look-alike
-/// character shows in the file as its code.
+/// `value` as its JSON text, which TypeScript reads as a literal.
 fn literal(value: &impl Serialize) -> String {
-    let text = serde_json::to_string_pretty(value).expect("plain data serializes");
+    escaped(&serde_json::to_string_pretty(value).expect("plain data serializes"))
+}
+
+/// The JSON text `text` with every character beyond ASCII escaped, so a
+/// sample's invisible or look-alike character shows in the file as its code.
+fn escaped(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {
         if character.is_ascii() {
@@ -550,11 +529,11 @@ fn sample_actions() -> Vec<ActionDef> {
         },
         ActionDef::Click {
             app: "app".to_owned(),
-            button: ClickButtonDef::Left,
+            button: ClickButton::Left,
             delivery: ClickDeliveryDef::Cursor,
             return_focus: true,
             at: ClickAtDef::Spot {
-                corner: CornerDef::TopLeft,
+                corner: Corner::TopLeft,
                 x: 0,
                 y: 0,
             },
@@ -572,9 +551,9 @@ fn action_facts() -> serde_json::Value {
     for def in sample_actions() {
         let action = def.to_action().expect("each sample is a valid action");
         let kind = spelled(&serde_json::to_value(&def).expect("plain data serializes")["kind"]);
-        let earlier = injects_input.insert(kind.clone(), action.injects_input());
+        let earlier = injects_input.insert(kind.clone(), action.input_sent().is_some());
         assert!(
-            earlier.is_none_or(|earlier| earlier == action.injects_input()),
+            earlier.is_none_or(|earlier| earlier == action.input_sent().is_some()),
             "whether a {kind} action sends input depends on more than its kind; give the page a finer table"
         );
         let key = match &def {
@@ -586,41 +565,12 @@ fn action_facts() -> serde_json::Value {
     json!({ "injectsInput": injects_input, "undoable": undoable })
 }
 
-/// Every trace category, in the order the page lists them. The list is
-/// checked against the variants the `TS` derive reads from
-/// [`TraceCategory`] itself, so a category added there and left out here
-/// fails the bindings test.
-fn trace_categories() -> [TraceCategory; 5] {
-    let all = [
-        TraceCategory::Readings,
-        TraceCategory::Changes,
-        TraceCategory::Rules,
-        TraceCategory::Actions,
-        TraceCategory::Lifecycle,
-    ];
-    let listed: BTreeSet<String> = all.iter().map(spelled).collect();
-    let declared: BTreeSet<String> = TraceCategory::inline(&Config::new())
+/// Every trace category, in the order the page lists them.
+fn trace_categories() -> Vec<String> {
+    TraceCategory::inline(&typescript())
         .split(" | ")
         .map(|variant| variant.trim_matches('"').to_owned())
-        .collect();
-    assert_eq!(
-        listed, declared,
-        "the trace categories in bindings.rs differ from TraceCategory's variants"
-    );
-    assert_eq!(listed.len(), all.len(), "a trace category is listed twice");
-    all
-}
-
-/// A path of exactly `bytes` bytes, ending in `end`, with two two-byte
-/// characters, so a page that counts characters instead of bytes reads it
-/// as shorter than it is.
-fn path_of(bytes: usize, end: &str) -> String {
-    let fill = r"C:\éé"
-        .len()
-        .checked_add(end.len())
-        .and_then(|ends| bytes.checked_sub(ends))
-        .expect("long enough for its start and end");
-    format!(r"C:\éé{}{end}", "a".repeat(fill))
+        .collect()
 }
 
 /// What `parse` makes of each sample: the text it keeps, or `None` when it
@@ -637,11 +587,9 @@ fn cases(samples: &[String], parse: impl Fn(&str) -> Option<String>) -> serde_js
 /// ideographic space; a byte order mark and a zero width space, which are
 /// not white space; control characters; a combining mark; and characters
 /// outside the Basic Multilingual Plane, which UTF-16 sorts before the
-/// fullwidth forms. The last two hold as many characters as a value
-/// needs, and one more.
+/// fullwidth forms.
 fn character_samples() -> Vec<String> {
-    let distinct = |count: usize| ('\u{100}'..).take(count).collect::<String>();
-    let mut samples: Vec<String> = [
+    [
         "87.5%",
         " 1 2\t3\n",
         "%10 0%",
@@ -658,12 +606,7 @@ fn character_samples() -> Vec<String> {
     ]
     .iter()
     .map(|&text| text.to_owned())
-    .collect();
-    samples.extend([
-        distinct(MAX_EXPECTED_CHARACTERS),
-        distinct(MAX_EXPECTED_CHARACTERS.checked_add(1).expect("small")),
-    ]);
-    samples
+    .collect()
 }
 
 /// The samples the parsers read, one for each way they accept or refuse,
@@ -678,15 +621,7 @@ fn parse_cases() -> serde_json::Value {
             .map(|&text| text.to_owned())
             .collect::<Vec<_>>()
     };
-    let longest_link = format!(
-        "https://éé{}",
-        "a".repeat(
-            MAX_TARGET_LEN
-                .checked_sub("https://éé".len())
-                .expect("long enough")
-        )
-    );
-    let mut open = strings(&[
+    let open = strings(&[
         r"C:\Tools\Timer.exe",
         "  d:/notes/today.txt ",
         "\u{a0}C:\\Timer.exe\u{3000}",
@@ -705,16 +640,8 @@ fn parse_cases() -> serde_json::Value {
         "http\u{17f}://example.com",
         "file:///C:/Tools/Timer.exe",
         r"\\server\share\run.bat",
-        "C:\\Tools\nTimer.exe",
-        "C:\\Tools\u{85}Timer.exe",
     ]);
-    open.extend([
-        path_of(MAX_TARGET_LEN, ".exe"),
-        path_of(MAX_TARGET_LEN.checked_add(1).expect("small"), ".exe"),
-        format!("{longest_link}a"),
-        longest_link,
-    ]);
-    let mut sound = strings(&[
+    let sound = strings(&[
         r"C:\Sounds\Ding.wav",
         " c:/sounds/ding.WAV ",
         r"C:\.wav",
@@ -725,12 +652,7 @@ fn parse_cases() -> serde_json::Value {
         r"\\server\sounds\ding.wav",
         "\u{212a}:\\Ding.wav",
         "\u{feff}C:\\Ding.wav",
-        "C:\\Sounds\u{7}.wav",
         "C:\\\u{e9}.wa",
-    ]);
-    sound.extend([
-        path_of(MAX_TARGET_LEN, ".wav"),
-        path_of(MAX_TARGET_LEN.checked_add(1).expect("small"), ".wav"),
     ]);
     let keys = strings(&[
         "Ctrl+Shift+M",
@@ -761,24 +683,6 @@ fn parse_cases() -> serde_json::Value {
         "F9x",
         "Control+M",
     ]);
-    let mut app = strings(&[
-        "Player.exe",
-        " Player.exe ",
-        "\u{feff}Player.exe",
-        "",
-        "Player\n.exe",
-        "\u{7}",
-        "Player\u{85}.exe",
-    ]);
-    let longest_app = format!(
-        "éé{}",
-        "a".repeat(
-            MAX_APP_NAME_LEN
-                .checked_sub("éé".len())
-                .expect("long enough")
-        )
-    );
-    app.extend([format!("{longest_app}a"), longest_app]);
     let shortcut = strings(&[
         "F9",
         "F1",
@@ -821,7 +725,6 @@ fn parse_cases() -> serde_json::Value {
                 .map(|file| file.path().to_str().expect("read from text").to_owned())
         }),
         "keys": cases(&keys, |text| KeyChord::parse(text).ok().map(|keys| keys.to_string())),
-        "appName": cases(&app, |text| AppName::new(text).ok().map(|name| name.as_str().to_owned())),
         "screenshotShortcut": cases(&shortcut, |text| {
             SettingsFile {
                 screenshot_shortcut: text.to_owned(),
@@ -835,8 +738,7 @@ fn parse_cases() -> serde_json::Value {
             Some(text.chars().filter(|&character| is_label_character(character)).collect())
         }),
         "expectedCharacters": cases(&character_samples(), |text| {
-            let listed = expected_characters(text).unwrap_or_default();
-            (listed.chars().count() <= MAX_EXPECTED_CHARACTERS).then_some(listed)
+            Some(expected_characters(text).unwrap_or_default())
         }),
         "spotPlacement": spot_cases(),
     })
@@ -846,10 +748,10 @@ fn parse_cases() -> serde_json::Value {
 /// top-left corner, or null when the spot lies outside it.
 fn spot_cases() -> serde_json::Value {
     let corners = [
-        CornerDef::TopLeft,
-        CornerDef::TopRight,
-        CornerDef::BottomLeft,
-        CornerDef::BottomRight,
+        Corner::TopLeft,
+        Corner::TopRight,
+        Corner::BottomLeft,
+        Corner::BottomRight,
     ];
     let mut cases = Vec::new();
     for corner in corners {
@@ -859,7 +761,7 @@ fn spot_cases() -> serde_json::Value {
             (1280, 0, 1280, 720),
             (0, 720, 1280, 720),
         ] {
-            let spot = Spot::new(corner.into(), x, y).expect("a sample spot is near its corner");
+            let spot = Spot::new(corner, x, y).expect("a sample spot is near its corner");
             let place = spot
                 .place(width, height)
                 .map(|(x, y)| json!({ "x": x, "y": y }));
@@ -889,47 +791,6 @@ fn picture_sample() -> serde_json::Value {
     })
 }
 
-/// A whole number type, by its highest value.
-trait Highest {
-    fn highest() -> u64;
-}
-
-impl Highest for u8 {
-    fn highest() -> u64 {
-        u8::MAX.into()
-    }
-}
-
-/// The highest value of the field `read` reads, from the field's own type,
-/// so the limit follows a change of that type.
-fn highest_of<S, T: Highest>(_read: fn(&S) -> Option<&T>) -> u64 {
-    T::highest()
-}
-
-/// The highest tolerance the page offers: a color's, a selection's color
-/// match, a state check's, and a click picture's.
-fn max_tolerance() -> u64 {
-    let each = [
-        highest_of(|check: &CheckSpec| match check {
-            CheckSpec::Color { tolerance, .. } | CheckSpec::State { tolerance, .. } => {
-                Some(tolerance)
-            },
-            CheckSpec::Number { .. } | CheckSpec::BarFill { .. } => None,
-        }),
-        highest_of(|selection: &SelectionSpec| Some(&selection.tolerance)),
-        highest_of(|at: &ClickAtDef| match at {
-            ClickAtDef::Picture { tolerance, .. } => Some(tolerance),
-            ClickAtDef::Spot { .. } => None,
-        }),
-    ];
-    let highest = each.iter().copied().max().expect("three fields");
-    assert!(
-        each.iter().all(|&one| one == highest),
-        "the tolerances differ in range; give the page a limit for each"
-    );
-    highest
-}
-
 fn constants() -> String {
     let limits = json!({
         "maxActionAppBytes": MAX_APP_NAME_LEN,
@@ -939,13 +800,12 @@ fn constants() -> String {
         "defaultReleaseMs": DEFAULT_RELEASE.as_millis(),
         "maxStates": MAX_STATES,
         "maxStateNameChars": MAX_STATE_NAME_LEN,
-        "maxExpectedCharacters": MAX_EXPECTED_CHARACTERS,
         "maxTargetBytes": MAX_TARGET_LEN,
         "maxTraceFileMb": MAX_TRACE_FILE_MB,
         "maxTraceFiles": MAX_TRACE_FILES,
         "fastestReadMs": FASTEST_READ_MS,
         "slowestReadMs": SLOWEST_READ_MS,
-        "maxTolerance": max_tolerance(),
+        "maxTolerance": u8::MAX,
         "maxSearchPixels": MAX_SEARCH_PIXELS,
         "maxSharedBytes": MAX_SHARED_BYTES,
     });
@@ -1006,10 +866,6 @@ fn constants() -> String {
             crate::debug::trace_view::SAMPLES
         ),
         format!(
-            "/**\n * What the Rust side makes of sample paths, links, key presses, screenshot shortcuts, app names, labels and expected\n * characters: the text it keeps, or null when it refuses one; and where sample spots land in sample windows. The\n * page's own checks must read each the same.\n */\nexport const PARSE_CASES = {} as const;\n",
-            literal(&parse_cases())
-        ),
-        format!(
             "/** The settings a new install starts with. */\nexport const DEFAULT_SETTINGS: SettingsFile = {};\n",
             literal(&SettingsFile::default())
         ),
@@ -1028,9 +884,34 @@ fn trimmed(text: &str) -> String {
     file
 }
 
-/// Each file by its name in `src/lib`, as the Rust side renders it.
-fn render() -> [(&'static str, String); 2] {
-    let cfg = Config::new();
+/// `parseCases.ts`: what the parsers make of their samples, a sample to a
+/// line.
+fn parse_cases_file() -> String {
+    let mut lists = String::new();
+    for (parser, cases) in parse_cases().as_object().expect("cases by parser") {
+        writeln!(lists, "  {parser}: [").expect("a String takes any text");
+        for case in cases.as_array().expect("a list of cases") {
+            writeln!(lists, "    {},", escaped(&case.to_string()))
+                .expect("a String takes any text");
+        }
+        lists.push_str("  ],\n");
+    }
+    format!(
+        "// Generated from the setup app's Rust parsers by its bindings test. Do not edit it;\n\
+         // change the Rust side and run `{REGENERATE}`.\n\
+         \n\
+         /**\n \
+         * What the Rust side makes of sample paths, links, key presses, screenshot shortcuts, app names, labels and expected\n \
+         * characters: the text it keeps, or null when it refuses one; and where sample spots land in sample windows. The\n \
+         * page's own checks must read each the same.\n \
+         */\n\
+         export const PARSE_CASES = {{\n{lists}}} as const;\n"
+    )
+}
+
+/// Each file by its path in `apps/setup`, as the Rust side renders it.
+fn render() -> [(&'static str, String); 3] {
+    let cfg = typescript();
     let commands = commands(&cfg);
     let declared = declarations(&cfg, &commands);
     let bindings = format!(
@@ -1047,46 +928,34 @@ fn render() -> [(&'static str, String); 2] {
     );
     let names = declared.into_keys().collect();
     [
-        ("bindings.ts", trimmed(&bindings)),
-        ("api.ts", trimmed(&api(&commands, &names))),
+        ("src/lib/bindings.ts", trimmed(&bindings)),
+        ("src/lib/api.ts", trimmed(&api(&commands, &names))),
+        ("tests/parseCases.ts", parse_cases_file()),
     ]
 }
 
 #[test]
 fn bindings_match_the_rust_types() {
     for (name, rendered) in render() {
-        assert!(
-            !rendered.contains("bigint"),
-            "a u64 or i64 reaches the page as a bigint, which JSON does not carry; give its field #[cfg_attr(test, ts(type = \"number\"))], or #[cfg_attr(feature = \"ts\", ts(type = \"number\"))] in appytappy-config, or make a command's argument or answer U64AsNumber"
-        );
         if env::var_os("UPDATE_BINDINGS").is_some() {
             fs::write(page_file(name), &rendered).expect("the page's file can be written");
             continue;
         }
         let saved = fs::read_to_string(page_file(name)).unwrap_or_default();
-        let differs = saved
-            .lines()
-            .zip(rendered.lines())
-            .position(|(saved, rendered)| saved != rendered)
-            .map_or_else(
-                || "its length".to_owned(),
-                |line| {
-                    format!(
-                        "line {}",
-                        line.checked_add(1).expect("fewer lines than usize holds")
-                    )
-                },
-            );
         assert!(
             saved == rendered,
-            "apps/setup/src/lib/{name} differs from the Rust side at {differs}. Run `{REGENERATE}` and commit it."
+            "apps/setup/{name} differs from the Rust side. Run `{REGENERATE}` and commit it."
         );
     }
 }
 
 #[test]
 fn the_command_table_names_each_argument_as_its_command_does() {
-    for command in commands(&Config::new()) {
+    let rows = fs::read_to_string(source().join("src/commands.rs"))
+        .expect("the commands' module can be read");
+    // The `commands!` macro writes every row's function from this one.
+    written_out(&rows, "$name");
+    for command in commands(&typescript()) {
         let table: Vec<&str> = command.args.iter().map(|arg| arg.name).collect();
         assert_eq!(
             parameters(command.module, command.name),
@@ -1099,7 +968,7 @@ fn the_command_table_names_each_argument_as_its_command_does() {
 
 #[test]
 fn the_log_leaves_out_only_commands_the_table_has() {
-    let names: BTreeSet<&str> = commands(&Config::new())
+    let names: BTreeSet<&str> = commands(&typescript())
         .iter()
         .map(|command| command.name)
         .collect();

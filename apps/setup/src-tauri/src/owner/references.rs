@@ -5,14 +5,14 @@
 use appytappy_config::app_file::AppFile;
 use appytappy_config::names::new_reference_id;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::check_spec::{CharactersSpec, ReferenceRef, SavedReference, Session, UnlearnedSample};
 use crate::pixels;
 use crate::stores::SavedApp;
 
 use super::host::Host;
-use super::{Changed, Edit, Owner, ReadingRisks};
+use super::{Changed, Edit, Owner};
 
 /// A reference to save, as the UI describes it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -47,16 +47,6 @@ pub(crate) struct ReferenceSettingsSpec {
     /// reference has not learned.
     #[serde(default)]
     pub(crate) guesses: bool,
-}
-
-/// Where a reference was saved.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "SavedReference"))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SavedReferenceId {
-    pub(crate) app: String,
-    pub(crate) reference: String,
 }
 
 impl<H: Host> Owner<H> {
@@ -108,7 +98,7 @@ impl<H: Host> Owner<H> {
     pub(crate) fn save_reference(
         &mut self,
         spec: &ReferenceSaveSpec,
-    ) -> Result<SavedReferenceId, String> {
+    ) -> Result<ReferenceRef, String> {
         let name = spec.reference_name.trim();
         if name.is_empty() {
             return Err("Name the reference.".to_owned());
@@ -145,9 +135,9 @@ impl<H: Host> Owner<H> {
                 None => file.references.push(taught.reference),
             }
             Ok(Edit::Save(
-                SavedReferenceId {
+                ReferenceRef {
                     app: app.clone(),
-                    reference: id,
+                    id,
                 },
                 taught.pictures,
             ))
@@ -174,12 +164,10 @@ impl<H: Host> Owner<H> {
     pub(crate) fn saved_reading_risks(
         &self,
         reference: &ReferenceRef,
-    ) -> Result<ReadingRisks, String> {
-        let lookalikes = self
-            .saved_reference(reference)?
+    ) -> Result<Vec<(char, char)>, String> {
+        self.saved_reference(reference)?
             .lookalikes()
-            .map_err(|error| error.to_string())?;
-        Ok(ReadingRisks { lookalikes })
+            .map_err(|error| error.to_string())
     }
 
     /// The pixels of the picture `image` of a sample of the saved reference
@@ -209,7 +197,7 @@ impl<H: Host> Owner<H> {
     pub(crate) fn save_reference_settings(
         &mut self,
         spec: &ReferenceSettingsSpec,
-    ) -> Result<SavedReferenceId, String> {
+    ) -> Result<ReferenceRef, String> {
         let name = spec.reference_name.trim();
         if name.is_empty() {
             return Err("Name the reference.".to_owned());
@@ -221,9 +209,9 @@ impl<H: Host> Owner<H> {
                 .without(&spec.dropped)
                 .with_settings(name, spec.characters.as_deref(), spec.guesses)
                 .map_err(|error| error.to_string())?;
-            let answer = SavedReferenceId {
+            let answer = ReferenceRef {
                 app: app.clone(),
-                reference: id.clone(),
+                id: id.clone(),
             };
             match found
                 .file
@@ -322,8 +310,8 @@ pub(super) fn and_list(names: &[&str]) -> String {
 mod tests {
     use crate::owner::SavedValue;
     use crate::owner::test_support::{
-        FakeHost, Harness, add_example_app, characters, harness_with, near_twins, scratch_store,
-        spec, teaching, text_frame, trial,
+        FakeHost, Harness, add_example_app, capturing_text, characters, harness_with, near_twins,
+        scratch_store, spec, teaching, text_frame, trial,
     };
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::app_file::{CheckDef, FixDef, SizeDef};
@@ -350,42 +338,34 @@ mod tests {
     }
 
     const NUMBER: &str = r#"{"kind":"number","region":{"x":0,"y":0,"width":2,"height":2},
-        "reference":{"app":"example","id":"digits"},"whole":true}"#;
+        "reference":"digits","whole":true}"#;
 
     #[test]
     fn a_reference_is_saved_read_with_and_deleted_once_unused() {
-        let (stores, root) = scratch_store("references");
-        let apps_root = stores.apps.folder("");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        let save = |spec| move |owner: &mut Owner<FakeHost>| owner.save_reference(&spec);
-        let delete = |reference: &str| {
-            let reference = reference.to_owned();
-            move |owner: &mut Owner<FakeHost>| owner.delete_reference("example", &reference)
+        let (mut harness, _handler, root) = capturing_text("references");
+        let apps_root = harness.owner.stores().expect("stores").apps.folder("");
+        let save = |owner: &mut Owner<FakeHost>, spec| owner.save_reference(&spec);
+        let delete = |owner: &mut Owner<FakeHost>, reference: &str| {
+            owner.delete_reference("example", reference)
         };
         assert_eq!(
-            harness.ask(save(reference("example", " ", None))),
+            save(&mut harness.owner, reference("example", " ", None)),
             Err("Name the reference.".to_owned())
         );
         assert_eq!(
-            harness.ask(save(reference("missing", "Digits", None))),
+            save(&mut harness.owner, reference("missing", "Digits", None)),
             Err("That application is no longer saved.".to_owned())
         );
-        let saved = harness
-            .ask(save(reference("example", "Digits", None)))
-            .expect("saves");
+        let saved = save(&mut harness.owner, reference("example", "Digits", None)).expect("saves");
         assert_eq!(
             saved,
-            SavedReferenceId {
+            ReferenceRef {
                 app: "example".to_owned(),
-                reference: "digits".to_owned()
+                id: "digits".to_owned()
             }
         );
         assert_eq!(
-            harness.ask(save(reference("example", "digits", None))),
+            save(&mut harness.owner, reference("example", "digits", None)),
             Err(
                 "Example App already has a reference named \"Digits\". Pick another name."
                     .to_owned()
@@ -393,52 +373,43 @@ mod tests {
             "a new reference named like another"
         );
         assert_eq!(
-            harness.ask(save(reference(
-                "example",
-                "Digits",
-                Some(("other", "digits"))
-            ))),
+            save(
+                &mut harness.owner,
+                reference("example", "Digits", Some(("other", "digits")))
+            ),
             Err("That reference belongs to another application.".to_owned())
         );
         // Editing keeps the ID and its own name, adds the new sample, and
         // leaves the saved samples' pictures as they were.
         let folder = apps_root.join("example");
         let first = std::fs::read(folder.join("ref-digits-1.png")).expect("saved picture");
-        harness
-            .ask(save(reference(
-                "example",
-                "Digits",
-                Some(("example", "digits")),
-            )))
-            .expect("keeps its own name");
-        harness
-            .ask(save(reference("example", "Small", None)))
-            .expect("a second reference");
+        save(
+            &mut harness.owner,
+            reference("example", "Digits", Some(("example", "digits"))),
+        )
+        .expect("keeps its own name");
+        save(&mut harness.owner, reference("example", "Small", None)).expect("a second reference");
         assert_eq!(
-            harness.ask(save(reference(
-                "example",
-                "Digits",
-                Some(("example", "small")),
-            ))),
+            save(
+                &mut harness.owner,
+                reference("example", "Digits", Some(("example", "small")),)
+            ),
             Err(
                 "Example App already has a reference named \"Digits\". Pick another name."
                     .to_owned()
             ),
             "renaming to another reference's name"
         );
-        harness
-            .ask(save(reference(
-                "example",
-                "Red digits",
-                Some(("example", "digits")),
-            )))
-            .expect("renames the saved reference");
+        save(
+            &mut harness.owner,
+            reference("example", "Red digits", Some(("example", "digits"))),
+        )
+        .expect("renames the saved reference");
         assert_eq!(
-            harness.ask(save(reference(
-                "example",
-                " Red digits ",
-                Some(("example", "small")),
-            ))),
+            save(
+                &mut harness.owner,
+                reference("example", " Red digits ", Some(("example", "small")),)
+            ),
             Err(
                 "Example App already has a reference named \"Red digits\". Pick another name."
                     .to_owned()
@@ -448,18 +419,18 @@ mod tests {
         // The old name is free again, and its ID goes to a new reference
         // with a number.
         assert_eq!(
-            harness.ask(save(reference("example", "Digits", None))),
-            Ok(SavedReferenceId {
+            save(&mut harness.owner, reference("example", "Digits", None)),
+            Ok(ReferenceRef {
                 app: "example".to_owned(),
-                reference: "digits_2".to_owned()
+                id: "digits_2".to_owned()
             })
         );
         assert_eq!(
-            harness.ask(delete("digits_2")),
+            delete(&mut harness.owner, "digits_2"),
             Ok(()),
             "an unused reference goes"
         );
-        let apps = harness.ask(Owner::apps).expect("lists");
+        let apps = harness.owner.apps().expect("lists");
         let file = apps[0].file.as_ref().expect("a good file");
         let saved = file.reference("digits").expect("saved");
         assert_eq!(saved.name, "Red digits");
@@ -472,13 +443,13 @@ mod tests {
 
         // A number value reads with it, and keeps it until the value goes.
         assert_eq!(
-            harness.ask(|owner| owner.save(&spec("example", "Progress", NUMBER))),
+            harness.owner.save(&spec("example", "Progress", NUMBER)),
             Ok(SavedValue {
                 app: "example".to_owned(),
                 value: "progress".to_owned()
             })
         );
-        let apps = harness.ask(Owner::apps).expect("lists");
+        let apps = harness.owner.apps().expect("lists");
         let file = apps[0].file.as_ref().expect("a good file");
         assert_eq!(
             file.values[0].screen.check,
@@ -489,61 +460,57 @@ mod tests {
             }
         );
         harness
-            .ask(|owner| owner.save(&spec("example", "Best", NUMBER)))
+            .owner
+            .save(&spec("example", "Best", NUMBER))
             .expect("a second value");
         assert_eq!(
-            harness.ask(delete("digits")),
+            delete(&mut harness.owner, "digits"),
             Err("Progress and Best read with Red digits. Change or remove them first.".to_owned())
         );
         harness
-            .ask(|owner| owner.delete("example", "best"))
+            .owner
+            .delete("example", "best")
             .expect("removes the second value");
         assert_eq!(
-            harness.ask(delete("digits")),
+            delete(&mut harness.owner, "digits"),
             Err("Progress reads with Red digits. Change or remove it first.".to_owned())
         );
         // A value that reads with another reference keeps it while a fix
         // still reads with it.
-        harness
-            .ask(|owner| {
-                let stores = owner.stores()?;
-                let mut file = stores.app("example")?.file;
-                let screen = &mut file.values[0].screen;
-                screen.check = CheckDef::Number {
-                    reference: "small".to_owned(),
-                    whole: true,
-                    characters: None,
-                };
-                screen.fixes = vec![FixDef {
-                    window_size: SizeDef {
-                        width: 20,
-                        height: 20,
-                    },
-                    region: screen.region,
-                    images: Vec::new(),
-                    reference: Some("digits".to_owned()),
-                }];
-                stores
-                    .apps
-                    .save("example", &file, &[])
-                    .map_err(|error| error.to_string())
-            })
+        let stores = harness.owner.stores().expect("stores");
+        let mut file = stores.app("example").expect("saved").file;
+        let screen = &mut file.values[0].screen;
+        screen.check = CheckDef::Number {
+            reference: "small".to_owned(),
+            whole: true,
+            characters: None,
+        };
+        screen.fixes = vec![FixDef {
+            window_size: SizeDef::new(20, 20),
+            region: screen.region,
+            images: Vec::new(),
+            reference: Some("digits".to_owned()),
+        }];
+        stores
+            .apps
+            .save("example", &file, &[])
             .expect("a fix reads with it");
         assert_eq!(
-            harness.ask(delete("digits")),
+            delete(&mut harness.owner, "digits"),
             Err("Progress reads with Red digits. Change or remove it first.".to_owned())
         );
         harness.forget_reloads();
         harness
-            .ask(|owner| owner.delete("example", "progress"))
+            .owner
+            .delete("example", "progress")
             .expect("removes the value");
         assert_eq!(harness.reloads(), 1, "the runtime reads the values again");
-        assert_eq!(harness.ask(delete("digits")), Ok(()));
+        assert_eq!(delete(&mut harness.owner, "digits"), Ok(()));
         assert_eq!(harness.reloads(), 1, "and the references");
         assert!(!folder.join("ref-digits-1.png").exists());
-        assert_eq!(harness.ask(delete("digits")), Ok(()), "already gone");
+        assert_eq!(delete(&mut harness.owner, "digits"), Ok(()), "already gone");
         assert_eq!(harness.reloads(), 0, "nothing changed");
-        let apps = harness.ask(Owner::apps).expect("lists");
+        let apps = harness.owner.apps().expect("lists");
         let file = apps[0].file.as_ref().expect("a good file");
         assert_eq!(
             file.references
@@ -563,7 +530,7 @@ mod tests {
         add_example_app(&mut harness);
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&near_twins()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         // The block is an 8, its twin a 6, and the bar a 1.
         let twins = ReferenceSaveSpec {
             app: "example".to_owned(),
@@ -574,88 +541,36 @@ mod tests {
             )
             .expect("valid JSON"),
         };
-        let saved = harness
-            .ask(|owner| owner.save_reference(&twins))
-            .expect("saves");
-        harness.ask(Owner::stop);
-        let risks = |id: &str| {
+        let saved = harness.owner.save_reference(&twins).expect("saves");
+        harness.owner.stop();
+        let risks = |owner: &mut Owner<FakeHost>, id: &str| {
             let reference = ReferenceRef {
                 app: "example".to_owned(),
                 id: id.to_owned(),
             };
-            move |owner: &mut Owner<FakeHost>| owner.saved_reading_risks(&reference)
+            owner.saved_reading_risks(&reference)
         };
+        assert_eq!(risks(&mut harness.owner, &saved.id), Ok(vec![('8', '6')]));
         assert_eq!(
-            harness.ask(risks(&saved.reference)),
-            Ok(ReadingRisks {
-                lookalikes: vec![('8', '6')],
-            })
-        );
-        assert_eq!(
-            harness.ask(risks("gone")),
+            risks(&mut harness.owner, "gone"),
             Err("Example App no longer has that reference.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
     #[test]
-    fn names_are_told_apart_by_what_they_say_not_by_the_ids_they_make() {
-        let (stores, root) = scratch_store("reference-names");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        let mut save = |name: &str| {
-            harness.ask(|owner| owner.save_reference(&reference("example", name, None)))
-        };
-        let long = "Digits of the currently selected party member, slot";
-        // Names in a script without ASCII letters, and names that differ
-        // only past the ID's length, make one ID, which a number keeps apart.
-        let saved = ["Цифры", "Буквы", &format!("{long} 1"), &format!("{long} 2")]
-            .map(|name| save(name).map(|saved| saved.reference));
-        assert_eq!(
-            saved,
-            [
-                Ok("reference".to_owned()),
-                Ok("reference_2".to_owned()),
-                Ok("digits_of_the_currently_selected_party_m".to_owned()),
-                Ok("digits_of_the_currently_selected_par_2".to_owned()),
-            ]
-        );
-        assert_eq!(
-            save(&format!(" {} 2 ", long.to_uppercase())),
-            Err(format!(
-                "Example App already has a reference named \"{long} 2\". Pick another name."
-            ))
-        );
-        assert_eq!(
-            save(" Буквы "),
-            Err(
-                "Example App already has a reference named \"Буквы\". Pick another name."
-                    .to_owned()
-            )
-        );
-        std::fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
     fn a_saved_reference_s_settings_save_without_a_window_and_keep_its_samples() {
-        let (stores, root) = scratch_store("references-settings");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, _handler, root) = capturing_text("references-settings");
         for name in ["Digits", "Other"] {
             harness
-                .ask(|owner| owner.save_reference(&reference("example", name, None)))
+                .owner
+                .save_reference(&reference("example", name, None))
                 .expect("saves");
         }
         // With no window picked there is no screenshot to draw a region on.
-        harness.ask(Owner::stop);
+        harness.owner.stop();
         let digits = |harness: &mut Harness| {
-            let apps = harness.ask(Owner::apps).expect("lists");
+            let apps = harness.owner.apps().expect("lists");
             let file = apps[0].file.as_ref().expect("a good file");
             file.reference("digits").expect("saved").clone()
         };
@@ -671,7 +586,7 @@ mod tests {
             guesses: false,
         };
         let save = |harness: &mut Harness, spec: ReferenceSettingsSpec| {
-            harness.ask(move |owner| owner.save_reference_settings(&spec))
+            harness.owner.save_reference_settings(&spec)
         };
         assert_eq!(
             save(&mut harness, settings("digits", " ")),
@@ -696,9 +611,9 @@ mod tests {
 
         assert_eq!(
             save(&mut harness, settings("digits", " Score digits ")),
-            Ok(SavedReferenceId {
+            Ok(ReferenceRef {
                 app: "example".to_owned(),
-                reference: "digits".to_owned()
+                id: "digits".to_owned()
             })
         );
         let after = digits(&mut harness);
@@ -718,34 +633,31 @@ mod tests {
 
     #[test]
     fn a_saved_picture_the_reference_cannot_learn_is_shown_and_left_out() {
-        let (stores, root) = scratch_store("references-unlearned");
-        let folder = stores.apps.folder("example");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, _handler, root) = capturing_text("references-unlearned");
+        let folder = harness
+            .owner
+            .stores()
+            .expect("stores")
+            .apps
+            .folder("example");
         harness
-            .ask(|owner| owner.save_reference(&reference("example", "Digits", None)))
+            .owner
+            .save_reference(&reference("example", "Digits", None))
             .expect("saves");
         // Its file says the picture of one stroke shows two characters,
         // as a file edited by hand may.
-        harness
-            .ask(|owner| {
-                let stores = owner.stores()?;
-                let mut file = stores.app("example")?.file;
-                for sample in file
-                    .references
-                    .iter_mut()
-                    .flat_map(|reference| &mut reference.samples)
-                {
-                    "12".clone_into(&mut sample.text);
-                }
-                stores
-                    .apps
-                    .save("example", &file, &[])
-                    .map_err(|error| error.to_string())
-            })
+        let stores = harness.owner.stores().expect("stores");
+        let mut file = stores.app("example").expect("saved").file;
+        for sample in file
+            .references
+            .iter_mut()
+            .flat_map(|reference| &mut reference.samples)
+        {
+            "12".clone_into(&mut sample.text);
+        }
+        stores
+            .apps
+            .save("example", &file, &[])
             .expect("saves the file");
         let digits = ReferenceRef {
             app: "example".to_owned(),
@@ -766,7 +678,8 @@ mod tests {
             let reference = digits.clone();
             let dropped = dropped.to_vec();
             harness
-                .ask(move |owner| owner.unlearned_samples(&reference, &dropped))
+                .owner
+                .unlearned_samples(&reference, &dropped)
                 .expect("a saved reference")
                 .into_iter()
                 .map(|sample| (sample.image, sample.text))
@@ -774,7 +687,8 @@ mod tests {
         };
         let picture = "ref-digits-1.png".to_owned();
         let refused = harness
-            .ask(|owner| owner.save_reference(&boxed("")))
+            .owner
+            .save_reference(&boxed(""))
             .expect_err("the saved picture shows one character");
         assert!(
             refused.starts_with("Can't learn from its saved picture of \"12\":"),
@@ -790,20 +704,21 @@ mod tests {
             .crop(appytappy_sources::screen::Region::new(0, 0, 5, 6).expect("not empty"))
             .expect("inside");
         assert_eq!(
-            harness.ask(|owner| owner.sample_pixels(&digits, &picture, 8)),
+            harness.owner.sample_pixels(&digits, &picture, 8),
             Some(pixels::rgba(&stroke, 8))
         );
         assert_eq!(
-            harness.ask(|owner| owner.sample_pixels(&digits, "ref-digits-9.png", 8)),
+            harness.owner.sample_pixels(&digits, "ref-digits-9.png", 8),
             None
         );
 
         // Left out, it is gone from the file and the folder once saved.
         harness
-            .ask(|owner| owner.save_reference(&boxed(r#""ref-digits-1.png""#)))
+            .owner
+            .save_reference(&boxed(r#""ref-digits-1.png""#))
             .expect("saves without the picture");
         let saved = |harness: &mut Harness| {
-            let apps = harness.ask(Owner::apps).expect("lists");
+            let apps = harness.owner.apps().expect("lists");
             let file = apps[0].file.as_ref().expect("a good file");
             file.reference("digits").expect("saved").clone()
         };
@@ -838,19 +753,21 @@ mod tests {
             guesses: false,
         };
         harness
-            .ask(|owner| owner.save_reference(&boxed("")))
+            .owner
+            .save_reference(&boxed(""))
             .expect("learns the box again");
         assert_eq!(texts(&mut harness), ["2", "2"]);
         let second = saved(&mut harness).samples[1].image.clone();
         harness
-            .ask(|owner| owner.save_reference_settings(&settings(std::slice::from_ref(&second))))
+            .owner
+            .save_reference_settings(&settings(std::slice::from_ref(&second)))
             .expect("saves without the second picture");
         assert_eq!(texts(&mut harness), ["2"]);
         assert!(!folder.join(&second).exists());
         assert_eq!(
-            harness.ask(|owner| {
-                owner.save_reference_settings(&settings(std::slice::from_ref(&replacement)))
-            }),
+            harness
+                .owner
+                .save_reference_settings(&settings(std::slice::from_ref(&replacement))),
             Err("Type what at least one box shows, or keep a recorded reading.".to_owned())
         );
         assert_eq!(texts(&mut harness), ["2"], "a refused save changes nothing");
@@ -863,33 +780,32 @@ mod tests {
         let adding = reference("example", "Digits", Some(("example", "digits"))).characters;
         let trial = teaching(adding.clone());
         [
-            harness.ask(|owner| owner.set_characters(&trial)),
-            harness
-                .ask(|owner| owner.review_problems(&adding))
-                .map(drop),
-            harness
-                .ask(|owner| owner.found_problems(&adding, &[]))
-                .map(drop),
+            harness.owner.set_characters(&trial),
+            harness.owner.review_problems(&adding).map(drop),
+            harness.owner.found_problems(&adding, &[]).map(drop),
         ]
     }
 
     #[test]
     fn a_saved_reference_is_read_once_until_an_application_is_written() {
-        let (stores, root) = scratch_store("references-kept");
-        let picture = stores.apps.folder("example").join("ref-digits-1.png");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, _handler, root) = capturing_text("references-kept");
+        let picture = harness
+            .owner
+            .stores()
+            .expect("stores")
+            .apps
+            .folder("example")
+            .join("ref-digits-1.png");
         let save = |harness: &mut Harness, editing| {
             harness
-                .ask(|owner| owner.save_reference(&reference("example", "Digits", editing)))
+                .owner
+                .save_reference(&reference("example", "Digits", editing))
                 .map(drop)
         };
         save(&mut harness, None).expect("saves");
         harness
-            .ask(|owner| owner.save_reference(&reference("example", "Small", None)))
+            .owner
+            .save_reference(&reference("example", "Small", None))
             .expect("saves a second reference");
         let png = std::fs::read(&picture).expect("the saved picture");
         // Each ask says the picture of the saved reference is missing.
@@ -918,16 +834,16 @@ mod tests {
         std::fs::remove_file(picture.with_file_name("ref-small-1.png")).expect("remove it");
         assert!(
             harness
-                .ask(|owner| {
-                    owner.save_reference(&reference("example", "Small", Some(("example", "small"))))
-                })
+                .owner
+                .save_reference(&reference("example", "Small", Some(("example", "small"))))
                 .is_err_and(|error| error.contains("Its saved picture ref-small-1.png is missing"))
         );
 
         // Writing an application forgets it, so the next ask reads what
         // the folder has now.
         harness
-            .ask(|owner| owner.set_anti_cheat("example", AntiCheatClass::None))
+            .owner
+            .set_anti_cheat("example", AntiCheatClass::None)
             .expect("writes the application");
         assert!(missing(edit(&mut harness)));
         std::fs::remove_dir_all(root).expect("clean up");
@@ -935,22 +851,19 @@ mod tests {
 
     #[test]
     fn a_saved_reference_missing_a_picture_says_how_to_recover() {
-        let (stores, root) = scratch_store("references-missing");
-        let mut harness = harness_with(false, Ok(stores.clone()));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, _handler, root) = capturing_text("references-missing");
         harness.forget_reloads();
         harness
-            .ask(|owner| owner.save_reference(&reference("example", "Digits", None)))
+            .owner
+            .save_reference(&reference("example", "Digits", None))
             .expect("saves");
         assert_eq!(harness.reloads(), 1, "the runtime reads the references");
+        let stores = harness.owner.stores().expect("stores");
         std::fs::remove_file(stores.apps.folder("example").join("ref-digits-1.png"))
             .expect("remove the picture");
         // A value that reads with it says which reference to edit.
         assert_eq!(
-            harness.ask(|owner| owner.set_check(&trial(NUMBER))),
+            harness.owner.set_check(&trial(NUMBER)),
             Err(
                 "Digits is missing its saved picture ref-digits-1.png. Edit Digits on the \
                  References page and remove that picture under Saved pictures it can't learn."

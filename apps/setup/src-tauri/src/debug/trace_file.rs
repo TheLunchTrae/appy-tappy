@@ -37,7 +37,6 @@ pub(crate) const WINDOW: u64 = 4 * 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TraceRow {
     /// When it happened, in nanoseconds since the trace started.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) time_ns: u64,
     pub(crate) thread: String,
     pub(crate) event: String,
@@ -45,10 +44,8 @@ pub(crate) struct TraceRow {
     pub(crate) item: String,
     pub(crate) value: String,
     /// How long it took, in nanoseconds, where the event says.
-    #[cfg_attr(test, ts(type = "number | null"))]
     pub(crate) took_ns: Option<u64>,
     /// When the frame arrived whose reading led to this row.
-    #[cfg_attr(test, ts(type = "number | null"))]
     pub(crate) cause: Option<u64>,
     pub(crate) detail: String,
 }
@@ -58,10 +55,8 @@ pub(crate) struct TraceRow {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Spread {
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) median_ns: u64,
     /// The 95th percentile: 1 in 20 took longer.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) p95_ns: u64,
 }
 
@@ -97,7 +92,6 @@ pub(crate) struct TraceSummary {
     /// The file's name.
     pub(crate) file: String,
     /// Its size.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) bytes: u64,
     /// Why its rows cannot be read, such as a trace from another version.
     pub(crate) problem: Option<String>,
@@ -113,7 +107,6 @@ pub(crate) struct TraceSummary {
     pub(crate) action_run: Option<Spread>,
     /// How many records the trace dropped, because its buffer was full, in
     /// the part of the file read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) dropped: u64,
     /// Whether the part read starts after the file's first row, because
     /// the file, or its growth since the last read, was larger than a read
@@ -142,7 +135,6 @@ pub(crate) fn newest(folder: &Path) -> io::Result<Option<PathBuf>> {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TraceFile {
     pub(crate) name: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) bytes: u64,
 }
 
@@ -537,7 +529,8 @@ fn split(line: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
-    use std::{env, process};
+
+    use crate::stores::scratch_folder;
 
     use super::*;
 
@@ -590,12 +583,7 @@ mod tests {
 
     #[test]
     fn the_newest_trace_is_the_last_written() {
-        let folder = env::temp_dir().join(format!("appytappy-newest-{}", process::id()));
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a folder left by an earlier run may or may not exist"
-        )]
-        let _ = fs::remove_dir_all(&folder);
+        let folder = scratch_folder("newest").join("traces");
         assert_eq!(newest(&folder).expect("missing is fine"), None);
         fs::create_dir_all(&folder).expect("folder");
         fs::write(folder.join("notes.csv"), "").expect("write");
@@ -660,8 +648,7 @@ mod tests {
 
     #[test]
     fn a_shorter_file_is_read_again_from_the_start() {
-        let folder = env::temp_dir().join(format!("appytappy-tail-{}", process::id()));
-        fs::create_dir_all(&folder).expect("folder");
+        let folder = scratch_folder("tail");
         let path = folder.join("trace-a.csv");
         fs::write(
             &path,
@@ -687,21 +674,9 @@ mod tests {
         fs::remove_dir_all(&folder).expect("clean up");
     }
 
-    /// A scratch folder for one test, empty.
-    fn scratch(name: &str) -> PathBuf {
-        let folder = env::temp_dir().join(format!("appytappy-{name}-{}", process::id()));
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a folder left by an earlier run may or may not exist"
-        )]
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("folder");
-        folder
-    }
-
     #[test]
     fn a_row_as_long_as_a_window_is_still_waited_for() {
-        let folder = scratch("tail-window-row");
+        let folder = scratch_folder("tail-window-row");
         let path = folder.join("trace-a.csv");
         fs::write(&path, format!("{HEADER}\n1,")).expect("write");
         let mut tail = TraceTail::new(path.clone());
@@ -721,7 +696,7 @@ mod tests {
 
     #[test]
     fn a_file_that_has_not_grown_is_not_read_again() {
-        let folder = scratch("tail-same");
+        let folder = scratch_folder("tail-same");
         let path = folder.join("trace-a.csv");
         fs::write(&path, format!("{HEADER}\n1,a,b,c,d,e,,,\n")).expect("write");
         let mut tail = TraceTail::new(path.clone());
@@ -760,7 +735,7 @@ mod tests {
 
     #[test]
     fn a_line_break_in_quotes_stays_in_its_row() {
-        let folder = scratch("tail-quotes");
+        let folder = scratch_folder("tail-quotes");
         let path = folder.join("trace-a.csv");
         fs::write(
             &path,
@@ -780,7 +755,7 @@ mod tests {
 
     #[test]
     fn a_header_still_being_written_waits() {
-        let folder = scratch("tail-header");
+        let folder = scratch_folder("tail-header");
         let path = folder.join("trace-a.csv");
         fs::write(&path, HEADER.get(..10).expect("a header")).expect("write");
         let mut tail = TraceTail::new(path.clone());
@@ -803,7 +778,7 @@ mod tests {
 
     #[test]
     fn a_folder_that_cannot_be_listed_is_an_error() {
-        let folder = scratch("newest-unreadable");
+        let folder = scratch_folder("newest-unreadable");
         let file = folder.join("file.txt");
         fs::write(&file, "x").expect("write");
         assert!(newest(&file).is_err());
@@ -812,7 +787,7 @@ mod tests {
 
     #[test]
     fn a_trace_with_another_header_shows_no_rows() {
-        let folder = scratch("tail-other");
+        let folder = scratch_folder("tail-other");
         let path = folder.join("trace-a.csv");
         fs::write(
             &path,
@@ -850,7 +825,7 @@ mod tests {
 
     #[test]
     fn a_large_file_is_read_from_near_its_end() {
-        let folder = scratch("tail-window");
+        let folder = scratch_folder("tail-window");
         let path = folder.join("trace-a.csv");
         let row = "1,owner,handled,App,,,500,,changed\n";
         let rows = usize::try_from(WINDOW).expect("fits") / row.len() + 100;

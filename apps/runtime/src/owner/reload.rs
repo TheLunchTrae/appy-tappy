@@ -1,9 +1,8 @@
 //! What the owner knows about reading the saved files, and what each read
 //! means: which files to read again and when, whether automations start as
 //! the tray last left them, and the orders that put what was read to use.
-//! The owner reads the files, lends the read of the tray's last state for
-//! the one decision that needs it, and carries out what comes back; every
-//! decision is here, where a table of reads tests it without a disk.
+//! The owner reads the files and carries out what comes back; every decision
+//! is here, where a table of reads tests it without a disk.
 
 use std::time::{Duration, Instant};
 
@@ -37,29 +36,16 @@ impl Stale {
     };
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Reloads {
     retry: Option<Retry>,
     failing: Stale,
     /// Whether the applications and automations ever read.
-    had: Had,
+    had_files: bool,
     had_settings: bool,
     /// Whether the user picked Enable or Disable from the tray in this run,
     /// which outranks how the tray left them in an earlier run.
     picked: bool,
-}
-
-impl Default for Reloads {
-    /// Before the first read.
-    fn default() -> Self {
-        Self {
-            retry: None,
-            failing: Stale::default(),
-            had: Had::Nothing,
-            had_settings: false,
-            picked: false,
-        }
-    }
 }
 
 impl Reloads {
@@ -76,8 +62,8 @@ impl Reloads {
 
     pub(super) fn due(&self, now: Instant) -> Option<Stale> {
         self.retry
-            .is_some_and(|retry| retry.due(now))
-            .then_some(self.failing)
+            .filter(|retry| retry.at <= now)
+            .map(|_| self.failing)
     }
 }
 
@@ -86,32 +72,6 @@ struct Retry {
     at: Instant,
     /// How many more tries follow this one, should it fail too.
     left: u32,
-}
-
-impl Retry {
-    /// Whether the files are to be read again at `now`.
-    fn due(self, now: Instant) -> bool {
-        self.at <= now
-    }
-}
-
-/// What the runtime runs while the saved files cannot be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Had {
-    /// Nothing, since no read has worked since it started.
-    Nothing,
-    /// The plan from the last read that worked.
-    Plan,
-}
-
-impl Had {
-    /// What the runtime does meanwhile, as the log says it.
-    const fn keeps(self) -> &'static str {
-        match self {
-            Self::Nothing => "runs no automations",
-            Self::Plan => "keeps running what it ran",
-        }
-    }
 }
 
 const DEFAULTS: &str = "uses the default settings";
@@ -157,9 +117,8 @@ impl Reloads {
         self.failing.files
     }
 
-    /// Puts `read`, made at `now`, to use in `model`. `enabled` says how the
-    /// tray last left automations, and is asked only when it decides
-    /// anything.
+    /// Puts `read`, made at `now`, to use in `model`. `left_enabled` says
+    /// how the tray last left automations.
     ///
     /// Files that do not read are kept as they were: the model runs the
     /// plan and settings it has, and a retry follows unless the tries ran
@@ -173,7 +132,7 @@ impl Reloads {
         model: &mut Model,
         read: Read,
         now: Instant,
-        enabled: impl FnOnce() -> bool,
+        left_enabled: bool,
     ) -> Reloaded {
         let previous = self.retry;
         let mut retry = None;
@@ -185,11 +144,10 @@ impl Reloads {
         match read.settings {
             Some(Ok((settings, read_interval))) => {
                 if settings.remember_enabled && !self.had_settings && !self.picked {
-                    let on = enabled();
-                    if !on {
+                    if !left_enabled {
                         notes.push("automations disabled, as the tray last left them".to_owned());
                     }
-                    orders = model.set_enabled(on);
+                    orders = model.set_enabled(left_enabled);
                 }
                 self.had_settings = true;
                 if read_interval != model.interval() {
@@ -211,13 +169,18 @@ impl Reloads {
             Some(Ok(plan)) => {
                 notes.extend(plan.problems.iter().cloned());
                 notes.push(loaded_line(&plan));
-                self.had = Had::Plan;
-                watchlist = Some(Watchlist::new(plan.windows()));
+                self.had_files = true;
+                watchlist = Some(plan.windows().collect());
                 apps = Some(plan.apps);
             },
             Some(Err(error)) => {
                 failing.files = true;
-                retry = failed(&mut notes, &error, previous, now, self.had.keeps());
+                let keeps = if self.had_files {
+                    "keeps running what it ran"
+                } else {
+                    "runs no automations"
+                };
+                retry = failed(&mut notes, &error, previous, now, keeps);
             },
             None => {},
         }
@@ -263,17 +226,9 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    use appytappy_config::process::ProcessId;
-
     use super::*;
-    use crate::lifecycle::Change;
     use crate::model::SessionId;
-    use crate::owner::tests::app_plan;
-
-    const SETTINGS_ONLY: Stale = Stale {
-        files: false,
-        settings: true,
-    };
+    use crate::owner::tests::{SETTINGS_ONLY, app_plan, muting};
 
     /// Settings that read, remembering how the tray left automations or
     /// not, with the default read interval.
@@ -309,48 +264,17 @@ mod tests {
         }
     }
 
-    /// A model that runs the application `a`, with one automation, whose
-    /// reader started.
-    fn running() -> Model {
-        let mut model = Model::default();
-        model.replan(BTreeMap::from([(
-            "a".to_owned(),
-            app_plan("Example App", &["Mute"]),
-        )]));
-        let orders = model.apply(Change::Started {
-            app: "a".to_owned(),
-            process: ProcessId::new(7),
-            executable: "Example.exe".to_owned(),
-        });
-        assert!(matches!(orders.first(), Some(Order::Read { .. })));
-        model
-    }
-
-    /// Asks how the tray left automations, which says `on`, and notes in
-    /// `asked` that it was asked.
-    fn tray_left(on: bool, asked: &mut bool) -> impl FnOnce() -> bool + '_ {
-        move || {
-            *asked = true;
-            on
-        }
-    }
-
     #[test]
     fn settings_set_the_read_interval_and_unreadable_ones_are_kept() {
         let now = Instant::now();
         let later = now.checked_add(RETRY_WAIT).expect("a later time");
         let mut model = Model::default();
         let mut reloads = Reloads::default();
-        let same = reloads.reloaded(
-            &mut model,
-            reading_every(ReadInterval::DEFAULT),
-            now,
-            || true,
-        );
+        let same = reloads.reloaded(&mut model, reading_every(ReadInterval::DEFAULT), now, true);
         assert_eq!((same.orders, same.notes), (Vec::new(), Vec::new()));
         let slower =
             ReadInterval::new(Duration::from_millis(40), Duration::from_secs(2)).expect("in order");
-        let read = reloads.reloaded(&mut model, reading_every(slower), now, || true);
+        let read = reloads.reloaded(&mut model, reading_every(slower), now, true);
         assert_eq!(read.notes, ["values are read every 40 to 2000 ms"]);
         assert_eq!(model.interval(), slower);
         let failed = reloads.reloaded(
@@ -360,7 +284,7 @@ mod tests {
                 ..Read::default()
             },
             now,
-            || true,
+            true,
         );
         assert_eq!(model.interval(), slower, "the settings are kept");
         assert_eq!(
@@ -392,7 +316,7 @@ mod tests {
                 plan: Some(Ok(plan(&[]))),
             },
             now,
-            || true,
+            true,
         );
         assert!(read.watchlist.is_some(), "the files read");
         assert_eq!(read.settings, None);
@@ -412,7 +336,7 @@ mod tests {
             settings: Some(Ok(settings(false))),
             ..Read::default()
         };
-        let read = reloads.reloaded(&mut model, again, later, || true);
+        let read = reloads.reloaded(&mut model, again, later, true);
         assert_eq!(
             read.notes,
             Vec::<String>::new(),
@@ -425,33 +349,25 @@ mod tests {
     #[test]
     fn the_first_settings_start_automations_as_the_tray_left_them_if_they_remember() {
         // Each case: whether the settings remember, how the tray left
-        // automations, whether they start enabled, and whether the tray was
-        // asked.
-        for (remember, left_on, starts, asks) in [
-            (false, false, true, false),
-            (true, false, false, true),
-            (true, true, true, true),
+        // automations, and whether they start enabled.
+        for (remember, left_enabled, starts) in [
+            (false, false, true),
+            (true, false, false),
+            (true, true, true),
         ] {
             let mut model = Model::default();
             let mut reloads = Reloads::default();
-            let mut asked = false;
             let read = Read {
                 settings: Some(Ok(settings(remember))),
                 ..Read::default()
             };
-            let read = reloads.reloaded(
-                &mut model,
-                read,
-                Instant::now(),
-                tray_left(left_on, &mut asked),
-            );
-            assert_eq!(model.enabled(), starts, "{remember} {left_on}");
-            assert_eq!(asked, asks, "{remember} {left_on}");
+            let read = reloads.reloaded(&mut model, read, Instant::now(), left_enabled);
+            assert_eq!(model.enabled(), starts, "{remember} {left_enabled}");
             assert_eq!(
                 read.notes
                     .contains(&"automations disabled, as the tray last left them".to_owned()),
                 !starts,
-                "{remember} {left_on}"
+                "{remember} {left_enabled}"
             );
         }
     }
@@ -464,25 +380,18 @@ mod tests {
         };
         let mut model = Model::default();
         let mut reloads = Reloads::default();
-        let mut asked = false;
         let first = Read {
             settings: Some(Ok(settings(false))),
             ..Read::default()
         };
-        reloads.reloaded(&mut model, first, Instant::now(), || true);
-        reloads.reloaded(
-            &mut model,
-            remembering(),
-            Instant::now(),
-            tray_left(false, &mut asked),
-        );
+        reloads.reloaded(&mut model, first, Instant::now(), true);
+        reloads.reloaded(&mut model, remembering(), Instant::now(), false);
         assert!(
             model.enabled(),
             "turning the setting on changes nothing now"
         );
-        assert!(!asked);
 
-        let mut model = running();
+        let mut model = muting();
         let mut reloads = Reloads::default();
         reloads.reloaded(
             &mut model,
@@ -491,24 +400,18 @@ mod tests {
                 ..Read::default()
             },
             Instant::now(),
-            || true,
+            true,
         );
         reloads.after(&Step::Picked(Vec::new()));
-        let read = reloads.reloaded(
-            &mut model,
-            remembering(),
-            Instant::now(),
-            tray_left(false, &mut asked),
-        );
+        let read = reloads.reloaded(&mut model, remembering(), Instant::now(), false);
         assert_eq!(read.orders, []);
         assert!(model.enabled(), "the pick stands");
-        assert!(!asked);
         assert_eq!(reloads.retry_at(), None);
     }
 
     #[test]
     fn settings_that_first_read_late_stop_what_runs_when_the_tray_left_it_off() {
-        let mut model = running();
+        let mut model = muting();
         let mut reloads = Reloads::default();
         // The first read fails, so the first settings that work come with a
         // retry, while the application runs.
@@ -519,7 +422,7 @@ mod tests {
                 ..Read::default()
             },
             Instant::now(),
-            || true,
+            true,
         );
         assert!(reloads.retry_at().is_some() && model.enabled());
         let read = Read {
@@ -528,7 +431,7 @@ mod tests {
         };
         assert_eq!(
             reloads
-                .reloaded(&mut model, read, Instant::now(), || false)
+                .reloaded(&mut model, read, Instant::now(), false)
                 .orders,
             [Order::StopReading(SessionId(0), "Example App".to_owned())]
         );
@@ -566,9 +469,9 @@ mod tests {
     fn files_that_do_not_read_keep_the_plan_and_are_tried_a_few_times() {
         let now = Instant::now();
         let later = now.checked_add(RETRY_WAIT).expect("a later time");
-        let mut model = running();
+        let mut model = muting();
         let mut reloads = Reloads {
-            had: Had::Plan,
+            had_files: true,
             ..Reloads::default()
         };
         let broken = || Read {
@@ -578,7 +481,7 @@ mod tests {
         let mut tries = Vec::new();
         let mut notes = Vec::new();
         for _ in 0..=RETRIES {
-            let read = reloads.reloaded(&mut model, broken(), now, || true);
+            let read = reloads.reloaded(&mut model, broken(), now, true);
             assert_eq!(read.orders, []);
             assert!(read.watchlist.is_none());
             notes.extend(read.notes);
@@ -609,14 +512,14 @@ mod tests {
             settings: Some(unreadable("the settings cannot be read")),
             ..broken()
         };
-        reloads.reloaded(&mut model, both, now, || true);
+        reloads.reloaded(&mut model, both, now, true);
         assert_eq!(reloads.retry.map(|retry| retry.left), Some(4));
         assert_eq!(reloads.due(later), Some(Stale::BOTH));
         let fixed = Read {
             settings: Some(Ok(settings(false))),
             plan: Some(Ok(plan(&[]))),
         };
-        let read = reloads.reloaded(&mut model, fixed, now, || true);
+        let read = reloads.reloaded(&mut model, fixed, now, true);
         assert!(read.watchlist.is_some(), "the files read");
         assert_eq!(reloads.retry_at(), None, "a read that works needs no retry");
         assert!(!reloads.files_failing());
@@ -634,7 +537,7 @@ mod tests {
             plan: Some(unreadable("the automations cannot be read")),
             ..Read::default()
         };
-        let read = reloads.reloaded(&mut Model::default(), read, Instant::now(), || true);
+        let read = reloads.reloaded(&mut Model::default(), read, Instant::now(), true);
         assert_eq!(
             read.notes,
             [
@@ -654,7 +557,7 @@ mod tests {
             })),
             ..Read::default()
         };
-        let read = reloads.reloaded(&mut Model::default(), read, Instant::now(), || true);
+        let read = reloads.reloaded(&mut Model::default(), read, Instant::now(), true);
         assert_eq!(
             read.notes,
             [

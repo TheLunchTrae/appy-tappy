@@ -3,11 +3,11 @@
 //! pictures.
 //!
 //! An ID names a folder or part of a picture's file name, and a picture's
-//! kind shows in its name alone, so the rules live together: the length
-//! budgets are checked against the names they have to fit in when this
-//! module compiles, and no two kinds of picture can share a name.
+//! kind shows in its name alone, so the rules live together and no two kinds
+//! of picture can share a name.
 
-use crate::app_file::{MAX_FIXES, MAX_STATES};
+use std::collections::BTreeSet;
+
 use crate::signal::{MAX_SIGNAL_NAME_LEN, SignalName};
 
 /// The longest picture file name, in bytes.
@@ -16,11 +16,11 @@ const MAX_IMAGE_NAME_LEN: usize = 64;
 /// The longest application ID, in bytes.
 const MAX_APP_ID_LEN: usize = 48;
 
-/// The longest ID [`value_id`] makes, in bytes. A value's ID is a signal
+/// The longest ID [`new_value_id`] makes, in bytes. A value's ID is a signal
 /// name and names its states' pictures.
 const MAX_VALUE_ID_LEN: usize = 48;
 
-/// The longest ID [`reference_id`] makes, in bytes. A reference's ID names
+/// The longest ID [`new_reference_id`] makes, in bytes. A reference's ID names
 /// its samples' pictures.
 const MAX_REFERENCE_ID_LEN: usize = 40;
 
@@ -28,26 +28,6 @@ const MAX_REFERENCE_ID_LEN: usize = 40;
 /// One it numbers may reach [`MAX_SIGNAL_NAME_LEN`], which the setup app
 /// holds an automation's ID to.
 const MAX_AUTOMATION_ID_LEN: usize = 44;
-
-/// What [`state_image_name`] adds to a value's ID at its longest: a set and
-/// a state of two digits each. The sets number up to two past the fixes: one
-/// for each fix, one for the drawing, and one more for the drawing once an
-/// edit takes its states again while every fix is in use.
-const LONGEST_STATE_SUFFIX: &str = "-99-99.png";
-
-/// What [`sample_name`] adds to a reference's ID at its longest, around the
-/// ID: a sample number of nine digits.
-const LONGEST_SAMPLE_AFFIXES: &str = "ref--999999999.png";
-
-// Each ID leaves room for the longest picture name made from it, and each
-// ID made from a name is a signal name.
-const _: () = assert!(MAX_FIXES <= 97);
-const _: () = assert!(MAX_STATES <= 99);
-const _: () = assert!(MAX_VALUE_ID_LEN + LONGEST_STATE_SUFFIX.len() <= MAX_IMAGE_NAME_LEN);
-const _: () = assert!(MAX_REFERENCE_ID_LEN + LONGEST_SAMPLE_AFFIXES.len() <= MAX_IMAGE_NAME_LEN);
-const _: () = assert!(MAX_VALUE_ID_LEN <= MAX_SIGNAL_NAME_LEN);
-const _: () = assert!(MAX_REFERENCE_ID_LEN <= MAX_SIGNAL_NAME_LEN);
-const _: () = assert!(MAX_AUTOMATION_ID_LEN <= MAX_SIGNAL_NAME_LEN);
 
 /// Whether `id` can name an application's folder.
 ///
@@ -109,11 +89,6 @@ pub fn new_app_id(executable: &str, taken: &[&str]) -> String {
     free_id(base.to_owned(), '-', MAX_APP_ID_LEN, taken)
 }
 
-/// The ID [`new_value_id`] makes from `name` before it numbers a taken one.
-fn value_id(name: &str) -> String {
-    id_from_name(name, "value", MAX_VALUE_ID_LEN)
-}
-
 /// The ID for a new value named `name` that no ID in `taken` uses yet, such
 /// as `progress` from `Progress`, or `progress_2` when that is taken.
 ///
@@ -126,13 +101,8 @@ fn value_id(name: &str) -> String {
 /// starts with a digit, gets a `value` prefix so the ID is valid.
 #[must_use]
 pub fn new_value_id(name: &str, taken: &[&str]) -> String {
-    free_id(value_id(name), '_', MAX_VALUE_ID_LEN, taken)
-}
-
-/// The ID [`new_reference_id`] makes from `name` before it numbers a taken
-/// one.
-fn reference_id(name: &str) -> String {
-    id_from_name(name, "reference", MAX_REFERENCE_ID_LEN)
+    let id = id_from_name(name, "value", MAX_VALUE_ID_LEN);
+    free_id(id, '_', MAX_VALUE_ID_LEN, taken)
 }
 
 /// The ID for a new reference named `name` that no ID in `taken` uses yet,
@@ -140,38 +110,8 @@ fn reference_id(name: &str) -> String {
 /// [`new_value_id`] makes one, with a `reference` prefix where it needs one.
 #[must_use]
 pub fn new_reference_id(name: &str, taken: &[&str]) -> String {
-    free_id(reference_id(name), '_', MAX_REFERENCE_ID_LEN, taken)
-}
-
-/// The automation IDs reserved in a file, and the next suffix to try for
-/// each repeated name. Repairs on reload share this allocator.
-#[derive(Debug, Default)]
-pub(crate) struct AutomationIds {
-    taken: std::collections::HashSet<String>,
-    next: std::collections::HashMap<String, usize>,
-}
-
-impl AutomationIds {
-    /// Reserves an existing ID. Returns whether this is its first occurrence.
-    pub(crate) fn reserve(&mut self, id: &str) -> bool {
-        self.taken.insert(id.to_owned())
-    }
-
-    /// Gives `name` its first available ID, reserving it for subsequent rows.
-    pub(crate) fn assign(&mut self, name: &str) -> String {
-        let base = id_from_name(name, "automation", MAX_AUTOMATION_ID_LEN);
-        if self.reserve(&base) {
-            return base;
-        }
-        let number = self.next.entry(base.clone()).or_insert(2_usize);
-        loop {
-            let id = format!("{base}_{number}");
-            *number = number.saturating_add(1);
-            if self.taken.insert(id.clone()) {
-                return id;
-            }
-        }
-    }
+    let id = id_from_name(name, "reference", MAX_REFERENCE_ID_LEN);
+    free_id(id, '_', MAX_REFERENCE_ID_LEN, taken)
 }
 
 /// An automation ID made from a name the user typed that `taken` does not
@@ -179,9 +119,8 @@ impl AutomationIds {
 /// when that is taken.
 #[must_use]
 pub fn new_automation_id(name: &str, taken: &[&str]) -> String {
-    let mut ids = AutomationIds::default();
-    ids.taken.extend(taken.iter().copied().map(str::to_owned));
-    ids.assign(name)
+    let id = id_from_name(name, "automation", MAX_AUTOMATION_ID_LEN);
+    free_id(id, '_', MAX_SIGNAL_NAME_LEN, taken)
 }
 
 /// How many bytes [`free_id`] keeps free for a separator and a number.
@@ -196,10 +135,12 @@ fn free_id(id: String, separator: char, max_len: usize, taken: &[&str]) -> Strin
     let mut base = id;
     base.truncate(max_len.saturating_sub(NUMBER_ROOM));
     let base = base.trim_end_matches('_');
+    // A set, since a shared file can repeat one ID thousands of times.
+    let taken: BTreeSet<&str> = taken.iter().copied().collect();
     // `taken` is finite, so one of its length plus one numbers is free.
     (2_usize..=taken.len().saturating_add(2))
         .map(|number| format!("{base}{separator}{number}"))
-        .find(|candidate| candidate.len() <= max_len && !taken.contains(&candidate.as_str()))
+        .find(|candidate| candidate.len() <= max_len && !taken.contains(candidate.as_str()))
         .unwrap_or_else(|| base.to_owned())
 }
 
@@ -248,11 +189,11 @@ pub fn sample_name(reference: &str, number: usize) -> String {
 /// The file name of the picture of a value's `state`th state, counted from
 /// 1.
 ///
-/// It is `{value}-{state}.png` for a new value's drawing, such as
-/// `status-2.png`, and `{value}-{set}-{state}.png` for its picture in the
-/// set numbered `set`, such as `status-1-2.png`: a fix's pictures, or the
-/// drawing's once an edit took its states again. A value's ID has no hyphen,
-/// so neither name is another value's.
+/// It is `{value}-{set}-{state}.png` for its picture in the set numbered
+/// `set`, such as `status-1-2.png`: the value's drawing is one set, and so
+/// is each of its fixes. Without a set it is `{value}-{state}.png`, such as
+/// `status-2.png`, as an import names a drawing's pictures. A value's ID has
+/// no hyphen, so neither name is another value's.
 #[must_use]
 pub fn state_image_name(value: &str, set: Option<usize>, state: usize) -> String {
     match set {
@@ -265,7 +206,7 @@ pub fn state_image_name(value: &str, set: Option<usize>, state: usize) -> String
 /// application's folder.
 ///
 /// That is a reference's sample as [`sample_name`] names it, or a state's
-/// picture as [`state_image_name`] names it, for a first drawing or a fix.
+/// picture as [`state_image_name`] names it, with a set or without.
 /// A file with any other name, such as one the user put in the folder, is
 /// not AppyTappy's to remove.
 #[must_use]
@@ -278,7 +219,7 @@ pub(crate) fn is_own_image_name(name: &str) -> bool {
     match (parts.next(), parts.next(), parts.next(), parts.next()) {
         (Some(value), Some(state), None, None) => id(value) && is_number(state),
         // A sample's middle part is an ID, which starts with a letter, and a
-        // fix's is a number, so a name is one or the other.
+        // state's set is a number, so a name is one or the other.
         (Some(first), Some(middle), Some(last), None) => {
             is_number(last) && ((first == "ref" && id(middle)) || (id(first) && is_number(middle)))
         },
@@ -309,6 +250,7 @@ fn is_number(part: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_file::{MAX_FIXES, MAX_STATES};
 
     #[test]
     fn picture_names_stay_inside_the_folder() {
@@ -381,12 +323,15 @@ mod tests {
             ("Ünïcode name", "n_code_name"),
         ];
         for (name, id) in cases {
-            assert_eq!(value_id(name), id, "{name:?}");
-            assert!(SignalName::new(&value_id(name)).is_ok());
+            assert_eq!(new_value_id(name, &[]), id, "{name:?}");
+            assert!(SignalName::new(&new_value_id(name, &[])).is_ok());
         }
         // A cut that ends on an underscore drops it.
-        assert_eq!(value_id(&"ab ".repeat(40)).len(), MAX_VALUE_ID_LEN - 1);
-        let long = value_id(&"abc".repeat(30));
+        assert_eq!(
+            new_value_id(&"ab ".repeat(40), &[]).len(),
+            MAX_VALUE_ID_LEN - 1
+        );
+        let long = new_value_id(&"abc".repeat(30), &[]);
         assert_eq!(long.len(), MAX_VALUE_ID_LEN);
         assert!(SignalName::new(&long).is_ok());
         // The last state's picture named after the longest ID still fits.
@@ -403,6 +348,9 @@ mod tests {
         assert_eq!(numbered.len(), MAX_VALUE_ID_LEN.saturating_sub(2));
         assert!(numbered.ends_with("_2"));
         assert!(SignalName::new(&numbered).is_ok());
+        // The sets number up to two past the fixes: one for each fix, one for
+        // the drawing, and one more for the drawing once an edit takes its
+        // states again while every fix is in use.
         assert!(is_image_name(&state_image_name(
             &long,
             Some(MAX_FIXES.saturating_add(2)),
@@ -412,9 +360,9 @@ mod tests {
 
     #[test]
     fn reference_ids_and_their_sample_names_fit() {
-        assert_eq!(reference_id("Percent font"), "percent_font");
-        assert_eq!(reference_id("0-9"), "reference_0_9");
-        let long = reference_id(&"abc".repeat(30));
+        assert_eq!(new_reference_id("Percent font", &[]), "percent_font");
+        assert_eq!(new_reference_id("0-9", &[]), "reference_0_9");
+        let long = new_reference_id(&"abc".repeat(30), &[]);
         assert_eq!(long.len(), MAX_REFERENCE_ID_LEN);
         assert!(SignalName::new(&long).is_ok());
         assert_eq!(sample_name("percent_font", 3), "ref-percent_font-3.png");

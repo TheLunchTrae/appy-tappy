@@ -5,6 +5,7 @@
 //! picture search compares it at every place it fits. Both add up the same
 //! difference here, so they agree about which pixels are the same.
 
+use std::hint::black_box;
 use std::ops::Range;
 
 use super::mask::{Mask, MaskError};
@@ -14,6 +15,7 @@ use super::{Image, Size};
 /// once, when it is made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct MaskedPicture {
+    /// The picture, each pixel's unused byte 0.
     picture: Image,
     runs: Box<[Run]>,
     /// How many red, green, and blue channels a comparison adds up.
@@ -40,21 +42,7 @@ impl MaskedPicture {
                 mask: mask.size(),
             });
         }
-        let width = width_of(&picture);
-        let mut runs = Vec::new();
-        for (row, kept) in mask.kept().chunks(width).enumerate() {
-            let mut column = 0_usize;
-            for run in kept.chunk_by(|one, other| one == other) {
-                let end = column.saturating_add(run.len());
-                if run.first() == Some(&true) {
-                    runs.push(Run {
-                        row,
-                        columns: column..end,
-                    });
-                }
-                column = end;
-            }
-        }
+        let runs = runs_of(mask.kept(), width_of(&picture));
         Ok(Self::of_runs(picture, runs))
     }
 
@@ -79,7 +67,7 @@ impl MaskedPicture {
     fn of_runs(picture: Image, runs: Vec<Run>) -> Self {
         let kept: usize = runs.iter().map(|run| run.columns.len()).sum();
         Self {
-            picture,
+            picture: picture.without_unused(),
             runs: runs.into_boxed_slice(),
             // A picture holds at most 8192² pixels, so three channels of
             // each fit a u64.
@@ -137,24 +125,23 @@ impl MaskedPicture {
     /// the picture reaches past `image` there.
     pub(super) fn difference(&self, image: &Image, x: usize, y: usize, limit: u64) -> Option<u64> {
         let width = width_of(image);
+        // Told that these are constants, the compiler takes the pixels apart
+        // and compares them one by one, several times slower.
+        let colors = black_box(COLORS);
+        if x.checked_add(width_of(&self.picture))? > width {
+            return None;
+        }
         let mut total = 0_u64;
         for run in &self.runs {
-            let start = y.checked_add(run.row)?.checked_mul(width)?.checked_add(x)?;
-            let end = x.checked_add(run.columns.end)?;
-            if end > width {
-                return None;
-            }
-            let found = image
-                .pixels()
-                .get(start.checked_add(run.columns.start)?..start.checked_add(run.columns.end)?)?;
-            // A row holds at most 16384 pixels of three channels of 255
-            // each, far below u32::MAX.
-            let mut row_total = 0_u32;
-            for (pixel, expected) in found.iter().zip(self.pixels(run)) {
-                for (channel, want) in pixel.iter().zip(expected).take(3) {
-                    row_total = row_total.wrapping_add(u32::from(channel.abs_diff(*want)));
-                }
-            }
+            let wanted = self.pixels(run);
+            let start = y
+                .checked_add(run.row)?
+                .checked_mul(width)?
+                .checked_add(x)?
+                .checked_add(run.columns.start)?;
+            let end = start.checked_add(wanted.len())?;
+            let found = image.pixels().get(start..end)?;
+            let row_total = row_difference(found, wanted, &colors);
             // At most 3 * 8192² channels of 255 each, far below u64::MAX.
             total = total.wrapping_add(u64::from(row_total));
             if total > limit {
@@ -163,6 +150,67 @@ impl MaskedPicture {
         }
         Some(total)
     }
+}
+
+/// The runs of `kept` pixels in rows of `width`, row by row from the top.
+pub(super) fn runs_of(kept: &[bool], width: usize) -> Vec<Run> {
+    let mut runs = Vec::new();
+    for (row, kept) in kept.chunks(width).enumerate() {
+        let mut column = 0_usize;
+        for run in kept.chunk_by(|one, other| one == other) {
+            let end = column.saturating_add(run.len());
+            if run.first() == Some(&true) {
+                runs.push(Run {
+                    row,
+                    columns: column..end,
+                });
+            }
+            column = end;
+        }
+    }
+    runs
+}
+
+/// The bytes of four pixels that hold their blue, green, and red.
+const COLORS: [[u8; 4]; 4] = [[255, 255, 255, 0]; 4];
+
+/// The summed difference of the blue, green, and red of `found` and of
+/// `wanted`, whose unused bytes are 0.
+///
+/// A row holds at most 16384 pixels of three channels of 255 each, far below
+/// `u32::MAX`.
+fn row_difference(found: &[[u8; 4]], wanted: &[[u8; 4]], colors: &[[u8; 4]; 4]) -> u32 {
+    let (found, found_rest) = found.as_chunks();
+    let (wanted, wanted_rest) = wanted.as_chunks();
+    let mut total = 0_u32;
+    for (found, wanted) in found.iter().zip(wanted) {
+        total = total.wrapping_add(four_pixels_difference(*found, wanted, colors));
+    }
+    let [color, ..] = colors;
+    for (found, wanted) in found_rest.iter().zip(wanted_rest) {
+        for ((found, wanted), color) in found.iter().zip(wanted).zip(color) {
+            total = total.wrapping_add(u32::from(found.abs_diff(*wanted) & color));
+        }
+    }
+    total
+}
+
+/// [`row_difference`] of four pixels. In these two steps over 16 bytes, it
+/// becomes the one instruction x86-64 has for a sum of differences.
+fn four_pixels_difference(
+    mut found: [[u8; 4]; 4],
+    wanted: &[[u8; 4]; 4],
+    colors: &[[u8; 4]; 4],
+) -> u32 {
+    let found = found.as_flattened_mut();
+    for (byte, color) in found.iter_mut().zip(colors.as_flattened()) {
+        *byte &= color;
+    }
+    let mut total = 0_u32;
+    for (byte, wanted) in found.iter().zip(wanted.as_flattened()) {
+        total = total.wrapping_add(u32::from(byte.abs_diff(*wanted)));
+    }
+    total
 }
 
 /// The largest summed difference of `channels` channels that is within
@@ -190,7 +238,7 @@ mod tests {
             .flat_map(|row| row.iter())
             .flat_map(|&gray| [gray, gray, gray, 255])
             .collect();
-        Image::new(Size { width, height }, bgra).unwrap()
+        Image::new(Size::new(width, height), bgra).unwrap()
     }
 
     #[test]
@@ -202,10 +250,7 @@ mod tests {
         assert_eq!(masked.runs(), [run(0, 0..1), run(0, 2..3), run(1, 0..2)]);
         assert_eq!(masked.channels(), 12);
         assert_eq!(masked.kept(), mask.kept());
-        assert_eq!(
-            masked.pixels(&run(1, 0..2)),
-            [[4, 4, 4, 255], [5, 5, 5, 255]]
-        );
+        assert_eq!(masked.pixels(&run(1, 0..2)), [[4, 4, 4, 0], [5, 5, 5, 0]]);
 
         let whole = MaskedPicture::whole(picture.clone());
         assert_eq!(whole.runs(), [run(0, 0..3), run(1, 0..3)]);
@@ -216,14 +261,7 @@ mod tests {
     #[test]
     fn a_mask_of_another_size_is_refused() {
         let picture = image(&[&[1, 2]]);
-        let mask = Mask::new(
-            Size {
-                width: 1,
-                height: 2,
-            },
-            vec![true, true],
-        )
-        .unwrap();
+        let mask = Mask::new(Size::new(1, 2), vec![true, true]).unwrap();
         assert_eq!(
             MaskedPicture::new(picture.clone(), Some(&mask)),
             Err(MaskError::SizeMismatch {
@@ -248,6 +286,18 @@ mod tests {
         assert_eq!(masked.difference(&area, 0, 0, u64::MAX), Some(204));
         // The first row alone passes the limit.
         assert_eq!(masked.difference(&area, 0, 0, 29), None);
+    }
+
+    #[test]
+    fn the_difference_leaves_out_the_unused_bytes_of_a_long_row() {
+        let shades: Vec<u8> = (0..11).collect();
+        let masked = MaskedPicture::whole(image(&[&shades]));
+        let found = shades
+            .iter()
+            .flat_map(|&shade| [shade + 1, shade + 2, shade, shade * 7])
+            .collect();
+        let found = Image::new(masked.size(), found).unwrap();
+        assert_eq!(masked.difference(&found, 0, 0, u64::MAX), Some(33));
     }
 
     #[test]

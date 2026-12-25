@@ -13,10 +13,8 @@ use appytappy_sources::screen::{FrameHandler, Image, Size};
 use crate::stores::Stores;
 use appytappy_config::app_file::RegionDef;
 
-use super::test_support::{
-    Harness, add_example_app, characters_in, harness_with, scratch_store, spec, text_frame,
-};
-use super::{ClickPictureView, Owner};
+use super::ClickPictureView;
+use super::test_support::{Harness, capturing_text, characters_in, larger_image, spec, text_frame};
 use super::{FixSpec, ReferenceSaveSpec};
 
 /// The window at another size than [`text_frame`]'s 8 by 6.
@@ -24,11 +22,6 @@ const LARGER: Size = Size {
     width: 8,
     height: 4,
 };
-
-/// An 8 by 4 frame, all red.
-fn larger_image() -> Image {
-    Image::new(LARGER, [0, 0, 255, 0].repeat(32)).expect("matching length")
-}
 
 /// A gray frame of [`text_frame`]'s size with one red stroke, 1 wide and 4
 /// tall at x 1: a narrower character than [`text_frame`]'s first.
@@ -59,7 +52,7 @@ fn left() -> RegionDef {
 /// The state `Shown`: the 2 by 2 pixels of screenshot 0 that hold the top
 /// of [`text_frame`]'s first stroke.
 const STATE: &str = r#"{"kind":"state","region":{"x":1,"y":1,"width":2,"height":2},
-    "drawnOn":0,"states":[{"name":"Shown","screenshot":0}],"tolerance":0}"#;
+    "states":[{"name":"Shown","screenshot":0}],"tolerance":0}"#;
 
 /// Every file under `folder`, as its path from there with `/` between the
 /// parts and its size when it is a picture, sorted.
@@ -97,17 +90,14 @@ fn files_under(folder: &Path) -> Vec<(String, Option<Size>)> {
 /// [`LARGER`]; and a click picture. Each is drawn on a region smaller than
 /// its screenshot.
 fn with_everything_saved(name: &str) -> (Harness, FrameHandler, Stores, PathBuf, ClickPictureView) {
-    let (stores, root) = scratch_store(name);
-    let mut harness = harness_with(false, Ok(stores.clone()));
-    add_example_app(&mut harness);
-    let mut handler = harness.pick();
-    harness.deliver(&mut handler, Ok(&text_frame()));
-    assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+    let (mut harness, mut handler, root) = capturing_text(name);
+    let stores = harness.owner.stores().expect("stores").clone();
 
     // The recording starts on the frame it records.
     harness.deliver(&mut handler, Ok(&narrow_image()));
     harness
-        .ask(|owner| owner.start_recording(characters_in(left()), false))
+        .owner
+        .start_recording(characters_in(left()), false)
         .expect("records");
     harness.stop_recording();
     let digits = ReferenceSaveSpec {
@@ -120,46 +110,46 @@ fn with_everything_saved(name: &str) -> (Harness, FrameHandler, Stores, PathBuf,
         .expect("valid JSON"),
     };
     harness
-        .ask(|owner| owner.save_reference(&digits))
+        .owner
+        .save_reference(&digits)
         .expect("saves the reference");
     let count = r#"{"kind":"number","region":{"x":0,"y":0,"width":4,"height":6},
-        "reference":{"app":"example","id":"digits"},"whole":true}"#;
+        "reference":"digits","whole":true}"#;
     harness
-        .ask(|owner| owner.save(&spec("example", "Count", count)))
+        .owner
+        .save(&spec("example", "Count", count))
         .expect("saves the number");
     harness
-        .ask(|owner| owner.save(&spec("example", "Icon visible", STATE)))
+        .owner
+        .save(&spec("example", "Icon visible", STATE))
         .expect("saves the state");
     let click = harness
-        .ask(|owner| {
-            owner.add_click_picture(
-                0,
-                RegionDef {
-                    x: 2,
-                    y: 0,
-                    width: 2,
-                    height: 2,
-                },
-                None,
-            )
-        })
+        .owner
+        .add_click_picture(
+            0,
+            RegionDef {
+                x: 2,
+                y: 0,
+                width: 2,
+                height: 2,
+            },
+            None,
+        )
         .expect("keeps the click picture");
 
     harness.deliver(&mut handler, Ok(&larger_image()));
-    assert_eq!(harness.ask(Owner::screenshot), Ok(1));
+    assert_eq!(harness.owner.screenshot(), Ok(1));
     let fix = FixSpec {
         app: "example".to_owned(),
         value: "icon_visible".to_owned(),
         check: serde_json::from_str(
-            r#"{"kind":"state","region":{"x":2,"y":0,"width":4,"height":4},"drawnOn":1,
+            r#"{"kind":"state","region":{"x":2,"y":0,"width":4,"height":4},
                 "states":[{"name":"Shown","screenshot":1}],"tolerance":0}"#,
         )
         .expect("valid JSON"),
         screenshot: 1,
     };
-    harness
-        .ask(|owner| owner.save_fix(&fix))
-        .expect("saves the fix");
+    harness.owner.save_fix(&fix).expect("saves the fix");
     (harness, handler, stores, root, click)
 }
 
@@ -215,11 +205,11 @@ fn each_saved_picture_holds_only_what_reads_its_region() {
             ("AppyTappy/apps/example/app.json".to_owned(), None),
             (
                 "AppyTappy/apps/example/icon_visible-1-1.png".to_owned(),
-                fixed
+                small
             ),
             (
-                "AppyTappy/apps/example/icon_visible-1.png".to_owned(),
-                small
+                "AppyTappy/apps/example/icon_visible-2-1.png".to_owned(),
+                fixed
             ),
             ("AppyTappy/apps/example/ref-digits-1.png".to_owned(), sample),
             ("AppyTappy/apps/example/ref-digits-2.png".to_owned(), sample),
@@ -249,7 +239,6 @@ fn what_is_saved_reads_as_the_runtime_reads_it() {
     );
     // At the fix's size it reads the fix's own region with its own picture.
     let at = icon.at(LARGER).expect("fixed at this size");
-    assert!(at.is_drawn());
     assert_eq!(
         (at.region.x(), at.region.size()),
         (

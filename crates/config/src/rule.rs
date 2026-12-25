@@ -58,21 +58,11 @@ pub struct Condition {
 }
 
 impl Condition {
-    /// Compares `signal` with `value`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`RuleError::Unordered`] when an ordered comparison, such as
-    /// [`Comparison::Above`], meets a flag or a state.
-    pub fn compare(
-        signal: SignalName,
-        comparison: Comparison,
-        value: Value,
-    ) -> Result<Self, RuleError> {
-        if comparison.is_ordered() && !matches!(value, Value::Number(_)) {
-            return Err(RuleError::Unordered(signal));
-        }
-        Ok(Self {
+    /// Compares `signal` with `value`. `None` when an ordered comparison,
+    /// such as [`Comparison::Above`], meets a flag or a state.
+    #[must_use]
+    pub fn compare(signal: SignalName, comparison: Comparison, value: Value) -> Option<Self> {
+        (!comparison.is_ordered() || matches!(value, Value::Number(_))).then_some(Self {
             signal,
             comparison,
             value,
@@ -164,7 +154,6 @@ impl Rule {
     ///
     /// # Errors
     ///
-    /// - [`RuleError::NoActions`] when `actions` is empty.
     /// - [`RuleError::Release`] when `release` is shorter than
     ///   [`MIN_RELEASE`] or longer than [`MAX_RELEASE`].
     /// - [`RuleError::NothingToPutBack`] when `undo` puts back and no action
@@ -177,9 +166,6 @@ impl Rule {
         release: Duration,
         undo: Box<[UndoStep]>,
     ) -> Result<Self, RuleError> {
-        if actions.is_empty() {
-            return Err(RuleError::NoActions);
-        }
         if !(MIN_RELEASE..=MAX_RELEASE).contains(&release) {
             return Err(RuleError::Release);
         }
@@ -243,14 +229,9 @@ impl Rule {
     }
 }
 
-/// A rule or condition broke an invariant.
+/// Why a rule cannot be made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuleError {
-    /// An ordered comparison, such as "above", named a flag or state value
-    /// for this signal, which has no order.
-    Unordered(SignalName),
-    /// The rule had no actions.
-    NoActions,
     /// The rule's undo puts back, but none of its actions can be put back.
     NothingToPutBack,
     /// The time the condition must stay false before the rule is released
@@ -261,18 +242,13 @@ pub enum RuleError {
 impl fmt::Display for RuleError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unordered(signal) => write!(
-                formatter,
-                "a comparison on {signal} orders a yes-or-no value or a state; use equals or not \
-                 equals"
-            ),
-            Self::NoActions => formatter.write_str("a rule needs an action"),
             Self::NothingToPutBack => formatter.write_str(
-                "none of this rule's actions can be put back, so its undo cannot put them back",
+                "none of its actions can be put back, because only pausing, playing, and \
+                 setting a volume can be; take putting back out of its undo or add one of those",
             ),
             Self::Release => write!(
                 formatter,
-                "the condition must stay false for {} to {} seconds before the rule is released",
+                "the wait after it stops being true must be from {} to {} seconds",
                 MIN_RELEASE.as_secs_f64(),
                 MAX_RELEASE.as_secs_f64()
             ),
@@ -347,12 +323,7 @@ mod tests {
         assert!(!icon_visible.holds(&values(&[("icon_visible", Value::Flag(false))])));
         assert_eq!(
             Condition::compare(name("icon_visible"), Comparison::Above, Value::Flag(false)),
-            Err(RuleError::Unordered(name("icon_visible")))
-        );
-        assert!(
-            RuleError::Unordered(name("icon_visible"))
-                .to_string()
-                .contains("icon_visible")
+            None
         );
     }
 
@@ -399,7 +370,7 @@ mod tests {
         ] {
             assert_eq!(
                 Condition::compare(name("status"), ordered, state("Paused")),
-                Err(RuleError::Unordered(name("status")))
+                None
             );
         }
     }
@@ -418,19 +389,9 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_needs_actions_and_something_to_put_back() {
+    fn a_rule_that_puts_back_needs_something_to_put_back() {
         let condition = || progress(Comparison::AtLeast, 90.0);
         let put_back = || Box::new([UndoStep::PutBack]);
-        assert_eq!(
-            Rule::new(
-                condition(),
-                Box::new([]),
-                Duration::ZERO,
-                DEFAULT_RELEASE,
-                Box::new([])
-            ),
-            Err(RuleError::NoActions)
-        );
         for command in [MediaCommand::Next, MediaCommand::Previous] {
             assert_eq!(
                 Rule::new(
@@ -469,8 +430,6 @@ mod tests {
         .expect("valid");
         assert_eq!(rule.actions(), actions.as_slice());
         assert!(rule.puts_back());
-        assert!(RuleError::NoActions.to_string().contains("needs an action"));
-        assert!(RuleError::NothingToPutBack.to_string().contains("put back"));
     }
 
     #[test]

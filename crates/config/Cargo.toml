@@ -20,6 +20,8 @@ ts-rs = { workspace = true, optional = true }
 
 [features]
 ts = ["dep:ts-rs"]
+# The example application and value that other crates' tests start from.
+examples = []
 
 [lints]
 workspace = true

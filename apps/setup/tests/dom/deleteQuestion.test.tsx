@@ -1,121 +1,54 @@
-import { afterEach, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { type ReactElement, useState } from 'react';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import { DeleteActions } from '../../src/components/DeleteActions.tsx';
-import type { AppSummary, AutomationSummary, DraftKind, DraftSummary } from '../../src/lib/bindings.ts';
+import type { DraftKind, DraftSummary, ReferenceDef } from '../../src/lib/bindings.ts';
 import { ApplicationsPage } from '../../src/pages/ApplicationsPage.tsx';
 import { AutomationsPage } from '../../src/pages/AutomationsPage.tsx';
 import { ReferencesPage } from '../../src/pages/ReferencesPage.tsx';
 import { ValuesPage } from '../../src/pages/ValuesPage.tsx';
+import { PAGE, PAUSE, player } from './player.ts';
 
-const app: AppSummary = {
-  id: 'player',
-  error: null,
-  running: null,
-  windows: [],
-  file: {
-    format: 1,
-    name: 'Player',
-    window: {
-      title: 'Player',
-      class: 'Window',
-      executable: 'Player.exe',
-      mustMatch: { title: false, class: false },
-      fallback: 'none',
-    },
-    sizeChanges: 'often',
-    antiCheat: 'none',
-    references: [{ id: 'font', name: 'Percent font', origin: { kind: 'byHand' }, guesses: false, samples: [] }],
-    values: [
-      {
-        id: 'icon',
-        name: 'Playback icon',
-        origin: { kind: 'byHand' },
-        screen: {
-          windowSize: { width: 640, height: 480 },
-          region: { x: 4, y: 5, width: 10, height: 10 },
-          check: { kind: 'color', color: { red: 255, green: 255, blue: 255 }, tolerance: 10 },
-          fixes: [],
-        },
-      },
-    ],
-  },
+const font: ReferenceDef = {
+  id: 'font',
+  name: 'Percent font',
+  origin: { kind: 'byHand' },
+  guesses: false,
+  samples: [],
 };
-const automation: AutomationSummary = {
-  automation: {
-    id: 'pause',
-    name: 'Pause music',
-    enabled: true,
-    when: { app: 'player', value: 'icon', is: 'equals', target: true },
-    actions: [],
-    undo: [],
-    cooldownMs: 0,
-    releaseMs: 1000,
-  },
-  problem: null,
-};
-
-interface Shared {
-  readonly apps: readonly AppSummary[];
-  readonly loadError: null;
-  readonly onChanged: () => Promise<void>;
-  readonly onNew: () => void;
+const app = player({ references: [font] });
+/** A page with its item saved, or with `gone` once it is deleted and the page has read its files again. */
+type Page = (gone?: boolean, onChanged?: () => Promise<void>, more?: Partial<Drafts>) => ReactElement;
+interface Drafts {
   readonly drafts: readonly DraftSummary[];
-  readonly onFinish: () => void;
   readonly onDeleteDraft: () => Promise<void>;
 }
-const shared: Shared = {
-  apps: [app],
-  loadError: null,
-  onChanged: async () => {},
-  onNew: () => undefined,
-  drafts: [],
-  onFinish: () => undefined,
-  onDeleteDraft: async () => {},
-};
-/** A page with its item saved, or with `gone` once it is deleted and the page has read its files again. */
-type Page = (gone?: boolean, onChanged?: () => Promise<void>, more?: Partial<Shared>) => ReactElement;
-const PAGES: readonly (readonly [string, string, string, Page])[] = [
+const PAGES: readonly (readonly [DraftKind, string, string, Page])[] = [
   [
     'value',
     'delete_value',
     'Delete value',
-    (gone = false, onChanged = shared.onChanged, more = {}) => (
-      <ValuesPage
-        {...shared}
-        {...more}
-        apps={gone ? [] : [app]}
-        onChanged={onChanged}
-        automations={[]}
-        onChange={() => undefined}
-      />
+    (gone = false, onChanged = PAGE.onChanged, more = {}) => (
+      <ValuesPage {...PAGE} {...more} apps={gone ? [] : [app]} onChanged={onChanged} automations={[]} />
     ),
   ],
   [
     'reference',
     'delete_reference',
     'Delete reference',
-    (gone = false, onChanged = shared.onChanged, more = {}) => (
-      <ReferencesPage {...shared} {...more} apps={gone ? [] : [app]} onChanged={onChanged} onEdit={() => undefined} />
+    (gone = false, onChanged = PAGE.onChanged, more = {}) => (
+      <ReferencesPage {...PAGE} {...more} apps={gone ? [] : [app]} onChanged={onChanged} />
     ),
   ],
   [
     'automation',
     'delete_automation',
     'Delete automation',
-    (gone = false, onChanged = shared.onChanged, more = {}) => (
-      <AutomationsPage
-        {...shared}
-        {...more}
-        onChanged={onChanged}
-        automations={gone ? [] : [automation]}
-        draftsError={null}
-        runtime
-        onEdit={() => undefined}
-      />
+    (gone = false, onChanged = PAGE.onChanged, more = {}) => (
+      <AutomationsPage {...PAGE} {...more} onChanged={onChanged} automations={gone ? [] : [PAUSE]} />
     ),
   ],
 ];
@@ -127,14 +60,7 @@ function Deleting({ page }: { readonly page: Page }) {
   });
 }
 
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
-
-const NO_RISKS = { lookalikes: [] };
+const NO_RISKS: readonly unknown[] = [];
 
 function mockCommands(answer: (command: string) => unknown = () => undefined): void {
   mockIPC((command) => (command === 'saved_reading_risks' ? NO_RISKS : answer(command)));
@@ -206,19 +132,13 @@ const IN_USE: readonly (readonly [string, string, string, () => ReactElement])[]
     'value',
     'delete_value',
     "Can't delete Playback icon: Pause music uses it. Change or delete that automation first.",
-    () => <ValuesPage {...shared} automations={[automation]} onChange={() => undefined} />,
+    () => <ValuesPage {...PAGE} />,
   ],
   [
     'reference',
     'delete_reference',
     "Can't delete Percent font: Percent reads with it. Point it at another reference first.",
-    () => (
-      <ReferencesPage
-        {...shared}
-        apps={[{ ...app, file: app.file === null ? null : { ...app.file, values: [reader] } }]}
-        onEdit={() => undefined}
-      />
-    ),
+    () => <ReferencesPage {...PAGE} apps={[player({ references: [font], values: [reader] })]} />,
   ],
 ];
 
@@ -260,6 +180,39 @@ test.each(PAGES)('a saved %s whose delete fails says why in its row', async (_ki
   await user.click(screen.getByRole('button', { name: 'OK' }));
   expect(screen.queryByText(/Something else uses it\./u)).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete' }));
+});
+
+test('removing an application asks first, says why it cannot, then moves the focus and shows what went wrong', async () => {
+  let refusal: string | null = 'An automation uses its values.';
+  mockCommands(async (command) => {
+    if (command !== 'remove_app') {
+      return undefined;
+    }
+    return refusal === null ? 'The background part is still reading it.' : Promise.reject(refusal);
+  });
+  const user = userEvent.setup();
+  render(
+    <Deleting
+      page={(gone, onChanged = PAGE.onChanged) => (
+        <ApplicationsPage {...PAGE} apps={gone ? [] : [app]} onChanged={onChanged} />
+      )}
+    />,
+  );
+  const remove = async (): Promise<void> => {
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    const asked = screen.getByRole('alertdialog', { name: 'Remove Player?' });
+    await user.click(within(asked).getByRole('button', { name: 'Remove' }));
+  };
+
+  await remove();
+  expect(await screen.findByText("Can't remove Player: An automation uses its values.")).not.toBeNull();
+  await user.click(screen.getByRole('button', { name: 'OK' }));
+
+  refusal = null;
+  await remove();
+  expect((await screen.findByRole('alert')).textContent).toBe('The background part is still reading it.');
+  expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
 });
 
 /** Two rows of a list, which the page asks about one at a time, with the `slow` row's delete in the test's hands. */
@@ -324,20 +277,13 @@ test('a row whose delete is on its way leaves the focus in the question of a row
   await user.click(row('First').getByRole('button', { name: 'Delete' }));
 
   expect(document.activeElement).toBe(row('First').getByRole('button', { name: 'Keep' }));
-  await act(async () => {
-    pending.resolve(undefined);
-    await pending.promise;
-  });
 });
 
 /**
  * A draft the page lists in a row of its own, whose flow kept nothing the row reads. A value's or a reference's is
  * of an application that is not saved, so its row stays in place when the saved item goes.
  */
-function draft(kind: string): DraftSummary {
-  if (kind !== 'value' && kind !== 'reference' && kind !== 'automation') {
-    throw new Error(`no draft of a ${kind}`);
-  }
+function draft(kind: DraftKind): DraftSummary {
   return {
     id: 'draft',
     draft: {
@@ -350,7 +296,6 @@ function draft(kind: string): DraftSummary {
       state: null,
     },
     problem: null,
-    screenshots: 0,
   };
 }
 
@@ -422,7 +367,6 @@ function changesFromAnotherVersion(kind: DraftKind, of: string): DraftSummary {
       state: { format: 0, kind, state: {} },
     },
     problem: null,
-    screenshots: 0,
   };
 }
 
@@ -438,12 +382,8 @@ test.each([
     const user = userEvent.setup();
     render(
       <SavedPage
-        {...shared}
-        automations={[automation]}
-        draftsError={null}
-        runtime
-        onAdd={() => undefined}
-        onEdit={() => undefined}
+        {...PAGE}
+        apps={[app]}
         drafts={[changesFromAnotherVersion(kind, id)]}
         onDeleteDraft={async (draftId: string) => {
           deleted.push(draftId);

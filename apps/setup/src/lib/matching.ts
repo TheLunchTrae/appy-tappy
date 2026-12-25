@@ -70,11 +70,6 @@ export function requires(window: WindowDef, field: MatchField): boolean {
   return field === 'executable' || window.mustMatch[field];
 }
 
-/** The fields `window` requires, in the editor's order. */
-export function required(window: WindowDef): readonly MatchField[] {
-  return FIELDS.filter((field) => requires(window, field));
-}
-
 /**
  * Whether a fallback could take a window that does not qualify. With only the executable required, every window
  * of the executable qualifies already, so the editor hides the fallback.
@@ -92,7 +87,9 @@ export function withMustMatch(window: WindowDef, field: LooseField, must: boolea
 export function matchSummary(window: WindowDef): { readonly must: string; readonly then: string | null } {
   const part = (field: MatchField): string =>
     `${FIELD_NAMES[field].replace('Window ', '').toLowerCase()} ${window[field]}`;
-  const must = `Must match ${required(window).map(part).join(', ')}`;
+  const must = `Must match ${FIELDS.filter((field) => requires(window, field))
+    .map(part)
+    .join(', ')}`;
   const preferred = FIELDS.filter((field) => !requires(window, field));
   const prefers = preferred.length === 0 ? null : `prefers ${preferred.map(part).join(', ')}`;
   const otherwise = window.fallback === 'none' ? null : 'otherwise any window of that executable';

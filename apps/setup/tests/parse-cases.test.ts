@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { PARSE_CASES } from '../src/lib/bindings.ts';
 import { placeSpot, spotAt } from '../src/lib/click.ts';
-import { expectedSet, tooMany } from '../src/lib/expected.ts';
+import { expectedSet } from '../src/lib/expected.ts';
 import { labelCharacters } from '../src/lib/reference.ts';
 import { type KeyPress, accelerator } from '../src/lib/shortcut.ts';
-import { appName, openTarget, soundFile, spellKeys } from '../src/lib/text.ts';
+import { openTarget, soundFile, spellKeys } from '../src/lib/text.ts';
+import { PARSE_CASES } from './parseCases.ts';
 
 // The bindings test writes what the Rust side makes of each sample. The page reads them itself, for instant
 // feedback, and these tests keep its reading the same as the save's.
@@ -28,21 +28,16 @@ function pressFor(shortcut: string): KeyPress {
   };
 }
 
-/** The page's reading of each parser's guesses: false, samples, by the parser's name in `PARSE_CASES`. */
+/** The page's reading of each parser's samples, by the parser's name in `PARSE_CASES`. */
 const PAGE_READS = new Map<string, (text: string) => string | null>(
   Object.entries({
     openTarget,
     soundFile,
     keys: spellKeys,
-    appName,
     // The recorder records a shortcut the save takes from its key press, and never one the save refuses.
     screenshotShortcut: (text) => (accelerator(pressFor(text)) === text ? text : null),
     labelCharacters: (text) => labelCharacters(text).join(''),
-    // The save refuses a list longer than a reference saves, and lists the rest once each, in order.
-    expectedCharacters: (text) => {
-      const expected = expectedSet(text);
-      return tooMany(expected) ? null : expected.join('');
-    },
+    expectedCharacters: (text) => expectedSet(text).join(''),
   } satisfies Record<keyof typeof TEXT_CASES, (text: string) => string | null>),
 );
 

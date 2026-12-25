@@ -15,8 +15,10 @@ import { type Picture, cropPicture } from '../lib/pixels.ts';
 import { useLiveRead } from '../lib/useLiveCheck.ts';
 import type { Rect } from '../lib/region.ts';
 import type { Masking } from '../lib/selection.ts';
+import { shotNumber } from '../lib/words.ts';
 import { PictureCanvas } from './canvas.tsx';
 import { ToleranceField } from './Fields.tsx';
+import { Toggle } from './Toggle.tsx';
 
 interface Props {
   readonly draft: Draft;
@@ -27,8 +29,6 @@ interface Props {
   readonly masks: ReadonlyMap<number, Masking>;
   /** What the live window reads, which says the state that shows there now. */
   readonly reads: LiveReads;
-  /** The screenshot's number as the strip shows it. */
-  readonly position: (index: number) => number;
   readonly onDraft: (update: (draft: Draft) => Draft) => void;
   readonly onShow: (screenshot: number) => void;
   /** Whether this draws a fix, which compares with the tolerance of the value's first drawing, so it has none. */
@@ -160,7 +160,7 @@ function StateCard(props: CardProps) {
   );
 }
 
-export function StatesField({ draft, full, selected, masks, reads, position, onDraft, onShow, fix }: Props) {
+export function StatesField({ draft, full, selected, masks, reads, onDraft, onShow, fix }: Props) {
   const { reading } = useLiveRead(reads);
   const blocked = addBlocked(draft, selected);
   const selecting = draft.states.some((state) => state.steps.length > 0);
@@ -187,7 +187,7 @@ export function StatesField({ draft, full, selected, masks, reads, position, onD
                 shown={state.screenshot === selected}
                 matches={reading?.kind === 'state' && reading.value === state.name.trim()}
                 problem={problems.get(index) ?? null}
-                number={position(state.screenshot)}
+                number={shotNumber(state.screenshot)}
                 onName={(name) => {
                   onDraft((current) => withStateAt(current, index, (old) => ({ ...old, name })));
                 }}
@@ -221,20 +221,14 @@ export function StatesField({ draft, full, selected, masks, reads, position, onD
         </div>
       </div>
       <div className="field">
-        <label className="toggle-row">
-          <input
-            type="checkbox"
-            role="switch"
-            className="switch"
-            aria-checked={draft.ignoreBackground}
-            checked={draft.ignoreBackground}
-            onChange={(event) => {
-              const ignoreBackground = event.target.checked;
-              onDraft((current) => ({ ...current, ignoreBackground }));
-            }}
-          />
+        <Toggle
+          checked={draft.ignoreBackground}
+          onChange={(ignoreBackground) => {
+            onDraft((current) => ({ ...current, ignoreBackground }));
+          }}
+        >
           Ignore the background
-        </label>
+        </Toggle>
         <span className="note">
           {selecting
             ? 'Shaded pixels are skipped, so a state still matches when what is behind it changes.'

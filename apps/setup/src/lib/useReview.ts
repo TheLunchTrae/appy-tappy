@@ -1,9 +1,10 @@
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { RecordedLabel, RecordingView, ReferenceRef } from './bindings.ts';
-import { errorText, reviewProblems } from './api.ts';
+import { reviewProblems } from './api.ts';
 import { type Draft, reviewSpec } from './check.ts';
-import { ask } from './request.ts';
+import { whyFlagged } from './found.ts';
+import { isHeard, useAnswer } from './request.ts';
 import {
   type ReviewEntry,
   type Untaught,
@@ -12,12 +13,13 @@ import {
   disagreements,
   editAll,
   entries,
-  flaggedReadings,
   keepBlocked,
   keptAdditions,
   keptLabels,
   untaught,
 } from './review.ts';
+
+const NONE_FLAGGED: ReadonlyMap<number, string> = new Map();
 
 /** How long review waits after the last edit before it asks which readings the check cannot learn. */
 const REVIEW_DELAY_MS = 200;
@@ -90,11 +92,6 @@ export function useReview(
   const [edits, setEdits] = useState<ReadonlyMap<number, ReviewEntry>>(new Map());
   // Each reading's start, decided once review shows it with its text read, so its Keep changes only by the user.
   const [decided, setDecided] = useState<ReadonlyMap<number, ReviewEntry>>(new Map());
-  // Why the check cannot learn each flagged reading, for the review spec they were found on.
-  const [problems, setProblems] = useState<{ readonly spec: string; readonly found: ReadonlyMap<number, string> }>({
-    spec: '',
-    found: new Map(),
-  });
   // Clears only when asking review's problems next succeeds, or on a discard.
   const [error, setError] = useState<string | null>(null);
 
@@ -113,36 +110,25 @@ export function useReview(
   const clashes = useMemo(() => disagreements(recording?.readings ?? [], all), [recording, all]);
   const left = useMemo(() => untaught(recording?.readings ?? [], all, adds, needs), [recording, all, adds, needs]);
   const toReview = useMemo(() => reviewSpec(draft, keeping, reference), [draft, keeping, reference]);
-  const reviewKey = toReview === null ? '' : JSON.stringify(toReview);
-  // The effect below runs when the spec's contents change, not on each new
-  // object with the same contents, so it reads the spec through a ref.
-  const reviewSpecRef = useRef(toReview);
-  reviewSpecRef.current = toReview;
-  // Asks which kept readings the check cannot learn, such as one whose text
-  // has more characters than its picture shows.
-  useEffect(() => {
-    const toReview = reviewSpecRef.current;
-    if (!reviewing || toReview === null) {
-      return undefined;
-    }
-    return ask(
-      async () => reviewProblems(toReview),
-      (answers) => {
-        setProblems({ spec: reviewKey, found: flaggedReadings(toReview.recorded, answers) });
-        setError(null);
-      },
-      (error) => {
-        // Saving checks the readings again, so a failed check flags none
-        // rather than leaving Keep waiting for an answer that never comes.
-        setProblems({ spec: reviewKey, found: new Map() });
-        setError(errorText(error));
-      },
-      REVIEW_DELAY_MS,
-    );
-  }, [reviewing, reviewKey]);
+  // Which kept readings the check cannot learn, such as one whose text has more characters than its picture shows.
   // Flags found on another spec are stale: none show, and Keep waits for the answer.
-  const checked = problems.spec === reviewKey;
-  const flagged = checked ? problems.found : new Map<number, string>();
+  const problems = useAnswer(
+    reviewing ? toReview : null,
+    async (spec) =>
+      whyFlagged(
+        spec.recorded.map((label) => label.reading),
+        await reviewProblems(spec),
+      ),
+    REVIEW_DELAY_MS,
+  );
+  useEffect(() => {
+    if (isHeard(problems)) {
+      setError(problems.error);
+    }
+  }, [problems]);
+  // Saving checks the readings again, so a failed check flags none rather than leaving Keep waiting for an answer
+  // that never comes.
+  const flagged = problems.answer ?? NONE_FLAGGED;
 
   const close = (): void => {
     if (!reviewing) {
@@ -169,7 +155,7 @@ export function useReview(
     untaught: left,
     keeping,
     flagged,
-    keepBlocked: keepBlocked(keeping, flagged, checked),
+    keepBlocked: keepBlocked(keeping, flagged, toReview === null || isHeard(problems)),
     error,
     edit: (index, entry) => {
       setEdits((current) => new Map(current).set(index, entry));

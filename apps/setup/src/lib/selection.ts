@@ -92,25 +92,15 @@ export function combineOf(keys: { readonly shiftKey: boolean; readonly altKey: b
 }
 
 /**
- * The steps after `step`, taken on screenshot `on`, when the earlier ones
- * were taken on `before`. A step that starts over, or one on another
- * screenshot, begins a new selection. Taking away from nothing changes
- * nothing, so it is `null`.
+ * The steps after `step`, which begins a new selection when it starts over or there are none. Taking away from
+ * nothing changes nothing, so it is `null`.
  */
-export function withStep(
-  steps: readonly SelectStep[],
-  before: number | null,
-  on: number,
-  step: SelectStep,
-): readonly SelectStep[] | null {
-  const fresh = steps.length === 0 || before !== on;
+export function withStep(steps: readonly SelectStep[], step: SelectStep): readonly SelectStep[] | null {
+  const fresh = steps.length === 0;
   if (step.combine === 'remove' && fresh) {
     return null;
   }
-  if (step.combine === 'replace' || fresh) {
-    return [{ ...step, combine: 'replace' }];
-  }
-  return [...steps, step];
+  return step.combine === 'replace' || fresh ? [{ ...step, combine: 'replace' }] : [...steps, step];
 }
 
 function selected(view: SelectionView): Uint8Array {

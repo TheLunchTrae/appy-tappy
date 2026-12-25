@@ -1,7 +1,7 @@
 // How a value reads as its application's window changes size: the question each application answers, the side of
 // the window each value stays at, and the fixes that draw a value again at one size.
 
-import type { FixDef, PinDef, RegionDef, ScreenDef, SizeChangesDef, SizeDef } from './bindings.ts';
+import type { PinDef, RegionDef, ScreenDef, SizeChangesDef, SizeDef } from './bindings.ts';
 
 /** The answers to how often an application's window changes size, the recommended one first. */
 export const SIZE_CHANGES: readonly SizeChangesDef[] = ['often', 'rarely'];
@@ -114,11 +114,6 @@ export function sameSize(one: SizeDef, other: SizeDef): boolean {
   return one.width === other.width && one.height === other.height;
 }
 
-/** `screen`'s fix at `size`, if it has one. */
-export function fixAt(screen: ScreenDef, size: SizeDef): FixDef | null {
-  return screen.fixes.find((fix) => sameSize(fix.windowSize, size)) ?? null;
-}
-
 /** How a value reads on a window of `size`: where it was drawn, at its fix, scaled from its first drawing, or not at
  * all, since its application's window rarely changes size and it was not drawn there. */
 export type Placement = 'drawn' | 'fixed' | 'scaled' | 'notDrawn';
@@ -128,7 +123,7 @@ export function placement(screen: ScreenDef, sizeChanges: SizeChangesDef, size: 
   if (sameSize(screen.windowSize, size)) {
     return 'drawn';
   }
-  if (fixAt(screen, size) !== null) {
+  if (screen.fixes.some((fix) => sameSize(fix.windowSize, size))) {
     return 'fixed';
   }
   return sizeChanges === 'often' ? 'scaled' : 'notDrawn';

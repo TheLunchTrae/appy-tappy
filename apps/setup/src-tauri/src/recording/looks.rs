@@ -178,12 +178,10 @@ impl LookRecording {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LookRecordingView {
     /// Its number in the session.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) id: u64,
     /// Whether it still records.
     pub(crate) recording: bool,
     /// How long it has recorded, or recorded in all once stopped.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) elapsed_ms: u64,
     /// Why the latest frame could not be recorded, or why it stopped by
     /// itself.
@@ -201,24 +199,14 @@ mod tests {
 
     /// A 2 by 1 frame whose pixels have `shade` for red, green, and blue.
     fn shade(shade: u8) -> Image {
-        Image::new(
-            Size {
-                width: 2,
-                height: 1,
-            },
-            [shade, shade, shade, 0].repeat(2),
-        )
-        .expect("matching length")
+        Image::new(Size::new(2, 1), [shade, shade, shade, 0].repeat(2)).expect("matching length")
     }
 
     /// A recording of the whole 2 by 1 frame that knows no look, where
     /// shades at most 10 apart are one look.
     fn recording(started: Instant) -> LookRecording {
         let region = Region::new(0, 0, 2, 1).expect("not empty");
-        let size = Size {
-            width: 2,
-            height: 1,
-        };
+        let size = Size::new(2, 1);
         LookRecording::new(
             Ticket::numbered(1),
             region,
@@ -274,14 +262,7 @@ mod tests {
         let later = start + Duration::from_secs(1);
         let mut screenshots = Screenshots::new();
         let mut recording = recording(start);
-        let wider = Image::new(
-            Size {
-                width: 3,
-                height: 1,
-            },
-            [0, 0, 0, 0].repeat(3),
-        )
-        .expect("matching length");
+        let wider = Image::new(Size::new(3, 1), [0, 0, 0, 0].repeat(3)).expect("matching length");
         // It arrived a second ago, but nothing was compared.
         recording.offer(&wider, start, || later, &mut screenshots);
         assert_eq!(

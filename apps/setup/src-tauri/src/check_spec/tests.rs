@@ -1,7 +1,6 @@
 //! Tests of turning the checks and characters the UI describes into their
 //! saved form, and of the words for what cannot be saved or read.
 
-use std::error::Error as _;
 use std::io;
 
 use crate::ticket::Ticket;
@@ -20,25 +19,14 @@ use super::*;
 use crate::recording::Recording;
 use crate::recording::follow::Follows;
 
-const RED: ColorDef = ColorDef {
-    red: 255,
-    green: 0,
-    blue: 0,
-};
+const RED: ColorDef = ColorDef::new(255, 0, 0);
 
 /// A 4 by 2 image: its left half red and its right half gray.
 fn screenshot() -> Image {
     let red = [0, 0, 255, 0];
     let gray = [40, 40, 40, 0];
     let row = [red, red, gray, gray].concat();
-    Image::new(
-        Size {
-            width: 4,
-            height: 2,
-        },
-        [row.clone(), row].concat(),
-    )
-    .expect("matching length")
+    Image::new(Size::new(4, 2), [row.clone(), row].concat()).expect("matching length")
 }
 
 fn state(name: &str, screenshot: usize) -> StateSpec {
@@ -52,28 +40,17 @@ fn state(name: &str, screenshot: usize) -> StateSpec {
 fn states(region: RegionDef, states: Vec<StateSpec>, tolerance: u8) -> CheckSpec {
     CheckSpec::State {
         region,
-        drawn_on: 0,
         states,
         tolerance,
     }
 }
 
 fn whole() -> RegionDef {
-    RegionDef {
-        x: 0,
-        y: 0,
-        width: 4,
-        height: 2,
-    }
+    RegionDef::new(0, 0, 4, 2)
 }
 
 fn left() -> RegionDef {
-    RegionDef {
-        x: 0,
-        y: 0,
-        width: 2,
-        height: 2,
-    }
+    RegionDef::new(0, 0, 2, 2)
 }
 
 /// An 8 by 6 gray image with two red strokes, each 2 wide and 4 tall with
@@ -84,10 +61,7 @@ fn page() -> Image {
     let blank = [gray; 8].concat();
     let strokes = [gray, red, red, gray, gray, red, red, gray].concat();
     Image::new(
-        Size {
-            width: 8,
-            height: 6,
-        },
+        Size::new(8, 6),
         [
             blank.clone(),
             strokes.clone(),
@@ -103,22 +77,12 @@ fn page() -> Image {
 
 /// The half of [`page`] with its first stroke.
 fn first() -> RegionDef {
-    RegionDef {
-        x: 0,
-        y: 0,
-        width: 4,
-        height: 6,
-    }
+    RegionDef::new(0, 0, 4, 6)
 }
 
 /// The half of [`page`] with its second stroke.
 fn second() -> RegionDef {
-    RegionDef {
-        x: 4,
-        y: 0,
-        width: 4,
-        height: 6,
-    }
+    RegionDef::new(4, 0, 4, 6)
 }
 
 /// The first half of [`page`] on its own, a narrower window.
@@ -210,12 +174,9 @@ fn teach(spec: &CharactersSpec, session: Session<'_>) -> Result<Taught, SpecErro
 /// `saved::build` makes of its saved form, or why there is none.
 fn read_back(spec: &CheckSpec, screenshots: &dyn Shots) -> Result<saved::SavedValue, SpecError> {
     let size = drawn_size(spec, screenshots, 0)?;
-    let saved = to_saved(spec, screenshots, "app", "tried")?;
+    let saved = to_saved(spec, screenshots, "tried", None)?;
     let screen = ScreenDef {
-        window_size: SizeDef {
-            width: size.width,
-            height: size.height,
-        },
+        window_size: SizeDef::new(size.width, size.height),
         region: saved.region,
         check: saved.check,
         pin: None,
@@ -257,7 +218,7 @@ fn each_state_is_cut_from_its_screenshot_at_the_region() {
     let swapped = Image::new(screenshot().size(), swapped.concat()).expect("matching length");
     let spec = states(left(), vec![state("Red", 0), state("Gray", 1)], 7);
     let screenshots = [screenshot(), swapped];
-    let saved = to_saved(&spec, &screenshots, "app", "status").expect("valid");
+    let saved = to_saved(&spec, &screenshots, "status", None).expect("valid");
     assert_eq!(
         saved.check,
         CheckDef::State {
@@ -350,12 +311,7 @@ fn what_the_saved_form_breaks_comes_back_in_the_pages_words() {
         "Pick a filled color and an empty color that differ."
     );
     let outside = CheckSpec::Color {
-        region: RegionDef {
-            x: 3,
-            y: 0,
-            width: 2,
-            height: 2,
-        },
+        region: RegionDef::new(3, 0, 2, 2),
         color: RED,
         tolerance: 0,
     };
@@ -390,7 +346,7 @@ fn a_selected_image_keeps_only_what_was_selected() {
             0,
         )
     };
-    let saved = to_saved(&spec(whole()), &[screenshot()], "app", "icon").expect("valid");
+    let saved = to_saved(&spec(whole()), &[screenshot()], "icon", None).expect("valid");
     let (picture, mask) =
         Image::decode_png_masked(&saved.pictures[0].1).expect("a PNG with a mask");
     assert_eq!(picture.size(), screenshot().size());
@@ -399,14 +355,9 @@ fn a_selected_image_keeps_only_what_was_selected() {
         [true, true, false, false, true, true, false, false]
     );
 
-    let gray_half = RegionDef {
-        x: 2,
-        y: 0,
-        width: 2,
-        height: 2,
-    };
+    let gray_half = RegionDef::new(2, 0, 2, 2);
     assert_eq!(
-        to_saved(&spec(gray_half), &[screenshot()], "app", "icon").err(),
+        to_saved(&spec(gray_half), &[screenshot()], "icon", None).err(),
         Some(SpecError::NothingSelected("Shown".to_owned())),
         "a region that holds none of the selection has nothing to compare"
     );
@@ -416,12 +367,12 @@ fn a_selected_image_keeps_only_what_was_selected() {
 fn a_number_is_saved_with_its_applications_reference() {
     let spec = CheckSpec::Number {
         region: left(),
-        reference: digits_ref(),
+        reference: "digits".to_owned(),
         whole: true,
         characters: Some("% 1 1".to_owned()),
     };
     let saved =
-        to_saved(&spec, &[], "app", "progress").expect("a value of the reference's application");
+        to_saved(&spec, &[], "progress", None).expect("a value of the reference's application");
     assert_eq!(
         saved.check,
         CheckDef::Number {
@@ -433,10 +384,6 @@ fn a_number_is_saved_with_its_applications_reference() {
     assert!(
         saved.pictures.is_empty(),
         "the reference keeps the pictures"
-    );
-    assert_eq!(
-        to_saved(&spec, &[], "other", "progress"),
-        Err(SpecError::OtherApplication)
     );
 }
 
@@ -519,12 +466,7 @@ fn characters_being_taught_read_as_their_saved_reference_does() {
         None,
         vec![Label {
             screenshot: 0,
-            region: Some(RegionDef {
-                x: 1,
-                y: 1,
-                width: 2,
-                height: 4,
-            }),
+            region: Some(RegionDef::new(1, 1, 2, 4)),
             text: "1".to_owned(),
         }],
         Vec::new(),
@@ -537,10 +479,7 @@ fn characters_being_taught_read_as_their_saved_reference_does() {
         Image::decode_png(picture)
             .ok()
             .map(|picture| picture.size()),
-        Some(Size {
-            width: 4,
-            height: 6
-        })
+        Some(Size::new(4, 6))
     );
 }
 
@@ -588,7 +527,6 @@ fn a_saved_sample_the_reference_leaves_out_is_not_learned_or_saved() {
         "Can't learn from its saved picture of \"12\": it shows 1 character but the text has \
          2. Characters that touch count as one. Remove it under Saved pictures it can't learn."
     );
-    assert!(error.source().is_some());
     let dropped = CharactersSpec {
         dropped: vec![picture.clone()],
         ..kept.clone()
@@ -785,18 +723,8 @@ fn a_saved_sample_without_its_picture_says_how_to_recover() {
 
 #[test]
 fn mistakes_come_back_as_errors_the_user_can_fix() {
-    let empty = RegionDef {
-        x: 0,
-        y: 0,
-        width: 0,
-        height: 2,
-    };
-    let outside = RegionDef {
-        x: 3,
-        y: 0,
-        width: 2,
-        height: 2,
-    };
+    let empty = RegionDef::new(0, 0, 0, 2);
+    let outside = RegionDef::new(3, 0, 2, 2);
     let screenshots = [screenshot()];
     let checks = [
         (
@@ -818,7 +746,7 @@ fn mistakes_come_back_as_errors_the_user_can_fix() {
     ];
     for (spec, expected) in checks {
         assert_eq!(
-            to_saved(&spec, &screenshots, "app", "value"),
+            to_saved(&spec, &screenshots, "value", None),
             Err(expected),
             "{spec:?}"
         );
@@ -858,19 +786,25 @@ fn mistakes_come_back_as_errors_the_user_can_fix() {
     );
 }
 
+/// A recording of the region [`first`] that kept one reading, of
+/// `screenshot`.
+fn recording_of(screenshot: &Image) -> Recording {
+    let now = std::time::Instant::now();
+    let mut recording = Recording::new(
+        Ticket::numbered(1),
+        Region::new(0, 0, 4, 6).expect("not empty"),
+        (screenshot.size(), Follows::Drawn),
+        now,
+    );
+    recording.offer(screenshot, now).expect("a reading");
+    recording
+}
+
 #[test]
 fn what_is_cut_at_a_region_has_the_size_it_was_drawn_at() {
     let small = narrow();
     let screenshots = [page(), small.clone()];
-    let now = std::time::Instant::now();
-    let region = Region::new(0, 0, 4, 6).expect("not empty");
-    let mut recording = Recording::new(
-        Ticket::numbered(1),
-        region,
-        (small.size(), Follows::Drawn),
-        now,
-    );
-    recording.offer(&small, now).expect("a reading");
+    let recording = recording_of(&small);
     let kept = vec![RecordedLabel {
         reading: 0,
         text: "1".to_owned(),
@@ -912,13 +846,6 @@ fn what_is_cut_at_a_region_has_the_size_it_was_drawn_at() {
          screenshot 1, which is 8x6. Take that state from a screenshot of that size."
     );
     assert_eq!(drawn_size(&image, &screenshots, 1), Ok(small.size()));
-    assert!(
-        matches!(
-            to_saved(&image, &screenshots, "app", "value"),
-            Err(SpecError::OtherSize { .. })
-        ),
-        "the saved form is refused too"
-    );
 }
 
 #[test]
@@ -939,16 +866,8 @@ fn a_label_the_reference_cannot_learn_names_the_text() {
         "Can't learn from the box with the text \"12\": it shows 1 character but the text has \
          2. Characters that touch count as one."
     );
-    assert!(error.source().is_some());
     // A kept reading comes before the boxes, and the words say which it is.
-    let now = std::time::Instant::now();
-    let mut recording = Recording::new(
-        Ticket::numbered(1),
-        Region::new(0, 0, 4, 6).expect("not empty"),
-        (page().size(), Follows::Drawn),
-        now,
-    );
-    recording.offer(&page(), now).expect("a reading");
+    let recording = recording_of(&page());
     let kept = vec![RecordedLabel {
         reading: 0,
         text: "12".to_owned(),
@@ -1002,55 +921,6 @@ fn expected_characters_are_listed_once_each_in_order() {
     );
     assert_eq!(expected_characters(""), None);
     assert_eq!(expected_characters(" \t\u{7}"), None);
-}
-
-#[test]
-fn a_list_of_expected_characters_is_held_to_the_most_where_it_is_set_or_changed() {
-    let needing = |characters: &str| CheckDef::Number {
-        reference: "digits".to_owned(),
-        whole: false,
-        characters: Some(characters.to_owned()),
-    };
-    let most: String = ('\u{100}'..).take(MAX_EXPECTED_CHARACTERS).collect();
-    let over = format!("{most}%");
-    assert_eq!(expected_within_limit(&needing(&most), None), Ok(()));
-    // A repeat or a space does not count toward the most.
-    assert_eq!(
-        expected_within_limit(&needing(&format!("{most} {most}")), None),
-        Ok(())
-    );
-    assert_eq!(
-        expected_within_limit(&needing(&over), None),
-        Err(SpecError::TooManyExpected)
-    );
-    assert_eq!(
-        expected_within_limit(&needing(&over), Some(&needing(&most))),
-        Err(SpecError::TooManyExpected),
-        "a list that grew past the most"
-    );
-    // A value saved with a longer list, such as one written by hand, keeps
-    // it through a save that leaves it as it is, in whatever order.
-    assert_eq!(
-        expected_within_limit(&needing(&over), Some(&needing(&format!("% {most}")))),
-        Ok(())
-    );
-    let bar = CheckDef::BarFill {
-        filled: ColorDef {
-            red: 1,
-            green: 2,
-            blue: 3,
-        },
-        empty: ColorDef {
-            red: 4,
-            green: 5,
-            blue: 6,
-        },
-    };
-    assert_eq!(expected_within_limit(&bar, Some(&needing(&over))), Ok(()));
-    assert_eq!(
-        SpecError::TooManyExpected.to_string(),
-        "A value needs at most 128 characters. Remove some."
-    );
 }
 
 #[test]
@@ -1119,15 +989,7 @@ fn a_new_sample_skips_a_picture_name_already_taken() {
 
 #[test]
 fn recorded_readings_are_learned_and_saved_before_the_labels() {
-    let now = std::time::Instant::now();
-    let region = Region::new(0, 0, 4, 6).expect("not empty");
-    let mut recording = Recording::new(
-        Ticket::numbered(1),
-        region,
-        (page().size(), Follows::Drawn),
-        now,
-    );
-    recording.offer(&page(), now).expect("a reading");
+    let recording = recording_of(&page());
     let recorded = |reading| {
         vec![RecordedLabel {
             reading,

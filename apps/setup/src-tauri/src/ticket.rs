@@ -8,8 +8,6 @@
 //! every message about it carries that ticket. The owner applies a message
 //! only while the work it is for still holds the ticket.
 
-use std::io;
-
 use appytappy_sources::screen::CaptureSession;
 
 /// Names one piece of work whose messages reach the owner later: a capture,
@@ -53,7 +51,11 @@ pub(crate) struct Running<S> {
 }
 
 impl<S: CaptureSession> Running<S> {
-    pub(crate) fn close(self) -> io::Result<()> {
-        self.session.close()
+    pub(crate) fn close(self) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a capture that failed already sent why, and nothing waits for this one"
+        )]
+        let _ = self.session.close();
     }
 }

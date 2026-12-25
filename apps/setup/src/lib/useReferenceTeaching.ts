@@ -1,6 +1,6 @@
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react';
 
-import type { RecordingScope, ReferenceRef, SampleDef, SavedReference } from './bindings.ts';
+import type { RecordingScope, ReferenceRef, SampleDef } from './bindings.ts';
 import { errorText, saveReference, saveReferenceSettings } from './api.ts';
 import { boxOf } from './boxes.ts';
 import type { Editing } from './captureDraft.ts';
@@ -9,7 +9,6 @@ import {
   type Draft,
   type ReferenceSaving,
   boxBlocked,
-  findBlocked as findBlockedBy,
   readingOf,
   recordBlocked,
   recordedPlace,
@@ -53,7 +52,7 @@ interface TeachingSetup {
   readonly stopPicking: () => void;
   readonly onSaving: (saving: boolean) => void;
   /** Hears what a save made. What it throws shows as why the reference was not saved. */
-  readonly onSaved: (saved: SavedReference) => Promise<void>;
+  readonly onSaved: (saved: ReferenceRef) => Promise<void>;
 }
 
 /**
@@ -76,7 +75,7 @@ export function useReferenceTeaching({
   onSaving,
   onSaved,
 }: TeachingSetup) {
-  const recorder = useRecording(editing !== null);
+  const recorder = useRecording();
   const recording = recorder.view;
   // Where the next new recording looks for characters. Record more goes on with the recording's own.
   const [recordScope, setRecordScope] = useState<RecordingScope>('place');
@@ -165,7 +164,7 @@ export function useReferenceTeaching({
   };
 
   const stop = async (): Promise<void> => {
-    if (await recorder.stop()) {
+    if ((await recorder.stop()) !== null) {
       review.show(true);
     }
   };
@@ -260,7 +259,8 @@ export function useReferenceTeaching({
     recordError: recorder.commandError ?? review.error ?? recorder.pollError,
     /** Why it cannot record, or null when it can or outside a reference's capture. */
     recordBlocked: editing === null ? null : (windowless ?? recordBlocked(draft)),
-    findBlocked: findBlockedBy(boxes.selected),
+    /** Why Find more like it cannot search yet, or null when it can. */
+    findBlocked: boxes.selected === null ? 'Select a box around one sample first.' : null,
     /** The size of the screenshot the reference reads on, which every box keeps to, or null before it has one. */
     readingSize,
     boxBlock: editing === null ? null : boxBlocked(readingSize, shown),

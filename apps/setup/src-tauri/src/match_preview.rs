@@ -105,7 +105,7 @@ pub(crate) fn find(
     Ok(match rule {
         MatchRule::BarFill { filled, empty } => {
             let bar = BarFill::new(filled.into(), empty.into())
-                .map_err(|_same| SpecError::Check(CheckDefError::SameColors))?;
+                .ok_or(SpecError::Check(CheckDefError::SameColors))?;
             let [filled, empty] = layers(pixels.map(|pixel| match bar.classify(pixel) {
                 BarPixel::Filled => Some(0),
                 BarPixel::Empty => Some(1),
@@ -165,17 +165,13 @@ mod tests {
 
     use super::*;
 
-    fn color(red: u8, green: u8, blue: u8) -> ColorDef {
-        Rgb { red, green, blue }.into()
-    }
-
     /// A picture whose pixels are `rows` of reds, each with no green or
     /// blue.
     fn reds(rows: &[&[u8]]) -> Image {
-        let size = Size {
-            width: u32::try_from(rows[0].len()).expect("small"),
-            height: u32::try_from(rows.len()).expect("small"),
-        };
+        let size = Size::new(
+            u32::try_from(rows[0].len()).expect("small"),
+            u32::try_from(rows.len()).expect("small"),
+        );
         let bgra = rows
             .iter()
             .flat_map(|row| row.iter())
@@ -184,17 +180,8 @@ mod tests {
         Image::new(size, bgra).expect("matching length")
     }
 
-    fn area(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
     fn whole(image: &Image) -> RegionDef {
-        area(0, 0, image.size().width, image.size().height)
+        RegionDef::new(0, 0, image.size().width, image.size().height)
     }
 
     fn layer(count: usize, spans: &[[usize; 2]]) -> Layer {
@@ -207,7 +194,7 @@ mod tests {
     /// Red 200, give or take 10 on each channel.
     fn near_red() -> MatchRule {
         MatchRule::Color {
-            color: color(200, 0, 0),
+            color: ColorDef::new(200, 0, 0),
             tolerance: 10,
         }
     }
@@ -231,11 +218,11 @@ mod tests {
         );
         // Only the middle columns: the indexes count within the rectangle.
         assert_eq!(
-            near(&image, area(1, 0, 2, 2), near_red()),
+            near(&image, RegionDef::new(1, 0, 2, 2), near_red()),
             Ok(layer(1, &[[0, 1]]))
         );
         assert_eq!(
-            near(&image, area(2, 1, 2, 1), near_red()),
+            near(&image, RegionDef::new(2, 1, 2, 1), near_red()),
             Ok(layer(1, &[[1, 2]]))
         );
     }
@@ -243,8 +230,8 @@ mod tests {
     #[test]
     fn a_bar_answers_its_filled_and_empty_pixels_apart() {
         let rule = MatchRule::BarFill {
-            filled: color(200, 0, 0),
-            empty: color(100, 0, 0),
+            filled: ColorDef::new(200, 0, 0),
+            empty: ColorDef::new(100, 0, 0),
         };
         // Filled, filled, empty, neither (black is farther from both than
         // half their distance), empty, filled.
@@ -257,8 +244,8 @@ mod tests {
             })
         );
         let same = MatchRule::BarFill {
-            filled: color(1, 2, 3),
-            empty: color(1, 2, 3),
+            filled: ColorDef::new(1, 2, 3),
+            empty: ColorDef::new(1, 2, 3),
         };
         assert_eq!(
             find(&image, whole(&image), same),
@@ -269,7 +256,7 @@ mod tests {
     #[test]
     fn a_color_answers_its_average_beside_the_near_pixels() {
         let rule = MatchRule::Color {
-            color: color(200, 0, 0),
+            color: ColorDef::new(200, 0, 0),
             tolerance: 10,
         };
         // 190 and 211 average to 200: the check reads yes though one pixel
@@ -279,17 +266,17 @@ mod tests {
             find(&image, whole(&image), rule),
             Ok(MatchView::Color {
                 near: layer(1, &[[0, 1]]),
-                average: color(200, 0, 0),
+                average: ColorDef::new(200, 0, 0),
                 distance: 0,
                 matches: true,
             })
         );
         // The average is of the rectangle asked about, not of the picture.
         assert_eq!(
-            find(&image, area(1, 0, 1, 1), rule),
+            find(&image, RegionDef::new(1, 0, 1, 1), rule),
             Ok(MatchView::Color {
                 near: layer(0, &[]),
-                average: color(211, 0, 0),
+                average: ColorDef::new(211, 0, 0),
                 distance: 11,
                 matches: false,
             })
@@ -300,15 +287,15 @@ mod tests {
     fn a_rectangle_must_lie_on_the_picture() {
         let image = reds(&[&[200, 200]]);
         assert_eq!(
-            find(&image, area(0, 0, 0, 1), near_red()),
+            find(&image, RegionDef::new(0, 0, 0, 1), near_red()),
             Err(SpecError::EmptyRegion)
         );
         assert_eq!(
-            find(&image, area(1, 0, 2, 1), near_red()),
+            find(&image, RegionDef::new(1, 0, 2, 1), near_red()),
             Err(SpecError::Outside)
         );
         assert_eq!(
-            find(&image, area(0, 1, 1, 1), near_red()),
+            find(&image, RegionDef::new(0, 1, 1, 1), near_red()),
             Err(SpecError::Outside)
         );
     }

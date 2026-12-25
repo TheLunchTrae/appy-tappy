@@ -146,8 +146,13 @@ export function targetSummary(button: ClickButtonDef, at: ClickAtDef | null, del
   return delivery === 'cursor' ? `${clickName(button)} ${where}` : `${clickName(button)}, sent to the window, ${where}`;
 }
 
-/** The saved applications a click can click in: those whose files read fine. */
-export function clickApps(apps: readonly AppSummary[]): readonly (Guarded & { readonly id: string })[] {
+/** A saved application whose file reads. */
+export interface SavedApp extends Guarded {
+  readonly id: string;
+}
+
+/** The saved applications whose files read, in the order they are listed. */
+export function savedApps(apps: readonly AppSummary[]): readonly SavedApp[] {
   return apps.flatMap((app) =>
     app.file === null ? [] : [{ id: app.id, name: app.file.name, antiCheat: app.file.antiCheat }],
   );

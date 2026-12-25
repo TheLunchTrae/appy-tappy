@@ -30,9 +30,6 @@ use crate::autostart::{autostart, autostart_line};
 use crate::cli::Command;
 use crate::owner::watch;
 
-/// The exit code for a command line the runtime does not understand.
-const USAGE: u8 = 2;
-
 fn main() -> ExitCode {
     // The runtime has no console, so the log is the only place a problem
     // can show, even for a command that exits at once. It rotates only once
@@ -45,7 +42,7 @@ fn main() -> ExitCode {
         Ok(command) => command,
         Err(error) => {
             note(&mut log, &format!("command line refused: {error}"));
-            return ExitCode::from(USAGE);
+            return ExitCode::FAILURE;
         },
     };
     let result = match command {

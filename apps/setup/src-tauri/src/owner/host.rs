@@ -22,6 +22,8 @@ use tauri::{AppHandle, Runtime, Wry};
 use crate::overlay::{self, OverlayWindow};
 use crate::settings::RUNTIME_PROGRAM;
 
+use super::clicks::ClickSent;
+
 /// What the setup app calls itself where the runtime names the watched
 /// application, such as in why a click did not click.
 const SETUP_APP: &str = "AppyTappy Setup";
@@ -39,13 +41,6 @@ pub(crate) struct ClickNow<'click> {
     pub(crate) button: ClickButton,
     /// How it reaches the window.
     pub(crate) delivery: ClickDelivery,
-}
-
-/// The window a click sent on request went to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ClickedWindow {
-    pub(crate) handle: u64,
-    pub(crate) title: String,
 }
 
 /// What the setup app needs from the operating system. It lives as long as
@@ -77,8 +72,8 @@ pub(crate) trait Host: 'static {
     fn read_window(
         &self,
         window: &WindowMatch,
-        processes: Vec<ProcessEntry>,
-        windows: Vec<WindowEntry>,
+        processes: &[ProcessEntry],
+        windows: &[WindowEntry],
     ) -> Option<SessionWindow> {
         session_window(window, Pick::Any, processes, windows, |handle| {
             shows(self.window_place(handle))
@@ -108,7 +103,7 @@ pub(crate) trait Host: 'static {
     /// # Errors
     ///
     /// Returns why the click was not placed or not sent, as a clause.
-    fn click(&self, click: ClickNow<'_>) -> Result<ClickedWindow, String>;
+    fn click(&self, click: ClickNow<'_>) -> Result<ClickSent, String>;
 
     /// The time now. The tests set it, to settle a window size without
     /// waiting.
@@ -178,7 +173,7 @@ impl<S: System + Capture + 'static, R: Runtime> Host for Desktop<S, R> {
         self.system.start(window, crop, interval, handler)
     }
 
-    fn click(&self, click: ClickNow<'_>) -> Result<ClickedWindow, String> {
+    fn click(&self, click: ClickNow<'_>) -> Result<ClickSent, String> {
         let found = place(&self.system, click.app, click.window, click.target)?;
         let placed = PlacedClick {
             window: found.window,
@@ -194,8 +189,8 @@ impl<S: System + Capture + 'static, R: Runtime> Host for Desktop<S, R> {
         };
         appytappy_actions::click(&mut HostInput::default(), &placed, &asking)
             .map_err(|error| error.to_string())?;
-        Ok(ClickedWindow {
-            handle: found.window,
+        Ok(ClickSent {
+            window: found.window,
             title: found.title,
         })
     }
@@ -257,11 +252,7 @@ mod tests {
                 .capture(7, Crop::Whole, PREVIEW_INTERVAL, handler)
                 .is_err()
         );
-        let window = WindowMatch::exact(appytappy_config::window_match::WindowFacts {
-            title: "Example App",
-            class: "ExampleWindow",
-            executable: "Example.exe",
-        });
+        let window = appytappy_config::examples::app().window.to_match();
         let spot =
             appytappy_config::click::Spot::new(appytappy_config::click::Corner::TopLeft, 1, 1)
                 .expect("valid");

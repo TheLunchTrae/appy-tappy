@@ -24,11 +24,16 @@ limits. Two choices carry reasoning:
 `Locations::traces` in `crates/config/src/paths.rs` names the folder. A file
 that reaches its size limit ends, and the trace continues in a numbered part.
 
-`TRACE_HEADER` in `apps/runtime/src/trace/rows.rs` lists the columns, and that
-file words each event's row, so a field that an event leaves out is empty.
-Every row one reading causes has the same `cause`, the time its frame arrived,
-so a filter on it follows one change from the frame to the action it ran. A
-frame from before the trace started leaves `cause` empty.
+`TRACE_HEADER` in `crates/config/src/settings_file.rs` lists the columns, and
+`apps/runtime/src/trace/rows.rs` words each event's row, so a field that an
+event leaves out is empty. Every row one reading causes has the same `cause`,
+the time its frame arrived, so a filter on it follows one change from the
+frame to the action it ran. A frame from before the trace started leaves
+`cause` empty.
+
+`read` is a value read from a frame, with how long its check took. When the
+value shows the same pixels as at its last check, no check runs, so the row
+leaves that time empty.
 
 `fired` is also a run that **Run actions now** asked for
 ([Running once](Architecture.md#running-once)); it has no reading that caused

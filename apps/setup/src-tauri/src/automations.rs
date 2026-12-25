@@ -11,9 +11,10 @@
 //! deleted. The setup app and the runtime use the same IDs
 //! that the shared file reader assigns to hand-edited automations.
 
+mod listing;
 mod problem;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 mod uses;
 
 use std::collections::BTreeMap;
@@ -28,6 +29,7 @@ use serde::Serialize;
 use crate::stores::Stores;
 use crate::words::{after_copies, copy_name, free_name, sentence};
 
+pub(crate) use self::listing::Listing;
 pub(crate) use self::problem::watched_values;
 use self::problem::{apps, problem};
 pub(crate) use self::uses::{check_app_unused, check_still_suits, check_unused};
@@ -49,19 +51,10 @@ fn load(stores: &Stores) -> Result<AutomationsFile, String> {
         .map_err(|error| sentence(&format!("AppyTappy cannot read your automations: {error}")))
 }
 
-pub(crate) fn list(stores: &Stores) -> Result<Vec<AutomationSummary>, String> {
-    let file = load(stores)?;
-    let apps = apps(stores)?;
-    // One listing reads each reference once, for all its automations.
-    let mut readers = AppReaders::new();
-    Ok(file
-        .automations
-        .iter()
-        .map(|automation| AutomationSummary {
-            automation: automation.clone(),
-            problem: problem(automation, &apps, stores, &mut readers),
-        })
-        .collect())
+/// Every automation, as a page that asks for the first time gets them.
+#[cfg(test)]
+fn list(stores: &Stores) -> Result<Vec<AutomationSummary>, String> {
+    Listing::default().list(stores)
 }
 
 /// Saves `draft` over the automation `existing`, keeping its ID, or as a new
@@ -174,28 +167,15 @@ pub(crate) fn forget_unsaved_pictures(stores: &Stores) -> Result<(), String> {
 /// off until it is fixed.
 pub(crate) fn set_enabled(stores: &Stores, id: &str, enabled: bool) -> Result<(), String> {
     let mut file = load(stores)?;
-    let position = file
+    let automation = file
         .automations
-        .iter()
-        .position(|automation| automation.id == id)
+        .iter_mut()
+        .find(|automation| automation.id == id)
         .ok_or_else(|| "That automation is no longer saved.".to_owned())?;
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "`position` was just found in this list, which has not changed"
-    )]
-    {
-        let automation = &file.automations[position];
-        if enabled
-            && let Some(problem) =
-                problem(automation, &apps(stores)?, stores, &mut AppReaders::new())
-        {
-            return Err(format!(
-                "{} cannot run until it is fixed. {problem}",
-                automation.name
-            ));
-        }
-        file.automations[position].enabled = enabled;
+    if enabled {
+        check_runs(automation, stores)?;
     }
+    automation.enabled = enabled;
     write(stores, &file)
 }
 
@@ -214,8 +194,16 @@ pub(crate) fn runs(stores: &Stores, id: &str) -> Result<(), String> {
             "{name} is turned off, so nothing ran. Turn it on in the list of automations first."
         ));
     }
+    check_runs(automation, stores)
+}
+
+/// Fails when the runtime could not run `automation` as it is.
+fn check_runs(automation: &AutomationDef, stores: &Stores) -> Result<(), String> {
     match problem(automation, &apps(stores)?, stores, &mut AppReaders::new()) {
-        Some(problem) => Err(format!("{name} cannot run until it is fixed. {problem}")),
+        Some(problem) => Err(format!(
+            "{} cannot run until it is fixed. {problem}",
+            automation.name
+        )),
         None => Ok(()),
     }
 }
@@ -227,16 +215,13 @@ pub(crate) fn runs(stores: &Stores, id: &str) -> Result<(), String> {
 /// only once nothing names it.
 pub(crate) fn duplicate(stores: &Stores, id: &str) -> Result<String, String> {
     let mut file = load(stores)?;
-    let position = file
+    let (position, original) = file
         .automations
         .iter()
-        .position(|automation| automation.id == id)
+        .enumerate()
+        .find(|(_, automation)| automation.id == id)
         .ok_or_else(|| "That automation is no longer saved.".to_owned())?;
-    let mut copy = file
-        .automations
-        .get(position)
-        .cloned()
-        .ok_or_else(|| "That automation is no longer saved.".to_owned())?;
+    let mut copy = original.clone();
     let names: Vec<&str> = file
         .automations
         .iter()
@@ -332,7 +317,7 @@ mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::automation_file::UndoDef;
 
-    use super::test_support::{automations_file, clicking, draft, png, stores};
+    use super::test_support::{clicking, draft, png, stores};
     use super::*;
     use crate::drafts::{DraftDef, DraftKind};
 
@@ -476,7 +461,7 @@ mod tests {
         broken.actions.clear();
         file.automations.push(broken);
         // A hand edit, which the setup app's own save refuses.
-        fs::write(automations_file(&folder), file.to_json()).expect("writes");
+        fs::write(stores.locations.automations(), file.to_json()).expect("writes");
         let problems: Vec<Option<String>> = list(&stores)
             .expect("one broken automation leaves the list readable")
             .into_iter()

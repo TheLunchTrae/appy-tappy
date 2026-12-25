@@ -9,25 +9,7 @@ export type RunAsk =
   | { readonly kind: 'asked' }
   | { readonly kind: 'failed'; readonly message: string };
 
-/** What moves an ask on. */
-export type RunEvent =
-  | { readonly kind: 'pressed' }
-  | { readonly kind: 'heard' }
-  | { readonly kind: 'refused'; readonly message: string };
-
 export const NOT_ASKED: RunAsk = { kind: 'idle' };
-
-/** The ask after `event`. One ask is under way at a time, and only it can end. */
-export function runStep(ask: RunAsk, event: RunEvent): RunAsk {
-  switch (event.kind) {
-    case 'pressed':
-      return { kind: 'asking' };
-    case 'heard':
-      return ask.kind === 'asking' ? { kind: 'asked' } : ask;
-    case 'refused':
-      return ask.kind === 'asking' ? { kind: 'failed', message: event.message } : ask;
-  }
-}
 
 export const RUN_NOW_HINT =
   "Asks AppyTappy's background part to run this automation's actions once, as if the condition had just become true. It runs them as they are saved, only while the application is open and automations are enabled in the tray icon's menu, and never runs its undo. The wait before it can run again does not start.";

@@ -5,11 +5,10 @@ import { readingText } from '../lib/reading.ts';
 import type { CheckState } from '../lib/check.ts';
 import { REGION_HINT, TOLERANCE_HINT } from '../lib/hints.ts';
 import type { LiveReads } from '../lib/liveCheck.ts';
-import { type Color, hex } from '../lib/pixels.ts';
 import type { Rect } from '../lib/region.ts';
 import { useLiveRead } from '../lib/useLiveCheck.ts';
 import { Hint } from './Hint.tsx';
-import type { ReactNode } from 'react';
+import type { ChangeEvent } from 'react';
 
 export function RegionFields({
   region,
@@ -54,62 +53,50 @@ export function RegionFields({
   );
 }
 
-interface ColorProps {
+/** A setting from 0 to the most a tolerance can be, set with the slider or typed in. */
+export function ToleranceRange({
+  id,
+  label,
+  describedBy,
+  disabled = false,
+  value,
+  onChange,
+}: {
+  /** The slider's ID, for the label above it. */
+  readonly id: string;
   readonly label: string;
-  /** What the ? beside the label explains, if the label needs explaining. */
-  readonly hint?: ReactNode;
-  readonly color: Color | null;
-  readonly picking: boolean;
-  readonly canPick: boolean;
-  readonly onPick: () => void;
-}
-
-export function ColorField({ label, hint, color, picking, canPick, onPick }: ColorProps) {
+  readonly describedBy?: string;
+  readonly disabled?: boolean;
+  readonly value: number;
+  readonly onChange: (value: number) => void;
+}) {
+  const shared = {
+    min: 0,
+    max: LIMITS.maxTolerance,
+    'aria-describedby': describedBy,
+    disabled,
+    value,
+    onChange: (event: ChangeEvent<HTMLInputElement>): void => {
+      const typed = Number.parseInt(event.target.value, 10);
+      if (Number.isInteger(typed)) {
+        onChange(Math.min(LIMITS.maxTolerance, Math.max(0, typed)));
+      }
+    },
+  };
   return (
-    <div className="field">
-      {hint === undefined ? (
-        <span>{label}</span>
-      ) : (
-        <span className="name">
-          <span>{label}</span>
-          <Hint topic={label}>{hint}</Hint>
-        </span>
-      )}
-      <div className="colorpick">
-        <span className="chip">
-          {color === null ? (
-            'Not picked'
-          ) : (
-            <>
-              <span className="swatch" style={{ background: hex(color) }} />
-              {hex(color)}
-            </>
-          )}
-        </span>
-        <button
-          type="button"
-          className="btn small"
-          aria-pressed={picking}
-          disabled={!canPick}
-          title={canPick ? undefined : 'Select a screenshot first'}
-          onClick={onPick}
-        >
-          {picking ? 'Cancel' : 'Pick'}
-        </button>
-      </div>
+    <div className="range">
+      <input id={id} type="range" {...shared} />
+      <input className="input" type="number" aria-label={`${label}, typed`} {...shared} />
     </div>
   );
 }
 
 export function ToleranceField({
   help,
-  hint = TOLERANCE_HINT,
   value,
   onChange,
 }: {
   readonly help: string;
-  /** What the ? beside it explains, which differs where tolerance picks a reference's characters. */
-  readonly hint?: string;
   readonly value: number;
   readonly onChange: (value: number) => void;
 }) {
@@ -118,38 +105,11 @@ export function ToleranceField({
       <span className="name">
         <label htmlFor="tolerance">Tolerance</label>
         <Hint topic="Tolerance" id="hint-tolerance">
-          {hint}
+          {TOLERANCE_HINT}
         </Hint>
       </span>
-      <div className="range">
-        <input
-          id="tolerance"
-          type="range"
-          min={0}
-          max={LIMITS.maxTolerance}
-          aria-describedby="hint-tolerance"
-          value={value}
-          onChange={(event) => {
-            onChange(Number(event.target.value));
-          }}
-        />
-        <input
-          className="input"
-          type="number"
-          min={0}
-          max={LIMITS.maxTolerance}
-          aria-label="Tolerance, typed"
-          aria-describedby="hint-tolerance"
-          value={value}
-          onChange={(event) => {
-            const typed = Number.parseInt(event.target.value, 10);
-            if (Number.isInteger(typed)) {
-              onChange(Math.min(LIMITS.maxTolerance, Math.max(0, typed)));
-            }
-          }}
-        />
-      </div>
-      {help === '' ? null : <span className="note">{help}</span>}
+      <ToleranceRange id="tolerance" label="Tolerance" describedBy="hint-tolerance" value={value} onChange={onChange} />
+      <span className="note">{help}</span>
     </div>
   );
 }

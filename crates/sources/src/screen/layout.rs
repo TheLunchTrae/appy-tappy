@@ -53,7 +53,7 @@ impl Layout {
         let bounds = regions.iter().flatten().copied().reduce(union)?;
         Some(
             Self::stacked(&regions)
-                .filter(|stacked| area(stacked.size) < area(bounds.size()))
+                .filter(|stacked| stacked.size.pixels() < bounds.size().pixels())
                 .unwrap_or_else(|| Self::bounded(&regions, bounds)),
         )
     }
@@ -147,11 +147,6 @@ fn within(region: Region, bounds: Region) -> Option<Region> {
     )
 }
 
-/// The pixels in an image of `size`.
-fn area(size: Size) -> u64 {
-    u64::from(size.width).saturating_mul(u64::from(size.height))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,13 +163,7 @@ mod tests {
             Some(region(2000, 1000, 6, 3)),
         ])
         .unwrap();
-        assert_eq!(
-            layout.size(),
-            Size {
-                width: 10,
-                height: 7
-            }
-        );
+        assert_eq!(layout.size(), Size::new(10, 7));
         assert_eq!(
             layout.copies(),
             [
@@ -213,13 +202,7 @@ mod tests {
             }]
         );
         assert_eq!(layout.packed(1), Some(region(2, 2, 18, 18)));
-        assert_eq!(
-            layout.size(),
-            Size {
-                width: 20,
-                height: 20
-            }
-        );
+        assert_eq!(layout.size(), Size::new(20, 20));
     }
 
     #[test]
@@ -259,12 +242,6 @@ mod tests {
     fn one_region_is_the_whole_packed_image() {
         let layout = Layout::one(region(7, 9, 3, 2));
         assert_eq!(layout.packed(0), Some(region(0, 0, 3, 2)));
-        assert_eq!(
-            layout.size(),
-            Size {
-                width: 3,
-                height: 2
-            }
-        );
+        assert_eq!(layout.size(), Size::new(3, 2));
     }
 }

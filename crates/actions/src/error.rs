@@ -135,31 +135,7 @@ impl fmt::Display for ActionError {
     }
 }
 
-impl Error for ActionError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Os(error) => Some(error),
-            Self::NoMediaSession
-            | Self::Refused
-            | Self::NoAudio
-            | Self::NotInFront(_)
-            | Self::KeysDropped { .. }
-            | Self::SoundNotPlayed
-            | Self::ClickNotInFront { .. }
-            | Self::Covered(_)
-            | Self::ButtonsDropped { .. }
-            | Self::HeldDown
-            | Self::OtherModifierHeld
-            | Self::NotBroughtToFront(_)
-            | Self::CursorBlocked(_)
-            | Self::Unreachable(_)
-            | Self::WindowDisabled(_)
-            | Self::TooSlow(_)
-            | Self::MessageBlocked(_)
-            | Self::FocusNotReturned => None,
-        }
-    }
-}
+impl Error for ActionError {}
 
 impl From<io::Error> for ActionError {
     fn from(error: io::Error) -> Self {

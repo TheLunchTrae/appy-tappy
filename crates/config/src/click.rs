@@ -6,8 +6,10 @@
 use std::error::Error;
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::app_file::RegionDef;
-use crate::names::{is_app_id, is_image_name};
+use crate::names::is_image_name;
 
 /// The widest or tallest distance a spot or a picture's area may have, in
 /// pixels: wider than any screen, so a bad number fails here and not later.
@@ -31,30 +33,6 @@ pub struct Click {
     pub at: ClickAt,
 }
 
-impl Click {
-    /// Validates a click in the application `app`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`InvalidClick`] when `app` cannot name a saved application.
-    pub fn new(
-        app: &str,
-        button: ClickButton,
-        delivery: ClickDelivery,
-        at: ClickAt,
-    ) -> Result<Self, InvalidClick> {
-        if !is_app_id(app) {
-            return Err(InvalidClick::App);
-        }
-        Ok(Self {
-            app: app.to_owned(),
-            button,
-            delivery,
-            at,
-        })
-    }
-}
-
 /// How a click reaches its window.
 ///
 /// Either way it is input that AppyTappy makes for another program, so the
@@ -74,7 +52,9 @@ pub enum ClickDelivery {
 }
 
 /// Which mouse button a click presses, and how many times.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "ClickButtonDef"))]
+#[serde(rename_all = "camelCase")]
 pub enum ClickButton {
     /// One press of the left button.
     Left,
@@ -85,7 +65,9 @@ pub enum ClickButton {
 }
 
 /// A corner of a window, which a spot is measured from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "CornerDef"))]
+#[serde(rename_all = "camelCase")]
 pub enum Corner {
     /// The top-left corner: a spot is right of and below it.
     TopLeft,
@@ -241,8 +223,6 @@ impl ClickPicture {
 /// A click could not be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InvalidClick {
-    /// The application ID cannot name a saved application.
-    App,
     /// A spot is farther than [`MAX_CLICK_DISTANCE`] from its corner.
     Distance,
     /// The picture's name is not a picture file name.
@@ -260,7 +240,6 @@ pub enum InvalidClick {
 impl fmt::Display for InvalidClick {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::App => formatter.write_str("a click needs the application it clicks in"),
             Self::Distance => write!(
                 formatter,
                 "a click's spot must lie within {MAX_CLICK_DISTANCE} pixels of its corner"
@@ -290,39 +269,6 @@ impl Error for InvalidClick {}
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn area(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
-    #[test]
-    fn a_click_names_an_application_by_its_id() {
-        let spot = ClickAt::Spot(Spot::new(Corner::TopLeft, 1, 2).unwrap());
-        let click = Click::new(
-            "streaming_app",
-            ClickButton::Right,
-            ClickDelivery::Message,
-            spot.clone(),
-        )
-        .unwrap();
-        assert_eq!(click.app, "streaming_app");
-        assert_eq!(click.button, ClickButton::Right);
-        assert_eq!(click.delivery, ClickDelivery::Message);
-        assert_eq!(click.at, spot);
-        let cursor = ClickDelivery::Cursor { return_focus: true };
-        for bad in ["", "Streaming App", "../apps"] {
-            assert_eq!(
-                Click::new(bad, ClickButton::Left, cursor, spot.clone()),
-                Err(InvalidClick::App),
-                "{bad:?}"
-            );
-        }
-    }
 
     #[test]
     fn a_spot_is_measured_from_its_corner() {
@@ -372,23 +318,23 @@ mod tests {
     fn a_picture_s_area_lies_inside_its_window() {
         let picture =
             |window, search| ClickPicture::new("button-1.png", window, search, (1, 1), 20);
-        let made = picture((200, 100), area(150, 60, 50, 40)).unwrap();
+        let made = picture((200, 100), RegionDef::new(150, 60, 50, 40)).unwrap();
         assert_eq!(made.image, "button-1.png");
         assert_eq!((made.window_width, made.window_height), (200, 100));
-        assert_eq!(made.search, area(150, 60, 50, 40));
+        assert_eq!(made.search, RegionDef::new(150, 60, 50, 40));
         assert_eq!(made.press, (1, 1));
         assert_eq!(made.tolerance, 20);
         for (window, search) in [
-            ((200, 100), area(151, 60, 50, 40)),
-            ((200, 100), area(150, 61, 50, 40)),
-            ((200, 100), area(0, 0, 0, 10)),
-            ((200, 100), area(0, 0, 10, 0)),
-            ((200, 100), area(u32::MAX, 0, 1, 1)),
-            ((200, 100), area(0, u32::MAX, 1, 1)),
-            ((0, 100), area(0, 0, 1, 1)),
-            ((200, 0), area(0, 0, 1, 1)),
-            ((MAX_CLICK_DISTANCE + 1, 100), area(0, 0, 1, 1)),
-            ((200, MAX_CLICK_DISTANCE + 1), area(0, 0, 1, 1)),
+            ((200, 100), RegionDef::new(151, 60, 50, 40)),
+            ((200, 100), RegionDef::new(150, 61, 50, 40)),
+            ((200, 100), RegionDef::new(0, 0, 0, 10)),
+            ((200, 100), RegionDef::new(0, 0, 10, 0)),
+            ((200, 100), RegionDef::new(u32::MAX, 0, 1, 1)),
+            ((200, 100), RegionDef::new(0, u32::MAX, 1, 1)),
+            ((0, 100), RegionDef::new(0, 0, 1, 1)),
+            ((200, 0), RegionDef::new(0, 0, 1, 1)),
+            ((MAX_CLICK_DISTANCE + 1, 100), RegionDef::new(0, 0, 1, 1)),
+            ((200, MAX_CLICK_DISTANCE + 1), RegionDef::new(0, 0, 1, 1)),
         ] {
             assert_eq!(
                 picture(window, search),
@@ -396,9 +342,18 @@ mod tests {
                 "{window:?} {search:?}"
             );
         }
-        assert!(picture((MAX_CLICK_DISTANCE, MAX_CLICK_DISTANCE), area(0, 0, 1, 1)).is_ok());
-        assert!(picture((1000, 1000), area(0, 0, 400, 400)).is_ok());
-        for search in [area(0, 0, 400, 401), area(0, 0, 401, 400)] {
+        assert!(
+            picture(
+                (MAX_CLICK_DISTANCE, MAX_CLICK_DISTANCE),
+                RegionDef::new(0, 0, 1, 1)
+            )
+            .is_ok()
+        );
+        assert!(picture((1000, 1000), RegionDef::new(0, 0, 400, 400)).is_ok());
+        for search in [
+            RegionDef::new(0, 0, 400, 401),
+            RegionDef::new(0, 0, 401, 400),
+        ] {
             assert_eq!(
                 picture((1000, 1000), search),
                 Err(InvalidClick::LargeArea),
@@ -409,8 +364,14 @@ mod tests {
 
     #[test]
     fn a_picture_fits_its_area_and_holds_its_press() {
-        let made =
-            ClickPicture::new("button-1.png", (200, 100), area(0, 0, 30, 20), (9, 4), 20).unwrap();
+        let made = ClickPicture::new(
+            "button-1.png",
+            (200, 100),
+            RegionDef::new(0, 0, 30, 20),
+            (9, 4),
+            20,
+        )
+        .unwrap();
         assert_eq!(made.fits_picture(30, 20), Ok(()));
         assert_eq!(made.fits_picture(10, 5), Ok(()));
         assert_eq!(made.fits_picture(31, 20), Err(InvalidClick::LargePicture));
@@ -422,7 +383,13 @@ mod tests {
     #[test]
     fn a_picture_needs_a_picture_file_name() {
         assert_eq!(
-            ClickPicture::new("Button.PNG", (10, 10), area(0, 0, 1, 1), (0, 0), 20),
+            ClickPicture::new(
+                "Button.PNG",
+                (10, 10),
+                RegionDef::new(0, 0, 1, 1),
+                (0, 0),
+                20
+            ),
             Err(InvalidClick::Image)
         );
     }

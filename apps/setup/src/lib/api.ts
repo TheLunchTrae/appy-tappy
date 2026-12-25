@@ -5,7 +5,6 @@ import { invoke } from '@tauri-apps/api/core';
 
 import type {
   AntiCheatClass,
-  AppFile,
   AppSpec,
   AppSummary,
   AppWindows,
@@ -42,7 +41,6 @@ import type {
   OverlayView,
   Reading,
   ReadingDetails,
-  ReadingRisks,
   RecordSpec,
   RecordingView,
   ReferenceRef,
@@ -52,7 +50,6 @@ import type {
   RegionDef,
   RowFilter,
   SaveSpec,
-  SavedReference,
   SavedValue,
   SelectionSpec,
   SelectionView,
@@ -71,7 +68,6 @@ import type {
   UpdateOffer,
   WhenDef,
   WindowDef,
-  WindowFit,
   WindowList,
   WindowScore,
 } from './bindings.ts';
@@ -258,16 +254,16 @@ export async function captureOutline(application: string, width: number, height:
  * learned shapes match each other. Null for a reference that can't learn one of its lessons, which its live
  * check says.
  */
-export async function readingRisks(spec: CharactersSpec): Promise<ReadingRisks | null> {
-  return invoke<ReadingRisks | null>('reading_risks', { spec });
+export async function readingRisks(spec: CharactersSpec): Promise<ReadonlyArray<[string, string]> | null> {
+  return invoke<ReadonlyArray<[string, string]> | null>('reading_risks', { spec });
 }
 
 /**
  * What may keep the saved reference `reference` from reading as its samples do, as `readingRisks` answers
  * for one being taught. Rejects with why when the reference cannot learn its saved pictures.
  */
-export async function savedReadingRisks(reference: ReferenceRef): Promise<ReadingRisks> {
-  return invoke<ReadingRisks>('saved_reading_risks', { reference });
+export async function savedReadingRisks(reference: ReferenceRef): Promise<ReadonlyArray<[string, string]>> {
+  return invoke<ReadonlyArray<[string, string]>>('saved_reading_risks', { reference });
 }
 
 /**
@@ -336,11 +332,6 @@ export async function stopWatching(watch: number): Promise<void> {
   await invoke('stop_watching', { watch });
 }
 
-/** The running windows `window` takes, the one a new session would read first. */
-export async function matchWindows(window: WindowDef): Promise<ReadonlyArray<WindowFit>> {
-  return invoke<ReadonlyArray<WindowFit>>('match_windows', { window });
-}
-
 /** How each open window compares with `window`: which fields match, and how the match takes it. */
 export async function windowScores(window: WindowDef): Promise<ReadonlyArray<WindowScore>> {
   return invoke<ReadonlyArray<WindowScore>>('window_scores', { window });
@@ -387,14 +378,6 @@ export async function clickNow(click: ClickSpec): Promise<ClickSent> {
 
 export async function listApps(): Promise<ReadonlyArray<AppSummary>> {
   return invoke<ReadonlyArray<AppSummary>>('list_apps');
-}
-
-/**
- * The file of the saved application `application`, read without the other applications or the open
- * windows, or null when it is no longer saved. Rejects with why when its file cannot be read.
- */
-export async function appFile(application: string): Promise<AppFile | null> {
-  return invoke<AppFile | null>('app_file', { application });
 }
 
 /**
@@ -522,17 +505,17 @@ export async function deleteValue(application: string, value: string): Promise<v
   await invoke('delete_value', { application, value });
 }
 
-/** Saves a reference, over the one `spec.check.reference` names when it names one. */
-export async function saveReference(spec: ReferenceSaveSpec): Promise<SavedReference> {
-  return invoke<SavedReference>('save_reference', { spec });
+/** Saves a reference, over the one `spec.characters.reference` names when it names one. */
+export async function saveReference(spec: ReferenceSaveSpec): Promise<ReferenceRef> {
+  return invoke<ReferenceRef>('save_reference', { spec });
 }
 
 /**
  * Saves a saved reference's name, with its samples as they are but for those it leaves
  * out, so it needs no screenshot.
  */
-export async function saveReferenceSettings(spec: ReferenceSettingsSpec): Promise<SavedReference> {
-  return invoke<SavedReference>('save_reference_settings', { spec });
+export async function saveReferenceSettings(spec: ReferenceSettingsSpec): Promise<ReferenceRef> {
+  return invoke<ReferenceRef>('save_reference_settings', { spec });
 }
 
 /**

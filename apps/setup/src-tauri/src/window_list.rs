@@ -23,7 +23,6 @@ const DESKTOP_CLASSES: [&str; 3] = ["Progman", "WorkerW", "Shell_TrayWnd"];
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WindowChoice {
     /// The window's handle, which the capture takes.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) handle: u64,
     /// The process that owns it, whose executable's build the setup app
     /// reads. The UI does not need it.
@@ -91,7 +90,6 @@ pub(crate) fn list(
     let mut anti_cheat: Vec<&'static str> = processes
         .iter()
         .filter_map(|process| known_anti_cheat(&process.executable))
-        .map(|known| known.product)
         .collect();
     anti_cheat.sort_unstable();
     anti_cheat.dedup();
@@ -106,7 +104,6 @@ pub(crate) fn list(
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WindowFit {
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) handle: u64,
     /// Whether it is taken only because no window qualifies.
     pub(crate) fallback: bool,
@@ -161,7 +158,6 @@ pub(crate) fn matching(
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WindowScore {
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) handle: u64,
     pub(crate) title: bool,
     pub(crate) class: bool,

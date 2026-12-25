@@ -7,8 +7,8 @@
 
 import type { RecordedReading } from './bindings.ts';
 import { coverage } from './expected.ts';
-import { knownCharacters } from './reference.ts';
-import { type ReviewEntry, named } from './review.ts';
+import { knownCharacters, named } from './reference.ts';
+import type { ReviewEntry } from './review.ts';
 
 /** The characters a recording found, against the ones its reference needs. */
 export interface Discovery {
@@ -40,7 +40,7 @@ export function discovery(
   const namedShapes = new Set<number>();
   readings.forEach((reading, index) => {
     const entry = entries[index];
-    const characters = entry === undefined ? null : named(reading, entry.text);
+    const characters = entry === undefined ? null : named(entry.text, reading.shapes.length);
     if (characters === null) {
       return;
     }

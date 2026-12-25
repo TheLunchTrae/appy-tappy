@@ -46,29 +46,16 @@ const LOGS: [&str; 4] = [
     "setup.old.log",
 ];
 
-/// A bundle to make away from the owner thread, since packing a large trace
-/// takes a while and the page's other commands wait for that thread.
-#[derive(Debug)]
-pub(crate) struct BundleJob {
-    stores: Stores,
-    spec: BundleSpec,
-}
-
-impl BundleJob {
-    /// A bundle of the files `stores` names, holding what `spec` asks for.
-    pub(crate) const fn new(stores: Stores, spec: BundleSpec) -> Self {
-        Self { stores, spec }
-    }
-
-    /// Makes the bundle, as the bytes of a zip file.
-    ///
-    /// # Errors
-    ///
-    /// Returns why it could not be made, as the user reads it.
-    pub(crate) fn make(self) -> Result<Vec<u8>, String> {
-        build(&self.stores, self.spec)
-            .map_err(|error| format!("AppyTappy cannot make the debug bundle: {error}."))
-    }
+/// The debug bundle of the files `stores` names, holding what `spec` asks
+/// for, as the bytes of a zip file. Packing a large trace takes a while, so
+/// it is made away from the owner thread, which the page's other commands
+/// wait for.
+///
+/// # Errors
+///
+/// Returns why it could not be made, as the user reads it.
+pub(crate) fn make(stores: &Stores, spec: BundleSpec) -> Result<Vec<u8>, String> {
+    build(stores, spec).map_err(|error| format!("AppyTappy cannot make the debug bundle: {error}."))
 }
 
 /// The bundle, as the bytes of a zip file.
@@ -203,19 +190,13 @@ fn folders(
 
 #[cfg(test)]
 mod tests {
-    use std::{env, process};
+    use crate::stores::scratch_folder;
 
     use super::*;
 
     #[test]
     fn only_a_missing_file_or_folder_is_left_out() {
-        let scratch = env::temp_dir().join(format!("appytappy-bundle-reads-{}", process::id()));
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a folder left by an earlier run may or may not exist"
-        )]
-        let _ = fs::remove_dir_all(&scratch);
-        fs::create_dir_all(&scratch).expect("folder");
+        let scratch = scratch_folder("bundle-reads");
         let missing = scratch.join("missing");
         // A file cannot be listed as a folder, nor a folder copied as a
         // file, and neither is simply missing.

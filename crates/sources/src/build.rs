@@ -48,8 +48,7 @@ pub(crate) fn version_text(high: u32, low: u32) -> Option<String> {
 /// names it, such as `\Device\HarddiskVolume3\Games\Example.exe`.
 ///
 /// `drives` pairs each drive, such as `C:`, with the device it names. A path
-/// on a network share, under `\Device\Mup` or `\Device\LanmanRedirector`,
-/// becomes a `\\server\share` path, without the parts that name a mapped
+/// on a network share, under `\Device\Mup`, becomes a `\\server\share` path, without the parts that name a mapped
 /// drive's connection, such as `\;LanmanRedirector\;Z:000000000002a7b1`.
 /// `None` when no drive names the path's device.
 #[must_use]
@@ -62,7 +61,7 @@ pub(crate) fn drive_path(device_path: &str, drives: &[(String, String)]) -> Opti
             && rest.starts_with('\\'))
         .then_some(rest)
     };
-    if let Some(rest) = under(r"\Device\Mup").or_else(|| under(r"\Device\LanmanRedirector")) {
+    if let Some(rest) = under(r"\Device\Mup") {
         // A mapped drive's connection names its provider and drive in parts
         // that start with `;`, before the server.
         let share: Vec<&str> = rest
@@ -138,13 +137,6 @@ mod tests {
         assert_eq!(
             drive_path(
                 r"\Device\Mup\;LanmanRedirector\;Z:000000000002a7b1\server\share\Example.exe",
-                &drives
-            ),
-            Some(PathBuf::from(r"\\server\share\Example.exe"))
-        );
-        assert_eq!(
-            drive_path(
-                r"\Device\LanmanRedirector\;Z:000000000002a7b1\server\share\Example.exe",
                 &drives
             ),
             Some(PathBuf::from(r"\\server\share\Example.exe"))

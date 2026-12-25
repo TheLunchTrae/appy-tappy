@@ -6,6 +6,7 @@
 // side took its check until the draft next changes.
 
 import type { Reading } from './bindings.ts';
+import { sameContent } from './unsaved.ts';
 
 /** The number of the check the Rust side reads with, or null from a change of the check until it took the new one. */
 export type InForce = number | null;
@@ -24,18 +25,6 @@ export type ReadAnswer =
   | { readonly ok: false; readonly problem: string };
 
 /**
- * Whether `shown` already shows what `next` would. It compares every field of a `Reading`, its kind and its value:
- * a field added to a reading is compared here too, or a read that differs only in it would never show.
- */
-function sameRead(shown: LiveRead, next: LiveRead): boolean {
-  if (shown.problem !== next.problem) {
-    return false;
-  }
-  const [was, now] = [shown.reading, next.reading];
-  return was === null || now === null ? was === now : was.kind === now.kind && was.value === now.value;
-}
-
-/**
  * What the screen shows once a read answers: the answer, when the check that was in force as the read was `asked` is
  * the one in force `now`, and otherwise `shown` as it was. An answer asked while no check was in force is dropped
  * too, since the Rust side read it with the check before. An answer that says what `shown` says already is `shown`
@@ -48,7 +37,7 @@ export function afterRead(shown: LiveRead, asked: InForce, now: InForce, answer:
   const next: LiveRead = answer.ok
     ? { reading: answer.reading, problem: null }
     : { reading: null, problem: answer.problem };
-  return sameRead(shown, next) ? shown : next;
+  return sameContent(shown, next) ? shown : next;
 }
 
 /** Nothing read: no frame arrived yet, and nothing is wrong. */

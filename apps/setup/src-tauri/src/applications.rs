@@ -117,21 +117,18 @@ pub(crate) fn check_name_free(
     own: Option<&str>,
     name: &str,
 ) -> Result<(), String> {
-    match named(saved, own, name) {
-        Some(other) => Err(format!(
-            "Another application is already called {name}. Pick another name or edit {other}."
-        )),
-        None => Ok(()),
-    }
-}
-
-fn named<'saved>(saved: &'saved [StoredApp], own: Option<&str>, name: &str) -> Option<&'saved str> {
-    saved
+    let other = saved
         .iter()
         .filter(|app| Some(app.id.as_str()) != own)
         .filter_map(|app| app.file.as_ref().ok())
-        .map(|file| file.name.as_str())
-        .find(|other| other.trim().eq_ignore_ascii_case(name))
+        .find(|other| other.name.trim().eq_ignore_ascii_case(name));
+    match other {
+        Some(other) => Err(format!(
+            "Another application is already called {name}. Pick another name or edit {}.",
+            other.name
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Checks that the application `app` is saved and that no automation
@@ -140,10 +137,8 @@ fn named<'saved>(saved: &'saved [StoredApp], own: Option<&str>, name: &str) -> O
 pub(crate) fn check_removable(stores: &Stores, app: &str) -> Result<(), String> {
     let found = stores
         .apps
-        .load()
+        .load_one(app)
         .map_err(|error| error.to_string())?
-        .into_iter()
-        .find(|each| each.id == app)
         .ok_or_else(|| "That application is no longer saved.".to_owned())?;
     let name = found
         .file
@@ -158,15 +153,12 @@ mod tests {
 
     use appytappy_config::app_file::FallbackDef;
 
-    use appytappy_config::action::MediaCommand;
-    use appytappy_config::automation_file::{
-        ActionDef, AutomationDef, AutomationsFile, TargetDef, WhenDef,
-    };
-    use appytappy_config::rule::Comparison;
+    use appytappy_config::automation_file::AutomationsFile;
     use appytappy_config::window_match::MustMatch;
     use appytappy_config::window_match::WindowFacts;
 
     use super::*;
+    use crate::automations::test_support::draft;
 
     fn stores(name: &str) -> (Stores, PathBuf) {
         crate::stores::scratch(&format!("applications-{name}"))
@@ -358,24 +350,7 @@ mod tests {
         let (stores, folder) = stores("remove");
         let id = save(&stores, None, spec("Example App", "Example.exe")).expect("saves");
         let mut file = AutomationsFile::default();
-        file.automations.push(AutomationDef {
-            id: "pause_music".to_owned(),
-            name: "Pause music".to_owned(),
-            enabled: true,
-            when: WhenDef {
-                app: id.clone(),
-                value: "progress".to_owned(),
-                is: Comparison::AtLeast,
-                target: TargetDef::Number(80.0),
-            },
-            actions: vec![ActionDef::Media {
-                command: MediaCommand::Pause,
-                app: None,
-            }],
-            undo: Vec::new(),
-            cooldown_ms: 0,
-            release_ms: 1000,
-        });
+        file.automations.push(draft("Pause music"));
         stores.automations.save(&file).expect("saves automations");
         assert_eq!(
             check_removable(&stores, &id),

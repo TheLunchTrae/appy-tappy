@@ -36,7 +36,7 @@ use self::find::{Sizes, TextSize};
 use self::follow::{Follows, Unplaced};
 pub(crate) use self::lifecycle::Lifecycle;
 use self::looks::LookRecording;
-use self::sightings::{Full, MAX_SHAPES, ShapeView, Sightings};
+use self::sightings::{MAX_SHAPES, ShapeView, Sightings};
 
 /// What the text reader made of a reading.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -233,9 +233,6 @@ pub(crate) struct Recording {
     /// from one it replaced.
     pub(crate) id: Ticket,
     pub(crate) region: Region,
-    /// Splits each frame's text into characters. It learns none, so every
-    /// recording splits the same pixels the same way.
-    reader: DigitReader,
     /// The window's size when the region was drawn.
     window_size: Size,
     follows: Follows,
@@ -269,7 +266,6 @@ impl Recording {
         Self {
             id,
             region,
-            reader: DigitReader::new(),
             window_size,
             follows,
             settle: Settle::new(window_size),
@@ -319,7 +315,10 @@ impl Recording {
     /// Places it on a window of `size`: where [`Follows`] puts its region
     /// there, or near where for a recording of the whole window, which is
     /// placed only where each size of text it looks for is looked for.
-    fn put(&mut self, size: Size) {
+    /// While it records, it has the reason as its problem when that is
+    /// nowhere, so a window that draws no new frame still says why nothing
+    /// is recorded.
+    fn put_here(&mut self, size: Size) {
         let (follows, drawn) = (self.follows, self.window_size);
         let place = match &self.looking {
             Looking::Place => follows.region(self.region, drawn, size),
@@ -331,14 +330,7 @@ impl Recording {
                 .and_then(|()| follows.near(self.region, drawn, size)),
         };
         self.placed = (size, place);
-    }
-
-    /// Places it on a window of `size` ([`Self::put`]) and, while it
-    /// records, has the reason as its problem when that is nowhere, so a
-    /// window that draws no new frame still says why nothing is recorded.
-    fn put_here(&mut self, size: Size) {
-        self.put(size);
-        if let (true, Err(reason)) = (self.life.is_recording(), self.placed.1) {
+        if let (true, Err(reason)) = (self.life.is_recording(), place) {
             self.life
                 .set_problem(Some(unplaced(reason, self.window_size, size)));
         }
@@ -368,7 +360,7 @@ impl Recording {
     /// window at `size`, or `None` when the frame is not recorded. Each
     /// frame means what it means to every reader of a place on the window
     /// ([`FrameMeaning`]). At the size it is placed at, it records where
-    /// [`Self::put`] placed it, or has a problem when that is nowhere. At
+    /// [`Self::put_here`] placed it, or has a problem when that is nowhere. At
     /// another size nothing is recorded until frames have settled there
     /// ([`Self::settled`]), and it is then placed there once, so a drag
     /// across many sizes records none of them. A frame it does not record
@@ -420,7 +412,7 @@ impl Recording {
         let region = self.place(frame.size(), at)?;
         // A region placed at the frame's size lies inside the frame.
         let crop = digits::cut(frame, region)?;
-        let shapes = match self.reader.shapes(&crop) {
+        let shapes = match DigitReader::new().shapes(&crop) {
             Ok(shapes) => shapes,
             // A crop with no ink, such as under a menu, is a moment to
             // skip, not a problem.
@@ -436,17 +428,14 @@ impl Recording {
             },
         };
         self.life.set_problem(None);
-        self.keep(crop, shapes.characters(), None, at)
+        self.keep(crop, &shapes, None, at)
     }
 
     /// The look to send for `frame`, a whole window's frame that arrived at
     /// `at`, when it records the whole window and a look is due. The look is
     /// then out until [`Self::looked`] answers it.
     pub(crate) fn look(&mut self, frame: &Image, at: Instant) -> Option<look::Job> {
-        if !self.life.is_recording() {
-            return None;
-        }
-        if !matches!(self.looking, Looking::Window(_)) {
+        if !self.life.is_recording() || !matches!(self.looking, Looking::Window(_)) {
             return None;
         }
         let near = self.place(frame.size(), at)?;
@@ -469,7 +458,6 @@ impl Recording {
             }),
             near,
             tone: scan.tone,
-            reader: self.reader.clone(),
         })
     }
 
@@ -521,11 +509,11 @@ impl Recording {
         );
     }
 
-    /// Stops recording at `at`; later frames are ignored, and the places
-    /// the last look found text are forgotten.
+    /// Stops recording at `at`; later frames are ignored, and so is the
+    /// answer to a look that is out.
     pub(crate) fn stop(&mut self, at: Instant) {
         self.life.stop(at);
-        self.forget_spots();
+        self.drop_look();
     }
 
     /// Goes on recording at `at` after a stop, and `follows` the window as
@@ -541,12 +529,6 @@ impl Recording {
         self.settle = Settle::new(self.placed.0);
         self.put_here(self.placed.0);
         self.drop_look();
-    }
-
-    fn forget_spots(&mut self) {
-        if let Looking::Window(scan) = &mut self.looking {
-            scan.spots.clear();
-        }
     }
 
     /// Counts `crop`, which showed `shapes` at `at`, and keeps it when it
@@ -567,10 +549,10 @@ impl Recording {
             }
             return None;
         }
-        let line = Line::of(&self.reader.ink(&crop))?;
+        let line = Line::of(&DigitReader::new().ink(&crop))?;
         let index = self.readings.len();
         self.readings.push(Kept {
-            characters: character::of(&crop, &self.reader),
+            characters: character::of(&crop),
             image: crop,
             shapes,
             first: self.life.elapsed(at),
@@ -606,10 +588,7 @@ impl Recording {
             id: self.id.number(),
             recording: self.life.is_recording(),
             elapsed_ms: millis(self.life.elapsed(now)),
-            full: self
-                .sightings
-                .full()
-                .map(|full| full_message(full, self.scope())),
+            full: self.sightings.is_full().then(|| full_message(self.scope())),
             problem: self.life.problem().map(str::to_owned),
             settings: Settings {
                 region: self.region.into(),
@@ -632,7 +611,7 @@ impl Recording {
                 .map(|kept| ReadingView {
                     first_ms: millis(kept.first),
                     seen: kept.seen,
-                    size: kept.size.map(SizeTaken::of),
+                    size: kept.size,
                     text: kept.text.clone(),
                     shapes: kept.shapes.clone(),
                     width: kept.image.size().width,
@@ -644,29 +623,21 @@ impl Recording {
     }
 }
 
-/// Why a recording that looks where `scope` says is `full`, and what to
-/// do about it.
-fn full_message(full: Full, scope: Scope) -> String {
-    match (full, scope) {
-        (Full::Shapes, Scope::Place) => format!(
+/// Why a recording that looks where `scope` says is full, and what to do
+/// about it.
+fn full_message(scope: Scope) -> String {
+    match scope {
+        Scope::Place => format!(
             "This recording is full: the region showed more than {MAX_SHAPES} different shapes, \
              more than a reference learns. Stop and review what it found. If the region shows \
              more than the value, draw it around the value alone and record again."
         ),
-        (Full::Shapes, Scope::Window) => format!(
+        Scope::Window => format!(
             "This recording is full: the window showed more than {MAX_SHAPES} different shapes \
              of text like the value's, more than a reference learns. Stop and review \
              what it found. If the window shows much other text like the value's, record this \
              place alone instead."
         ),
-        (Full::Readings, Scope::Place) => "This recording is full: the region showed more than a \
-                                           million different readings, the most one recording \
-                                           counts. Stop and review what it found."
-            .to_owned(),
-        (Full::Readings, Scope::Window) => "This recording is full: the window showed more than \
-                                            a million different readings, the most one recording \
-                                            counts. Stop and review what it found."
-            .to_owned(),
     }
 }
 
@@ -679,11 +650,9 @@ fn millis(duration: Duration) -> u64 {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecordingView {
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) id: u64,
     pub(crate) recording: bool,
     /// How long it has recorded, or recorded in all once stopped.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) elapsed_ms: u64,
     /// Why it keeps and counts no more, once it is full.
     pub(crate) full: Option<String>,
@@ -732,12 +701,11 @@ pub(crate) struct Settings {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReadingView {
     /// When it first showed, from the start of the recording.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) first_ms: u64,
     pub(crate) seen: u32,
     /// The size of text a recording of the whole window took it for when
     /// it first showed. `None` for a reading of the region itself.
-    pub(crate) size: Option<SizeTaken>,
+    pub(crate) size: Option<TextSize>,
     pub(crate) text: Text,
     /// Each of its characters' shapes, left to right, as an index into the
     /// recording's shapes.
@@ -748,30 +716,6 @@ pub(crate) struct ReadingView {
     /// a name for its shape that a find's character of the same shape
     /// shares.
     pub(crate) characters: Vec<CharacterView>,
-}
-
-/// The size of text a reading was taken for, as the UI shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "RecordedSize"))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SizeTaken {
-    /// How tall its characters are in its picture, in pixels: about as
-    /// tall as the look searched for at the window's size then.
-    pub(crate) height: u32,
-    /// The one of the recording's sizes it is: how tall the characters of
-    /// that example were on the screenshot it was drawn on. It differs
-    /// from `height` when the window had another size.
-    pub(crate) example: u32,
-}
-
-impl SizeTaken {
-    const fn of(size: TextSize) -> Self {
-        Self {
-            height: size.height,
-            example: size.example,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -793,7 +737,7 @@ mod tests {
             .flat_map(|y| (0..width).map(move |x| (x, y)))
             .flat_map(|(x, y)| if ink(x, y) { INK } else { PAPER })
             .collect();
-        Image::new(Size { width, height }, pixels).expect("matching length")
+        Image::new(Size::new(width, height), pixels).expect("matching length")
     }
 
     fn region() -> Region {
@@ -801,31 +745,15 @@ mod tests {
     }
 
     fn size() -> Size {
-        Size {
-            width: 8,
-            height: 4,
-        }
+        Size::new(8, 4)
     }
 
     /// Text of the color of [`INK`].
-    const RED: Tone = Tone::Color(appytappy_sources::screen::Rgb {
-        red: 255,
-        green: 0,
-        blue: 0,
-    });
+    const RED: Tone = Tone::Color(appytappy_sources::screen::Rgb::new(255, 0, 0));
 
     /// A square of ink, 2 by 2, inside an 8 by 4 frame.
     fn dot(x: u32, y: u32) -> bool {
         (3..5).contains(&x) && (1..3).contains(&y)
-    }
-
-    fn recording(started: Instant) -> Recording {
-        Recording::new(
-            Ticket::numbered(1),
-            region(),
-            (size(), Follows::Drawn),
-            started,
-        )
     }
 
     /// A recording of a `width` by `height` window, all of it the region.
@@ -834,7 +762,7 @@ mod tests {
         Recording::new(
             Ticket::numbered(1),
             region,
-            (Size { width, height }, Follows::Drawn),
+            (Size::new(width, height), Follows::Drawn),
             started,
         )
     }
@@ -993,18 +921,17 @@ mod tests {
                     prop_assert_eq!(recording.offer(&frame, start), None, "no ink to keep");
                     continue;
                 };
-                let shapes = shapes.characters();
                 let new = shapes.iter().any(|shape| !distinct.contains(shape));
-                for shape in shapes {
+                for shape in &shapes {
                     if !distinct.contains(shape) {
                         distinct.push(*shape);
                     }
                 }
                 let kept = recording.offer(&frame, start).is_some();
                 prop_assert!(kept || !new, "a frame with a new shape is kept");
-                shown.push(shapes.to_vec());
-                for shape in shapes {
-                    if carries(&shown, shapes, shape) && !carried.contains(shape) {
+                shown.push(shapes.clone());
+                for shape in &shapes {
+                    if carries(&shown, &shapes, shape) && !carried.contains(shape) {
                         carried.push(*shape);
                     }
                 }
@@ -1014,13 +941,12 @@ mod tests {
             for reading in recording.readings() {
                 let shapes = reader.shapes(&reading.image).expect("kept for its ink");
                 let indexes: Vec<Option<usize>> = shapes
-                    .characters()
                     .iter()
                     .map(|shape| distinct.iter().position(|known| known == shape))
                     .collect();
                 let named: Vec<Option<usize>> = reading.shapes.iter().copied().map(Some).collect();
                 prop_assert_eq!(named, indexes);
-                kept.push(shapes.characters().to_vec());
+                kept.push(shapes);
             }
             // Together the kept readings show every shape, no reading is
             // kept twice, and there are at most two for each shape.
@@ -1080,7 +1006,7 @@ mod tests {
     #[test]
     fn a_recording_that_does_not_follow_its_window_waits_for_the_size_it_was_drawn_at() {
         let start = Instant::now();
-        let mut recording = recording(start);
+        let mut recording = recording_of(8, 4, start);
         let wider = frame(9, 4, dot);
         // A new size says nothing until frames have shown it for a while.
         assert_eq!(recording.offer(&wider, start), None);
@@ -1095,13 +1021,7 @@ mod tests {
                  window to record."
             )
         );
-        assert_eq!(
-            view.at,
-            SizeDef {
-                width: 9,
-                height: 4
-            }
-        );
+        assert_eq!(view.at, SizeDef::new(9, 4));
         assert_eq!(recording.readings().len(), 0);
         // Back at its size, once that has settled, it records again.
         let fits = frame(8, 4, dot);
@@ -1109,23 +1029,14 @@ mod tests {
         assert!(recording.offer(&fits, after(start, 550)).is_some());
         let view = recording.view(after(start, 550));
         assert_eq!(view.problem, None, "a frame it records clears it");
-        assert_eq!(
-            view.at,
-            SizeDef {
-                width: 8,
-                height: 4
-            }
-        );
+        assert_eq!(view.at, SizeDef::new(8, 4));
     }
 
     /// A recording of the 16 by 32 window's left half, which follows the
     /// window to another size from its top-left corner.
     fn following(started: Instant) -> Recording {
         let region = Region::new(0, 0, 8, 32).expect("not empty");
-        let size = Size {
-            width: 16,
-            height: 32,
-        };
+        let size = Size::new(16, 32);
         Recording::new(
             Ticket::numbered(1),
             region,
@@ -1160,25 +1071,13 @@ mod tests {
         assert_eq!(recording.readings()[0].seen, 2);
         let view = recording.view(after(start, 550));
         assert_eq!(view.problem, None);
-        assert_eq!(
-            view.at,
-            SizeDef {
-                width: 32,
-                height: 64
-            }
-        );
+        assert_eq!(view.at, SizeDef::new(32, 64));
         // A new shape there is kept from the scaled region alone, with
         // the column beside it that tells a reader its background.
         let eights = frame(32, 64, larger(2, eight));
         let new = recording.offer(&eights, after(start, 600));
         assert_eq!(new.map(|new| new.index), Some(1));
-        assert_eq!(
-            recording.readings()[1].image.size(),
-            Size {
-                width: 17,
-                height: 64
-            }
-        );
+        assert_eq!(recording.readings()[1].image.size(), Size::new(17, 64));
     }
 
     #[test]
@@ -1194,15 +1093,7 @@ mod tests {
         let view = recording.view(after(start, 250));
         assert_eq!((view.at.width, view.problem), (32, None));
         // The region it records there is the drawn one scaled to the size.
-        assert_eq!(
-            view.place,
-            Some(RegionDef {
-                x: 0,
-                y: 0,
-                width: 16,
-                height: 64
-            })
-        );
+        assert_eq!(view.place, Some(RegionDef::new(0, 0, 16, 64)));
         assert!(!recording.settled(after(start, 300)), "placed once");
         assert!(recording.offer(&twice, after(start, 300)).is_some());
         // Where it does not record, asking says why.
@@ -1247,10 +1138,7 @@ mod tests {
     fn a_region_that_scales_past_the_window_s_edge_says_so_until_the_window_fits_it() {
         let start = Instant::now();
         let region = Region::new(8, 0, 8, 32).expect("not empty");
-        let drawn = Size {
-            width: 16,
-            height: 32,
-        };
+        let drawn = Size::new(16, 32);
         let follows = Follows::Scaled(PinDef::TopLeft);
         let mut recording = Recording::new(Ticket::numbered(1), region, (drawn, follows), start);
         // As tall and narrower: pinned left, the region keeps its place,
@@ -1364,7 +1252,7 @@ mod tests {
     fn a_reading_shows_when_it_came_and_text_lands_on_it() {
         let start = Instant::now();
         let second = Duration::from_secs(1);
-        let mut recording = recording(start);
+        let mut recording = recording_of(8, 4, start);
         let shown = frame(8, 4, dot);
         recording.offer(&shown, start + second).expect("new");
         assert_eq!(recording.view(start + 3 * second).elapsed_ms, 3000);
@@ -1393,14 +1281,11 @@ mod tests {
 
     #[test]
     fn it_records_only_the_same_region_window_and_scope() {
-        let recording = recording(Instant::now());
+        let recording = recording_of(8, 4, Instant::now());
         assert!(recording.records(region(), size(), Scope::Place));
         let other_region = Region::new(1, 0, 7, 4).expect("not empty");
         assert!(!recording.records(other_region, size(), Scope::Place));
-        let other_size = Size {
-            width: 9,
-            height: 4,
-        };
+        let other_size = Size::new(9, 4);
         assert!(!recording.records(region(), other_size, Scope::Place));
         assert!(!recording.records(region(), size(), Scope::Window));
         let window = recording.across_window(RED, 4);
@@ -1423,10 +1308,7 @@ mod tests {
     /// like its region's at the top left.
     fn window_recording(started: Instant) -> Recording {
         let region = Region::new(0, 0, 12, 12).expect("not empty");
-        let size = Size {
-            width: 60,
-            height: 40,
-        };
+        let size = Size::new(60, 40);
         Recording::new(Ticket::numbered(1), region, (size, Follows::Drawn), started)
             .across_window(RED, 8)
     }
@@ -1467,23 +1349,12 @@ mod tests {
             .collect();
         assert_eq!(shapes, [&[0][..], &[1]]);
         // Each run with a margin of a quarter of the 8 pixels around it.
-        let spot = |x, y, width, height| RegionDef {
-            x,
-            y,
-            width,
-            height,
-        };
+        let spot = |x, y, width, height| RegionDef::new(x, y, width, height);
         assert_eq!(view.spots, [spot(0, 0, 7, 12), spot(28, 18, 10, 12)]);
         assert_eq!(view.settings.scope, Scope::Window);
         // The kept picture is the run's own with a pixel around it, not
         // the region's.
-        assert_eq!(
-            recording.readings()[1].image.size(),
-            Size {
-                width: 12,
-                height: 14
-            }
-        );
+        assert_eq!(recording.readings()[1].image.size(), Size::new(12, 14));
     }
 
     #[test]
@@ -1594,6 +1465,10 @@ mod tests {
         assert_eq!(recording.looked(job.at, Some(look::look(&job)), late), []);
         assert_eq!(recording.readings().len(), 1, "what it saw is not kept");
         assert_eq!(recording.view(late).spots, []);
+        assert!(
+            recording.look(&blocks(&[STROKE]), late).is_none(),
+            "a stopped recording looks no more"
+        );
         recording.resume(Follows::Drawn, late);
         assert_eq!(
             looked_over(&mut recording, &blocks(&[STROKE, BLOCK]), late),
@@ -1729,14 +1604,7 @@ mod tests {
     fn a_whole_window_that_changes_size_is_looked_over_for_the_scaled_sizes_near_the_scaled_region()
     {
         let start = Instant::now();
-        let follows = Follows::Scaled(PinDef::TopLeft);
-        let region = Region::new(0, 0, 12, 12).expect("not empty");
-        let drawn = Size {
-            width: 60,
-            height: 40,
-        };
-        let mut recording = Recording::new(Ticket::numbered(1), region, (drawn, follows), start)
-            .across_window(RED, 8);
+        let mut recording = following_window(0, 8, start);
         recording.look_for([16]);
         assert_eq!(
             looked_over(&mut recording, &blocks(&[STROKE]), start),
@@ -1758,24 +1626,10 @@ mod tests {
         );
         let view = recording.view(after(start, 750));
         assert_eq!(view.sizes, [8, 16], "as they were drawn");
-        assert_eq!(
-            view.at,
-            SizeDef {
-                width: 120,
-                height: 80
-            }
-        );
+        assert_eq!(view.at, SizeDef::new(120, 80));
         // The stroke with a margin of a quarter of 16 pixels, on the window
         // as it is.
-        assert_eq!(
-            view.spots,
-            [RegionDef {
-                x: 0,
-                y: 0,
-                width: 14,
-                height: 24
-            }]
-        );
+        assert_eq!(view.spots, [RegionDef::new(0, 0, 14, 24)]);
         assert_eq!(recording.readings()[0].seen, 2);
         // A new shape there is of the example it is as tall as, scaled.
         let block = frame(120, 80, |x, y| {
@@ -1788,7 +1642,7 @@ mod tests {
         assert_eq!(new.len(), 1);
         assert_eq!(
             recording.view(after(start, 1250)).readings[1].size,
-            Some(SizeTaken {
+            Some(TextSize {
                 height: 16,
                 example: 8
             })
@@ -1798,20 +1652,18 @@ mod tests {
     /// A recording of the whole 60 by 40 window for text 8 pixels tall,
     /// near a region at its right edge, which follows the window to
     /// another size from its top-left corner.
-    fn following_window(started: Instant) -> Recording {
-        let region = Region::new(48, 0, 12, 12).expect("not empty");
-        let drawn = Size {
-            width: 60,
-            height: 40,
-        };
+    fn following_window(left: u32, sample: u32, started: Instant) -> Recording {
+        let region = Region::new(left, 0, 12, 12).expect("not empty");
+        let drawn = Size::new(60, 40);
         let follows = Follows::Scaled(PinDef::TopLeft);
-        Recording::new(Ticket::numbered(1), region, (drawn, follows), started).across_window(RED, 8)
+        Recording::new(Ticket::numbered(1), region, (drawn, follows), started)
+            .across_window(RED, sample)
     }
 
     #[test]
     fn a_whole_window_is_looked_over_near_the_edge_its_region_scales_past() {
         let start = Instant::now();
-        let mut recording = following_window(start);
+        let mut recording = following_window(48, 8, start);
         // As tall and half as wide: pinned left, the region keeps its
         // place, which is past the right edge. A look only orders what it
         // finds by how near the region it is, so it is no problem.
@@ -1834,7 +1686,7 @@ mod tests {
     #[test]
     fn a_whole_window_scaled_until_its_text_is_too_small_waits_for_a_larger_one() {
         let start = Instant::now();
-        let mut recording = following_window(start);
+        let mut recording = following_window(48, 8, start);
         recording.look_for([16]);
         // Three quarters the size: text 6 and 12 pixels tall is looked for.
         let smaller = frame(45, 30, |_, _| false);
@@ -1859,14 +1711,7 @@ mod tests {
     #[test]
     fn an_example_too_small_at_the_window_s_size_now_stops_the_looks_when_it_is_added() {
         let start = Instant::now();
-        let follows = Follows::Scaled(PinDef::TopLeft);
-        let region = Region::new(0, 0, 12, 12).expect("not empty");
-        let drawn = Size {
-            width: 60,
-            height: 40,
-        };
-        let mut recording = Recording::new(Ticket::numbered(1), region, (drawn, follows), start)
-            .across_window(RED, 16);
+        let mut recording = following_window(0, 16, start);
         let half = frame(30, 20, |_, _| false);
         assert!(recording.look(&half, start).is_none());
         let job = recording.look(&half, after(start, 250)).expect("due");

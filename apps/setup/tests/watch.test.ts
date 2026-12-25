@@ -2,17 +2,10 @@ import { describe, expect, test } from 'bun:test';
 
 import type { AppSummary, CheckDef, ValueDef } from '../src/lib/bindings.ts';
 import { EMPTY_DRAFT, buildAutomation, valueChoices, withSource } from '../src/lib/automation.ts';
+import { savedApps } from '../src/lib/click.ts';
 import type { Handed } from '../src/lib/flow.ts';
-import {
-  type WatchStep,
-  type Watching,
-  arrived,
-  readiness,
-  returned,
-  watchApps,
-  watchGuide,
-  watchStep,
-} from '../src/lib/watch.ts';
+import { type WatchStep, type Watching, arrived, returned, watchGuide, watchStep } from '../src/lib/watch.ts';
+import { appFile, savedApp } from './fixtures.ts';
 
 function value(id: string, name: string, check: CheckDef): ValueDef {
   return {
@@ -29,27 +22,7 @@ function value(id: string, name: string, check: CheckDef): ValueDef {
 }
 
 function app(id: string, name: string, values: readonly ValueDef[]): AppSummary {
-  return {
-    id,
-    file: {
-      format: 1,
-      name,
-      window: {
-        title: name,
-        class: 'Window',
-        executable: `${name}.exe`,
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat: 'none',
-      values,
-      references: [],
-    },
-    error: null,
-    windows: [],
-    running: null,
-  };
+  return savedApp(id, appFile(name, { values: [...values] }));
 }
 
 const white = { red: 255, green: 255, blue: 255 };
@@ -70,7 +43,7 @@ const example = app('example', 'Example App', [progress, status]);
 const withHull = app('example', 'Example App', [progress, status, hull]);
 const player = app('player', 'Player', [icon]);
 const fresh = app('fresh', 'Fresh', []);
-const broken: AppSummary = { id: 'broken', file: null, error: 'the file is not valid', windows: [], running: null };
+const broken: AppSummary = { id: 'broken', file: null, error: 'the file is not valid', fits: [], running: null };
 
 /** What the editor knows with `apps` as read number 5 answered them, and what `more` says besides. */
 function knows(apps: readonly AppSummary[], more: Partial<Watching> = {}): Watching {
@@ -102,7 +75,7 @@ function handedBefore(value: string | null): Handed {
 const watchesProgress = { ...EMPTY_DRAFT, name: 'Quiet', number: '90', source: { app: 'example', value: 'progress' } };
 
 test('only the saved applications whose files read can be watched', () => {
-  expect(watchApps([example, broken, fresh])).toEqual([
+  expect(savedApps([example, broken, fresh]).map(({ id, name }) => ({ id, name }))).toEqual([
     { id: 'example', name: 'Example App' },
     { id: 'fresh', name: 'Fresh' },
   ]);
@@ -231,18 +204,8 @@ describe('saving while a value a flow saved is awaited', () => {
   test('has no value to save, so the old one cannot be saved in its place', () => {
     expect(back.source).toBeNull();
     const built = buildAutomation(back, valueChoices([example]), '', [example]);
-    expect(built).toEqual({ ok: false, next: 'Pick the value to watch.' });
-    const at = step([example], { draft: back, chosen: 'example', handed: handedOver('hull') });
-    expect(readiness(built, at)).toEqual({ text: 'Reading what you saved…', ready: false });
+    expect(built).toEqual({ ok: false, missing: ['Pick the value to watch.'] });
   });
-
-  test('saves nothing while it waits, whatever the draft would build', () => {
-    const built = buildAutomation(watchesProgress, valueChoices([example]), '', [example]);
-    expect(built.ok).toBe(true);
-    const at = step([example], { draft: watchesProgress, chosen: 'example', handed: handedOver('hull') });
-    expect(readiness(built, at)).toEqual({ text: 'Reading what you saved…', ready: false });
-  });
-
   test('builds with the new value once the saved values list it', () => {
     const choices = valueChoices([withHull]);
     const landed = arrived({ choices, chosen: 'example', handed: handedOver('hull') });
@@ -252,13 +215,6 @@ describe('saving while a value a flow saved is awaited', () => {
     const picked = withSource(back, landed);
     const built = buildAutomation(picked, choices, '', [withHull]);
     expect(built.ok && built.automation.when).toEqual({ app: 'example', value: 'hull', is: 'atLeast', target: 90 });
-    const at = step([withHull], { draft: picked, chosen: 'example' });
-    expect(readiness(built, at)).toEqual({ text: 'Ready to save.', ready: true });
-  });
-
-  test('says what the automation still needs otherwise', () => {
-    const built = buildAutomation(EMPTY_DRAFT, valueChoices([example]), '', [example]);
-    expect(readiness(built, step([example]))).toEqual({ text: 'Name the automation.', ready: false });
   });
 });
 

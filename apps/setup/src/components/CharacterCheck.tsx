@@ -21,7 +21,8 @@ import { CHECK_KEYS_HINT } from '../lib/hints.ts';
 import type { Picture } from '../lib/pixels.ts';
 import { andList, labelCharacters } from '../lib/reference.ts';
 import type { ReviewEntry } from '../lib/review.ts';
-import { PictureCanvas } from './canvas.tsx';
+import { plural } from '../lib/words.ts';
+import { Crop, PictureCanvas } from './canvas.tsx';
 import { Hint } from './Hint.tsx';
 
 /** How many places one shape's tile shows before it counts the rest. */
@@ -36,10 +37,6 @@ interface Props {
   readonly onTurn: (event: Turn) => void;
   readonly onEdit: (place: Place, entry: ReviewEntry) => void;
   readonly onClose: () => void;
-}
-
-function plural(count: number, one: string, many: string): string {
-  return count === 1 ? `1 ${one}` : `${count} ${many}`;
 }
 
 const SOURCE_NAMES = { box: 'Box', find: 'Find', reading: 'Reading' } as const;
@@ -80,13 +77,6 @@ function Cutout({
     <span className="cutout">
       {picture === undefined ? null : <canvas ref={canvas} role="img" aria-label={label} />}
     </span>
-  );
-}
-
-/** A place's whole picture, or an empty box until it arrives. */
-function Whole({ picture, label }: { readonly picture: Picture | undefined; readonly label: string }) {
-  return (
-    <span className="crop">{picture === undefined ? null : <PictureCanvas picture={picture} label={label} />}</span>
   );
 }
 
@@ -207,7 +197,7 @@ function ShapeTile({
       />
       <span id={noteId} className="meta">
         {state}
-        Shows in {plural(use.spots.length, 'place', 'places')}.
+        Shows in {plural(use.spots.length, 'place')}.
         {use.also.length === 0 || use.aside ? '' : ` The text of some has it as ${use.also.join(', ')}.`}
         {boxes.length === 0
           ? ''
@@ -397,8 +387,8 @@ function CharacterStep({ step, ...props }: Props & { readonly step: Step }) {
           </h2>
           <p>
             {several
-              ? `The text has ${step.character} drawn ${step.shapes.length} ways, in ${plural(count, 'place', 'places')}. `
-              : `It shows in ${plural(count, 'place', 'places')}. `}
+              ? `The text has ${step.character} drawn ${step.shapes.length} ways, in ${plural(count, 'place')}. `
+              : `It shows in ${plural(count, 'place')}. `}
             Your answer fixes every place that shows it. If a shape is another character, type that character under it
             and press Enter.
           </p>
@@ -498,7 +488,7 @@ function UnfittedStep({ guide, places, picture, onTurn, onEdit }: Props) {
               ) : (
                 <span className="top">{name}</span>
               )}
-              <Whole picture={picture(place)} label={name} />
+              <Crop picture={picture(place)} label={name} />
               <input
                 className="input"
                 placeholder="Type what it shows"
@@ -513,8 +503,8 @@ function UnfittedStep({ guide, places, picture, onTurn, onEdit }: Props) {
                 {place.characters.length === 0
                   ? 'No characters were found in its picture.'
                   : labelCharacters(place.text).length === place.characters.length
-                    ? `Its text has the ${plural(place.characters.length, 'character', 'characters')} its picture shows.`
-                    : `Its picture shows ${plural(place.characters.length, 'character', 'characters')}, and its text has ${labelCharacters(place.text).length}.`}
+                    ? `Its text has the ${plural(place.characters.length, 'character')} its picture shows.`
+                    : `Its picture shows ${plural(place.characters.length, 'character')}, and its text has ${labelCharacters(place.text).length}.`}
               </span>
             </li>
           );
@@ -540,11 +530,8 @@ export function CharacterCheckSheet(props: Props) {
       sheet.current?.querySelector<HTMLElement>('[data-check-head]')?.focus();
     }
   });
-  const step =
-    cursor.at === 'character'
-      ? steps(places, guide, needs).find((each) => each.character === cursor.character)
-      : undefined;
   const all = steps(places, guide, needs);
+  const step = cursor.at === 'character' ? all.find((each) => each.character === cursor.character) : undefined;
   const left = unfitted(places, guide).length;
   const unread = beingRead(places);
   const skipped = all.filter((each) => each.shapes.some((use) => !use.answered)).map((each) => each.character);
@@ -588,7 +575,7 @@ export function CharacterCheckSheet(props: Props) {
                       : `${plural(unread, 'place is', 'places are')} still being read, and ${unread === 1 ? 'its' : 'their'} characters are asked about once the text arrives.`,
                     earlier === 0
                       ? null
-                      : `${plural(earlier, 'character', 'characters')} you answered for in an earlier check ${earlier === 1 ? 'was' : 'were'} not asked about again.`,
+                      : `${plural(earlier, 'character')} you answered for in an earlier check ${earlier === 1 ? 'was' : 'were'} not asked about again.`,
                   ]
                     .filter((part) => part !== null)
                     .join(' ')}

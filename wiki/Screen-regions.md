@@ -262,8 +262,7 @@ says what the user does about each.
 
 On the fixture screenshots, a number check takes a few hundred microseconds
 per read on one CPU core, since it reads its region once for each color,
-and each other check takes microseconds: a bar fill the most, a color check
-less, and a state check about a microsecond for each of its states. `mise run rust:bench`
+and each other check takes a few microseconds at most. `mise run rust:bench`
 prints the current numbers.
 
 Windows has its own OCR engine, and `ocrs` is a pure-Rust neural OCR crate.
@@ -292,7 +291,10 @@ alpha is the mask: a pixel at least half opaque is compared,
 and a more transparent one is left out. A picture with no transparent pixel is
 compared whole, and one with no opaque pixel is refused. AppyTappy writes
 8-bit RGB, or RGBA with the left-out pixels fully transparent when a mask
-leaves any out, and writes no picture larger than it reads.
+leaves any out, and writes no picture larger than it reads. It uses the PNG
+encoder's fast setting, since the user waits while the setup app encodes a
+draft's screenshots or a state's pictures. The files are larger than the
+default setting makes, and take as long to read.
 
 ## Window content
 
@@ -530,7 +532,21 @@ read. A shorter wait keeps the throttle, so a value that moves does not change
 the setting on every read. Windows is expected to hold back a change drawn
 inside the interval and deliver it once the interval passes; the footprint
 check's settle check tests that. Between reads the capture keeps only the newest
-frame and copies nothing. When a read is due, the graphics card copies just the
+frame and copies nothing.
+
+For each frame, the system copies the window into one of two textures, which take
+graphics memory all the time a capture runs. It clips a window larger than the
+textures to them, from the window's top left corner. So a capture of some values
+makes them only as large as it takes to reach the values' regions from that
+corner, with some room for a title bar that appears (`first_frames`). A value
+near the top left corner of a large window costs little; one at the bottom right
+costs as much as the whole window, which is what the setup app's live view
+copies. A window that changes size keeps the same textures while they still hold
+every region. A window too small for its regions gets textures as large as they
+need once it grows, which is larger than the window itself, so that its first
+frame after it grows is whole.
+
+When a read is due, the graphics card copies just the
 values' regions into a small texture the CPU can read, stacked one under another
 as the capture's `Layout` places them, and those rows land in a buffer that is
 reused for every frame. When the window closes, the capture tells its handler

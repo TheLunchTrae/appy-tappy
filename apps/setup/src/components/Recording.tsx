@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import type { RecordedReading, RecordingScope, RecordingView, RegionDef } from '../lib/bindings.ts';
 import { CHECK_CHARACTERS_HINT, RECORD_RESIZED_HINT, RECORD_SCOPE_HINT, TEXT_SIZES_HINT } from '../lib/hints.ts';
@@ -6,8 +6,9 @@ import type { Size } from '../lib/region.ts';
 import { background } from '../lib/repeat.ts';
 import type { RecordFocus } from '../lib/useReview.ts';
 import { Hint } from './Hint.tsx';
-import { Question, useQuestion } from './Question.tsx';
-import { PictureCanvas } from './canvas.tsx';
+import { Problem } from './Problem.tsx';
+import { Question, useAskFirst } from './Question.tsx';
+import { Crop } from './canvas.tsx';
 import { CharacterChips, MissingChips } from './CharacterChips.tsx';
 import type { Discovery } from '../lib/discovery.ts';
 import type { Picture } from '../lib/pixels.ts';
@@ -26,13 +27,10 @@ import {
   tileNote,
   untaughtNote,
 } from '../lib/review.ts';
+import { plural } from '../lib/words.ts';
 
 /** How many of the newest readings the panel lists while recording. */
 const LISTED = 6;
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 interface DiscardProps {
   readonly label: string;
@@ -44,32 +42,12 @@ interface DiscardProps {
 
 /** The button that discards a recording, which asks first, in its own place, when the recording has readings. */
 export function DiscardRecording({ label, readings, onDiscard }: DiscardProps) {
-  const [asking, setAsking] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
-  const { control, refs } = useQuestion<HTMLButtonElement>(asking);
+  const { asking, ask, control, answers } = useAskFirst(onDiscard);
   if (asking) {
     return (
-      <Question
-        refs={refs}
-        label="Discard the recording?"
-        keepLabel="Keep recording"
-        actLabel="Discard recording"
-        busy={discarding}
-        onKeep={() => {
-          setAsking(false);
-        }}
-        onAct={() => {
-          setDiscarding(true);
-          background(
-            onDiscard().finally(() => {
-              setDiscarding(false);
-              setAsking(false);
-            }),
-          );
-        }}
-      >
-        Discard the recording? You lose its {plural(readings, 'reading', 'readings')}, with any text you typed and any
-        readings you kept in review.
+      <Question {...answers} label="Discard the recording?" keepLabel="Keep recording" actLabel="Discard recording">
+        Discard the recording? You lose its {plural(readings, 'reading')}, with any text you typed and any readings you
+        kept in review.
       </Question>
     );
   }
@@ -82,7 +60,7 @@ export function DiscardRecording({ label, readings, onDiscard }: DiscardProps) {
         if (readings === 0) {
           background(onDiscard());
         } else {
-          setAsking(true);
+          ask();
         }
       }}
     >
@@ -95,7 +73,7 @@ export function DiscardRecording({ label, readings, onDiscard }: DiscardProps) {
 function spotsNote(count: number): string {
   return count === 0
     ? 'The window shows no text like it right now.'
-    : `Text like it shows in ${plural(count, 'place', 'places')} right now, outlined on the window.`;
+    : `Text like it shows in ${plural(count, 'place')} right now, outlined on the window.`;
 }
 
 /**
@@ -168,13 +146,6 @@ function Following({ view }: { readonly view: RecordingView }) {
         </Hint>
       </span>
     </div>
-  );
-}
-
-/** A recorded reading's pixels, or an empty box until they arrive. */
-function Crop({ picture, label }: { readonly picture: Picture | undefined; readonly label: string }) {
-  return (
-    <span className="crop">{picture === undefined ? null : <PictureCanvas picture={picture} label={label} />}</span>
   );
 }
 
@@ -306,11 +277,7 @@ export function RecordPanel(props: PanelProps) {
     <>
       {view === null || view.full === null ? null : <p className="warn">{view.full}</p>}
       {view === null || view.problem === null ? null : <p className="warn">{view.problem}</p>}
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
     </>
   );
   if (view === null) {
@@ -367,8 +334,7 @@ export function RecordPanel(props: PanelProps) {
           {view.settings.scope === 'window' ? 'Recording the whole window' : 'Recording'}
         </h3>
         <p aria-live="polite">
-          {plural(view.shapes.length, 'different shape', 'different shapes')} so far, in{' '}
-          {plural(count, 'kept reading', 'kept readings')}.
+          {plural(view.shapes.length, 'different shape')} so far, in {plural(count, 'kept reading')}.
         </p>
         <TextSizes view={view} lead="Looking for" id="hint-record-sizes" />
         <Following view={view} />
@@ -466,7 +432,7 @@ function Adds({
     return <span className="meta">Adds nothing: other kept readings show its characters.</span>;
   }
   if (added.some((each) => each.character === null)) {
-    return <span className="meta">Shows {plural(added.length, 'shape', 'shapes')} no kept reading has.</span>;
+    return <span className="meta">Shows {plural(added.length, 'shape')} no kept reading has.</span>;
   }
   return (
     <span className="meta adds">
@@ -570,11 +536,7 @@ export function ReviewSheet(props: SheetProps) {
               </div>
             </div>
           )}
-          {error === null ? null : (
-            <p className="warn" role="alert">
-              {error}
-            </p>
-          )}
+          <Problem text={error} />
         </div>
         <div className="end">
           <button

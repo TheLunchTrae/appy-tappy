@@ -1,6 +1,5 @@
 //! Actions: the side effects a rule runs when it fires.
 
-use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -17,17 +16,14 @@ pub const MAX_APP_NAME_LEN: usize = 256;
 pub struct AppName(Box<str>);
 
 impl AppName {
-    /// Validates `name`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`InvalidAppName`] when `name` is empty, too long, or holds a
-    /// control character.
-    pub fn new(name: &str) -> Result<Self, InvalidAppName> {
-        if name.is_empty() || name.len() > MAX_APP_NAME_LEN || name.chars().any(char::is_control) {
-            return Err(InvalidAppName);
-        }
-        Ok(Self(name.into()))
+    /// `name`, or `None` when it is empty, longer than [`MAX_APP_NAME_LEN`],
+    /// or holds a control character.
+    #[must_use]
+    pub fn new(name: &str) -> Option<Self> {
+        let valid = !name.is_empty()
+            && name.len() <= MAX_APP_NAME_LEN
+            && !name.chars().any(char::is_control);
+        valid.then(|| Self(name.into()))
     }
 
     /// The name as text.
@@ -42,21 +38,6 @@ impl AppName {
         self.0.eq_ignore_ascii_case(reported)
     }
 }
-
-/// An app name was empty, longer than 256 bytes, or held a control character.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InvalidAppName;
-
-impl fmt::Display for InvalidAppName {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "an app name needs 1 to {MAX_APP_NAME_LEN} bytes and no control characters"
-        )
-    }
-}
-
-impl Error for InvalidAppName {}
 
 /// A volume level from silent (0) to full (1).
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -242,9 +223,10 @@ impl KeyChord {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidKeys`] for a name it does not know, a modifier named
-    /// twice, or anything but exactly one key that is not a modifier.
-    pub fn parse(text: &str) -> Result<Self, InvalidKeys> {
+    /// Returns what to write, as a sentence, for a name it does not know, a
+    /// modifier named twice, or anything but exactly one key that is not a
+    /// modifier.
+    pub fn parse(text: &str) -> Result<Self, &'static str> {
         let mut held = [false; 4];
         let mut key = None;
         for name in text.split('+').map(str::trim) {
@@ -253,20 +235,20 @@ impl KeyChord {
                 .position(|modifier| modifier.to_string().eq_ignore_ascii_case(name));
             match (modifier, key) {
                 (Some(position), None) => {
-                    let held = held.get_mut(position).ok_or(InvalidKeys)?;
+                    let held = held.get_mut(position).ok_or(KEYS_NEEDED)?;
                     if *held {
-                        return Err(InvalidKeys);
+                        return Err(KEYS_NEEDED);
                     }
                     *held = true;
                 },
-                (None, None) => key = Some(Key::parse(name).ok_or(InvalidKeys)?),
+                (None, None) => key = Some(Key::parse(name).ok_or(KEYS_NEEDED)?),
                 // The key comes last, after its modifiers.
-                (_, Some(_)) => return Err(InvalidKeys),
+                (_, Some(_)) => return Err(KEYS_NEEDED),
             }
         }
         Ok(Self {
             held,
-            key: key.ok_or(InvalidKeys)?,
+            key: key.ok_or(KEYS_NEEDED)?,
         })
     }
 
@@ -326,20 +308,9 @@ impl fmt::Display for Modifier {
     }
 }
 
-/// Keys did not read as a key press.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InvalidKeys;
-
-impl fmt::Display for InvalidKeys {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(
-            "keys are any of Ctrl, Alt, Shift and Win, then one key such as M, 5, F9, Space or \
-             Enter, joined by +, such as Ctrl+Shift+M",
-        )
-    }
-}
-
-impl Error for InvalidKeys {}
+/// What to write for keys that do not read as a key press.
+const KEYS_NEEDED: &str = "keys are any of Ctrl, Alt, Shift and Win, then one key such as M, 5, F9, \
+                           Space or Enter, joined by +, such as Ctrl+Shift+M";
 
 /// The longest target an open action or a sound action names, in bytes.
 pub const MAX_TARGET_LEN: usize = 2048;
@@ -384,13 +355,13 @@ impl OpenTarget {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidOpenTarget`] for anything but a full path or an
+    /// Returns what to write, as a sentence, for anything but a full path or an
     /// `http` or `https` link of 1 to 2048 bytes without control
     /// characters, or a link with a space in it.
-    pub fn parse(target: &str) -> Result<Self, InvalidOpenTarget> {
+    pub fn parse(target: &str) -> Result<Self, &'static str> {
         let target = target.trim();
         if !fits_target(target) {
-            return Err(InvalidOpenTarget);
+            return Err(TARGET_NEEDED);
         }
         let link = ["http://", "https://"].into_iter().find_map(|scheme| {
             target
@@ -408,7 +379,7 @@ impl OpenTarget {
                 link: link.is_some(),
             })
         } else {
-            Err(InvalidOpenTarget)
+            Err(TARGET_NEEDED)
         }
     }
 
@@ -434,20 +405,9 @@ impl OpenTarget {
     }
 }
 
-/// An open action's target was not a full path or a web link.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InvalidOpenTarget;
-
-impl fmt::Display for InvalidOpenTarget {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(
-            "open a program or file by its full path, such as C:\\Tools\\Timer.exe, or a web \
-             link that starts with http:// or https://",
-        )
-    }
-}
-
-impl Error for InvalidOpenTarget {}
+/// What to write for a target that does not open.
+const TARGET_NEEDED: &str = "open a program or file by its full path, such as C:\\Tools\\Timer.exe, \
+                             or a web link that starts with http:// or https://";
 
 /// The WAV file a sound action plays, by its full path.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -458,9 +418,9 @@ impl SoundFile {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidSoundFile`] for anything but a full path of 1 to 2048
+    /// Returns what to write, as a sentence, for anything but a full path of 1 to 2048
     /// bytes without control characters that ends in `.wav`, ignoring case.
-    pub fn parse(path: &str) -> Result<Self, InvalidSoundFile> {
+    pub fn parse(path: &str) -> Result<Self, &'static str> {
         let path = path.trim();
         let wav = path
             .len()
@@ -470,7 +430,7 @@ impl SoundFile {
         if fits_target(path) && is_full_windows_path(path) && wav {
             Ok(Self(PathBuf::from(path)))
         } else {
-            Err(InvalidSoundFile)
+            Err(SOUND_NEEDED)
         }
     }
 
@@ -481,17 +441,8 @@ impl SoundFile {
     }
 }
 
-/// A sound action's file was not a full path to a WAV file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InvalidSoundFile;
-
-impl fmt::Display for InvalidSoundFile {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("play a WAV file by its full path, such as C:\\Sounds\\Ding.wav")
-    }
-}
-
-impl Error for InvalidSoundFile {}
+/// What to write for a file that does not play.
+const SOUND_NEEDED: &str = "play a WAV file by its full path, such as C:\\Sounds\\Ding.wav";
 
 /// A side effect from the runtime's fixed set.
 #[derive(Debug, Clone, PartialEq)]
@@ -542,19 +493,12 @@ impl Action {
         )
     }
 
-    /// Whether the action sends input as if the user typed or clicked it,
-    /// which anti-cheat can see, so the policy allows it only for an
-    /// application whose anti-cheat class is none. A click counts however
-    /// it is delivered: a click posted to a window is still input that
-    /// AppyTappy makes for another program.
-    #[must_use]
-    pub const fn injects_input(&self) -> bool {
-        self.input_sent().is_some()
-    }
-
-    /// What the action does that [`Self::injects_input`] counts, as the words
-    /// that follow "it", such as `presses keys`, or `None` for an action
-    /// that sends no input.
+    /// What input the action sends as if the user typed or clicked it, as the
+    /// words that follow "it", such as `presses keys`, or `None` when it
+    /// sends none. Anti-cheat can see such input, so the policy allows it
+    /// only for an application whose anti-cheat class is none. A click
+    /// counts however it is delivered: a click posted to a window is still
+    /// input that AppyTappy makes for another program.
     #[must_use]
     pub const fn input_sent(&self) -> Option<&'static str> {
         match self {
@@ -583,16 +527,15 @@ mod tests {
         ] {
             assert_eq!(
                 AppName::new(valid).map(|name| name.as_str().to_owned()),
-                Ok(valid.to_owned())
+                Some(valid.to_owned())
             );
         }
         for invalid in ["", "Player\n.exe", "\u{7}", too_long.as_str()] {
-            assert_eq!(AppName::new(invalid), Err(InvalidAppName), "{invalid:?}");
+            assert_eq!(AppName::new(invalid), None, "{invalid:?}");
         }
         let player = AppName::new("Player.exe").expect("valid");
         assert!(player.matches("player.EXE"));
         assert!(!player.matches("Player"));
-        assert!(InvalidAppName.to_string().contains("256"));
     }
 
     #[test]
@@ -662,7 +605,7 @@ mod tests {
         let keys = KeyChord::parse("Win+Ctrl+Up").expect("valid");
         assert_eq!(keys.modifiers(), [Modifier::Ctrl, Modifier::Win]);
         assert_eq!(keys.key(), Key::Up);
-        assert!(InvalidKeys.to_string().contains("Ctrl+Shift+M"));
+        assert!(KEYS_NEEDED.contains("Ctrl+Shift+M"));
     }
 
     #[test]
@@ -673,8 +616,12 @@ mod tests {
         };
         let click = |delivery| {
             let at = ClickAt::Spot(Spot::new(Corner::TopLeft, 0, 0).expect("valid"));
-            let click = Click::new("target_app", ClickButton::Left, delivery, at);
-            Action::Click(click.expect("valid"))
+            Action::Click(Click {
+                app: "target_app".to_owned(),
+                button: ClickButton::Left,
+                delivery,
+                at,
+            })
         };
         let volume = Action::SetVolume {
             target: VolumeTarget::System,
@@ -739,9 +686,9 @@ mod tests {
             "C:\\Tools\nTimer.exe",
             too_long.as_str(),
         ] {
-            assert_eq!(OpenTarget::parse(text), Err(InvalidOpenTarget), "{text:?}");
+            assert_eq!(OpenTarget::parse(text), Err(TARGET_NEEDED), "{text:?}");
         }
-        assert!(InvalidOpenTarget.to_string().contains("https://"));
+        assert!(TARGET_NEEDED.contains("https://"));
     }
 
     #[test]
@@ -785,8 +732,8 @@ mod tests {
             "C:\\Sounds\u{7}.wav",
             "C:\\\u{e9}.wa",
         ] {
-            assert_eq!(SoundFile::parse(text), Err(InvalidSoundFile), "{text:?}");
+            assert_eq!(SoundFile::parse(text), Err(SOUND_NEEDED), "{text:?}");
         }
-        assert!(InvalidSoundFile.to_string().contains("WAV"));
+        assert!(SOUND_NEEDED.contains("WAV"));
     }
 }
