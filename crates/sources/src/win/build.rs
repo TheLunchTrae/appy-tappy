@@ -42,13 +42,11 @@ struct ProcessIdInformation {
 /// real version.
 const FIXED_SIGNATURE: u32 = 0xFEEF_04BD;
 
-/// The build of `process`'s executable.
 pub(super) fn executable_build(process: ProcessId) -> io::Result<BuildDef> {
     let path = executable_path(process)?;
     build::read(&path, file_version(&path)?)
 }
 
-/// The path of `process`'s executable.
 fn executable_path(process: ProcessId) -> io::Result<PathBuf> {
     let mut units = vec![0_u16; 260];
     loop {

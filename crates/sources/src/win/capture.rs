@@ -7,12 +7,6 @@
 //! pool on the same Direct3D device, so the device is set to serialize its
 //! calls.
 //!
-//! [`run_frames`] decides when a frame is read, which one, and what ends the
-//! capture; this module only makes the calls it asks for, as its
-//! [`FrameSource`]. To read a frame, the GPU copies just the values' regions
-//! into a small CPU-readable texture, as the crop's layout packs them, and
-//! the thread copies those rows into a reused buffer.
-//!
 //! A closed window and a lost Direct3D device stop frames rather than fail
 //! them, so the loop asks about both on a deadline. The capture item's own
 //! Closed event would say sooner that the window closed, but registering a

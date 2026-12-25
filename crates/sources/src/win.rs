@@ -131,7 +131,6 @@ fn client_on_screen(window: HWND) -> io::Result<Bounds> {
     Ok(bounds_of(info.rcClient))
 }
 
-/// `rect` as bounds.
 const fn bounds_of(rect: RECT) -> Bounds {
     Bounds {
         left: rect.left,
@@ -141,7 +140,6 @@ const fn bounds_of(rect: RECT) -> Bounds {
     }
 }
 
-/// Takes a Toolhelp snapshot of every running process.
 fn process_snapshot() -> io::Result<OwnedHandle> {
     #[expect(unsafe_code, reason = "a Win32 call")]
     // SAFETY: the call takes flags and a process ID and returns a new handle.
