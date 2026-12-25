@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { LIMITS, type ReadIntervalDef } from '../lib/bindings.ts';
+import { LIMITS, type ReadIntervalDef, type StartsWithWindows } from '../lib/bindings.ts';
 import { errorText, setStartsWithWindows, startsWithWindows } from '../lib/api.ts';
 import { READING_HINT, SHORTCUT_HINT } from '../lib/hints.ts';
 import { background } from '../lib/repeat.ts';
@@ -22,17 +22,17 @@ interface Props {
 
 /** Whether the runtime starts at sign-in, as Windows says, with the switch that changes it. */
 function StartWithWindows() {
-  const [on, setOn] = useState<boolean | null>(null);
+  const [starts, setStarts] = useState<StartsWithWindows | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Asking Windows again after a failed read is what a press does while the state is unknown.
+  // Asking Windows again is what a press does after a failed read, and while only Windows can change the answer.
   const [asks, setAsks] = useState(0);
   useEffect(
     () =>
       ask(
         startsWithWindows,
-        (starts) => {
-          setOn(starts);
+        (state) => {
+          setStarts(state);
           setError(null);
         },
         (failure) => {
@@ -45,16 +45,15 @@ function StartWithWindows() {
     if (busy) {
       return;
     }
-    if (on === null) {
-      if (error !== null) {
+    if (starts === null || starts === 'turnedOffInWindows') {
+      if (starts !== null || error !== null) {
         setAsks((count) => count + 1);
       }
       return;
     }
     setBusy(true);
     try {
-      await setStartsWithWindows(!on);
-      setOn(!on);
+      setStarts(await setStartsWithWindows(starts === 'off'));
       setError(null);
     } catch (failure: unknown) {
       setError(errorText(failure));
@@ -67,6 +66,11 @@ function StartWithWindows() {
       <div className="what">
         <span id="start-with-windows">Start AppyTappy when I sign in to Windows</span>
         <span className="note">Runs automations in the background from sign-in.</span>
+        {starts === 'turnedOffInWindows' ? (
+          <span className="warn" role="status">
+            Windows has turned startup off for AppyTappy. To turn it on, open Windows Settings, then Apps, then Startup.
+          </span>
+        ) : null}
         {error === null ? null : (
           <span className="warn" role="alert">
             {error}
@@ -78,9 +82,9 @@ function StartWithWindows() {
         role="switch"
         className="switch"
         aria-labelledby="start-with-windows"
-        aria-checked={on === true}
+        aria-checked={starts === 'on'}
         aria-busy={busy}
-        aria-disabled={busy || (on === null && error === null)}
+        aria-disabled={busy || (starts === null && error === null)}
         onClick={() => {
           background(toggle());
         }}

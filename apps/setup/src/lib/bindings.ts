@@ -2124,6 +2124,11 @@ medianNs: number,
 p95Ns: number, }>;
 
 /**
+ * Whether Windows starts the runtime when the user signs in.
+ */
+export type StartsWithWindows = DeepReadonly<"off" | "on" | "turnedOffInWindows">;
+
+/**
  * One look a state check knows, such as a corner showing `Paused`.
  */
 export type StateDef = DeepReadonly<{

@@ -262,8 +262,9 @@ macro_rules! with_commands {
             /// Saves every setting; rejects with what to fix.
             commands::save_settings(settings: SettingsFile) -> ();
             /// Whether the runtime starts when the user signs in to Windows.
-            commands::starts_with_windows() -> bool;
-            commands::set_starts_with_windows(on: bool) -> ();
+            commands::starts_with_windows() -> StartsWithWindows;
+            /// Turns that on or off, and answers whether the runtime starts now.
+            commands::set_starts_with_windows(on: bool) -> StartsWithWindows;
             /// The folder the runtime writes its trace files to.
             commands::trace_folder() -> String;
             /// Opens the trace folder in File Explorer.

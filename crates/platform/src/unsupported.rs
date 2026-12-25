@@ -159,7 +159,11 @@ pub(crate) fn disable_autostart(_value: &str) -> io::Result<()> {
     unsupported()
 }
 
-pub(crate) fn autostart_enabled(_value: &str) -> io::Result<bool> {
+pub(crate) fn autostart_registered(_value: &str) -> io::Result<bool> {
+    unsupported()
+}
+
+pub(crate) fn startup_approval(_value: &str) -> io::Result<Option<Vec<u8>>> {
     unsupported()
 }
 
@@ -205,11 +209,12 @@ mod tests {
             crate::request_reload().map(drop),
             crate::enable_autostart(Path::new("runtime.exe")),
             crate::disable_autostart(),
-            crate::autostart_enabled().map(drop),
+            crate::autostart_state().map(drop),
+            startup_approval("AppyTappy").map(drop),
             crate::lower_thread_priority(),
         ]
         .map(|result| result.expect_err("unsupported").kind());
-        assert_eq!(kinds, [io::ErrorKind::Unsupported; 10]);
+        assert_eq!(kinds, [io::ErrorKind::Unsupported; 11]);
         assert_eq!(LocalTime::now(), None);
     }
 }

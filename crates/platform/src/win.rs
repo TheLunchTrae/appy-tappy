@@ -19,7 +19,9 @@ mod reload;
 mod tray;
 mod window_watch;
 
-pub(crate) use autostart::{autostart_enabled, disable_autostart, enable_autostart};
+pub(crate) use autostart::{
+    autostart_registered, disable_autostart, enable_autostart, startup_approval,
+};
 pub use instance::{InstanceGuard, process_runs_in_session};
 pub use reload::{ReloadWatch, request_reload};
 pub use tray::Tray;

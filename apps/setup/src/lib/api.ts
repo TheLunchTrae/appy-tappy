@@ -61,6 +61,7 @@ import type {
   SharedView,
   ShownCharacter,
   SizeDef,
+  StartsWithWindows,
   TraceFile,
   TraceMetrics,
   TraceRange,
@@ -662,12 +663,13 @@ export async function saveSettings(settings: SettingsFile): Promise<void> {
 }
 
 /** Whether the runtime starts when the user signs in to Windows. */
-export async function startsWithWindows(): Promise<boolean> {
-  return invoke<boolean>('starts_with_windows');
+export async function startsWithWindows(): Promise<StartsWithWindows> {
+  return invoke<StartsWithWindows>('starts_with_windows');
 }
 
-export async function setStartsWithWindows(on: boolean): Promise<void> {
-  await invoke('set_starts_with_windows', { on });
+/** Turns that on or off, and answers whether the runtime starts now. */
+export async function setStartsWithWindows(on: boolean): Promise<StartsWithWindows> {
+  return invoke<StartsWithWindows>('set_starts_with_windows', { on });
 }
 
 /** The folder the runtime writes its trace files to. */

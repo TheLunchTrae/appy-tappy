@@ -12,6 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use appytappy_config::settings_file::SettingsFile;
+use appytappy_platform::Autostart;
 use serde::Serialize;
 
 use crate::stores::Stores;
@@ -59,16 +60,42 @@ pub(crate) fn save(stores: &Stores, settings: &SettingsFile) -> Result<(), Strin
 }
 
 /// Whether Windows starts the runtime when the user signs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum StartsWithWindows {
+    /// It does not start.
+    Off,
+    /// It starts.
+    On,
+    /// The user turned it off in Windows itself, and only Windows can turn it
+    /// on again.
+    TurnedOffInWindows,
+}
+
+impl From<Autostart> for StartsWithWindows {
+    fn from(state: Autostart) -> Self {
+        match state {
+            Autostart::Off => Self::Off,
+            Autostart::On => Self::On,
+            Autostart::TurnedOffInWindows => Self::TurnedOffInWindows,
+        }
+    }
+}
+
+/// Whether Windows starts the runtime when the user signs in.
 #[mutants::skip] // Reads the registry, checked by hand on Windows.
-pub(crate) fn starts_with_windows() -> Result<bool, String> {
-    appytappy_platform::autostart_enabled()
+pub(crate) fn starts_with_windows() -> Result<StartsWithWindows, String> {
+    appytappy_platform::autostart_state()
+        .map(StartsWithWindows::from)
         .map_err(|error| format!("AppyTappy cannot tell whether it starts with Windows: {error}."))
 }
 
 /// Makes Windows start the runtime when the user signs in, or stop doing
-/// so.
+/// so, and answers what Windows does from now on: it still starts nothing
+/// that the user turned off in Windows.
 #[mutants::skip] // Writes the registry, checked by hand on Windows.
-pub(crate) fn set_starts_with_windows(on: bool) -> Result<(), String> {
+pub(crate) fn set_starts_with_windows(on: bool) -> Result<StartsWithWindows, String> {
     let changed = if on {
         env::current_exe().and_then(|setup| {
             let runtime = runtime_beside(&setup)?;
@@ -79,7 +106,8 @@ pub(crate) fn set_starts_with_windows(on: bool) -> Result<(), String> {
     };
     changed.map_err(|error| {
         format!("AppyTappy cannot change whether it starts with Windows: {error}.")
-    })
+    })?;
+    starts_with_windows()
 }
 
 /// Opens the trace folder `folder` in File Explorer. The folder is made
