@@ -29,7 +29,6 @@ use std::ops::Range;
 /// one, and centered.
 const GRID: u32 = 32;
 
-/// The grid's cells.
 const CELLS: usize = (GRID * GRID) as usize;
 
 /// How much of a cell is ink when all of it is.
@@ -208,12 +207,10 @@ impl Sample {
         }
     }
 
-    /// Where the character stands in its line.
     pub(super) const fn place(&self) -> Place {
         self.place
     }
 
-    /// The cells that are at least half ink.
     pub(super) fn shape(&self) -> Shape {
         let mut shape = Shape::default();
         for (cells, row) in shape.iter_mut().zip(self.cover.chunks(GRID as usize)) {

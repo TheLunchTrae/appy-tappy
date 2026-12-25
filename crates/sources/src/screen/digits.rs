@@ -8,26 +8,6 @@
 //! integer passes, so it is deterministic and costs well under a
 //! millisecond, where general text recognition costs milliseconds and can
 //! differ between machines.
-//!
-//! 1. **Layers.** The image is split into its few colors, each a layer
-//!    that may hold the text (`layers`). The steps below run on every
-//!    layer.
-//! 2. **Line.** The run of adjacent inked rows that holds the most ink
-//!    ([`Ink::line`]).
-//! 3. **Characters.** Runs of columns that hold ink in the line, left to
-//!    right. Characters must not touch.
-//! 4. **Shapes.** Each character is scaled to a grid by its own bounds, and
-//!    keeps how tall it is and where it starts in its line (`shape`).
-//! 5. **Matching.** Each shape takes the character of the closest learned
-//!    glyph, if the two are within `MATCH_WITHIN` and no glyph of another
-//!    character is within `CLEAR_BY` more. Only the closest glyph is
-//!    asked, and a shape two characters are about as close to is neither:
-//!    a read fails rather than guess.
-//! 6. **The layer.** The text is a layer whose every character the reader
-//!    knows: one with a digit before one without, then the one it knows
-//!    the most of. Where another layer it knows about as much of says
-//!    otherwise, or other colors show something of a character's size
-//!    beside the number that no layer knows as a sign, the read fails.
 
 use std::cmp::Ordering;
 use std::error::Error;
@@ -115,7 +95,6 @@ impl Shapes {
     }
 }
 
-/// One learned character and its shape.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Glyph {
     character: char,
@@ -136,14 +115,12 @@ enum Taken {
     Unknown(Option<char>),
 }
 
-/// One character of a layer: where it is in the image and in its line.
 #[derive(Debug, Clone)]
 struct Mark {
     bounds: Bounds,
     place: Place,
 }
 
-/// The characters of one layer, as a read splits them.
 #[derive(Debug)]
 struct Sight {
     layer: Layer,
@@ -156,20 +133,16 @@ struct Sight {
 }
 
 impl Sight {
-    /// What a reader compares of the character `mark` of this layer of
-    /// `layers`.
     fn sample(&self, layers: &Layers, mark: &Mark) -> Sample {
         let share = |x, y| layers.share(self.layer, &self.ink, x, y);
         Sample::of(share, &mark.bounds, mark.place)
     }
 
-    /// What a reader compares of each character, left to right.
     fn samples<'a>(&'a self, layers: &'a Layers) -> impl Iterator<Item = Sample> + 'a {
         self.marks.iter().map(|mark| self.sample(layers, mark))
     }
 }
 
-/// What a reader makes of one layer.
 #[derive(Debug)]
 struct Attempt {
     sight: Sight,
@@ -295,8 +268,6 @@ impl Attempt {
             })
     }
 
-    /// Whether a character the reader knows of this layer and one of
-    /// `other` have a column in common.
     fn shares_columns(&self, other: &Self) -> bool {
         let known = |attempt: &'_ Self| {
             attempt
@@ -319,8 +290,6 @@ impl Attempt {
     /// characters no number holds, which cover all but a quarter of the
     /// columns: a sign, with room for the outline around it.
     fn signs(&self, columns: &Range<u32>) -> bool {
-        // The columns of `columns` that the characters the reader knows
-        // cover: those a number can hold, and the rest.
         let (mut number, mut signs) = (0_u32, 0_u32);
         for (taken, mark) in self.taken.iter().zip(&self.sight.marks) {
             let (Taken::Kept(character) | Taken::LeftOut(character)) = *taken else {
@@ -354,7 +323,6 @@ impl Attempt {
     }
 }
 
-/// Whether `character` is one a number can hold.
 const fn in_a_number(character: char) -> bool {
     character.is_ascii_digit() || matches!(character, '-' | '.' | ',')
 }
@@ -363,7 +331,6 @@ const fn in_a_number(character: char) -> bool {
 /// counter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DigitReader {
-    /// The glyphs a read takes its characters from.
     glyphs: Vec<Glyph>,
     /// The glyphs of the characters a value leaves out, which
     /// [`DigitReader::reading`] moves here. A read knows their shapes as
@@ -421,12 +388,6 @@ impl DigitReader {
     /// Learns the glyphs in `image`, which shows `text`. Whitespace in `text`
     /// is ignored; every other character must match one character in the
     /// image, left to right.
-    ///
-    /// The characters are those of the color with the most ink that splits
-    /// into as many characters as `text` has: the inside of text with an
-    /// outline, where the outlines run into each other. Text that is no
-    /// one color, such as a gradient, is every pixel that is not
-    /// background.
     ///
     /// The text is the user's word for each shape, so the newest lesson
     /// wins: a glyph of the same shape learned as another character is
@@ -604,20 +565,9 @@ impl DigitReader {
     /// would be another number with it: a value of digits reads neither
     /// `-5`, `.5`, `87.5`, nor `1,234`.
     ///
-    /// The number is in whichever color its characters are: the layer the
-    /// reader knows the most of. The read fails when another layer it
-    /// knows about as much of says otherwise: it takes a character for
-    /// another one, or shows a character a number can hold where the first
-    /// layer has none, such as a digit in another color.
-    ///
     /// # Errors
     ///
-    /// Returns a [`ReadError`] when the image has no ink, too many
-    /// characters, a character that matches no learned glyph, a character
-    /// the value leaves out that its number holds, no digits, or two
-    /// colors that read as different text. The last four carry the
-    /// characters the read made out, so a number is never made of only the
-    /// characters that matched.
+    /// Returns the [`ReadError`] of the first stage that fails.
     pub fn read(&self, image: &Image, whole: bool) -> Result<Number, ReadError> {
         let layers = Layers::new(image);
         let attempts = self.attempts(&layers)?;
@@ -719,12 +669,6 @@ impl DigitReader {
 
     /// What this reader makes of each layer of `layers` that splits into
     /// characters, in the order [`Layers::all`] gives them.
-    ///
-    /// # Errors
-    ///
-    /// [`ReadError::NoInk`] when no layer holds ink, and
-    /// [`ReadError::TooManyCharacters`] when every layer that does holds
-    /// more characters than a read takes.
     fn attempts(&self, layers: &Layers) -> Result<Vec<Attempt>, ReadError> {
         let mut failure = ReadError::NoInk;
         let mut attempts: Vec<Attempt> = Vec::new();
@@ -750,10 +694,6 @@ impl DigitReader {
     }
 
     /// The layer a read takes its characters from ([`Attempt::chosen`]).
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Self::attempts`].
     fn attempt(&self, layers: &Layers) -> Result<Attempt, ReadError> {
         let mut attempts = self.attempts(layers)?;
         let chosen = Attempt::chosen(&attempts, layers)
@@ -941,14 +881,11 @@ impl Attempt {
         }
         let height = sight.line.height();
         let others = layers.others(sight.layer);
-        // Whether this layer has ink at (`x`, `y`) or beside it, corners
-        // included.
         let own_near = |x: u32, y: u32| {
             (y.saturating_sub(1)..=y.saturating_add(1))
                 .flat_map(|y| (x.saturating_sub(1)..=x.saturating_add(1)).map(move |x| (x, y)))
                 .any(|(x, y)| sight.ink.at(x, y))
         };
-        // Whether a pixel of `others` in `bounds` touches this layer's ink.
         let touches = |bounds: &Bounds| {
             bounds
                 .rows
@@ -1016,8 +953,6 @@ pub fn cut(frame: &Image, region: Region) -> Option<Image> {
     frame.crop(reads(region, frame.size()))
 }
 
-/// The characters of `layer`: its line, and the runs of inked columns in
-/// it.
 fn sight(layers: &Layers, layer: Layer) -> Result<Sight, Segmentation> {
     let ink = layers.ink(layer);
     let Size { width, height } = ink.size();
@@ -1165,7 +1100,6 @@ fn whole_text(color: &Sight, every: &Sight) -> bool {
     color.line.height().saturating_mul(5) > every.line.height().saturating_mul(3)
 }
 
-/// The closest glyph to a shape, and the closest of another character.
 #[derive(Debug, Clone, Copy)]
 struct Ranked {
     best: Option<GlyphScore>,
@@ -1203,9 +1137,6 @@ impl Ranked {
         Self { best, runner_up }
     }
 
-    /// Whether the shape reads as the closest glyph's character: the glyph
-    /// matches, and the closest glyph of another character is clearly
-    /// further off.
     fn reads(self) -> bool {
         self.best.is_some_and(|best| {
             best.matches()
@@ -1258,7 +1189,6 @@ pub struct GlyphScore {
 }
 
 impl GlyphScore {
-    /// How close `sample` is to `glyph`.
     fn of(sample: &Sample, glyph: &Glyph) -> Self {
         Self {
             character: glyph.character,
@@ -1335,7 +1265,6 @@ impl Point {
 }
 
 impl NumberText {
-    /// No characters yet, of a number that ends at its point when `whole`.
     fn new(whole: bool) -> Self {
         Self {
             point: Point::for_whole(whole),
@@ -1571,10 +1500,8 @@ impl fmt::Display for LearnError {
 
 impl Error for LearnError {}
 
-/// What a read or a lesson says when the region has no ink.
 const NO_INK: &str = "nothing in the region stands out from its background";
 
-/// What a read or a lesson says when the region has too many characters.
 const TOO_MANY: &str = "the region holds more than 24 characters";
 const _: () = assert!(MAX_CHARACTERS == 24, "TOO_MANY states the limit");
 
@@ -1680,7 +1607,6 @@ mod tests {
     use super::*;
     use crate::screen::Size;
 
-    /// Whether `reader` has learned a glyph for `character`.
     fn knows(reader: &DigitReader, character: char) -> bool {
         reader
             .glyphs
@@ -1771,7 +1697,6 @@ mod tests {
     const WHITE: Bgr = [255, 255, 255];
     const BLACK: Bgr = [0, 0, 0];
 
-    /// Draws `rows` in the colors `palette` gives their cells.
     fn paint(rows: &[&str], palette: impl Fn(char) -> Bgr) -> Image {
         let size = Size {
             width: u32::try_from(rows[0].len()).unwrap(),
@@ -1806,12 +1731,10 @@ mod tests {
         paint(&rows, |cell| if cell == '#' { ink } else { paper })
     }
 
-    /// Draws `rows` of `#` in white on black, with a margin a pixel wide.
     fn draw(rows: &[&str]) -> Image {
         draw_in(rows, WHITE, BLACK)
     }
 
-    /// "12" in a five-pixel font.
     const TWELVE: [&str; 5] = [
         "#.###", //
         "#...#", //
@@ -1923,7 +1846,6 @@ mod tests {
             .collect()
     }
 
-    /// A reader that learned "12" from [`TWELVE`].
     fn twelve() -> DigitReader {
         let mut reader = DigitReader::new();
         reader.learn(&draw(&TWELVE), "1 2").unwrap();
@@ -2530,8 +2452,6 @@ mod tests {
         assert_eq!(reader.glyphs.len(), 3);
     }
 
-    /// A canvas with room for a percentage whose digits are `height`
-    /// pixels tall.
     fn canvas(height: u32) -> Size {
         Size {
             width: height.checked_mul(9).expect("a small canvas"),
@@ -2545,8 +2465,6 @@ mod tests {
         Pen::new(f64::from(height), f64::from(height) / 4.0 + across)
     }
 
-    /// `text` drawn as an application draws it, with digits `height` pixels
-    /// tall, starting `across` pixels from the left.
     fn drawn(text: &str, height: u32, across: f64) -> Image {
         draw_text(text, pen(height, across), canvas(height))
     }
@@ -2562,7 +2480,6 @@ mod tests {
         reader
     }
 
-    /// Three labels that show every digit, the point, and the percent sign.
     const LABELS: [&str; 3] = ["12.34%", "56.78%", "90%"];
 
     /// Colors text is drawn in: its own, its outline's, and the
@@ -2796,7 +2713,6 @@ mod tests {
         }
         assert_eq!(reader.glyphs.len(), 5);
         assert_eq!(reader.lookalikes(), [('6', '8'), ('6', '3'), ('8', '3')]);
-        // Digits an application draws are not alike.
         assert_eq!(taught(28, &LABELS).lookalikes(), []);
     }
 
@@ -3084,7 +3000,6 @@ mod tests {
     /// test.
     fn sweep(learned: u32, heights: &[u32]) -> (u32, u32) {
         let reader = taught(learned, &LABELS);
-        // Whether it reads `text`, which shows `value`, as `pen` draws it.
         let reads = |text: &str, value: f64, pen: Pen, height: u32| {
             let said = reader.read(&draw_text(text, pen, canvas(height)), false);
             if let Ok(number) = said {
@@ -3612,8 +3527,6 @@ mod tests {
         assert_eq!(reads(black_on_black, 28, 64, true, 56..72), 16);
     }
 
-    /// The columns of `left` before `edge`, and those of `right` from it:
-    /// two pictures of one size.
     fn side_by_side(left: &Image, right: &Image, edge: u32) -> Image {
         let size = left.size();
         let bgra = (0_u32..)

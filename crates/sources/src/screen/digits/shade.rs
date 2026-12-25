@@ -55,7 +55,6 @@ const UNSHADED: u8 = 6;
 /// blue, for it to tell how much of a color a shade leaves there.
 const FAINT: u8 = 48;
 
-/// The lightest color.
 const WHITE: Rgb = Rgb {
     red: u8::MAX,
     green: u8::MAX,
@@ -218,7 +217,6 @@ fn part(light: Rgb, dark: Rgb) -> Option<u32> {
     ((DARKEST..WHOLE).contains(&part) && shaded(light, part).near(dark, OFF)).then_some(part)
 }
 
-/// Red, green, and blue of `color`.
 const fn channels(color: Rgb) -> [u8; 3] {
     [color.red, color.green, color.blue]
 }
@@ -299,8 +297,6 @@ impl Shade {
     /// 4. A shade's edge can be soft, and may lie a row off. So the row
     ///    on each side of it keeps as much as it shows of the row beyond
     ///    it, further from the edge ([`kept`]).
-    /// 5. No pixel under the shade is lighter than the shade leaves white,
-    ///    by more than [`OFF`].
     fn over(
         pixels: &[Rgb],
         own: &[Option<u8>],
@@ -546,7 +542,6 @@ struct Tally {
 }
 
 impl Tally {
-    /// No pixels yet in `lines` rows or columns.
     fn new(lines: usize) -> Self {
         Self {
             light: vec![0; lines],
@@ -554,7 +549,6 @@ impl Tally {
         }
     }
 
-    /// Counts one pixel of `side` in row or column `line`.
     fn count(&mut self, line: usize, side: Side) {
         let counts = match side {
             Side::Light => &mut self.light,

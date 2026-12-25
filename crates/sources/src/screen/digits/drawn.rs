@@ -26,14 +26,10 @@ const GAP: f64 = 0.12;
 /// A color's blue, green, and red.
 pub(crate) type Bgr = [u8; 3];
 
-/// The colors text is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Colors {
-    /// The characters' own pixels.
     pub(crate) ink: Bgr,
-    /// The outline around each stroke.
     pub(crate) outline: Bgr,
-    /// Everything else.
     pub(crate) background: Bgr,
 }
 
@@ -136,10 +132,6 @@ const SIX: [(f64, f64); 12] = [
 
 /// The strokes of `character` and the width of their center lines, in digit
 /// heights.
-///
-/// # Panics
-///
-/// Panics for a character it cannot draw.
 fn glyph(character: char, percent: Percent) -> (Vec<Stroke>, f64) {
     match character {
         '0' => (
@@ -288,10 +280,6 @@ fn distance([(left, top), (right, bottom)]: Stroke, across: f64, down: f64) -> f
 
 /// `text` drawn with `pen` on a `canvas`, which must be large enough: what
 /// falls outside it is cut off.
-///
-/// # Panics
-///
-/// Panics for a character [`glyph`] cannot draw.
 pub(crate) fn draw(text: &str, pen: Pen, canvas: Size) -> Image {
     let reach = (STROKE + OUTLINE) * pen.height;
     let mut placed: Vec<Stroke> = Vec::new();

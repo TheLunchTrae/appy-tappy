@@ -286,8 +286,6 @@ impl Layers {
             };
             nearest_of(true).or_else(|| nearest_of(false))
         };
-        // Each pixel's color where it is all of one, and [`NO_LAYER`]
-        // where it is a blend.
         let solid: Vec<u8> = placed
             .iter()
             .zip(&mixed)
@@ -402,7 +400,6 @@ impl Layers {
         all
     }
 
-    /// The ink of `layer`.
     pub(super) fn ink(&self, layer: Layer) -> Ink {
         let background = self.background;
         let inked = match layer {
@@ -527,7 +524,6 @@ impl Layers {
         layer == Layer::Color(self.background)
     }
 
-    /// The background's color.
     pub(super) fn background(&self) -> Option<Rgb> {
         self.colors.get(usize::from(self.background)).copied()
     }
@@ -656,12 +652,7 @@ struct Blends {
 /// A color between two others may be the blend along their edge,
 /// whichever of the three is the most common: an outline less than two
 /// pixels wide has fewer pixels of its own color than of its blends. A
-/// blend lies where its two colors meet, so its pixels have both close
-/// by, or blends nearer each. Thin text of a color that happens to lie
-/// between the background's and that of other text does not, but the
-/// edge of that other text passes through its color. So a color's pixels
-/// are judged in the pieces they lie in ([`mixed`]), and the color is
-/// gone only when it has blends and nothing else but specks, which are
+/// color whose other pixels are only specks is gone too, since those are
 /// blends that lie apart from one of their two colors. The least common
 /// color is judged first, and a color that is gone is no end of another.
 fn blends(found: &[(Rgb, bool)], placed: &[u8], width: usize) -> Blends {
@@ -693,12 +684,6 @@ fn blends(found: &[(Rgb, bool)], placed: &[u8], width: usize) -> Blends {
 /// two of the others that are not `gone` themselves, by where each is in
 /// `placed`, and what the rest of the color's pixels are. A color that
 /// lies between no two of the others has no blends.
-///
-/// A piece of the color, the pixels that touch one another, is a blend
-/// when it is thin, with few pixels that have the color on every side,
-/// and a quarter of its pixels have both colors close by. A stroke of
-/// text in the color is no blend, and neither is a point with only the
-/// background around it.
 fn mixed(
     found: &[(Rgb, bool)],
     gone: &[bool],
@@ -824,7 +809,6 @@ fn counted(color: Rgb) -> u16 {
         .saturating_add(kept(color.blue))
 }
 
-/// Red, green, and blue of `color` less those of `from`.
 fn less(color: Rgb, from: Rgb) -> [i32; 3] {
     [
         i32::from(color.red).saturating_sub(i32::from(from.red)),
@@ -833,7 +817,6 @@ fn less(color: Rgb, from: Rgb) -> [i32; 3] {
     ]
 }
 
-/// The sum over red, green, and blue of the products of `a` and `b`.
 fn dot(a: [i32; 3], b: [i32; 3]) -> i32 {
     a.into_iter()
         .zip(b)
