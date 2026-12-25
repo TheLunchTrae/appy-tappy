@@ -1152,10 +1152,13 @@ mod tests {
     }
 
     #[test]
-    fn rows_the_metrics_leave_out_keep_their_category() {
+    fn each_row_is_filed_under_its_category() {
         for (event, expected) in [
+            ("snapshot", TraceCategory::Lifecycle),
             ("received", TraceCategory::Changes),
+            ("handled", TraceCategory::Rules),
             ("fired", TraceCategory::Rules),
+            ("held", TraceCategory::Rules),
             ("released", TraceCategory::Rules),
             ("queued", TraceCategory::Actions),
             ("undoing", TraceCategory::Actions),
