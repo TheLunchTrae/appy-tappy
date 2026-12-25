@@ -1,7 +1,5 @@
 //! Which running window belongs to an app.
 
-use std::fmt;
-
 use serde::{Deserialize, Serialize};
 
 /// A text pattern in which `*` matches any run of characters and `?` matches
@@ -10,11 +8,7 @@ use serde::{Deserialize, Serialize};
 /// A pattern made from a text always matches that text, because a `*` or `?`
 /// in the text also matches itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pattern {
-    /// The pattern as written.
-    text: String,
-    matcher: Matcher,
-}
+pub struct Pattern(Matcher);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Matcher {
@@ -27,27 +21,17 @@ impl Pattern {
     /// The pattern `text`.
     #[must_use]
     pub fn new(text: &str) -> Self {
-        let matcher = match text {
+        Self(match text {
             "*" => Matcher::Any,
             _ if text.contains(['*', '?']) => Matcher::Wildcard(folded(text).collect()),
             _ => Matcher::Literal(folded(text).collect()),
-        };
-        Self {
-            text: text.to_owned(),
-            matcher,
-        }
-    }
-
-    /// The pattern as written.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.text
+        })
     }
 
     /// Whether `candidate` matches, ignoring case.
     #[must_use]
     pub fn matches(&self, candidate: &str) -> bool {
-        match &self.matcher {
+        match &self.0 {
             Matcher::Any => true,
             // Executables generally have ASCII names. Snapshot scans compare
             // each name against every watched application.
@@ -57,12 +41,6 @@ impl Pattern {
             },
             Matcher::Wildcard(pattern) => glob(pattern, folded(candidate)),
         }
-    }
-}
-
-impl fmt::Display for Pattern {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.text)
     }
 }
 
@@ -169,23 +147,6 @@ pub struct WindowMatch {
 }
 
 impl WindowMatch {
-    /// A match for `window` that requires only its executable, which suits
-    /// the many apps whose title changes as they run; the title and class
-    /// still pick between the executable's windows.
-    #[must_use]
-    pub fn exact(window: WindowFacts<'_>) -> Self {
-        Self {
-            title: Pattern::new(window.title),
-            class: Pattern::new(window.class),
-            executable: Pattern::new(window.executable),
-            must_match: MustMatch {
-                title: false,
-                class: false,
-            },
-            fallback: false,
-        }
-    }
-
     /// How well `window` fits, or `None` when its executable differs, or it
     /// neither qualifies nor may be taken as the fallback.
     #[must_use]
@@ -232,6 +193,7 @@ impl WindowMatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_file::WindowDef;
 
     #[test]
     fn wildcards_match_runs_and_single_characters() {
@@ -275,12 +237,9 @@ mod tests {
     }
 
     #[test]
-    fn a_pattern_keeps_its_text_and_matches_it() {
+    fn a_pattern_made_from_a_text_matches_it() {
         for text in ["Page 3 * draft", "What? Me?", "Media Player", ""] {
-            let pattern = Pattern::new(text);
-            assert_eq!(pattern.as_str(), text);
-            assert_eq!(pattern.to_string(), text);
-            assert!(pattern.matches(text), "{text:?}");
+            assert!(Pattern::new(text).matches(text), "{text:?}");
         }
     }
 
@@ -305,7 +264,7 @@ mod tests {
     fn requiring(title: bool, class: bool) -> WindowMatch {
         WindowMatch {
             must_match: MustMatch { title, class },
-            ..WindowMatch::exact(WINDOW)
+            ..WindowDef::exact(WINDOW).to_match()
         }
     }
 
@@ -334,19 +293,6 @@ mod tests {
                 [WINDOW, renamed, dialog, other].map(|window| matcher.fit(window).is_some());
             assert_eq!(found, expected, "requiring {title} {class}");
         }
-    }
-
-    #[test]
-    fn a_new_match_requires_only_the_executable() {
-        let matcher = WindowMatch::exact(WINDOW);
-        assert_eq!(
-            matcher.must_match,
-            MustMatch {
-                title: false,
-                class: false
-            }
-        );
-        assert!(!matcher.fallback);
     }
 
     #[test]
@@ -379,7 +325,7 @@ mod tests {
 
     #[test]
     fn ranking_prefers_more_fields_then_the_title() {
-        let matcher = WindowMatch::exact(WINDOW);
+        let matcher = WindowDef::exact(WINDOW).to_match();
         let windows = [
             with("Settings", "#32770", "Example.exe"),
             with("Media Player", "PlayerWindow", "Player.exe"),

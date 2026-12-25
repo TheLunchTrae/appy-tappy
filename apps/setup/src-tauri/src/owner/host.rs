@@ -282,11 +282,7 @@ mod tests {
                 .capture(7, Crop::Whole, PREVIEW_INTERVAL, handler)
                 .is_err()
         );
-        let window = WindowMatch::exact(appytappy_config::window_match::WindowFacts {
-            title: "Example App",
-            class: "ExampleWindow",
-            executable: "Example.exe",
-        });
+        let window = appytappy_config::examples::app().window.to_match();
         let spot =
             appytappy_config::click::Spot::new(appytappy_config::click::Corner::TopLeft, 1, 1)
                 .expect("valid");
