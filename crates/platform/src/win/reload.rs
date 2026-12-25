@@ -20,7 +20,6 @@ use crate::ReloadRequest;
 
 use super::{join, wait_for_start};
 
-/// An event handle, closed on drop.
 #[derive(Debug)]
 struct Event(HANDLE);
 
@@ -53,7 +52,6 @@ impl Event {
         Ok(Self(copy))
     }
 
-    /// Signals the event.
     fn set(&self) -> io::Result<()> {
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: the handle came from a successful CreateEventW or OpenEventW and
@@ -157,9 +155,6 @@ impl Drop for ReloadWatch {
     }
 }
 
-/// The reload thread: opens the named event, reports the start, and sends a
-/// request each time the event is set, until the stop event is set or nobody
-/// receives requests.
 fn watch_reload<E: From<ReloadRequest>>(
     name: &HSTRING,
     stop: usize,
@@ -209,7 +204,6 @@ pub fn request_reload() -> io::Result<bool> {
     request_named(RELOAD)
 }
 
-/// Sets the event `name` that a [`ReloadWatch`] waits on, if one does.
 fn request_named(name: &str) -> io::Result<bool> {
     #[expect(unsafe_code, reason = "a Win32 call")]
     // SAFETY: the name is a null-terminated wide string that outlives the call.

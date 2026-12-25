@@ -3,6 +3,14 @@
 //! made. The Windows adapter in `win` documents what each one does there.
 
 #![forbid(unsafe_code)]
+#![expect(
+    missing_docs,
+    reason = "the Windows adapter documents what each item does there"
+)]
+#![expect(
+    clippy::missing_errors_doc,
+    reason = "every call fails, as the module says"
+)]
 
 use std::convert::Infallible;
 use std::ffi::OsStr;
@@ -18,16 +26,10 @@ fn unsupported<T>() -> io::Result<T> {
     ))
 }
 
-/// The window event watch, which cannot start here.
 #[derive(Debug)]
 pub struct WindowWatch(Infallible);
 
 impl WindowWatch {
-    /// Fails, since there are no window events to watch here.
-    ///
-    /// # Errors
-    ///
-    /// Always returns [`io::ErrorKind::Unsupported`].
     pub fn start<E>(_events: Sender<E>) -> io::Result<Self>
     where
         E: From<WindowEvent> + Send + 'static,
@@ -35,11 +37,6 @@ impl WindowWatch {
         unsupported()
     }
 
-    /// Never runs, since no watch exists here.
-    ///
-    /// # Errors
-    ///
-    /// None, since it never runs.
     // `WindowWatch` holds `Infallible`, so no value exists and this body
     // never runs. No test can call it, so mutating it cannot be caught.
     #[mutants::skip]
@@ -48,16 +45,10 @@ impl WindowWatch {
     }
 }
 
-/// The tray icon, which cannot start here.
 #[derive(Debug)]
 pub struct Tray(Infallible);
 
 impl Tray {
-    /// Fails, since there is no tray here.
-    ///
-    /// # Errors
-    ///
-    /// Always returns [`io::ErrorKind::Unsupported`].
     pub fn start<E>(_events: Sender<E>, _menu: TrayMenu) -> io::Result<Self>
     where
         E: From<TrayEvent> + Send + 'static,
@@ -65,22 +56,12 @@ impl Tray {
         unsupported()
     }
 
-    /// Never runs, since no tray exists here.
-    ///
-    /// # Errors
-    ///
-    /// None, since it never runs.
     // `Tray` holds `Infallible`, so no value exists and this body never runs.
     #[mutants::skip]
     pub fn show(&self, _menu: TrayMenu) -> io::Result<()> {
         match self.0 {}
     }
 
-    /// Never runs, since no tray exists here.
-    ///
-    /// # Errors
-    ///
-    /// None, since it never runs.
     // `Tray` holds `Infallible`, so no value exists and this body never runs.
     #[mutants::skip]
     pub fn stop(self) -> io::Result<()> {
@@ -88,40 +69,23 @@ impl Tray {
     }
 }
 
-/// Fails, since there are no sessions to list here.
-///
-/// # Errors
-///
-/// Always returns [`io::ErrorKind::Unsupported`].
 pub fn process_runs_in_session(_executable: &str) -> io::Result<bool> {
     unsupported()
 }
 
-/// The runtime's single-instance guard, which cannot be taken here.
 #[derive(Debug)]
 pub struct InstanceGuard(Infallible);
 
 impl InstanceGuard {
-    /// Fails, since the runtime does not run here.
-    ///
-    /// # Errors
-    ///
-    /// Always returns [`io::ErrorKind::Unsupported`].
     pub fn acquire() -> io::Result<Option<Self>> {
         unsupported()
     }
 }
 
-/// The reload request watch, which cannot start here.
 #[derive(Debug)]
 pub struct ReloadWatch(Infallible);
 
 impl ReloadWatch {
-    /// Fails, since the runtime does not run here.
-    ///
-    /// # Errors
-    ///
-    /// Always returns [`io::ErrorKind::Unsupported`].
     pub fn start<E>(_events: Sender<E>) -> io::Result<Self>
     where
         E: From<ReloadRequest> + Send + 'static,
@@ -129,11 +93,6 @@ impl ReloadWatch {
         unsupported()
     }
 
-    /// Never runs, since no watch exists here.
-    ///
-    /// # Errors
-    ///
-    /// None, since it never runs.
     // `ReloadWatch` holds `Infallible`, so no value exists and this body
     // never runs.
     #[mutants::skip]
@@ -142,11 +101,6 @@ impl ReloadWatch {
     }
 }
 
-/// Fails, since the runtime does not run here.
-///
-/// # Errors
-///
-/// Always returns [`io::ErrorKind::Unsupported`].
 pub fn request_reload() -> io::Result<bool> {
     unsupported()
 }
@@ -167,17 +121,11 @@ pub(crate) fn startup_approval(_value: &str) -> io::Result<Option<Vec<u8>>> {
     unsupported()
 }
 
-/// Fails, since the runtime does not run here.
-///
-/// # Errors
-///
-/// Always returns [`io::ErrorKind::Unsupported`].
 pub fn lower_thread_priority() -> io::Result<()> {
     unsupported()
 }
 
 impl LocalTime {
-    /// `None`, since AppyTappy does not run here.
     #[must_use]
     pub fn now() -> Option<Self> {
         None
