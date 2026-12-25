@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 
 import type { Draft } from '../lib/check.ts';
+import { hex } from '../lib/pixels.ts';
 import { type SelectTool, SELECT_TOOLS, TOOL_NAMES } from '../lib/selection.ts';
 import { BAR_COLORS_HINT } from '../lib/hints.ts';
-import { ColorField, ToleranceField, ToleranceRange } from './Fields.tsx';
+import { ToleranceField, ToleranceRange } from './Fields.tsx';
+import { Hint } from './Hint.tsx';
 
 export type ColorTarget = 'filled' | 'empty' | 'color';
 
@@ -84,17 +86,43 @@ function PickedColor({
   canPick,
   onPicking,
 }: Omit<ColorProps, 'preview'> & { readonly target: ColorTarget; readonly label: string; readonly hint?: string }) {
+  const color = draft[target];
+  const pickingThis = picking === target;
   return (
-    <ColorField
-      label={label}
-      hint={hint}
-      color={draft[target]}
-      picking={picking === target}
-      canPick={canPick}
-      onPick={() => {
-        onPicking(picking === target ? null : target);
-      }}
-    />
+    <div className="field">
+      {hint === undefined ? (
+        <span>{label}</span>
+      ) : (
+        <span className="name">
+          <span>{label}</span>
+          <Hint topic={label}>{hint}</Hint>
+        </span>
+      )}
+      <div className="colorpick">
+        <span className="chip">
+          {color === null ? (
+            'Not picked'
+          ) : (
+            <>
+              <span className="swatch" style={{ background: hex(color) }} />
+              {hex(color)}
+            </>
+          )}
+        </span>
+        <button
+          type="button"
+          className="btn small"
+          aria-pressed={pickingThis}
+          disabled={!canPick}
+          title={canPick ? undefined : 'Select a screenshot first'}
+          onClick={() => {
+            onPicking(pickingThis ? null : target);
+          }}
+        >
+          {pickingThis ? 'Cancel' : 'Pick'}
+        </button>
+      </div>
+    </div>
   );
 }
 

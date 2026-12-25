@@ -5,11 +5,10 @@ import { readingText } from '../lib/reading.ts';
 import type { CheckState } from '../lib/check.ts';
 import { REGION_HINT, TOLERANCE_HINT } from '../lib/hints.ts';
 import type { LiveReads } from '../lib/liveCheck.ts';
-import { type Color, hex } from '../lib/pixels.ts';
 import type { Rect } from '../lib/region.ts';
 import { useLiveRead } from '../lib/useLiveCheck.ts';
 import { Hint } from './Hint.tsx';
-import type { ChangeEvent, ReactNode } from 'react';
+import type { ChangeEvent } from 'react';
 
 export function RegionFields({
   region,
@@ -49,53 +48,6 @@ export function RegionFields({
             }}
           />
         ))}
-      </div>
-    </div>
-  );
-}
-
-interface ColorProps {
-  readonly label: string;
-  /** What the ? beside the label explains, if the label needs explaining. */
-  readonly hint?: ReactNode;
-  readonly color: Color | null;
-  readonly picking: boolean;
-  readonly canPick: boolean;
-  readonly onPick: () => void;
-}
-
-export function ColorField({ label, hint, color, picking, canPick, onPick }: ColorProps) {
-  return (
-    <div className="field">
-      {hint === undefined ? (
-        <span>{label}</span>
-      ) : (
-        <span className="name">
-          <span>{label}</span>
-          <Hint topic={label}>{hint}</Hint>
-        </span>
-      )}
-      <div className="colorpick">
-        <span className="chip">
-          {color === null ? (
-            'Not picked'
-          ) : (
-            <>
-              <span className="swatch" style={{ background: hex(color) }} />
-              {hex(color)}
-            </>
-          )}
-        </span>
-        <button
-          type="button"
-          className="btn small"
-          aria-pressed={picking}
-          disabled={!canPick}
-          title={canPick ? undefined : 'Select a screenshot first'}
-          onClick={onPick}
-        >
-          {picking ? 'Cancel' : 'Pick'}
-        </button>
       </div>
     </div>
   );
@@ -141,13 +93,10 @@ export function ToleranceRange({
 
 export function ToleranceField({
   help,
-  hint = TOLERANCE_HINT,
   value,
   onChange,
 }: {
   readonly help: string;
-  /** What the ? beside it explains, which differs where tolerance picks a reference's characters. */
-  readonly hint?: string;
   readonly value: number;
   readonly onChange: (value: number) => void;
 }) {
@@ -156,11 +105,11 @@ export function ToleranceField({
       <span className="name">
         <label htmlFor="tolerance">Tolerance</label>
         <Hint topic="Tolerance" id="hint-tolerance">
-          {hint}
+          {TOLERANCE_HINT}
         </Hint>
       </span>
       <ToleranceRange id="tolerance" label="Tolerance" describedBy="hint-tolerance" value={value} onChange={onChange} />
-      {help === '' ? null : <span className="note">{help}</span>}
+      <span className="note">{help}</span>
     </div>
   );
 }
