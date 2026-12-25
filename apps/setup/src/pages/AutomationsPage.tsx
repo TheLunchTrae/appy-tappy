@@ -183,6 +183,8 @@ interface Props {
   readonly apps: readonly AppSummary[] | null;
   readonly automations: readonly AutomationSummary[] | null;
   readonly loadError: string | null;
+  /** Why the drafts cannot be listed, which unlike `loadError` leaves New automation working, or null. */
+  readonly draftsError: string | null;
   /** Whether the background part runs, or null while that is not known. */
   readonly runtime: boolean | null;
   readonly onChanged: () => Promise<void>;
@@ -200,6 +202,7 @@ export function AutomationsPage({
   apps,
   automations,
   loadError,
+  draftsError,
   runtime,
   onChanged,
   onNew,
@@ -406,6 +409,11 @@ export function AutomationsPage({
       {loadError === null ? null : (
         <p className="warn" role="alert">
           {loadError}
+        </p>
+      )}
+      {draftsError === null ? null : (
+        <p className="warn" role="alert">
+          {draftsError}
         </p>
       )}
       {actionError === null ? null : (

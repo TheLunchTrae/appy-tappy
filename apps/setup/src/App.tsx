@@ -131,6 +131,7 @@ export function App() {
   }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [automationError, setAutomationError] = useState<string | null>(null);
+  const [draftsError, setDraftsError] = useState<string | null>(null);
   const [settings, setSettings] = useState<SettingsFile>(DEFAULT_SETTINGS);
   const [settingsProblem, setSettingsProblem] = useState<string | null>(null);
   // The saved settings as the last save left them, and the changes still to run, one after another, after the load.
@@ -209,12 +210,11 @@ export function App() {
     } else {
       setAutomationError(errorText(automationsRead.reason));
     }
-    // Drafts that cannot be listed this time keep the last list, so their rows do not flicker away; none before
-    // the first list shows as none, since the saved items are what matters.
     if (draftsRead.status === 'fulfilled') {
       setDrafts(draftsRead.value);
+      setDraftsError(null);
     } else {
-      setDrafts((last) => last ?? []);
+      setDraftsError(`Your drafts cannot be listed: ${errorText(draftsRead.reason)}`);
     }
     setRuntime(runtimeAfter(runtimeRead));
   }, []);
@@ -566,7 +566,7 @@ export function App() {
             apps={apps}
             drafts={drafts}
             automations={automations}
-            loadError={loadError}
+            loadError={loadError ?? draftsError}
             onChanged={refresh}
             onNew={() => {
               open({ kind: 'value', changing: null, app: null, opener: null, resumed: null });
@@ -585,6 +585,7 @@ export function App() {
             drafts={drafts}
             automations={automations}
             loadError={automationError ?? loadError}
+            draftsError={draftsError}
             runtime={runtime}
             onChanged={refresh}
             onNew={() => {
@@ -609,7 +610,7 @@ export function App() {
           <ApplicationsPage
             apps={apps}
             drafts={drafts}
-            loadError={loadError}
+            loadError={loadError ?? draftsError}
             onChanged={refresh}
             onAdd={() => {
               open({ kind: 'application', existing: null, opener: null, resumed: null });
@@ -626,7 +627,7 @@ export function App() {
           <ReferencesPage
             apps={apps}
             drafts={drafts}
-            loadError={loadError}
+            loadError={loadError ?? draftsError}
             onChanged={refresh}
             onNew={() => {
               open({ kind: 'reference', existing: null, app: null, resumed: null, forValue: null });

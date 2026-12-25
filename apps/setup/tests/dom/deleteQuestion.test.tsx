@@ -111,6 +111,7 @@ const PAGES: readonly (readonly [string, string, string, Page])[] = [
         {...more}
         onChanged={onChanged}
         automations={gone ? [] : [automation]}
+        draftsError={null}
         runtime
         onEdit={() => undefined}
       />
