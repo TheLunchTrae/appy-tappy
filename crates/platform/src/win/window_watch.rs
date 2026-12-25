@@ -16,8 +16,8 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, GA_ROOT, GetAncestor, GetMessageW,
-    MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WINEVENT_OUTOFCONTEXT,
-    WM_APP, WM_QUIT,
+    GetWindowThreadProcessId, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+    WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT,
 };
 
 use crate::WindowEvent;
@@ -144,7 +144,9 @@ fn watch_windows<E: From<WindowEvent>>(
             0 => return Ok(()),
             -1 => return Err(io::Error::last_os_error()),
             _ => match message.message {
-                CREATED => WindowEvent::Created,
+                CREATED => {
+                    WindowEvent::Created(u32::try_from(message.wParam.0).unwrap_or_default())
+                },
                 DESTROYED => WindowEvent::Destroyed,
                 _ => continue,
             },
@@ -171,6 +173,7 @@ extern "system" fn on_window_event(
     if object != OBJID_WINDOW.0 || u32::try_from(child) != Ok(CHILDID_SELF) {
         return;
     }
+    let mut process = 0;
     let message = match event {
         EVENT_OBJECT_CREATE => {
             #[expect(unsafe_code, reason = "a Win32 call")]
@@ -180,6 +183,11 @@ extern "system" fn on_window_event(
             if root != window {
                 return;
             }
+            #[expect(unsafe_code, reason = "a Win32 call")]
+            // SAFETY: the call reads a window handle and writes `process`, a live local.
+            unsafe {
+                GetWindowThreadProcessId(window, Some(&raw mut process));
+            };
             CREATED
         },
         EVENT_OBJECT_DESTROY => DESTROYED,
@@ -188,7 +196,14 @@ extern "system" fn on_window_event(
     #[expect(unsafe_code, reason = "a Win32 call")]
     // SAFETY: both calls take plain integers; the callback runs on the hook's thread,
     // whose message queue exists.
-    let posted = unsafe { PostThreadMessageW(GetCurrentThreadId(), message, WPARAM(0), LPARAM(0)) };
+    let posted = unsafe {
+        PostThreadMessageW(
+            GetCurrentThreadId(),
+            message,
+            WPARAM(process as usize),
+            LPARAM(0),
+        )
+    };
     #[expect(
         clippy::let_underscore_must_use,
         reason = "a full queue drops one event; the next event or the lifecycle's rescan covers it"

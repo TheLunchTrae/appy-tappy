@@ -402,6 +402,7 @@ pub(crate) fn watch(locations: &Locations, log: &mut Log) -> io::Result<()> {
                 || detect.windows(),
                 |window| shows(detect.window_place(window)),
                 |process| detect.executable_build(process),
+                |process| detect.executable_name(process),
             );
         };
         tell_end(detecting, &changes, Event::DetectionEnded);

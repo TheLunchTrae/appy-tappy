@@ -19,7 +19,11 @@
 
 param(
     [Parameter(Mandatory = $true)]
-    [string]$Runtime
+    [string]$Runtime,
+    # Also measures what the runtime costs beside a busy desktop and beside
+    # a window that is minimized, large or being resized. These phases have
+    # no targets.
+    [switch]$Background
 )
 
 $ErrorActionPreference = 'Stop'
@@ -106,6 +110,7 @@ $script:memory = @{}
 $script:cpu = @{}
 $script:process = $null
 $probe = $null
+$script:attached = 0
 $peak = $null
 
 # How many lines of the log contain `$Line`.
@@ -270,6 +275,20 @@ function Measure-Phase([string]$Name, [int]$Seconds, [long]$MemoryLimit, [double
     $script:details += "$($Name): working set $(Format-Bytes $script:process.WorkingSet64), commit $(Format-Bytes $script:process.PrivateMemorySize64), $($script:process.Threads.Count) threads, $($script:process.HandleCount) handles"
 }
 
+# Measures a phase that has no targets, with the desktop window manager's CPU
+# over the same time, since it does the copying that a capture asks for.
+function Measure-Background([string]$Name) {
+    $manager = @(Get-Process -Name dwm -ErrorAction SilentlyContinue)
+    $before = ($manager | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Measure-Phase $Name $IdleSample 0 0
+    $manager | ForEach-Object { $_.Refresh() }
+    $after = ($manager | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
+    Add-Measure "$Name, window manager CPU" ('{0:N3} %' -f (100 * ($after - $before) / $clock.Elapsed.TotalSeconds))
+    $script:process.Refresh()
+    Add-Measure "$Name commit" (Format-Bytes $script:process.PrivateMemorySize64)
+}
+
 # Every value has to read without a problem, or an active sample measured
 # the error path instead of the reads.
 function Assert-Read {
@@ -307,11 +326,13 @@ function Measure-Trace {
     $recorded = 0
     $dropped = 0
     $last = 0
+    $snapshots = New-Object System.Collections.Generic.List[long]
     foreach ($file in $files) {
         foreach ($line in [IO.File]::ReadLines($file.FullName)) {
             if ($line.StartsWith('time_ns,')) { continue }
             $fields = $line.Split(',')
             $last = [Math]::Max($last, [long]$fields[0])
+            if ($fields[2] -eq 'snapshot' -and $fields[6]) { $snapshots.Add([long]$fields[6]) }
             if ($fields[1] -ne 'trace') { $recorded += 1 }
             elseif ($fields[2] -eq 'dropped') { $dropped += [long]$fields[5] }
         }
@@ -321,6 +342,9 @@ function Measure-Trace {
     Add-Measure 'Trace files' "$($files.Count), $(Format-Bytes $bytes)"
     Add-Measure 'Trace rows' ('{0:N0} over {1:N1} s, {2:N0} a second' -f $recorded, $seconds, ($recorded / [Math]::Max($seconds, 1)))
     Add-Measure 'Trace records dropped' ('{0:N0}' -f $dropped)
+    if ($snapshots.Count -gt 0) {
+        Add-Measure 'One process snapshot' ('{0:N2} ms mean of {1}, {2} processes' -f (($snapshots | Measure-Object -Average).Average / 1e6), $snapshots.Count, @(Get-Process).Count)
+    }
     Add-Measure 'Trace on adds' ('{0} memory, {1:N3} % CPU' -f (Format-Bytes ($script:memory['Active, trace on'] - $script:memory['Active'])), ($script:firstCpu['Active, trace on'] - $script:firstCpu['Active']))
 }
 
@@ -382,6 +406,8 @@ using System.Windows.Forms;
 public static class Probe {
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")]
+    static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint flags);
 
     [System.STAThread]
     public static void Main(string[] arguments) {
@@ -402,13 +428,27 @@ public static class Probe {
         form.BackColor = settle ? Color.DimGray : Color.Silver;
         var frame = 0;
         var shown = new System.Diagnostics.Stopwatch();
-        form.Shown += (sender, shownEvent) => shown.Start();
+        form.Shown += (sender, shownEvent) => {
+            shown.Start();
+            // SWP_NOZORDER, SWP_NOACTIVATE and SWP_NOSENDCHANGING, which
+            // lets a window be larger than the screen.
+            if (mode == "large") { SetWindowPos(form.Handle, System.IntPtr.Zero, 0, 0, 3840, 2160, 0x0414); }
+        };
         var timer = new Timer { Interval = 16 };
         timer.Tick += (sender, tick) => {
             if (settle && shown.ElapsedMilliseconds >= 8000) {
                 form.BackColor = Color.Silver;
                 timer.Stop();
                 return;
+            }
+            if (mode == "minimized" && shown.ElapsedMilliseconds >= 4000) {
+                form.WindowState = FormWindowState.Minimized;
+                timer.Stop();
+                return;
+            }
+            if (mode == "resize" && shown.ElapsedMilliseconds >= 4000) {
+                var step = (int)(shown.ElapsedMilliseconds / 16 % 300);
+                form.ClientSize = new Size(500 + step, 400 + step);
             }
             frame = 1 - frame;
             if (steady) { strip.BackColor = colors[frame]; } else { form.BackColor = colors[frame]; strip.BackColor = colors[frame]; }
@@ -523,6 +563,80 @@ public static class Probe {
     if (-not $within) {
         $script:details += "Handles by type after the idle after phase: $typesAfterThird"
         $script:details += "Handles by type $HandleWait s after the last detach: $(Get-HandleTypes)"
+    }
+
+    if ($Background) {
+        # A program that opens a tooltip-like window with 20 controls and
+        # closes it 100 ms later, 5 times a second, as menus and tooltips do.
+        $churnExe = Join-Path $scratch 'appytappy-footprint-churn.exe'
+        Add-Type -OutputType WindowsApplication -OutputAssembly $churnExe -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+using System.Drawing;
+using System.Windows.Forms;
+
+public static class Churn {
+    [System.STAThread]
+    public static void Main() {
+        Form open = null;
+        var timer = new Timer { Interval = 100 };
+        timer.Tick += (sender, tick) => {
+            if (open != null) { open.Close(); open.Dispose(); open = null; return; }
+            open = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(600, 40), Size = new Size(200, 100) };
+            for (var i = 0; i < 20; i++) { open.Controls.Add(new Label { Location = new Point(0, i * 5), Size = new Size(20, 5) }); }
+            open.Show();
+        };
+        timer.Start();
+        Application.Run();
+    }
+}
+'@
+        $attached = 3 + $MoreCycles
+        # Opens the probe in a mode, measures it, and closes it again.
+        $measure = {
+            param($Name, $Exe, $Title, $Mode)
+            $script:probe = Start-Process -FilePath $Exe -ArgumentList "`"$Title`"", $Mode -PassThru
+            $null = $script:probe.Handle
+            $script:attached += 1
+            Wait-Log '): attached' 30 $script:attached
+            Measure-Background $Name
+            Stop-Process -Id $script:probe.Id
+            $script:probe.WaitForExit()
+            $script:probe = $null
+            Wait-Log '): detached' 10 $script:attached
+        }
+        $script:attached = $attached
+        $churn = Start-Process -FilePath $churnExe -PassThru
+        try {
+            Measure-Background 'Busy desktop, idle'
+            & $measure 'Busy desktop, steady' $probeExe $ProbeTitle 'steady'
+        }
+        finally { Stop-Process -Id $churn.Id -ErrorAction SilentlyContinue }
+        & $measure 'Minimized' $probeExe $ProbeTitle 'minimized'
+        & $measure 'Resizing' $probeExe $ProbeTitle 'resize'
+
+        # The same program under another name, drawn on at 3840 by 2160 with
+        # its one value in the top left corner.
+        $largeTitle = 'AppyTappy footprint large'
+        $largeExe = Join-Path $scratch 'appytappy-footprint-large.exe'
+        Copy-Item $probeExe $largeExe
+        $largeFolder = Join-Path $roaming 'AppyTappy\apps\large'
+        New-Item -ItemType Directory -Force -Path $largeFolder | Out-Null
+        $light = @{ windowSize = @{ width = 3840; height = 2160 }; region = @{ x = 10; y = 10; width = 120; height = 40 }; check = @{ kind = 'color'; color = @{ red = 192; green = 192; blue = 192 }; tolerance = 8 } }
+        $large = @{
+            format = 1
+            name = 'Footprint large'
+            window = @{ title = $largeTitle; class = '*'; executable = 'appytappy-footprint-large.exe'; mustMatch = @{ title = $true; class = $false }; fallback = 'none' }
+            antiCheat = 'none'
+            values = @(@{ id = 'light'; name = 'Light'; screen = $light })
+            references = @()
+        }
+        [IO.File]::WriteAllText((Join-Path $largeFolder 'app.json'), (ConvertTo-Json $large -Depth 10), $utf8)
+        $automations.automations += @{ id = 'large'; name = 'Large'; enabled = $true; when = @{ app = 'large'; value = 'light'; is = 'equals'; target = $true }; actions = $nothing; undo = @(); cooldownMs = 3600000; releaseMs = 1000 }
+        [IO.File]::WriteAllText((Join-Path $roaming 'AppyTappy\automations.json'), (ConvertTo-Json $automations -Depth 10), $utf8)
+        $reload = [Threading.EventWaitHandle]::OpenExisting('Local\AppyTappy.Reload')
+        try { $null = $reload.Set() } finally { $reload.Dispose() }
+        Wait-Log 'automations run for Footprint large' 10
+        & $measure 'Large window, active' $largeExe $largeTitle 'large'
+        if ((Measure-Log 'Large: runs') -lt 1) { throw 'the large window was never read, so its phase measured nothing' }
     }
 }
 catch {

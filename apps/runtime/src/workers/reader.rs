@@ -4,7 +4,7 @@
 //! window with the application's
 //! [`appytappy_config::window_match::WindowMatch`], among the windows of
 //! every running process whose executable fits it, and reads the one that
-//! [`session_window`] picks among the windows of the process the session
+//! [`session_window_among`] picks among the windows of the process the session
 //! follows, as detection does (see the Lifecycle section of
 //! `wiki/Architecture.md`). Then it
 //! captures the region of every value that reads at the window's current
@@ -76,7 +76,9 @@ use appytappy_config::settings_file::ReadInterval;
 use appytappy_config::signal::Value;
 use appytappy_sources::screen::settle::Settle;
 use appytappy_sources::screen::{Capture, CaptureSession, Crop, Frame, Placed, Size};
-use appytappy_sources::system::{Bounds, Pick, SessionWindow, System, session_window, shows};
+use appytappy_sources::system::{
+    Bounds, Pick, SessionWindow, System, session_window_among, shows,
+};
 
 use crate::model::{ReaderNumber, SessionId};
 use crate::plan::AppPlan;
@@ -485,7 +487,8 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
             Ok(session) => session,
             Err(error) => {
                 let problem = format!("its window cannot be captured: {error}");
-                if !report(&mut reported, problem) || !wait(&mut trace) {
+                let (pause_for, _new) = recovery.failed(problem.clone(), None, Instant::now());
+                if !report(&mut reported, problem) || !pause(control, pause_for, &mut trace) {
                     return;
                 }
                 continue;
@@ -789,25 +792,32 @@ fn pick(job: &Job, reading: Option<u64>) -> Pick {
     }
 }
 
-/// The window to read, which [`session_window`] picks, keeping `reading`,
+/// The window to read, which [`session_window_among`] picks, keeping `reading`,
 /// the window the last capture read, while it shows and fits best.
 fn find_window<S: System>(system: &S, job: &Job, reading: Option<u64>) -> io::Result<Found> {
-    let processes = system.processes()?;
-    let windows = system.windows()?;
+    Ok(match best_window(system, job, reading)? {
+        Some(SessionWindow { entry, shown: true }) => Found::Shown(entry.handle),
+        Some(SessionWindow { shown: false, .. }) => Found::Minimized,
+        None => Found::Nothing,
+    })
+}
+
+/// The window that [`session_window_among`] picks now for `job`, whose reader
+/// reads `reading`.
+fn best_window<S: System>(
+    system: &S,
+    job: &Job,
+    reading: Option<u64>,
+) -> io::Result<Option<SessionWindow>> {
+    let window = &job.plan.runs.window;
+    let candidates = system.windows_of(&|executable| window.executable.matches(executable))?;
     let shown = |handle| shows(system.window_place(handle));
-    Ok(
-        match session_window(
-            &job.plan.runs.window,
-            pick(job, reading),
-            processes,
-            windows,
-            shown,
-        ) {
-            Some(SessionWindow { entry, shown: true }) => Found::Shown(entry.handle),
-            Some(SessionWindow { shown: false, .. }) => Found::Minimized,
-            None => Found::Nothing,
-        },
-    )
+    Ok(session_window_among(
+        window,
+        pick(job, reading),
+        candidates,
+        shown,
+    ))
 }
 
 fn minimized() -> String {
@@ -822,22 +832,13 @@ fn no_window(job: &Job) -> String {
 }
 
 /// Why the reader should stop capturing `window` and look again, or `None`
-/// while [`session_window`] still picks it. A check that fails keeps the
+/// while [`session_window_among`] still picks it. A check that fails keeps the
 /// capture.
 fn moved_on<S: System>(system: &S, job: &Job, window: u64) -> Option<String> {
     if !shows(system.window_place(window)) {
         return Some(minimized());
     }
-    let processes = system.processes().ok()?;
-    let windows = system.windows().ok()?;
-    let shown = |handle| shows(system.window_place(handle));
-    match session_window(
-        &job.plan.runs.window,
-        pick(job, Some(window)),
-        processes,
-        windows,
-        shown,
-    ) {
+    match best_window(system, job, Some(window)).ok()? {
         Some(picked) if picked.entry.handle == window => None,
         Some(_) => Some("another window fits better, so it is read instead".to_owned()),
         None => Some(no_window(job)),

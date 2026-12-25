@@ -32,6 +32,10 @@ const LONGEST_WAIT: Duration = Duration::from_hours(24);
 /// does not change the capture's setting on every read.
 const SHORTEST_PACED_WAIT: Duration = Duration::from_millis(64);
 
+/// The step frames grow in, so a region that moves a little with the
+/// window's title bar does not remake them.
+const REACH_STEP: u32 = 64;
+
 /// A system time span's ticks in a second: each is 100 nanoseconds.
 const TICKS_PER_SECOND: i128 = 10_000_000;
 
@@ -358,14 +362,8 @@ impl FrameLoop {
         crop: &Crop,
     ) -> io::Result<Option<Size>> {
         let captured = source.frame_size(frame)?;
-        if captured != self.frames {
-            source.resize_frames(captured).map_err(|error| {
-                ended(&format!(
-                    "the capture cannot follow the window's new size: {error}"
-                ))
-            })?;
-            self.frames = captured;
-            return Ok(None);
+        if matches!(crop, Crop::Whole) && captured != self.frames {
+            return self.remake(source, captured);
         }
         // Without a client area that covers some of the frame, the whole
         // frame is the content.
@@ -393,8 +391,27 @@ impl FrameLoop {
                 y: placement.y,
             });
         }
+        // Frames that hold every region serve at any window size, since the
+        // system clips a larger window to them.
+        if let Crop::Layout(_) = crop {
+            let wanted = reach(&self.copies, captured);
+            if !self.frames.holds(wanted) {
+                return self.remake(source, wanted);
+            }
+        }
         source.copy(frame, size, &self.copies, &mut self.buffer)?;
         Ok(Some(window_size))
+    }
+
+    /// Makes the system's later frames `size`, which drops this one.
+    fn remake<S: FrameSource>(&mut self, source: &mut S, size: Size) -> io::Result<Option<Size>> {
+        source.resize_frames(size).map_err(|error| {
+            ended(&format!(
+                "the capture cannot follow the window's new size: {error}"
+            ))
+        })?;
+        self.frames = size;
+        Ok(None)
     }
 
     /// Records a read whose handler asked to wait `wait`, and asks the
@@ -413,6 +430,44 @@ impl FrameLoop {
             source.ask_interval(interval);
         }
     }
+}
+
+/// The size of the smallest frames from the window's corner that hold every
+/// one of `copies`, in steps of [`REACH_STEP`] and at most `captured`.
+fn reach(copies: &[Placement], captured: Size) -> Size {
+    let step = |edge: u32, most: u32| {
+        edge.checked_next_multiple_of(REACH_STEP)
+            .map_or(most, |edge| edge.min(most))
+    };
+    let right = copies.iter().map(|copy| copy.from.right()).max();
+    let bottom = copies.iter().map(|copy| copy.from.bottom()).max();
+    Size {
+        width: right.map_or(captured.width, |edge| step(edge, captured.width)),
+        height: bottom.map_or(captured.height, |edge| step(edge, captured.height)),
+    }
+}
+
+/// The size a capture that copies `crop` out of a window's frame of
+/// `captured` size makes its frames at, where the window's frame and client
+/// area lie at `bounds` on the screen.
+#[must_use]
+pub fn first_frames(crop: &Crop, captured: Size, bounds: Option<(Bounds, Bounds)>) -> Size {
+    let Crop::Layout(layout) = crop else {
+        return captured;
+    };
+    let copies: Option<Vec<Placement>> = bounds
+        .and_then(|(frame, client)| content(frame, client, captured))
+        .or_else(|| Region::whole(captured))
+        .and_then(|area| {
+            let placed = |copy: &Placement| {
+                Some(Placement {
+                    from: in_frame(copy.from, area)?,
+                    y: copy.y,
+                })
+            };
+            layout.copies().iter().map(placed).collect()
+        });
+    copies.map_or(captured, |copies| reach(&copies, captured))
 }
 
 /// The least time between frames a capture asks the system for.

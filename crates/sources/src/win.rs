@@ -4,6 +4,8 @@
 //! Listing processes and windows, and reading a process's executable
 //! build, never open a process.
 
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::io;
 use std::mem::size_of;
 use std::ptr;
@@ -26,7 +28,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::BOOL;
 
 use crate::screen::{Rgb, content_on_screen};
-use crate::system::{Bounds, ProcessEntry, ScreenPixels, System, WindowEntry, WindowPlace};
+use crate::system::{
+    Bounds, ProcessEntry, ScreenPixels, System, WindowEntry, WindowPlace, fitting,
+};
 
 mod build;
 mod capture;
@@ -243,6 +247,53 @@ impl System for WindowsSystem {
         Ok(handles.into_iter().filter_map(window_entry).collect())
     }
 
+    fn windows_of(&self, fits: &dyn Fn(&str) -> bool) -> io::Result<Vec<(WindowEntry, String)>> {
+        let mut handles: Vec<HWND> = Vec::new();
+        let collected = LPARAM(
+            ptr::from_mut(&mut handles)
+                .expose_provenance()
+                .cast_signed(),
+        );
+        #[expect(unsafe_code, reason = "a Win32 call")]
+        // SAFETY: as in `windows`.
+        unsafe { EnumWindows(Some(collect_window), collected) }?;
+        let mut names: BTreeMap<u32, Option<String>> = BTreeMap::new();
+        let mut found = Vec::new();
+        for window in handles {
+            let mut process = 0;
+            #[expect(unsafe_code, reason = "Win32 calls")]
+            // SAFETY: `window` came from EnumWindows, and `process` is a live local.
+            let visible = unsafe {
+                IsWindowVisible(window).as_bool()
+                    && GetWindowThreadProcessId(window, Some(&raw mut process)) != 0
+            };
+            if !visible {
+                continue;
+            }
+            let name = match names.entry(process) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => {
+                    // A process that cannot be named, such as one that just
+                    // exited, leaves the answer to the full lists.
+                    let Ok(name) = build::executable_name(ProcessId::new(process)) else {
+                        return Ok(fitting(fits, self.processes()?, self.windows()?));
+                    };
+                    new.insert(name.filter(|name| fits(name)))
+                },
+            };
+            if let Some(name) = name
+                && let Some(entry) = window_entry(window).filter(|entry| entry.visible)
+            {
+                found.push((entry, name.clone()));
+            }
+        }
+        Ok(found)
+    }
+
+    fn executable_name(&self, process: ProcessId) -> io::Result<Option<String>> {
+        build::executable_name(process)
+    }
+
     fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>> {
         let handle = window_handle(window)?;
         let mut rect = RECT::default();
@@ -341,5 +392,40 @@ mod tests {
         system.windows().unwrap();
         system.screen_pixel(0, 0).unwrap();
         assert!(system.screen_pixel(-1_000_000, -1_000_000).is_err());
+    }
+
+    #[test]
+    #[ignore = "a measurement"]
+    fn what_a_look_costs() {
+        let system = WindowsSystem::new();
+        let time = |name: &str, work: &mut dyn FnMut() -> usize| {
+            let mut count = 0;
+            let mut took: Vec<_> = (0..201)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    count = work();
+                    started.elapsed()
+                })
+                .collect();
+            took.sort_unstable();
+            println!("{name}: median {:?}, p99 {:?}, {count} entries", took[100], took[198]);
+        };
+        let own = std::env::current_exe().unwrap();
+        let own = own.file_name().unwrap().to_string_lossy().into_owned();
+        time("processes", &mut || system.processes().unwrap().len());
+        time("windows", &mut || system.windows().unwrap().len());
+        time("windows_of", &mut || system.windows_of(&|name| name == own).unwrap().len());
+        let process = ProcessId::new(std::process::id());
+        time("executable_name", &mut || usize::from(system.executable_name(process).unwrap().is_some()));
+        assert_eq!(system.executable_name(process).unwrap(), Some(own));
+        // An ID no process has: a multiple of 4 plus 2 is never one.
+        assert_eq!(system.executable_name(ProcessId::new(0x7FFF_FFFE)).unwrap(), None);
+        // The cheap look lists what the full lists do.
+        for executable in system.processes().unwrap().into_iter().map(|entry| entry.executable) {
+            let owners: Vec<_> = system.processes().unwrap().into_iter().filter(|entry| entry.executable == executable).map(|entry| entry.id).collect();
+            let full: Vec<_> = system.windows().unwrap().into_iter().filter(|entry| entry.visible && owners.contains(&entry.process)).map(|entry| entry.handle).collect();
+            let cheap: Vec<_> = system.windows_of(&|name| name == executable).unwrap().into_iter().map(|(entry, _)| entry.handle).collect();
+            assert_eq!(cheap, full, "{executable}");
+        }
     }
 }

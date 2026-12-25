@@ -63,7 +63,7 @@ use windows::core::{Interface, factory};
 use super::{WindowsSystem, client_on_screen, frame_on_screen};
 use crate::screen::{
     Capture, CaptureSession, Crop, FrameBuffer, FrameHandler, FrameSource, Placement, Size, Wake,
-    composed_ago, run_capture, run_frames,
+    composed_ago, first_frames, run_capture, run_frames,
 };
 use crate::system::Bounds;
 
@@ -204,7 +204,7 @@ fn run(
             return;
         },
     };
-    let (mut capture, frames) = match Capturer::start(window, throttle, wake, events) {
+    let (mut capture, frames) = match Capturer::start(window, crop, throttle, wake, events) {
         Ok(capture) => capture,
         Err(error) => {
             #[expect(
@@ -280,6 +280,7 @@ impl Capturer {
     /// `throttle`, and returns the capture with the size of its frames.
     fn start(
         window: HWND,
+        crop: &Crop,
         throttle: Duration,
         wake: &Waker,
         events: Receiver<Event>,
@@ -292,6 +293,21 @@ impl Capturer {
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: `frequency` is a live i64 the call writes.
         unsafe { QueryPerformanceFrequency(&raw mut frequency) }?;
+        // Before the graphics device, which costs far more to make, so a
+        // window the system refuses costs little.
+        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+        #[expect(unsafe_code, reason = "a Win32 call")]
+        // SAFETY: the call takes a window handle by value; an invalid handle
+        // returns an error rather than reading memory.
+        let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(window) }?;
+        let bounds = frame_on_screen(window)
+            .ok()
+            .zip(client_on_screen(window).ok());
+        let frames = first_frames(crop, size_of(item.Size()?), bounds);
+        let pool_size = SizeInt32 {
+            Width: frames.width.cast_signed(),
+            Height: frames.height.cast_signed(),
+        };
         let (device, context) = create_device()?;
         let multithread: ID3D11Multithread = device.cast()?;
         #[expect(
@@ -306,12 +322,6 @@ impl Capturer {
         // SAFETY: `dxgi` is a live DXGI device; the call returns a new reference.
         let winrt_device: IDirect3DDevice =
             unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }?.cast()?;
-        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-        #[expect(unsafe_code, reason = "a Win32 call")]
-        // SAFETY: the call takes a window handle by value; an invalid handle
-        // returns an error rather than reading memory.
-        let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(window) }?;
-        let pool_size = item.Size()?;
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &winrt_device,
             DirectXPixelFormat::B8G8R8A8UIntNormalized,
@@ -848,5 +858,18 @@ mod tests {
             Box::new(|_| NextFrame::After(Duration::ZERO)),
         );
         assert!(started.is_err());
+    }
+
+    #[test]
+    #[ignore = "a measurement"]
+    fn what_a_device_costs() {
+        drop(create_device().unwrap());
+        let started = Instant::now();
+        let devices: Vec<_> = (0..20).map(|_| create_device().unwrap()).collect();
+        println!("a device: {:?} each", started.elapsed() / 20);
+        // Read this process's commit here and again after the drop to get the memory each holds:
+        println!("20 devices held by process {}", std::process::id());
+        std::thread::sleep(Duration::from_secs(20));
+        drop(devices);
     }
 }

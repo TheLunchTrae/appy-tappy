@@ -42,8 +42,9 @@ pub use tray::{MenuItem, TrayEvent, TrayMenu};
 /// reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowEvent {
-    /// A top-level window was created.
-    Created,
+    /// A top-level window was created, by the process with this ID, or 0
+    /// when the window was already gone.
+    Created(u32),
     /// A window was destroyed. Windows cannot tell whether a destroyed
     /// window was top-level, so this covers child windows too.
     Destroyed,

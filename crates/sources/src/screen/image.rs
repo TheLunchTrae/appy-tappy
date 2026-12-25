@@ -47,6 +47,11 @@ pub struct Size {
 }
 
 impl Size {
+    /// Whether frames of this size hold everything in frames of `other`.
+    pub(crate) const fn holds(self, other: Self) -> bool {
+        self.width >= other.width && self.height >= other.height
+    }
+
     /// The number of pixels.
     #[must_use]
     pub const fn pixels(self) -> u64 {
