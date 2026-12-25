@@ -122,7 +122,7 @@ struct Lost {
 }
 
 /// How the reader recovers from captures that end because they fail.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Recovery {
     /// Why the last capture ended, until a capture reads a frame.
     problem: Option<String>,
@@ -134,14 +134,6 @@ struct Recovery {
 }
 
 impl Recovery {
-    const fn new() -> Self {
-        Self {
-            problem: None,
-            frame_error: None,
-            backoff: None,
-        }
-    }
-
     /// Notes that a capture ended at `now` for `problem`, after frames that
     /// failed with `frame_error`, if any. Returns the wait before the next
     /// capture, and whether `problem` is new, so it is logged.
@@ -166,7 +158,7 @@ impl Recovery {
 
     /// Notes that a capture read a frame again.
     fn recovered(&mut self) {
-        *self = Self::new();
+        *self = Self::default();
     }
 }
 
@@ -321,7 +313,7 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
         )
     };
     let wait = |trace: &mut Trace| pause(control, FIND_AGAIN, trace);
-    let mut recovery = Recovery::new();
+    let mut recovery = Recovery::default();
     // The window the last capture read, which the next one keeps while it
     // shows and fits best, as `moved_on` does while it captures.
     let mut reading: Option<u64> = None;
@@ -700,7 +692,7 @@ mod tests {
 
     #[test]
     fn recovery_waits_longer_after_each_failure_until_a_frame_is_read() {
-        let mut recovery = Recovery::new();
+        let mut recovery = Recovery::default();
         let now = Instant::now();
         let failed =
             |recovery: &mut Recovery, problem: &str| recovery.failed(problem.to_owned(), None, now);
@@ -1425,7 +1417,7 @@ mod tests {
             })
         };
         let mut said = vec![Vec::new()];
-        let mut recovery = Recovery::new();
+        let mut recovery = Recovery::default();
         let mut trace = Trace::OFF;
         let now = Instant::now();
         recovery.failed("closed".to_owned(), None, now);
