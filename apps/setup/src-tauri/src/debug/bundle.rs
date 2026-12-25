@@ -75,7 +75,8 @@ impl BundleJob {
 ///
 /// # Errors
 ///
-/// Returns the error from reading a file that is there, or from packing.
+/// Returns the error from reading a file that is there or the trace file, or
+/// from packing.
 pub(crate) fn build(stores: &Stores, spec: BundleSpec) -> io::Result<Vec<u8>> {
     let mut bundle = ZipPack::new();
     bundle.add(
@@ -147,7 +148,13 @@ pub(crate) fn build(stores: &Stores, spec: BundleSpec) -> io::Result<Vec<u8>> {
         .as_deref()
         .filter(|name| trace_file::is_trace_name(name))
     {
-        bundle.file_if_there(&format!("traces/{name}"), &stores.traces.join(name))?;
+        // The runtime deletes old traces while it records, perhaps this one
+        // since the dialog named it.
+        bundle
+            .file(&format!("traces/{name}"), &stores.traces.join(name))
+            .map_err(|error| {
+                io::Error::new(error.kind(), format!("{name} cannot be read ({error})"))
+            })?;
     }
     bundle.finish()
 }

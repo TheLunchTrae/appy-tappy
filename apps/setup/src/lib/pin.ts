@@ -2,7 +2,7 @@
 // user chooses a side by hand. Also what a side means when the window changes size, in words and as guide lines.
 
 import type { PinDef } from './bindings.ts';
-import type { Point, Rect, Size } from './region.ts';
+import { type Point, type Rect, type Size, overlaps } from './region.ts';
 import { guessPin, PIN_NAMES, PINS } from './sizes.ts';
 
 /** How a value's pin is picked: it follows where the region is, or the user chose it. */
@@ -44,6 +44,15 @@ export function pinChoiceAfterRegion(choice: PinChoice, previous: Rect | null, n
   }
   const moved = previous.width === next.width && previous.height === next.height;
   return moved || shareCorner(within(previous, bounds), next) ? choice : AUTOMATIC;
+}
+
+/**
+ * The choice once a selection takes the region from `previous` to `next`. More steps or another color match change a
+ * selection's box on every side, but it still covers the same thing, which keeps a side chosen by hand. A selection
+ * somewhere else returns to automatic.
+ */
+export function pinChoiceAfterSelection(choice: PinChoice, previous: Rect | null, next: Rect): PinChoice {
+  return previous !== null && overlaps(previous, next) ? choice : AUTOMATIC;
 }
 
 /** What the **Stays at** control shows for a choice. */

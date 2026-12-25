@@ -686,7 +686,8 @@ positions on the grid. The control then shows it as chosen, such as
 region. If the region ends up nearest another side, the control says so, such
 as **Chosen by hand: top right. The region is now nearest the bottom left.**
 Select **Back to automatic** to follow the region again. Drawing a new region
-goes back to automatic too.
+goes back to automatic too, and so does selecting something elsewhere with
+**Snap** or **Click**.
 
 While the application's window changes size **rarely**, the side isn't used.
 The Values page shows each value's size and side under **Region**, such as

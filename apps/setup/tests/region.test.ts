@@ -7,6 +7,7 @@ import {
   fromCorners,
   fromPicture,
   moveRect,
+  overlaps,
   pixelAt,
   sameRect,
   scaleRect,
@@ -65,6 +66,16 @@ test('contains counts the left and top edges in and the right and bottom out', (
   expect(contains(rect, { x: 14.9, y: 14.9 })).toBe(true);
   expect(contains(rect, { x: 15, y: 12 })).toBe(false);
   expect(contains(rect, { x: 12, y: 9 })).toBe(false);
+});
+
+test('rectangles overlap when they share a pixel, not when they only touch', () => {
+  const rect = { x: 10, y: 10, width: 5, height: 5 };
+  expect(overlaps(rect, { x: 14, y: 14, width: 5, height: 5 })).toBe(true);
+  expect(overlaps(rect, { x: 6, y: 6, width: 5, height: 5 })).toBe(true);
+  expect(overlaps(rect, { x: 15, y: 10, width: 5, height: 5 })).toBe(false);
+  expect(overlaps(rect, { x: 5, y: 10, width: 5, height: 5 })).toBe(false);
+  expect(overlaps(rect, { x: 10, y: 15, width: 5, height: 5 })).toBe(false);
+  expect(overlaps(rect, { x: 10, y: 5, width: 5, height: 5 })).toBe(false);
 });
 
 describe('fit', () => {

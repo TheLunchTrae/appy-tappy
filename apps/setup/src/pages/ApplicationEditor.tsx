@@ -122,6 +122,11 @@ export function ApplicationEditor({
   const holds = held(busy || drafting.saving, start, setup);
   useReportHeld(onHeld, holds);
 
+  // Why a save failed gives way to the next change, and to whether the draft then saves or is deleted.
+  useEffect(() => {
+    setSaveError(null);
+  }, [name, window, sizeChanges, antiCheat, drafting.saving]);
+
   const load = useCallback(async (): Promise<void> => {
     try {
       setList(await listWindows());
@@ -159,6 +164,7 @@ export function ApplicationEditor({
       return;
     }
     setBusy(true);
+    setSaveError(null);
     try {
       const id = await saveApp(existing?.id ?? null, { name: name.trim(), window, sizeChanges, antiCheat });
       await drafting.finished();

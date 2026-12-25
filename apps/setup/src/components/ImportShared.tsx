@@ -361,7 +361,9 @@ export function ImportShared({ onImported }: Props) {
                 );
                 // One application needs no heading: the sentence above names it.
                 return state.view.apps.length === 1 ? (
-                  <div key={index}>{asking}</div>
+                  <div key={index} className="import-app">
+                    {asking}
+                  </div>
                 ) : (
                   <fieldset key={index} className="import-app">
                     <legend>{app.file.name}</legend>

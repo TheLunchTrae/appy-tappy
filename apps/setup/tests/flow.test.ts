@@ -655,6 +655,12 @@ describe('changing how an application is found, from a picker', () => {
     expect(applicationFor(value, 'example', example, null).resumed).toBeNull();
     expect(applicationFor(value, 'example', null, drafts).resumed).toBeNull();
   });
+
+  test('opens the saved application when another version saved its draft', () => {
+    const draft = draftOf('d1', 'application', 'example');
+    const other = { ...draft, draft: { ...draft.draft, state: { format: 0 } } };
+    expect(applicationFor(value, 'example', example, [other]).resumed).toBeNull();
+  });
 });
 
 describe('leaving a stack of flows with Save as draft', () => {

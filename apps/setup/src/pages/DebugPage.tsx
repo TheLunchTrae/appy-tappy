@@ -287,6 +287,7 @@ export function DebugPage() {
   const [tab, setTab] = useState<Tab>('overview');
   const [overview, setOverview] = useState<DebugOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [folderError, setFolderError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -321,10 +322,15 @@ export function DebugPage() {
   const openFolder = async (): Promise<void> => {
     try {
       await openLogsFolder();
-      setError(null);
+      setFolderError(null);
     } catch (failure: unknown) {
-      setError(errorText(failure));
+      setFolderError(errorText(failure));
     }
+  };
+  // The overview stands still while another tab shows, and the runtime may have moved on to another trace since.
+  const exportBundle = async (): Promise<void> => {
+    await refresh();
+    setExporting(true);
   };
   return (
     <main className="page">
@@ -345,7 +351,7 @@ export function DebugPage() {
             type="button"
             className="btn primary"
             onClick={() => {
-              setExporting(true);
+              background(exportBundle());
             }}
           >
             Export debug bundle
@@ -372,6 +378,11 @@ export function DebugPage() {
           </button>
         ))}
       </div>
+      {folderError === null ? null : (
+        <p className="warn" role="alert">
+          {folderError}
+        </p>
+      )}
       {error === null ? null : (
         <p className="warn" role="alert">
           {error}
