@@ -215,9 +215,8 @@ enum TrayExit {
 /// owner thread that Windows asks the program to close, and the end of
 /// [`Tray::stop`]'s sender, which says the owner thread is done.
 struct Closing<'a> {
-    /// Sends [`TrayEvent::CloseRequested`] and returns whether anyone
-    /// received it.
-    close: &'a dyn Fn() -> bool,
+    /// Sends [`TrayEvent::CloseRequested`].
+    close: &'a dyn Fn(),
     /// Disconnects when [`Tray::stop`] runs.
     done: &'a Receiver<()>,
 }
@@ -255,7 +254,13 @@ fn run_tray<E: From<TrayEvent>>(
     done: &Receiver<()>,
     ready: &SyncSender<io::Result<usize>>,
 ) -> io::Result<TrayExit> {
-    let close = || events.send(E::from(TrayEvent::CloseRequested)).is_ok();
+    let close = || {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a failed send means the owner thread is already stopping"
+        )]
+        let _ = events.send(E::from(TrayEvent::CloseRequested));
+    };
     // It is declared before the window, so it outlives every call of the
     // window's procedure.
     let closing = Closing {
@@ -561,10 +566,7 @@ extern "system" fn on_tray_message(
         // with no menu; the owner decides what it means. A post would be lost
         // while the menu is open, so the owner hears it from here.
         WM_CLOSE => {
-            // An owner thread that is gone is already stopping.
-            with_closing(window, |closing| {
-                (closing.close)();
-            });
+            with_closing(window, |closing| (closing.close)());
             return LRESULT(0);
         },
         WM_QUERYENDSESSION => {
@@ -576,7 +578,12 @@ extern "system" fn on_tray_message(
         WM_ENDSESSION => {
             if wparam.0 != 0 {
                 with_closing(window, |closing| {
-                    crate::tray::hold_end_of_session(closing.close, closing.done, END_SESSION_WAIT);
+                    (closing.close)();
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "Tray::stop's disconnect and the timeout both end the wait"
+                    )]
+                    let _ = closing.done.recv_timeout(END_SESSION_WAIT);
                 });
             }
             take_reason_back(window);
