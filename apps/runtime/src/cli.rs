@@ -9,12 +9,9 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::fmt;
 
-/// What the runtime was asked to do.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Command {
-    /// Run in the background.
     Run,
-    /// Turn autostart at sign-in on (`true`) or off.
     Autostart(bool),
 }
 
@@ -34,7 +31,6 @@ fn usage(message: &str) -> UsageError {
     UsageError(message.to_owned())
 }
 
-/// Reads the arguments after the program name.
 pub(crate) fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, UsageError> {
     let arguments: Vec<OsString> = arguments.into_iter().collect();
     let arguments: Vec<&str> = arguments

@@ -93,7 +93,6 @@ pub(super) fn row(record: &Record, started: Instant, names: &BTreeMap<SessionId,
     )
 }
 
-/// The name of the value or automation at `item` in `plan`.
 fn item_name(plan: &Names, what: What, item: usize) -> Option<&str> {
     match what {
         What::Read | What::Changed | What::Received => plan.values.get(item).map(String::as_str),
@@ -127,7 +126,6 @@ const fn thread(what: What) -> &'static str {
     }
 }
 
-/// The event column's word for `what`.
 const fn event(what: What) -> &'static str {
     match what {
         What::Read => "read",

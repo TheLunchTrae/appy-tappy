@@ -23,35 +23,26 @@ const RETRY_WAIT: Duration = Duration::from_secs(2);
 /// waits for the next save.
 const RETRIES: u32 = 5;
 
-/// Which saved files the owner reads: the settings, the applications and
-/// automations, or both.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Stale {
     /// The applications and automations.
     pub(super) files: bool,
-    /// The settings.
     pub(super) settings: bool,
 }
 
 impl Stale {
-    /// Every saved file.
     pub(super) const BOTH: Self = Self {
         files: true,
         settings: true,
     };
 }
 
-/// What the owner knows about reading the saved files: when it tries again,
-/// which files that try reads, and what it has read so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Reloads {
-    /// When it reads again the files that did not read.
     retry: Option<Retry>,
-    /// The files that did not read at the last try.
     failing: Stale,
     /// Whether the applications and automations ever read.
     had: Had,
-    /// Whether the settings ever read.
     had_settings: bool,
     /// Whether the user picked Enable or Disable from the tray in this run,
     /// which outranks how the tray left them in an earlier run.
@@ -83,7 +74,6 @@ impl Reloads {
         }
     }
 
-    /// The files to read again at `now`, when a retry is due.
     pub(super) fn due(&self, now: Instant) -> Option<Stale> {
         self.retry
             .is_some_and(|retry| retry.due(now))
@@ -91,10 +81,8 @@ impl Reloads {
     }
 }
 
-/// When the owner reads the saved files again after a read failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Retry {
-    /// When.
     at: Instant,
     /// How many more tries follow this one, should it fail too.
     left: u32,
@@ -126,34 +114,23 @@ impl Had {
     }
 }
 
-/// What the runtime uses while the settings cannot be read at start.
 const DEFAULTS: &str = "uses the default settings";
 
-/// What the runtime uses while the settings cannot be read later.
 const KEPT: &str = "keeps its settings";
 
 /// What one read of the saved files gave: for each file the read named,
 /// what it read or why it could not.
 #[derive(Debug, Default)]
 pub(super) struct Read {
-    /// The settings and the read interval they ask for, when the read named
-    /// them.
     pub(super) settings: Option<Result<(SettingsFile, ReadInterval), String>>,
-    /// The plan of the saved applications and automations, when the read
-    /// named them.
     pub(super) plan: Option<Result<plan::Plan, String>>,
 }
 
-/// What a read gives the owner to carry out.
 #[derive(Debug)]
 pub(super) struct Reloaded {
-    /// Lines for the log, in order.
     pub(super) notes: Vec<String>,
-    /// The orders that put what was read to use.
     pub(super) orders: Vec<Order>,
-    /// The applications to watch for, when they read.
     pub(super) watchlist: Option<Watchlist>,
-    /// The settings, when they read, for the trace to follow.
     pub(super) settings: Option<SettingsFile>,
 }
 
@@ -172,13 +149,10 @@ impl Reloads {
 }
 
 impl Reloads {
-    /// When the owner reads the files that did not read again, if it does.
     pub(super) fn retry_at(&self) -> Option<Instant> {
         self.retry.map(|retry| retry.at)
     }
 
-    /// Whether the applications and automations did not read at the last
-    /// try, so the plan the model runs may not be what was saved.
     pub(super) const fn files_failing(&self) -> bool {
         self.failing.files
     }
@@ -259,9 +233,6 @@ impl Reloads {
     }
 }
 
-/// Notes in `notes` that the saved files cannot be read for `error`, and
-/// what the runtime `keeps` doing meanwhile, and returns when to read them
-/// again: soon, unless `previous`, the try that just failed, was the last.
 fn failed(
     notes: &mut Vec<String>,
     error: &str,

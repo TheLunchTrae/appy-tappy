@@ -9,7 +9,6 @@ use crate::lifecycle::Change;
 use crate::model::{Model, Order};
 use crate::plan;
 
-/// The log line for `change`, if it needs one.
 pub(super) fn describe(model: &Model, change: &Change) -> Option<String> {
     let line = match change {
         Change::Started {
@@ -28,9 +27,6 @@ pub(super) fn describe(model: &Model, change: &Change) -> Option<String> {
     Some(line)
 }
 
-/// The log line for an app named `name` that runs `running` while its
-/// values were checked against `checked`, or `None` when that needs no
-/// line: the builds match, or no build was checked.
 fn build_change(
     name: &str,
     checked: Option<&BuildDef>,
@@ -51,8 +47,6 @@ fn build_change(
     }
 }
 
-/// How `running` differs from the `checked` build, in a few words: both
-/// versions when they differ, and otherwise that the file does.
 fn build_difference(checked: &BuildDef, running: &BuildDef) -> String {
     let version = |build: &BuildDef| build.version.as_deref().unwrap_or("no version").to_owned();
     match (&checked.version, &running.version) {
@@ -64,7 +58,6 @@ fn build_difference(checked: &BuildDef, running: &BuildDef) -> String {
     }
 }
 
-/// The log line that says what the runtime runs.
 pub(super) fn loaded_line(plan: &plan::Plan) -> String {
     let automations: usize = plan.apps.values().map(|app| app.runs.rules.len()).sum();
     let names: Vec<&str> = plan
@@ -79,7 +72,6 @@ pub(super) fn loaded_line(plan: &plan::Plan) -> String {
     }
 }
 
-/// The log line for a new read interval.
 pub(super) fn interval_line(interval: ReadInterval) -> String {
     format!(
         "values are read every {} to {} ms",
@@ -88,7 +80,6 @@ pub(super) fn interval_line(interval: ReadInterval) -> String {
     )
 }
 
-/// The log line for an order, if it gets one.
 pub(super) fn order_line(order: &Order) -> Option<String> {
     match order {
         Order::Read { plan, .. } => Some(format!("{}: reading its values", plan.labels.name)),

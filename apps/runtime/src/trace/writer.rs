@@ -2,15 +2,8 @@
 //! row, as [`super::rows`] words it.
 //!
 //! It runs at the lowest thread priority, so it takes time only that nothing
-//! else wants. It drains the buffer that every [`super::Trace`] sends to,
-//! writes through a buffer that it flushes about once a second, and is the
-//! only thread that touches the trace files. A file that reaches the size
-//! limit ends and the trace continues in a new one, and only the newest
-//! files are kept. When a file cannot be written, it tells the owner and
-//! stops, and every trace handle turns itself off at its next record.
-//!
-//! The owner hands it names and tells it to stop over a second channel that
-//! has no limit, so the owner never waits for the writer.
+//! else wants. The owner's orders come over a second channel that has no limit,
+//! so the owner never waits for the writer.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -36,7 +29,6 @@ use crate::plan::AppPlan;
 /// and the file counts what is dropped.
 pub(crate) const BUFFER: usize = 8_192;
 
-/// How often the writer flushes what it wrote.
 const FLUSH_EVERY: Duration = Duration::from_secs(1);
 
 /// The header row of every trace file.
@@ -45,7 +37,6 @@ pub(crate) const HEADER: &str = appytappy_config::settings_file::TRACE_HEADER;
 /// What reaches the writer thread through the buffer.
 #[derive(Debug)]
 pub(crate) enum Entry {
-    /// A row to write.
     Record(Record),
     /// Look at the orders: the owner sent one.
     Wake,
@@ -74,12 +65,9 @@ pub(crate) enum TraceReport {
     },
 }
 
-/// How a trace writes its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Options {
-    /// The folder the files go in.
     pub(crate) folder: PathBuf,
-    /// What to record.
     pub(crate) categories: Categories,
     /// The size at which a file ends and the trace continues in a new one,
     /// in bytes.
@@ -88,7 +76,6 @@ pub(crate) struct Options {
     pub(crate) keep_files: usize,
 }
 
-/// A running trace writer.
 #[derive(Debug)]
 pub(crate) struct Writer {
     entries: SyncSender<Entry>,
@@ -130,11 +117,6 @@ impl Writer {
     /// Opens the trace's first file and starts the writer thread, which
     /// reports to `reports`. Returns the writer and the trace handle the
     /// other threads record with. `id` tells this trace from the one before.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from making the folder, opening the file, or
-    /// starting the thread.
     pub(crate) fn start<E>(
         id: u64,
         options: Options,
@@ -192,7 +174,6 @@ impl Writer {
         ))
     }
 
-    /// The first file's name.
     pub(crate) fn file(&self) -> &str {
         &self.file
     }
@@ -228,10 +209,6 @@ impl Writer {
 
     /// Writes what is left, closes the file, and waits for the thread,
     /// failing the test when it does not stop within a few seconds.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the writer thread panicked.
     #[cfg(test)]
     pub(crate) fn stop(self) -> io::Result<()> {
         super::within(move || self.retire().join())
@@ -344,7 +321,6 @@ impl Files {
         Ok(files)
     }
 
-    /// The open file's name.
     fn name(&self) -> String {
         if self.part == 1 {
             format!("{}.csv", self.stem)
@@ -406,7 +382,6 @@ impl Files {
     }
 }
 
-/// Creates a file that does not exist yet.
 fn create(path: &Path) -> io::Result<File> {
     OpenOptions::new().write(true).create_new(true).open(path)
 }

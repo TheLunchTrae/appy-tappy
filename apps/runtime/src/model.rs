@@ -79,31 +79,23 @@ impl fmt::Display for State {
 pub(crate) enum Order {
     /// Start reading an app's values.
     Read {
-        /// The session the readings belong to.
         session: SessionId,
-        /// Which of the session's readers this starts.
         reader: ReaderNumber,
         /// The application's values and window.
         plan: Arc<AppPlan>,
-        /// The process the session follows, whose window is read.
         watched: Watched,
-        /// How often to read the values, from the settings.
         interval: ReadInterval,
     },
     /// Stop the reader of a session, named by its app's name for the log.
     StopReading(SessionId, String),
     /// Run an automation's actions in order.
     Run {
-        /// The fired automation.
         owner: Owner,
-        /// Its name, for the log.
         automation: String,
         /// The process its session follows: a key press presses keys only
         /// while that process's window is in front.
         watched: Watched,
-        /// Its actions.
         actions: Box<[Action]>,
-        /// What placing its clicks needs.
         clicks: Arc<ClickTargets>,
         /// What the journal keeps of its changes: whether they are undone
         /// when it is released.
@@ -113,15 +105,10 @@ pub(crate) enum Order {
     },
     /// Run an automation's undo in order.
     Undo {
-        /// The released automation.
         owner: Owner,
-        /// Its name, for the log.
         automation: String,
-        /// The process its session follows, as for [`Order::Run`].
         watched: Watched,
-        /// Its undo.
         steps: Box<[UndoStep]>,
-        /// What placing its undo's clicks needs.
         clicks: Arc<ClickTargets>,
         /// When the frame arrived whose reading released it, for the trace.
         cause: Option<Instant>,
@@ -146,13 +133,10 @@ pub(crate) enum Refused {
 /// An app whose automations run.
 #[derive(Debug)]
 struct Running {
-    /// The app's ID.
     app: String,
     plan: Arc<AppPlan>,
     session: Session,
-    /// The process the session follows.
     watched: Watched,
-    /// How often its reader reads.
     interval: ReadInterval,
     /// The reader that reads its values, or the last that did while
     /// `read_again` waits.
@@ -189,12 +173,10 @@ impl Running {
     }
 }
 
-/// The owner thread's state.
 #[derive(Debug)]
 pub(crate) struct Model {
     /// The process each attached app follows, by app ID.
     attached: BTreeMap<String, Watched>,
-    /// The problem that degrades the runtime.
     problem: Option<String>,
     /// Whether rules may fire. Turning it off from the tray keeps detection
     /// running, so turning it back on finds the apps already attached.
@@ -207,9 +189,7 @@ pub(crate) struct Model {
     plan: BTreeMap<String, Arc<AppPlan>>,
     /// The apps whose automations run now, by session.
     running: BTreeMap<SessionId, Running>,
-    /// How often readers read, from the settings.
     interval: ReadInterval,
-    /// The next session's ID.
     next: u64,
 }
 
@@ -234,17 +214,14 @@ impl Model {
         self.enabled
     }
 
-    /// Whether actions can run, as the action thread last said.
     pub(crate) const fn actions_can_run(&self) -> bool {
         self.actions_can_run
     }
 
-    /// Records what the action thread said about whether actions can run.
     pub(crate) const fn set_actions_can_run(&mut self, can_run: bool) {
         self.actions_can_run = can_run;
     }
 
-    /// The current state.
     pub(crate) fn state(&self) -> State {
         if self.problem.is_some() {
             State::Degraded
@@ -380,7 +357,6 @@ impl Model {
         orders
     }
 
-    /// How often readers read.
     pub(crate) const fn interval(&self) -> ReadInterval {
         self.interval
     }
@@ -435,10 +411,6 @@ impl Model {
     /// ran for [`READ_AGAIN_MAX`], counted from when the session started
     /// it, waits [`READ_AGAIN`] again. The order joins the reader that
     /// ended, which says why it did.
-    ///
-    /// A reader also says it ended once the session stopped it. That comes
-    /// from a session that ended, or from a reader that is not the
-    /// session's newest, and is dropped: no order.
     pub(crate) fn reader_ended(
         &mut self,
         id: SessionId,
@@ -1114,7 +1086,6 @@ mod tests {
         );
     }
 
-    /// `now` and `millis` more.
     fn after(now: Instant, millis: u64) -> Instant {
         now.checked_add(Duration::from_millis(millis))
             .expect("a test time fits in an Instant")

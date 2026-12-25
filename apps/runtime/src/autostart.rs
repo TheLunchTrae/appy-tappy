@@ -4,7 +4,6 @@
 use std::env;
 use std::io;
 
-/// Turns autostart at sign-in on or off.
 pub(crate) fn autostart(on: bool) -> io::Result<()> {
     if on {
         env::current_exe().and_then(|executable| appytappy_platform::enable_autostart(&executable))
@@ -13,7 +12,6 @@ pub(crate) fn autostart(on: bool) -> io::Result<()> {
     }
 }
 
-/// The log line for an autostart change.
 pub(crate) fn autostart_line(on: bool, result: &io::Result<()>) -> String {
     let change = if on { "autostart on" } else { "autostart off" };
     match result {

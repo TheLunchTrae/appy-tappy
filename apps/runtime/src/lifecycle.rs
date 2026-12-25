@@ -10,16 +10,6 @@
 //! destroyed window leads to one too, and a backstop snapshot runs every
 //! [`RESCAN`] in case an app exits without an event, such as a process that
 //! never made a window.
-//!
-//! When several running processes fit an app's executable pattern, such as
-//! a launcher or helper beside the app itself, the session follows the one
-//! that owns the window its reader reads, which both pick with
-//! [`session_window`], and keeps a process whose window went away for
-//! [`OWNER_GRACE`]. Detection lists the windows only then.
-//!
-//! Each started app's executable is then identified: which build of it runs,
-//! read from the file without opening the process, so the log can say when
-//! it is not the build its values were checked against.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -97,27 +87,18 @@ impl From<WindowEvent> for Input {
 pub(crate) enum Change {
     /// A watched app started; the session follows this process.
     Started {
-        /// The app's ID.
         app: String,
-        /// The process its session follows.
         process: ProcessId,
         /// The file name of the process's executable, such as `Example.exe`.
         executable: String,
     },
     /// The process an app's session followed exited, or the app is no longer
     /// watched.
-    Exited {
-        /// The app's ID.
-        app: String,
-        /// The process that exited.
-        process: ProcessId,
-    },
+    Exited { app: String, process: ProcessId },
     /// Which build of its executable an app that just started runs, or why
     /// that cannot be read. It follows the app's [`Change::Started`].
     Identified {
-        /// The app's ID.
         app: String,
-        /// The build, or why it cannot be read.
         build: Result<BuildDef, String>,
     },
     /// A process snapshot failed, so detection cannot see starts and exits.
@@ -348,8 +329,6 @@ impl Lifecycle {
                 }
             }
             if owner.is_some() {
-                // The session follows the process that owns the window it
-                // reads.
                 self.owned.insert(app.clone(), None);
             } else if let Some(since) = self.owned.get_mut(app).filter(|_| several) {
                 // The grace starts at the first snapshot where the session's
@@ -480,7 +459,6 @@ mod tests {
         panic!("one process fits each app, so no window is checked")
     }
 
-    /// Every window shows.
     fn all_shown(_: u64) -> bool {
         true
     }

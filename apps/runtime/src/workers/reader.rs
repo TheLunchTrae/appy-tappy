@@ -1,69 +1,14 @@
 //! Reading one attached application's values from its window.
 //!
-//! Each running session has a reader thread. It finds the application's
-//! window with the application's
-//! [`appytappy_config::window_match::WindowMatch`], among the windows of
-//! every running process whose executable fits it, and reads the one that
-//! [`session_window`] picks among the windows of the process the session
-//! follows, as detection does (see the Lifecycle section of
-//! `wiki/Architecture.md`). Then it
-//! captures the region of every value that reads at the window's current
-//! size, which it asks the system for before the capture starts, so a window
-//! at another size than the values were drawn at is not captured twice,
-//! packed one under another as a [`Placed`] lays them out, so the capture
-//! copies about as many pixels as the values need. Windows pushes a
-//! frame only when the window's content changes, so a still window is
-//! copied no more, and the
-//! [`ReadSchedule`](appytappy_sources::schedule::ReadSchedule) backs off
-//! while the values hold still. What a still window costs is the checks below: the reader lists
-//! the processes and windows every [`CHECK_AGAIN`], and the capture checks
-//! its graphics device on a timer while no frame comes.
-//! A value is sent to the owner only when it reads differently from its last
-//! read.
+//! Each running session has a reader thread, which captures its window only
+//! while one fits and shows, and starts the capture again each time it ends
+//! for another reason than a stop. A still window sends no frames, so it
+//! costs almost nothing; a hidden one sends neither frames nor its close, so
+//! the reader checks every [`CHECK_AGAIN`] that the window still shows and
+//! still fits best.
 //!
-//! [`Placed::meaning`] says what each frame means, as it does for the setup
-//! app's readers. When frames show the window at another size, the reader
-//! reads nothing until the size settles: frames show it, and no other, for
-//! [`SETTLE`](appytappy_sources::screen::settle::SETTLE), so dragging a
-//! window's corner neither starts a capture again for each size it passes
-//! nor redraws state pictures for each. The
-//! reader then resolves where each value reads at the settled size once,
-//! with `SavedValue::at`: the value's drawing at that size, or its first
-//! drawing scaled to it while its application's window changes size often.
-//! When some value reads there, the capture starts again for them, once; a
-//! value that does not read there is not read, and the reader says why, each
-//! reason once until the value is read again, as soon as the size settles,
-//! even when the window draws no more frames.
-//!
-//! When the capture ends, the reader looks for the window again, because
-//! many applications replace their window as they run, such as when they
-//! switch to full screen. A capture ends when the window closes, when the
-//! capture cannot go on, such as after the graphics device was lost or the
-//! capture's frame loop panicked, after [`RESTART_AFTER`] frames in a row
-//! fail, and when reading a frame panics, which the capture's frame handler
-//! catches so it does not end the capture's thread without a word. After a
-//! capture ends this way, the reader waits before it captures again, with a
-//! [`Backoff`] that starts at a second and doubles up to [`RESTART_WAIT_MAX`]
-//! while each new capture ends before it reads a frame, which a frame whose
-//! reading panicked is not, and logs why once
-//! until the reason changes. While capturing, the reader
-//! checks every [`CHECK_AGAIN`] that the window still shows and still fits
-//! the application best, because a hidden window sends no frames and no
-//! close, and the application may open a better window, such as its main
-//! window after a launcher. While no window fits, the window it would read
-//! is minimized, or the window that fits best is another process's, it
-//! looks again every [`FIND_AGAIN`]. Each time a capture
-//! ends, the values it read can no longer be seen, so the reader sends
-//! [`Reading::Unseen`], and the capture's handler sends nothing more.
-//!
-//! The owner can give a reader a new trace at any time with
-//! [`Reader::set_trace`]. The reader hands it to the capture's handler,
-//! which records to it from its next frame, so the capture goes on and no
-//! value is read again for it.
-//!
-//! However the thread ends, a panic included, the last it sends is
-//! [`Reading::Ended`], so the owner starts another reader for a session
-//! that still runs.
+//! `wiki/Architecture.md` describes the readers, and
+//! `wiki/Screen-regions.md#window-sizes` what they read at each window size.
 
 use std::io;
 use std::sync::Arc;
@@ -105,16 +50,12 @@ const RESTART_WAIT_MAX: Duration = Duration::from_secs(30);
 /// What a reader reads.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Job {
-    /// The session the readings belong to.
     pub(crate) session: SessionId,
-    /// Which of the session's readers this is, which it says when it ends.
     pub(crate) reader: ReaderNumber,
-    /// The application's values and window.
     pub(crate) plan: Arc<AppPlan>,
     /// The process the session follows, whose window the reader reads, and
     /// its executable, such as `Example.exe`, for the log.
     pub(crate) watched: Watched,
-    /// How often to read the values, from the settings.
     pub(crate) interval: ReadInterval,
 }
 
@@ -123,60 +64,32 @@ pub(crate) struct Job {
 pub(crate) enum Reading {
     /// The changed readings from one frame.
     Frame {
-        /// The session.
         session: SessionId,
-        /// Which of the session's readers read it.
         reader: ReaderNumber,
         /// Changed values by their position in the application. `None`
         /// means the value stopped reading on this frame.
         changes: Vec<(usize, Option<Value>)>,
-        /// When the frame arrived.
         at: Instant,
     },
     /// Something keeps the reader from reading. Each problem is sent once
     /// until a different one, or a good read, replaces it.
-    Problem {
-        /// The session.
-        session: SessionId,
-        /// What is wrong, as a sentence fragment for the log.
-        problem: String,
-    },
+    Problem { session: SessionId, problem: String },
     /// Something keeps one value from being read. The log puts the value's
     /// newest name before `problem`, so a renamed value shows its new name.
-    /// Each is sent once until the value is read again, so a region that
-    /// flickers between two problems sends each once, not one for each
-    /// frame. A check that keeps failing the same way is one problem, sent
-    /// with what its first failed read saw, such as the characters a
-    /// number read, however that changes from frame to frame.
+    /// Each is sent once until the value is read again.
     ValueProblem {
-        /// The session.
         session: SessionId,
-        /// The value's position among the application's values.
         value: usize,
-        /// What is wrong, as a sentence fragment that follows the value's
-        /// name.
         problem: String,
     },
-    /// The values read so far can no longer be seen: the window closed, was
-    /// minimized or hidden, took a size at which they were not drawn, or
-    /// gave way to a window that fits better, no window fits any more, such
-    /// as after a title change, or the capture lost its graphics device,
-    /// could not follow the window to a new size, or its frames kept
-    /// failing. Rules on them should forget them rather than hold their last
-    /// readings.
+    /// The values read so far can no longer be seen, so rules forget them.
     Unseen {
-        /// The session.
         session: SessionId,
-        /// Which of the session's readers no longer sees them.
         reader: ReaderNumber,
     },
-    /// The reader thread ended, and reads nothing more. It is the last the
-    /// thread sends, however it ends: stopped by its session, or by a
-    /// panic.
+    /// The reader thread ended, always the last it sends, even in a panic.
     Ended {
-        /// The session.
         session: SessionId,
-        /// Which of the session's readers ended.
         reader: ReaderNumber,
     },
 }
@@ -184,12 +97,9 @@ pub(crate) enum Reading {
 /// What reaches the reader thread.
 #[derive(Debug, Clone, PartialEq)]
 enum Control {
-    /// The session ended.
     Stop,
     /// Record each reading to this trace from now on.
     Trace(Trace),
-    /// The capture ended, such as when the window closed, and this says
-    /// why, for the log.
     Lost(String),
     /// Frames show the window at this size, which is not the size the
     /// capture reads at, or back at that size. The reader acts on it once
@@ -257,7 +167,6 @@ impl Recovery {
     }
 }
 
-/// A running reader thread.
 #[derive(Debug)]
 pub(crate) struct Reader {
     control: Sender<Control>,
@@ -335,7 +244,6 @@ impl Reader {
     }
 }
 
-/// What a stand-in reader was told, for a test.
 #[cfg(test)]
 pub(crate) struct StandIn(Receiver<Control>);
 
@@ -352,7 +260,6 @@ impl Reader {
 
 #[cfg(test)]
 impl StandIn {
-    /// The traces the reader was given since the last look.
     pub(crate) fn traces(&self) -> Vec<Trace> {
         self.0
             .try_iter()
@@ -364,15 +271,10 @@ impl StandIn {
     }
 }
 
-/// Sends `reading`, returning whether the owner still listens.
 fn send<E: From<Reading>>(events: &Sender<E>, reading: Reading) -> bool {
     events.send(E::from(reading)).is_ok()
 }
 
-/// The reader thread: finds the window that fits best and shows, and
-/// captures it until the capture ends, the window takes another size, is
-/// hidden or gives way to a better one, or the session stops. Then it sends
-/// [`Reading::Unseen`] and looks again, after a wait when the capture failed.
 fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
     system: &S,
     job: &Job,
@@ -415,7 +317,6 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
             },
         )
     };
-    // Waits before looking again; false once the session stopped.
     let wait = |trace: &mut Trace| pause(control, FIND_AGAIN, trace);
     let mut recovery = Recovery::new();
     // The window the last capture read, which the next one keeps while it
@@ -594,10 +495,8 @@ fn pause(control: &Receiver<Control>, time: Duration, trace: &mut Trace) -> bool
     }
 }
 
-/// What ended a capture, as [`watch`] reports it.
 #[derive(Debug, PartialEq, Eq)]
 enum Ended {
-    /// The session ended.
     Stop,
     /// See [`Control::Lost`], which [`Control::Panicked`] also ends in.
     Lost(String),
@@ -632,13 +531,11 @@ fn say_unread<E: From<Reading>>(
     }
 }
 
-/// What [`watch`] watches.
 struct Watching<'job, E> {
     job: &'job Job,
     /// The captured window, checked every `check`.
     window: u64,
     check: Duration,
-    /// The window size the capture reads at.
     reads_at: Size,
     /// Where it gives the capture's handler what it said of the values.
     says: &'job Sender<Problems>,
@@ -887,11 +784,8 @@ mod tests {
         );
     }
 
-    /// A capture the fake system started: its window, its crop, and the
-    /// handler that receives its frames.
     type Started = (u64, Crop, FrameHandler);
 
-    /// Where the fake system's window list is answered.
     type Answer = SyncSender<io::Result<Vec<WindowEntry>>>;
 
     /// A request for whether a window shows, and where it is answered.
@@ -920,8 +814,6 @@ mod tests {
     }
 
     impl Desk {
-        /// Answers whether the window the reader asks about shows, and
-        /// returns that window.
         fn place(&self, shown: bool) -> u64 {
             let (window, answer) = self
                 .places
@@ -933,18 +825,15 @@ mod tests {
             window
         }
 
-        /// Answers the reader's next request for the window list.
         fn answer(&self, windows: io::Result<Vec<WindowEntry>>) {
             let answer = self.lists.recv_timeout(PATIENCE).expect("a request");
             answer.send(windows).expect("the reader waits");
         }
 
-        /// Whether the reader asks for the window list within `QUIET`.
         fn asks_soon(&self) -> bool {
             self.lists.recv_timeout(QUIET).is_ok()
         }
 
-        /// The reader's next capture.
         fn capture(&self) -> Started {
             self.started
                 .as_ref()
@@ -964,7 +853,6 @@ mod tests {
             Self::start(true, None)
         }
 
-        /// A system that frames every window at `size`.
         fn framing(size: Size) -> (Arc<Self>, Desk) {
             Self::start(false, Some(size))
         }
@@ -1496,7 +1384,6 @@ mod tests {
         stopped(reader, desk, &readings);
     }
 
-    /// A system that answers from set lists, for checks on one thread.
     struct Still {
         windows: io::Result<Vec<WindowEntry>>,
         minimized: Vec<u64>,
