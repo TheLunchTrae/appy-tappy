@@ -1,7 +1,7 @@
 // What an automation's condition watches: the application first, then one of its values, and the step still missing.
 
 import type { AppSummary } from './bindings.ts';
-import { type Built, type Draft, type ValueChoice, findValue } from './automation.ts';
+import { type Draft, type ValueChoice, findValue } from './automation.ts';
 import type { Handed } from './flow.ts';
 import { sentence } from './matching.ts';
 
@@ -196,15 +196,4 @@ export function returned(draft: Draft, app: string | null, handed: Handed | null
     return { ...draft, source: null };
   }
   return watching(draft, app);
-}
-
-/**
- * What the foot of the editor says comes next, and whether the automation can be saved now. While what a flow
- * saved is still read, it says so and nothing is saved, whatever the draft would build.
- */
-export function readiness(built: Built, step: WatchStep): { readonly text: string; readonly ready: boolean } {
-  if (step.kind === 'arriving') {
-    return { text: watchGuide(step, null)?.text ?? '', ready: false };
-  }
-  return built.ok ? { text: 'Ready to save.', ready: true } : { text: built.next, ready: false };
 }
