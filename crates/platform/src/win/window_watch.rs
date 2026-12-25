@@ -47,7 +47,7 @@ const UNFOLLOW: u32 = WM_APP + 3;
 
 /// How long events gather before the thread looks at them again, and so the
 /// longest an event waits.
-const BATCH: Duration = Duration::from_millis(100);
+const BATCH: Duration = Duration::ZERO;
 
 /// What [`SetWinEventHook`] takes for every process.
 const EVERY_PROCESS: u32 = 0;
