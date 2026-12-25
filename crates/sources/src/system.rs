@@ -109,6 +109,31 @@ pub trait System {
         Ok(windows_of_processes(fits, processes, self.windows()?))
     }
 
+    /// The file name of `process`'s executable, or `None` when no such
+    /// process runs. This default takes it from the list of processes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error.
+    fn executable_name(&self, process: ProcessId) -> io::Result<Option<String>> {
+        Ok(self
+            .processes()?
+            .into_iter()
+            .find(|entry| entry.id == process)
+            .map(|entry| entry.executable))
+    }
+
+    /// Whether `process` owns a top-level window, visible or not, which it
+    /// no longer does once it exited. This default looks for one in the list
+    /// of windows.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error.
+    fn owns_window(&self, process: ProcessId) -> io::Result<bool> {
+        Ok(self.windows()?.iter().any(|entry| entry.process == process))
+    }
+
     /// Where `window` is and whether it shows, or `None` once it closed.
     /// It asks only about that window, so it is cheap enough to call many
     /// times a second.
