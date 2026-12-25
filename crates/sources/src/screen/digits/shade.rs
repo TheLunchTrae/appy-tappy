@@ -813,9 +813,17 @@ mod tests {
                 if far { WHITE } else { pixel }
             })
             .collect();
-        let shaded = under(&plain, |x, _| if x >= 14 { 128 } else { 256 });
-        let lit = lit_of(&shaded, &[ground, WHITE, gray(127)]).unwrap();
+        let shade = |x: usize, _: usize| if x >= 14 { 128 } else { 256 };
+        let lit = lit_of(&under(&plain, shade), &[ground, WHITE, gray(127)]).unwrap();
         assert!(restores(&lit, &plain), "{lit:?}");
+        // Two pixels of column 12 that look like shaded ones don't move the edge past
+        // the many beside them that don't.
+        let mut specked = plain;
+        for at in [12, 28] {
+            specked[at] = gray(125);
+        }
+        let lit = lit_of(&under(&specked, shade), &[ground, WHITE, gray(127)]).unwrap();
+        assert!(restores(&lit, &specked), "{lit:?}");
     }
 
     #[test]

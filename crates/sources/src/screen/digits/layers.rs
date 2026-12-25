@@ -1046,6 +1046,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_picture_of_many_colors_keeps_the_most_common_ones() {
+        let colors = MAX_COLORS * 2 + 1;
+        let pixels: Vec<Rgb> = (0..colors)
+            .flat_map(|color| {
+                let level = |step: usize| u8::try_from(color / step % 4 * 80).unwrap();
+                std::iter::repeat_n(Rgb::new(level(1), level(4), level(16)), colors - color)
+            })
+            .collect();
+        let palette = Palette::of(&pixels, Size::new(u32::try_from(pixels.len()).unwrap(), 1));
+        assert_eq!(palette.found.len(), MAX_COLORS * 2);
+        assert_eq!(palette.placed.last(), Some(&NO_LAYER));
+    }
+
+    #[test]
     fn a_pixel_at_a_rows_end_has_no_neighbor_in_the_next_row() {
         let neighbors = |at| {
             let mut all = Vec::new();
