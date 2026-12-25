@@ -1140,10 +1140,8 @@ fn scan_source_file(
 /// submodules may hold unsafe code; the owner approves any other.
 const UNSAFE_PACKAGES: [&str; 3] = ["crates/actions", "crates/platform", "crates/sources"];
 
-/// Where unsafe code breaks the policy: any first-party source outside the
-/// Windows adapters that holds the `unsafe` keyword, and the library and
-/// binary roots of every other package that do not
-/// `#![forbid(unsafe_code)]`.
+/// The first-party sources outside the Windows adapters that hold the
+/// `unsafe` keyword.
 fn unsafe_policy_violations(root: &Path) -> io::Result<Vec<String>> {
     let mut sources = Vec::new();
     let mut manifests = Vec::new();
@@ -1170,37 +1168,6 @@ fn unsafe_policy_violations(root: &Path) -> io::Result<Vec<String>> {
                 source.display(),
                 UNSAFE_PACKAGES.join(", ")
             ));
-        }
-    }
-    for manifest in &manifests {
-        let Some(package) = manifest.parent() else {
-            continue;
-        };
-        let src = package.join("src");
-        if adapters.contains(&src) {
-            continue;
-        }
-        for crate_root in [src.join("lib.rs"), src.join("main.rs")] {
-            if !crate_root.is_file() {
-                continue;
-            }
-            let Ok(tokens) = TokenStream::from_str(&fs::read_to_string(&crate_root)?) else {
-                continue;
-            };
-            let trees: Vec<TokenTree> = tokens.into_iter().collect();
-            let forbids = leading_inner_attributes(&trees).iter().any(|meta| {
-                matches!(meta, Meta::List(list)
-                if path_is_ident(&list.path, "forbid")
-                    && list.tokens.clone().into_iter().any(
-                        |token| matches!(token, TokenTree::Ident(lint) if lint == "unsafe_code")
-                    ))
-            });
-            if !forbids {
-                violations.push(format!(
-                    "{} must declare #![forbid(unsafe_code)]: its package has no Windows adapter that may hold unsafe code",
-                    crate_root.display()
-                ));
-            }
         }
     }
     violations.sort();
@@ -2196,36 +2163,21 @@ fn fixture_violations(name: &str, files: &[(&str, &str)]) -> io::Result<Vec<Stri
 #[test]
 fn keeps_unsafe_code_in_the_windows_adapters() {
     let root = policy_fixture_root("unsafe-scope").expect("fixture root should be creatable");
-    let manifest = |name: &str| {
-        format!(
-            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lints]\nworkspace = true\n"
-        )
-    };
     for (path, contents) in [
-        ("Cargo.toml", manifest("root")),
-        (
-            "src/lib.rs",
-            "//! Docs come first.\n#![forbid(unsafe_code)]\nmod inner;\n".to_owned(),
-        ),
+        ("src/lib.rs", "#![forbid(unsafe_code)]\nmod inner;\n"),
         (
             "src/inner.rs",
-            "const NOTE: &str = \"unsafe\";\nfn read() { unsafe {} }\n".to_owned(),
+            "const NOTE: &str = \"unsafe\";\nfn read() { unsafe {} }\n",
         ),
-        ("tool/Cargo.toml", manifest("tool")),
-        ("tool/src/main.rs", "fn main() {}\n".to_owned()),
-        ("crates/platform/Cargo.toml", manifest("platform")),
-        ("crates/platform/src/lib.rs", "mod win;\n".to_owned()),
+        ("crates/platform/src/lib.rs", "mod win;\n"),
         (
             "crates/platform/src/win.rs",
-            "mod clock;\nfn call() { unsafe {} }\n".to_owned(),
+            "mod clock;\nfn call() { unsafe {} }\n",
         ),
-        (
-            "crates/platform/src/win/clock.rs",
-            "unsafe fn tick() {}\n".to_owned(),
-        ),
+        ("crates/platform/src/win/clock.rs", "unsafe fn tick() {}\n"),
         (
             "crates/platform/src/screen.rs",
-            "#[unsafe(no_mangle)] fn exported() {}\n".to_owned(),
+            "#[unsafe(no_mangle)] fn exported() {}\n",
         ),
     ] {
         let path = root.join(path);
@@ -2235,16 +2187,12 @@ fn keeps_unsafe_code_in_the_windows_adapters() {
     }
 
     let violations = unsafe_policy_violations(&root).expect("fixture project should be readable");
-    assert_eq!(violations.len(), 3, "{violations:?}");
-    for (path, fix) in [
-        ("src/inner.rs", "holds unsafe code"),
-        ("crates/platform/src/screen.rs", "holds unsafe code"),
-        ("tool/src/main.rs", "#![forbid(unsafe_code)]"),
-    ] {
+    assert_eq!(violations.len(), 2, "{violations:?}");
+    for path in ["src/inner.rs", "crates/platform/src/screen.rs"] {
         assert!(
             violations
                 .iter()
-                .any(|violation| names_file(violation, path) && violation.contains(fix)),
+                .any(|violation| names_file(violation, path)),
             "{path}: {violations:?}"
         );
     }

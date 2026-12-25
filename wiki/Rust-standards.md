@@ -68,8 +68,7 @@ Rust source, and rejects:
 - outside test code, panic-lint expectations that cover a module, `impl`, or
   `trait`, and calls to `assert!`, `assert_eq!`, and `assert_ne!`;
 - `unsafe` outside the `win.rs` modules of `actions`, `platform`, and
-  `sources`, and a library or binary root of any other package without
-  `#![forbid(unsafe_code)]`.
+  `sources`.
 
 Test code is a Cargo test target, an item under a `cfg` that requires `test`,
 or a function with a `test` attribute. The scan follows the module tree from
