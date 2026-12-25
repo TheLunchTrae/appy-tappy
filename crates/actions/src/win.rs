@@ -492,15 +492,11 @@ impl Input for WindowsInput {
             .any(is_down))
     }
 
-    fn send_presses(&mut self, presses: &[Press]) -> io::Result<usize> {
+    fn send_press(&mut self, press: Press) -> io::Result<bool> {
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: the call takes one integer and reads no memory.
         let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
-        let inputs: Vec<INPUT> = presses
-            .iter()
-            .map(|&press| mouse_input(press, swapped))
-            .collect();
-        send(&inputs)
+        Ok(send(&[mouse_input(press, swapped)])? > 0)
     }
 
     fn hold(&mut self, time: Duration) {

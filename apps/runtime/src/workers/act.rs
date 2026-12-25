@@ -538,7 +538,7 @@ mod tests {
             no_input()
         }
 
-        fn send_presses(&mut self, _presses: &[Press]) -> io::Result<usize> {
+        fn send_press(&mut self, _press: Press) -> io::Result<bool> {
             no_input()
         }
 

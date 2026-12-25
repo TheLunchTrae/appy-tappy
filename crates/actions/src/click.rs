@@ -327,12 +327,12 @@ fn click_in_front<I: Input>(input: &mut I, click: &PlacedClick) -> Result<(), Ac
 fn press_buttons<I: Input>(input: &mut I, presses: &[Press]) -> Result<(), ActionError> {
     let mut last: Option<Press> = None;
     for (sent, &press) in presses.iter().enumerate() {
-        let failed = match input.send_presses(&[press]) {
-            Ok(0) => ActionError::ButtonsDropped {
+        let failed = match input.send_press(press) {
+            Ok(false) => ActionError::ButtonsDropped {
                 sent,
                 of: presses.len(),
             },
-            Ok(_) => {
+            Ok(true) => {
                 if press.down || sent < presses.len().saturating_sub(1) {
                     input.hold(PRESS_HOLD);
                 }
@@ -348,7 +348,7 @@ fn press_buttons<I: Input>(input: &mut I, presses: &[Press]) -> Result<(), Actio
                 clippy::let_underscore_must_use,
                 reason = "the click already failed, and its error says why"
             )]
-            let _ = input.send_presses(&[last.reversed()]);
+            let _ = input.send_press(last.reversed());
         }
         return Err(failed);
     }
@@ -589,9 +589,9 @@ mod tests {
     struct Desk {
         focused: Option<u32>,
         held: Vec<Modifier>,
-        /// How many presses each next send takes, first first; once it runs
-        /// out, a send takes them all.
-        takes: Vec<usize>,
+        /// Whether each next press is taken, first first; once it runs out,
+        /// every press is.
+        takes: Vec<bool>,
         mouse_broken: bool,
         front: Option<u64>,
         /// The window that shows at every place.
@@ -681,29 +681,19 @@ mod tests {
             Ok(self.button_down)
         }
 
-        fn send_presses(&mut self, presses: &[Press]) -> io::Result<usize> {
+        fn send_press(&mut self, press: Press) -> io::Result<bool> {
             if self.mouse_broken {
                 return Err(io::Error::other("input blocked"));
             }
-            let sent = if self.takes.is_empty() {
-                presses.len()
-            } else {
-                self.takes.remove(0).min(presses.len())
-            };
-            let words: Vec<String> = presses
-                .iter()
-                .take(sent)
-                .map(|press| {
-                    let arrow = if press.down { "↓" } else { "↑" };
-                    format!("{:?}{arrow}", press.button)
-                })
-                .collect();
-            self.log.push(format!("buttons {}", words.join(" ")));
-            // A click brings the window it lands in to the front.
-            if sent > 0 {
-                self.front = self.under;
+            if !self.takes.is_empty() && !self.takes.remove(0) {
+                self.log.push("dropped".to_owned());
+                return Ok(false);
             }
-            Ok(sent)
+            let arrow = if press.down { "↓" } else { "↑" };
+            self.log.push(format!("buttons {:?}{arrow}", press.button));
+            // A click brings the window it lands in to the front.
+            self.front = self.under;
+            Ok(true)
         }
 
         fn hold(&mut self, time: Duration) {
@@ -1007,10 +997,10 @@ mod tests {
     #[test]
     fn a_button_that_went_down_goes_up_when_presses_are_dropped() {
         for (takes, sent, of, release) in [
-            (vec![1, 0], 1, 2, Some("buttons Left↑")),
-            (vec![0], 0, 2, None),
-            (vec![1, 1, 0], 2, 4, None),
-            (vec![1, 1, 1, 0], 3, 4, Some("buttons Left↑")),
+            (vec![true, false], 1, 2, Some("buttons Left↑")),
+            (vec![false], 0, 2, None),
+            (vec![true, true, false], 2, 4, None),
+            (vec![true, true, true, false], 3, 4, Some("buttons Left↑")),
         ] {
             let mut desk = screen(7);
             desk.takes = takes;
@@ -1027,7 +1017,7 @@ mod tests {
             let log = &desk.log;
             let after = log
                 .iter()
-                .skip_while(|line| *line != "buttons ")
+                .skip_while(|line| *line != "dropped")
                 .nth(1)
                 .map(String::as_str);
             assert_eq!(

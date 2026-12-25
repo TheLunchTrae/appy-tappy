@@ -55,10 +55,9 @@ pub trait Input {
     /// Whether a mouse button is held down now.
     fn buttons_held(&mut self) -> io::Result<bool>;
 
-    /// Sends `presses`, in order, where the cursor is. Answers how many of
-    /// them the operating system took, from the first; it takes fewer when
-    /// another program blocks input.
-    fn send_presses(&mut self, presses: &[Press]) -> io::Result<usize>;
+    /// Sends `press` where the cursor is. Answers whether the operating
+    /// system took it, which it does not when another program blocks input.
+    fn send_press(&mut self, press: Press) -> io::Result<bool>;
 
     /// Waits for `time`, while pressed keys or buttons are held down.
     fn hold(&mut self, time: Duration);
@@ -199,7 +198,7 @@ impl Input for Unsupported {
         unsupported()
     }
 
-    fn send_presses(&mut self, _presses: &[Press]) -> io::Result<usize> {
+    fn send_press(&mut self, _press: Press) -> io::Result<bool> {
         unsupported()
     }
 
