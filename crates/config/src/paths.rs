@@ -9,8 +9,6 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 
-/// The folder under the user's local app data that holds AppyTappy's
-/// machine-specific files.
 const PRODUCT_FOLDER: &str = "AppyTappy";
 
 /// AppyTappy's folders for this user.

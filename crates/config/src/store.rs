@@ -1,15 +1,6 @@
 //! Reading and writing the authoring files, the one file the runtime
 //! writes, and the request the setup app leaves the runtime.
 //!
-//! Each application has a folder under [`crate::paths::Locations::apps`]
-//! named by its ID, holding `app.json` and the pictures its values name.
-//! The automations live in one file of their own, at
-//! [`crate::paths::Locations::automations`], with the pictures their clicks
-//! look for in the [`CLICK_PICTURES`] folder beside it, and the settings in
-//! another file, at [`crate::paths::Locations::settings`]. The runtime keeps
-//! whether automations are enabled at [`crate::paths::Locations::enabled`],
-//! and the setup app leaves its request to run an automation once at
-//! [`crate::paths::Locations::run_once`].
 //! Every write goes to a temporary file first and then replaces the old file
 //! in one step, so a reader never sees half a file.
 
@@ -66,7 +57,6 @@ pub struct StoredApp {
     pub file: Result<AppFile, String>,
 }
 
-/// The file in the application folder `folder`, or why it cannot be read.
 fn read_app(folder: &Path) -> Result<AppFile, String> {
     fs::read_to_string(folder.join(APP_FILE))
         .map_err(|error| error.to_string())
@@ -508,11 +498,6 @@ impl RunOnceStore {
 /// Removes the files in `folder` whose names `own` takes and `named` does
 /// not hold. Anything that is not a plain file stays, and so does every
 /// file with another name. A folder that does not exist holds none.
-///
-/// # Errors
-///
-/// Returns the error from listing the folder or from the first removal
-/// that fails, which leaves the rest for the next time.
 fn prune_folder(folder: &Path, named: &[&str], own: impl Fn(&str) -> bool) -> io::Result<()> {
     let entries = match fs::read_dir(folder) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -534,11 +519,6 @@ fn prune_folder(folder: &Path, named: &[&str], own: impl Fn(&str) -> bool) -> io
 
 /// What the file at `path` holds as `parse` reads it, or the default when
 /// there is no such file yet.
-///
-/// # Errors
-///
-/// Returns the error from reading the file, or an invalid-data error with
-/// what `parse` says is wrong with it.
 fn read_or_default<T: Default, E: fmt::Display>(
     path: &Path,
     parse: impl FnOnce(&str) -> Result<T, E>,
@@ -554,10 +534,6 @@ fn read_or_default<T: Default, E: fmt::Display>(
 /// Replaces the file at `path` with `bytes` as [`write_atomic`] does,
 /// creating the folder it lives in, and removes the temporary files an
 /// earlier run left beside it.
-///
-/// # Errors
-///
-/// Returns the error from creating the folder or from the write.
 fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let folder = path.parent();
     if let Some(folder) = folder {
@@ -573,11 +549,6 @@ fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// Writes `bytes` to `path` so that a reader sees the old file or the whole
 /// new one: it writes a temporary file beside it, flushes it to disk, and
 /// renames it over `path`, trying the rename again a few times.
-///
-/// # Errors
-///
-/// Returns the error from writing the temporary file, or from the last
-/// rename, after removing the temporary file.
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -642,7 +613,6 @@ fn remove_leftovers(folder: &Path) {
     }
 }
 
-/// Renames `from` over `to`, trying [`RENAME_ATTEMPTS`] times.
 fn rename_with_retries(from: &Path, to: &Path) -> io::Result<()> {
     let mut attempt = 1;
     loop {
@@ -657,7 +627,6 @@ fn rename_with_retries(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-/// An invalid-input error with `message`.
 fn invalid(message: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }

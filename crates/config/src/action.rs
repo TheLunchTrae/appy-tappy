@@ -1,6 +1,4 @@
 //! Actions: the side effects a rule runs when it fires.
-//!
-//! These are validated types; `wiki/Actions.md` explains the actions.
 
 use std::error::Error;
 use std::fmt;
@@ -15,9 +13,6 @@ pub const MAX_APP_NAME_LEN: usize = 256;
 
 /// An app as Windows reports it: a media session's app ID, such as
 /// `Player.exe`, or a process's executable name.
-///
-/// A name is 1 to 256 bytes with no control characters. It matches a
-/// reported name regardless of ASCII case.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppName(Box<str>);
 
@@ -96,9 +91,7 @@ pub enum MediaTarget {
     App(AppName),
 }
 
-/// What a media action does, spelled in the file as the variant in camel
-/// case, such as `play`. It has nothing to check, so the file reads it as
-/// it is.
+/// What a media action does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]

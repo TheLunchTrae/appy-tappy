@@ -37,7 +37,6 @@ fn wait_for_start<T>(
     match started.recv() {
         Ok(Ok(value)) => Ok((value, thread)),
         Ok(Err(error)) => {
-            // The thread reported the failure and returns right after.
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the thread's own result is Ok once it reported the start error, which is returned instead"

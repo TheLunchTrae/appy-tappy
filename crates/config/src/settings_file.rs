@@ -5,10 +5,6 @@
 //! runtime to read it again, as it does after any save. The runtime only reads
 //! it. A setting the file leaves out takes its default, so a file written
 //! before a setting existed still reads.
-//!
-//! Starting the runtime at sign-in is not here: Windows keeps that in the
-//! user's `Run` registry key, which the installer and the uninstaller already
-//! manage.
 
 use std::collections::BTreeSet;
 use std::error::Error;

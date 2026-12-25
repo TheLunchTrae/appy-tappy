@@ -66,9 +66,7 @@ at: ClickAtDef, }>;
  * How an app protects itself from other programs.
  *
  * Only [`AntiCheatClass::None`] permits input-injection actions: see
- * [`allows_input`]. An application's file spells it as the variant in
- * camel case, such as `userMode`, and the policy reads it as it is, since
- * every class is one the policy handles.
+ * [`allows_input`].
  */
 export type AntiCheatClass = DeepReadonly<"none" | "userMode" | "kernelLevel" | "unknown">;
 
@@ -1239,9 +1237,7 @@ distance: number,
 matches: boolean, }>;
 
 /**
- * What a media action does, spelled in the file as the variant in camel
- * case, such as `play`. It has nothing to check, so the file reads it as
- * it is.
+ * What a media action does.
  */
 export type MediaCommand = DeepReadonly<"play" | "pause" | "next" | "previous">;
 
@@ -1943,14 +1939,8 @@ pin?: PinDef,
 /**
  * Whether the user drew the region as a reading area: larger than what
  * it reads, to cover every place content that moves inside the window
- * can show. Left out of the file when it is not.
- *
- * Setup guidance only. The setup app shows the region as a reading
- * area when the value is listed or drawn again. Nothing that places
- * or reads the region looks at it, so the value reads the same with
- * and without it. Only a check that
- * [reads anywhere in its region](CheckDef::reads_anywhere) may have
- * one.
+ * can show. It only guides the setup app, and only a check that
+ * [reads anywhere in its region](CheckDef::reads_anywhere) has one.
  */
 readingArea?: boolean,
 /**

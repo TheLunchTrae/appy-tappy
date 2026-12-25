@@ -1,13 +1,4 @@
 //! Which running window belongs to an app.
-//!
-//! An app is found by a [`WindowMatch`] rather than an exact executable
-//! name: patterns on the window's title, class, and executable. The
-//! executable always has to match, since the runtime watches an app's
-//! process; the title and class may be required too, and a fallback says
-//! whether any window of the executable will do when none matches everything
-//! required. The setup app fills one in from the window the user picked, the
-//! user may loosen it with wildcards, and the runtime finds the app's window
-//! with the same rules.
 
 use std::fmt;
 
@@ -25,7 +16,6 @@ pub struct Pattern {
     matcher: Matcher,
 }
 
-/// The forms used by process detection and window matching.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Matcher {
     Any,

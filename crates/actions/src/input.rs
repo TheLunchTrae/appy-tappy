@@ -12,60 +12,36 @@ use crate::{MouseMessage, Press, Stroke};
 /// The operating system's keyboard, mouse, and windows, as key presses and
 /// clicks use them. Each method reads one thing or sends one thing, and
 /// makes no choices.
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "every method returns the operating system's error"
+)]
 pub trait Input {
     /// The process whose window has the keyboard focus, or `None` when no
     /// window has it.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn focused_process(&mut self) -> io::Result<Option<ProcessId>>;
 
     /// The modifiers the user is holding down now.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn held_modifiers(&mut self) -> io::Result<Vec<Modifier>>;
 
     /// Sends `strokes`, in order, to whichever window has the keyboard
     /// focus. Answers how many of them the operating system took, from the
     /// first; it takes fewer when another program blocks input.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn send_strokes(&mut self, strokes: &[Stroke]) -> io::Result<usize>;
 
     /// The window in front, the one with the keyboard focus, or `None` when
     /// no window has it.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn front_window(&mut self) -> io::Result<Option<u64>>;
 
     /// The top-level window that shows at (`x`, `y`) in screen pixels, the
     /// one a click there would land in, or `None` where none shows.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn window_at(&mut self, x: i32, y: i32) -> io::Result<Option<u64>>;
 
     /// Asks for `window` to come to the front with the keyboard focus.
     /// Returns whether it is in front after.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn bring_to_front(&mut self, window: u64) -> io::Result<bool>;
 
     /// Where the cursor is, in screen pixels.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn cursor(&mut self) -> io::Result<(i32, i32)>;
 
     /// Moves the cursor to (`x`, `y`) in screen pixels.
@@ -77,19 +53,11 @@ pub trait Input {
     fn move_cursor(&mut self, x: i32, y: i32) -> io::Result<()>;
 
     /// Whether a mouse button is held down now.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn buttons_held(&mut self) -> io::Result<bool>;
 
     /// Sends `presses`, in order, where the cursor is. Answers how many of
     /// them the operating system took, from the first; it takes fewer when
     /// another program blocks input.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn send_presses(&mut self, presses: &[Press]) -> io::Result<usize>;
 
     /// Waits for `time`, while pressed keys or buttons are held down.
@@ -130,27 +98,15 @@ pub trait Input {
     fn client_size(&mut self, window: u64) -> io::Result<(i32, i32)>;
 
     /// The topmost child window of `window`, or `None` when it has none.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn top_child(&mut self, window: u64) -> io::Result<Option<u64>>;
 
     /// The window just below `window` among the children of its parent, or
     /// `None` for the lowest.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn below(&mut self, window: u64) -> io::Result<Option<u64>>;
 
     /// `window`'s style bits, as Windows keeps them, which say whether it
     /// is visible and whether it is disabled. A window that closed has
     /// none.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn style(&mut self, window: u64) -> io::Result<u32>;
 
     /// `window`'s left, top, right, and bottom edges on the screen, borders
@@ -177,10 +133,6 @@ pub trait Input {
     /// The style bits of `window`'s class, as Windows keeps them, which say
     /// whether the window is told about double clicks. A window that closed
     /// has none.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn class_style(&mut self, window: u64) -> io::Result<u32>;
 
     /// Puts `message` in `window`'s message queue and returns without

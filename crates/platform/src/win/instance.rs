@@ -78,8 +78,6 @@ impl InstanceGuard {
         Self::acquire_named(RUNTIME)
     }
 
-    /// Takes the guard called `name`, or returns `None` when another holder
-    /// has it.
     fn acquire_named(name: &str) -> io::Result<Option<Self>> {
         let name = HSTRING::from(name);
         #[expect(unsafe_code, reason = "a Win32 call")]

@@ -35,7 +35,6 @@ pub enum Effect {
     Held(RuleIndex),
 }
 
-/// One rule's state within a session.
 #[derive(Debug, Clone, Copy)]
 struct RuleState {
     /// Whether the rule may fire: it has not fired, or it was released
@@ -43,7 +42,6 @@ struct RuleState {
     armed: bool,
     /// Whether the rule fired, has an undo, and was not released yet.
     active: bool,
-    /// When the rule last fired.
     last_fired: Option<Instant>,
     /// Since when the condition of a rule that fired has been known to be
     /// false, while it waits out [`Rule::release`] to be released.
@@ -71,7 +69,6 @@ impl RuleState {
         self.armed && rule.condition().holds(values)
     }
 
-    /// Records a fire at `at` and returns its effect.
     fn fire(&mut self, rule: &Rule, index: usize, at: Instant) -> Effect {
         self.armed = false;
         self.active = !rule.undo().is_empty();
@@ -106,7 +103,6 @@ impl RuleState {
         }
     }
 
-    /// Releases the rule if it is active.
     fn release(&mut self, index: usize, effects: &mut Vec<Effect>) {
         if self.active {
             self.active = false;
@@ -162,10 +158,6 @@ impl Session {
         self.evaluate(at, true)
     }
 
-    /// Releases, then fires, at `at`: each rule that fired and whose
-    /// condition has been false long enough is released, and each armed
-    /// rule whose condition holds fires, or, while its cooldown lasts, is
-    /// held back when `report_held` asks for that.
     fn evaluate(&mut self, at: Instant, report_held: bool) -> Vec<Effect> {
         let mut effects = Vec::new();
         for (index, (rule, state)) in self.rules.iter().zip(&mut self.states).enumerate() {

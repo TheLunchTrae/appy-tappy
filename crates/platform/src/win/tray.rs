@@ -190,7 +190,6 @@ impl Tray {
     }
 }
 
-/// Posts `message` with no arguments to the window at `address`.
 fn post(address: usize, message: u32) -> io::Result<()> {
     let window = HWND(ptr::without_provenance_mut(address));
     #[expect(unsafe_code, reason = "a Win32 call")]
@@ -223,7 +222,6 @@ struct Closing<'a> {
     done: &'a Receiver<()>,
 }
 
-/// Gives Windows the reason the runtime may hold the end of the session.
 fn give_reason(window: HWND) {
     #[expect(unsafe_code, reason = "a Win32 call")]
     // SAFETY: this thread made the window, and the reason is a static wide
@@ -250,9 +248,6 @@ fn take_reason_back(window: HWND) {
     let _ = taken;
 }
 
-/// The tray thread: creates the window and the icon, reports the start, and
-/// runs the message loop until [`Tray::stop`], the window goes, or nobody
-/// receives events.
 fn run_tray<E: From<TrayEvent>>(
     events: &Sender<E>,
     mut menu: TrayMenu,
@@ -477,7 +472,6 @@ impl TrayIcon {
         Ok(Self { data, added: false })
     }
 
-    /// Shows `tooltip` on the icon, adding the icon when it is missing.
     fn show(&mut self, tooltip: &str) {
         self.data.szTip = [0; 128];
         for (unit, slot) in crate::tray::tooltip_units(tooltip)
@@ -551,11 +545,6 @@ fn with_closing(window: HWND, act: impl FnOnce(&Closing<'_>)) {
     }
 }
 
-/// The tray window's procedure. A right-click on the icon and a restarted
-/// taskbar become messages posted to the window, which the tray thread's loop
-/// handles. A request to close and the end of the session go to the owner
-/// thread at once, through [`Closing`]. It never panics, because it runs
-/// inside a Windows call.
 extern "system" fn on_tray_message(
     window: HWND,
     message: u32,
@@ -578,8 +567,6 @@ extern "system" fn on_tray_message(
             });
             return LRESULT(0);
         },
-        // The session may end, and the undo waits until it really does; the
-        // reason lets it take longer than 5 seconds then.
         WM_QUERYENDSESSION => {
             give_reason(window);
             return LRESULT(1);
@@ -625,7 +612,6 @@ extern "system" fn on_tray_message(
     }
 }
 
-/// Closes an open menu, then ends the tray loop with `code`.
 fn end_loop(code: i32) {
     #[expect(unsafe_code, reason = "a Win32 call")]
     // SAFETY: the call takes no arguments and closes this thread's open menu.
@@ -753,7 +739,6 @@ fn fill(menu: HMENU, items: &[MenuItem]) -> io::Result<()> {
     Ok(())
 }
 
-/// Appends one line to `menu`.
 fn append(menu: HMENU, flags: MENU_ITEM_FLAGS, id: usize, label: Option<&str>) -> io::Result<()> {
     let text = label.map(|label| HSTRING::from(crate::tray::menu_label(label)));
     let text = text
