@@ -98,7 +98,9 @@ its fix drafts. The question before either says so.
 A draft whose application can't be read says so and can only be deleted. So
 can a fix draft whose value was changed since, such as to another check or
 another state or color tolerance, and a draft saved by another version of
-AppyTappy Setup. Draw a fresh fix for the current check. A draft whose file can't
+AppyTappy Setup. Draw a fresh fix for the current check. When another version
+saved a draft of changes, the saved item's row says so and has **Delete draft** in
+place of **Finish draft**. A draft whose file can't
 be read at all shows under the automations on the **Automations** page, and
 can only be deleted too. Until you delete it, AppyTappy keeps every picture
 that clicks look for, because it can't tell which of them that draft uses. If

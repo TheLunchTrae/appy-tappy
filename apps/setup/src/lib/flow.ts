@@ -12,7 +12,7 @@ import type {
 } from './bindings.ts';
 import { type Draft, draftPictures, startingDraft, unfinished, valueChoices } from './automation.ts';
 import { finishedWith } from './captureDraft.ts';
-import { type Kept, type Resumed, type Saved, draftOfSaved, isKept, keep } from './drafts.ts';
+import { type Kept, type Resumed, type Saved, draftOfSaved, draftProblem, isKept, keep } from './drafts.ts';
 import { type Held, held } from './unsaved.ts';
 
 /** A saved value to change, and its application's ID. */
@@ -185,8 +185,8 @@ export function valueFor(opener: AutomationFlow, app: string): ValueFlow {
 /**
  * The application flow opened for `opener`, to add an application or to change `existing`. The opener keeps
  * `chosen`, the application it shows chosen, so it shows again as the user left it. When `existing` has a draft of
- * changes among `drafts`, the flow finishes that draft, as **Finish draft** on the Applications page does, so the
- * saved application and its draft never change apart.
+ * changes among `drafts` that can be finished, the flow finishes that draft, as **Finish draft** on the Applications
+ * page does, so the saved application and its draft never change apart.
  */
 export function applicationFor(
   opener: Opener,
@@ -194,11 +194,12 @@ export function applicationFor(
   existing: AppSummary | null,
   drafts: readonly DraftSummary[] | null,
 ): ApplicationFlow {
+  const draft = existing === null ? null : draftOfSaved(drafts, 'application', existing.id);
   return {
     kind: 'application',
     existing,
     opener: { ...opener, app: chosen },
-    resumed: existing === null ? null : draftOfSaved(drafts, 'application', existing.id),
+    resumed: draft === null || draftProblem(draft.def, []) !== null ? null : draft,
   };
 }
 

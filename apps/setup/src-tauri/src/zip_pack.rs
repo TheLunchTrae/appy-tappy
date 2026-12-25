@@ -72,20 +72,28 @@ impl ZipPack {
         self.zip.start_file(name, options).map_err(io::Error::other)
     }
 
-    /// Adds the file at `path` as `name`, when there is one. It is copied
-    /// into the zip a piece at a time, so only its packed bytes are held.
+    /// Adds the file at `path` as `name`. It is copied into the zip a piece
+    /// at a time, so only its packed bytes are held.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error from reading the file, or from packing.
+    pub(crate) fn file(&mut self, name: &str, path: &Path) -> io::Result<()> {
+        let mut file = File::open(path)?;
+        self.start(name)?;
+        io::copy(&mut file, &mut self.zip).map(drop)
+    }
+
+    /// Adds the file at `path` as `name`, when there is one.
     ///
     /// # Errors
     ///
     /// Returns the error from reading a file that is there, or from packing.
     pub(crate) fn file_if_there(&mut self, name: &str, path: &Path) -> io::Result<()> {
-        let mut file = match File::open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        self.start(name)?;
-        io::copy(&mut file, &mut self.zip).map(drop)
+        match self.file(name, path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            added => added,
+        }
     }
 
     /// Adds each file in `folder` whose name `wanted` takes, under `name`.

@@ -79,7 +79,14 @@ const PAGES: readonly (readonly [
     'duplicate_automation',
     { id: 'pause' },
     (onChanged) => (
-      <AutomationsPage {...shared} onChanged={onChanged} automations={[automation]} runtime onEdit={() => undefined} />
+      <AutomationsPage
+        {...shared}
+        onChanged={onChanged}
+        automations={[automation]}
+        draftsError={null}
+        runtime
+        onEdit={() => undefined}
+      />
     ),
   ],
 ];
