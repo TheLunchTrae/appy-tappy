@@ -105,7 +105,6 @@ async function open(
       file={appFile('Player', { references: [DIGITS] })}
       absent={null}
       windowNotes={null}
-      onWindowFailed={() => undefined}
       landing={{ owed: false, target: null }}
       mode={mode}
       resumed={resumed}
