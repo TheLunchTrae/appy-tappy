@@ -5,7 +5,6 @@ import { useState } from 'react';
 
 import type { RecordingView, SelectionView } from '../../src/lib/bindings.ts';
 import { type Draft, EMPTY_DRAFT, withKind } from '../../src/lib/check.ts';
-import { useRecorder } from '../../src/lib/useRecorder.ts';
 import { useRecording } from '../../src/lib/useRecording.ts';
 import { useScreenshots } from '../../src/lib/useScreenshots.ts';
 import { useStateSelections } from '../../src/lib/useStateSelections.ts';
@@ -17,6 +16,25 @@ const settings = {
   scope: 'place' as const,
   examples: [],
 };
+
+/** The recording 7 of `settings` as its state reads, with nothing read from it. */
+function recordingView(recording: boolean): RecordingView {
+  const size = { width: 4, height: 2 };
+  return {
+    id: 7,
+    recording,
+    elapsedMs: 0,
+    full: null,
+    problem: null,
+    settings: { region: settings.region, windowSize: size, scope: settings.scope },
+    readings: [],
+    shapes: [],
+    sizes: [],
+    spots: [],
+    place: null,
+    at: size,
+  };
+}
 
 // Deferred IPC makes each race deterministic: the test controls when the old work answers.
 test('a state selection cannot move a different kind of check after switching kinds', async () => {
@@ -126,32 +144,15 @@ test('closing the reference editor cancels a stop waiting for its final state', 
     return undefined;
   });
   const { result, rerender } = renderHook(({ active }) => useRecording(active), { initialProps: { active: true } });
-  let stop: Promise<boolean> | undefined;
+  let stop: Promise<RecordingView | null> | undefined;
   act(() => {
     stop = result.current.stop();
   });
   await waitFor(() => expect(asked).toBe(true));
   rerender({ active: false });
   await act(async () => {
-    pending.resolve({
-      id: 7,
-      recording: false,
-      elapsedMs: 0,
-      full: null,
-      problem: null,
-      settings: {
-        region: { x: 0, y: 0, width: 4, height: 2 },
-        windowSize: { width: 4, height: 2 },
-        scope: 'place',
-      },
-      readings: [],
-      shapes: [],
-      sizes: [],
-      spots: [],
-      place: null,
-      at: { width: 4, height: 2 },
-    });
-    expect(await stop).toBe(false);
+    pending.resolve(recordingView(false));
+    expect(await stop).toBeNull();
   });
   expect(result.current.view).toBeNull();
 });
@@ -186,31 +187,46 @@ test('repeated Record more clicks share one pending command without stopping its
   expect(stopped).toEqual([]);
 });
 
-test('a state read begun during a command cannot replace the command result after it finishes', async () => {
-  const reading = Promise.withResolvers<boolean>();
-  const changing = Promise.withResolvers<void>();
-  const read = async (): Promise<boolean> => reading.promise;
-  const live = (): boolean => false;
-  const { result } = renderHook(() => useRecorder(read, live));
-  let command: Promise<boolean> | undefined;
-  let state: Promise<void> | undefined;
+test('a state read begun during a stop cannot replace the stopped recording after it finishes', async () => {
+  const stopping = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<RecordingView>();
+  let stopAsked = false;
+  let lateAsked = false;
+  let stopped = false;
+  mockIPC(async (command) => {
+    switch (command) {
+      case 'start_recording':
+        return 7;
+      case 'stop_recording':
+        stopAsked = true;
+        await stopping.promise;
+        stopped = true;
+        return undefined;
+      case 'recording_state':
+        if (stopAsked && !stopped) {
+          lateAsked = true;
+          return late.promise;
+        }
+        return recordingView(!stopped);
+      default:
+        return undefined;
+    }
+  });
+  const { result } = renderHook(() => useRecording());
+  await act(async () => result.current.start(settings, false, () => undefined));
+  expect(result.current.view?.recording).toBe(true);
+  let stop: Promise<RecordingView | null> | undefined;
   act(() => {
-    command = result.current.command(async (current) => {
-      await changing.promise;
-      if (current()) {
-        result.current.show(false);
-      }
-    });
-    state = result.current.readState();
+    stop = result.current.stop();
+  });
+  await waitFor(() => expect(lateAsked).toBe(true));
+  await act(async () => {
+    stopping.resolve();
+    expect((await stop)?.recording).toBe(false);
   });
   await act(async () => {
-    changing.resolve();
-    expect(await command).toBe(true);
+    late.resolve(recordingView(true));
+    await late.promise;
   });
-  expect(result.current.view).toBe(false);
-  await act(async () => {
-    reading.resolve(true);
-    await state;
-  });
-  expect(result.current.view).toBe(false);
+  expect(result.current.view?.recording).toBe(false);
 });
