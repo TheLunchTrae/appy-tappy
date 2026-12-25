@@ -6,7 +6,6 @@ on:
     branches:
       - main
   workflow_dispatch:
-  merge_group:
 
 permissions:
   contents: read
@@ -95,8 +94,8 @@ jobs:
   # wiki/Rust-standards.md#mutation-testing says why. The lane mutation-tests
   # only the code each event changes. The PR merge commit's first parent
   # is the exact base GitHub tested, even if the base branch has since moved.
-  # A push compares with its previous tip, a merge group with its base SHA,
-  # and a manual run with origin/main. Those events can need older history.
+  # A push compares with its previous tip and a manual run with origin/main.
+  # Those events can need older history.
   mutants:
     name: mutants ${{ strategy.job-index }}/${{ strategy.job-total }}
     runs-on: ubuntu-26.04
@@ -121,7 +120,6 @@ jobs:
       MUTANTS_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
       MUTANTS_BASE_REF: >-
         ${{ github.event_name == 'pull_request' && 'HEAD^1'
-        || github.event_name == 'merge_group' && github.event.merge_group.base_sha
         || github.event_name == 'push' && (github.event.before != '0000000000000000000000000000000000000000' && github.event.before || 'HEAD^')
         || '' }}
     steps:
