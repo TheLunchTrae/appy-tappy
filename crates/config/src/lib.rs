@@ -10,6 +10,8 @@ pub mod anti_cheat;
 pub mod app_file;
 pub mod automation_file;
 pub mod click;
+#[cfg(any(test, feature = "examples"))]
+pub mod examples;
 pub mod names;
 pub mod paths;
 pub mod process;

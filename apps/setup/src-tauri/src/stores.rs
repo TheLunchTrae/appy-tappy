@@ -128,9 +128,7 @@ pub(crate) fn scratch(name: &str) -> (Stores, PathBuf) {
 
 #[cfg(test)]
 mod tests {
-    use appytappy_config::anti_cheat::AntiCheatClass;
-    use appytappy_config::app_file::{FORMAT, SizeChangesDef, WindowDef};
-    use appytappy_config::window_match::WindowFacts;
+    use appytappy_config::examples;
 
     use super::*;
 
@@ -142,21 +140,7 @@ mod tests {
             stores.app("example"),
             Err("That application is no longer saved.".to_owned())
         );
-        let file = AppFile {
-            format: FORMAT,
-            name: "Example App".to_owned(),
-            window: WindowDef::exact(WindowFacts {
-                title: "Example App",
-                class: "ExampleWindow",
-                executable: "Example.exe",
-            }),
-            size_changes: SizeChangesDef::Often,
-            anti_cheat: AntiCheatClass::Unknown,
-            overlay: None,
-            checked: None,
-            values: Vec::new(),
-            references: Vec::new(),
-        };
+        let file = examples::app();
         stores
             .apps
             .save("example", &file, &[("shown.png".to_owned(), vec![1, 2])])

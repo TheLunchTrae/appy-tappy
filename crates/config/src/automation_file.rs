@@ -762,33 +762,16 @@ mod tests {
     use super::*;
     use crate::anti_cheat::AntiCheatClass;
     use crate::app_file::{
-        CheckDef, ColorDef, FORMAT as APP_FORMAT, OriginDef, ReferenceDef, RegionDef, SampleDef,
-        ScreenDef, SizeChangesDef, SizeDef, StateDef, ValueDef, WindowDef,
+        CheckDef, ColorDef, OriginDef, ReferenceDef, RegionDef, SampleDef, SizeDef, StateDef,
+        ValueDef,
     };
+    use crate::examples;
     use crate::names::sample_name;
-    use crate::window_match::WindowFacts;
 
     fn value(id: &str, name: &str, check: CheckDef) -> ValueDef {
         ValueDef {
-            id: id.to_owned(),
             name: name.to_owned(),
-            origin: OriginDef::ByHand,
-            screen: ScreenDef {
-                window_size: SizeDef {
-                    width: 100,
-                    height: 50,
-                },
-                region: RegionDef {
-                    x: 0,
-                    y: 0,
-                    width: 10,
-                    height: 10,
-                },
-                check,
-                pin: None,
-                reading_area: false,
-                fixes: Vec::new(),
-            },
+            ..examples::value(id, check)
         }
     }
 
@@ -799,17 +782,6 @@ mod tests {
             blue: 255,
         };
         AppFile {
-            format: APP_FORMAT,
-            name: "Example App".to_owned(),
-            window: WindowDef::exact(WindowFacts {
-                title: "Example App",
-                class: "ExampleWindow",
-                executable: "Example.exe",
-            }),
-            size_changes: SizeChangesDef::Often,
-            anti_cheat: AntiCheatClass::Unknown,
-            overlay: None,
-            checked: None,
             values: vec![
                 value(
                     "progress",
@@ -867,6 +839,7 @@ mod tests {
                 characters: None,
                 guesses: false,
             }],
+            ..examples::app()
         }
     }
 

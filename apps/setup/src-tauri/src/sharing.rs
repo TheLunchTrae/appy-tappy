@@ -923,10 +923,10 @@ impl Error for ShareError {
 mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::app_file::{
-        BuildDef, CheckedDef, FORMAT, FixDef, OverlayDef, ReferenceDef, RegionDef, SampleDef,
-        ScreenDef, SizeChangesDef, SizeDef, StateDef, ValueDef, WindowDef,
+        BuildDef, CheckedDef, FixDef, OverlayDef, ReferenceDef, RegionDef, SampleDef,
+        SizeChangesDef, SizeDef, StateDef, ValueDef,
     };
-    use appytappy_config::window_match::WindowFacts;
+    use appytappy_config::examples;
     use appytappy_sources::screen::{Image, Size};
     use proptest::prelude::*;
     use std::io::Write as _;
@@ -938,19 +938,9 @@ mod tests {
     /// An application named `name` with no values.
     fn app(name: &str) -> AppFile {
         AppFile {
-            format: FORMAT,
             name: name.to_owned(),
-            window: WindowDef::exact(WindowFacts {
-                title: "Example App",
-                class: "ExampleWindow",
-                executable: "Example.exe",
-            }),
-            size_changes: SizeChangesDef::Often,
             anti_cheat: AntiCheatClass::None,
-            overlay: None,
-            checked: None,
-            values: Vec::new(),
-            references: Vec::new(),
+            ..examples::app()
         }
     }
 
@@ -970,29 +960,21 @@ mod tests {
     /// window, and the name of its one state's picture.
     fn state_value(id: &str, width: u32, height: u32) -> (ValueDef, String) {
         let image = state_image_name(id, None, 1);
-        let value = ValueDef {
-            id: id.to_owned(),
-            name: format!("Value {id}"),
-            origin: OriginDef::ByHand,
-            screen: ScreenDef {
-                window_size: SizeDef { width, height },
-                region: RegionDef {
-                    x: 0,
-                    y: 0,
-                    width,
-                    height,
-                },
-                check: CheckDef::State {
-                    states: vec![StateDef {
-                        name: "Shown".to_owned(),
-                        image: image.clone(),
-                    }],
-                    tolerance: 4,
-                },
-                pin: None,
-                reading_area: false,
-                fixes: Vec::new(),
-            },
+        let check = CheckDef::State {
+            states: vec![StateDef {
+                name: "Shown".to_owned(),
+                image: image.clone(),
+            }],
+            tolerance: 4,
+        };
+        let mut value = examples::value(id, check);
+        value.name = format!("Value {id}");
+        value.screen.window_size = SizeDef { width, height };
+        value.screen.region = RegionDef {
+            x: 0,
+            y: 0,
+            width,
+            height,
         };
         (value, image)
     }
