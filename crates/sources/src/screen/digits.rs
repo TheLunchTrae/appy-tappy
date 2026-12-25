@@ -414,6 +414,7 @@ impl DigitReader {
                 look: Arc::new(look),
             });
         }
+        learned.shrink_to_fit();
         self.glyphs = learned;
         Ok(())
     }

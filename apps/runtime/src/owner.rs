@@ -24,6 +24,7 @@ use appytappy_sources::system::{System, shows};
 
 use crate::lifecycle::{Change, Input, Lifecycle, Watchlist};
 use crate::model::{Model, Order, ReaderNumber, Refused, SessionId};
+use crate::plan::LearnedByApp;
 use crate::trace::switch::Switch;
 use crate::trace::writer::TraceFailed;
 use crate::trace::{Detail, Record, Trace, What};
@@ -144,6 +145,8 @@ struct Stores {
     settings: SettingsStore,
     enabled: EnabledStore,
     run_once: RunOnceStore,
+    /// What the last read of the applications learned from their pictures.
+    learned: LearnedByApp,
 }
 
 struct Actor {
@@ -298,12 +301,13 @@ impl Crew {
 /// it to close, or when detection ends.
 #[mutants::skip]
 pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<()> {
-    let stores = Stores {
+    let mut stores = Stores {
         apps: AppStore::new(locations.apps()),
         automations: AutomationStore::new(locations.automations()),
         settings: SettingsStore::new(locations.settings()),
         enabled: EnabledStore::new(locations.enabled()),
         run_once: RunOnceStore::new(locations.run_once()),
+        learned: LearnedByApp::new(),
     };
     // A request that an earlier run did not take runs nothing now: only one
     // that comes with a reload in this run is answered. This comes before
@@ -337,7 +341,7 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
     let mut tracing = Switch::new(locations.traces());
     // No app is attached yet, so the first read starts no reader.
     let first = read_saved(
-        &stores,
+        &mut stores,
         log,
         &mut model,
         &mut reloads,
@@ -423,7 +427,7 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
                 .wants(TraceCategory::Lifecycle)
                 .then(Instant::now);
             let saved = read_saved(
-                &stores,
+                &mut stores,
                 log,
                 &mut model,
                 &mut reloads,
@@ -578,7 +582,7 @@ struct Saved {
 /// starts a reader over, and a new trace reaches the threads only after
 /// this returns, so it names every row.
 fn read_saved(
-    stores: &Stores,
+    stores: &mut Stores,
     log: &mut Option<Log>,
     model: &mut Model,
     reloads: &mut Reloads,
@@ -589,7 +593,7 @@ fn read_saved(
         settings: read.settings.then(|| read_settings(&stores.settings)),
         plan: read
             .files
-            .then(|| plan::load(&stores.apps, &stores.automations)),
+            .then(|| plan::load(&stores.apps, &stores.automations, &mut stores.learned)),
     };
     let reloaded = reloads.reloaded(model, read, now, stores.enabled.load());
     for line in &reloaded.notes {
@@ -1246,6 +1250,7 @@ mod tests {
                 settings: SettingsStore::new(folder.join("settings.json")),
                 enabled: EnabledStore::new(folder.join("enabled.txt")),
                 run_once: RunOnceStore::new(folder.join("run-once.txt")),
+                learned: LearnedByApp::new(),
             };
             let log = Log::open(&folder.join("logs"), "runtime", LOG_LIMIT).ok();
             let tracing = Switch::new(folder.join("traces"));
@@ -1268,7 +1273,7 @@ mod tests {
         fn read(&mut self, model: &mut Model, reloads: &mut Reloads, read: Stale) -> Saved {
             let (reports, _received) = mpsc::channel();
             read_saved(
-                &self.stores,
+                &mut self.stores,
                 &mut self.log,
                 model,
                 reloads,

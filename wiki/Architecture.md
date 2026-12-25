@@ -493,6 +493,14 @@ changing.
   `apps/runtime/src/plan.rs` turns what passes into the plan the runtime runs,
   in memory. An automation or a value that fails a check is logged and left
   out, and the rest run.
+
+  Each reload reads every file again, but learns only from the pictures that
+  changed. `LearnedPictures` in `crates/sources/src/screen/saved.rs` keeps what
+  the last reload learned from each application's pictures, under a digest of
+  their bytes and labels, so a file rewritten with the same name and date is
+  still noticed. What a reload does not use is dropped, so this does not grow
+  however many saves follow each other.
+
 - **Format.** Each saved file carries a `format` number, and neither program
   converts another version. An `app.json` with another version counts as
   unreadable, so its application's automations do not run. An
