@@ -722,7 +722,7 @@ pub(crate) async fn runtime_runs(app: AppHandle) -> Result<Option<bool>, String>
 /// The saved automations, with what stops each one from running.
 #[tauri::command]
 pub(crate) async fn list_automations(app: AppHandle) -> Result<Vec<AutomationSummary>, String> {
-    try_ask(&app, "list_automations", |owner| owner.list_automations()).await
+    try_ask(&app, "list_automations", Owner::list_automations).await
 }
 
 /// Saves `automation` over `existing`, or as a new one; returns its ID.

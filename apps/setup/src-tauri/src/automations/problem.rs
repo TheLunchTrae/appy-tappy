@@ -2,7 +2,7 @@
 //! page's words.
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::io;
 
 use appytappy_config::app_file::AppFile;
 use appytappy_config::automation_file::{ActionDef, AutomationDef};
@@ -13,6 +13,7 @@ use appytappy_sources::screen::click::ClickPictureError;
 use crate::stores::Stores;
 use crate::words::sentence;
 
+use super::listing::Picture;
 use super::load;
 
 /// Loads the applications, saying what went wrong for the user.
@@ -32,6 +33,24 @@ pub(super) fn problem<'apps>(
     apps: &'apps [StoredApp],
     stores: &Stores,
     readers: &mut AppReaders<'apps>,
+) -> Option<String> {
+    problem_with_pictures(
+        automation,
+        apps,
+        readers,
+        |app, name| Picture::OfApp(app.to_owned(), name.to_owned()).read(stores),
+        |name| Picture::OfClick(name.to_owned()).read(stores),
+    )
+}
+
+/// What [`problem`] answers, with the pictures' bytes as `picture` and
+/// `click_picture` read them for [`Runnable::new`].
+pub(super) fn problem_with_pictures<'apps>(
+    automation: &AutomationDef,
+    apps: &'apps [StoredApp],
+    readers: &mut AppReaders<'apps>,
+    picture: impl FnMut(&str, &str) -> io::Result<Vec<u8>>,
+    click_picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
 ) -> Option<String> {
     let unreadable = |id: &str| {
         apps.iter()
@@ -58,14 +77,7 @@ pub(super) fn problem<'apps>(
         .iter()
         .filter_map(|app| app.file.as_ref().ok().map(|file| (app.id.as_str(), file)))
         .collect();
-    let problem = Runnable::new(
-        automation,
-        &readable,
-        readers,
-        |app, name| fs::read(stores.apps.folder(app).join(name)),
-        |name| stores.automations.picture(name),
-    )
-    .err()?;
+    let problem = Runnable::new(automation, &readable, readers, picture, click_picture).err()?;
     let set_up_again = "Set up its target again.";
     Some(match problem {
         Problem::Rule(reason) => sentence(&reason),

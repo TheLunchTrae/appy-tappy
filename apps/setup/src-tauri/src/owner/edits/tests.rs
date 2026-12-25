@@ -346,9 +346,7 @@ fn a_rename_keeps_the_id_the_pictures_and_the_automation_that_watches_it() {
     );
     assert_eq!(kept["icon_visible-1.png"], pictures["icon_visible-1.png"]);
     assert_eq!(kept["icon_visible-2.png"], pictures["icon_visible-2.png"]);
-    let listed = harness
-        .ask(|owner| owner.list_automations())
-        .expect("lists");
+    let listed = harness.ask(Owner::list_automations).expect("lists");
     assert_eq!(listed[0].problem, None, "the automation still finds it");
 
     // Saved again as it is, nothing is written and no one is told.

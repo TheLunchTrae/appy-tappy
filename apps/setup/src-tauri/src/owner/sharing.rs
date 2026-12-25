@@ -1442,7 +1442,7 @@ mod tests {
 
     fn automations_of(harness: &mut Harness) -> Vec<AutomationDef> {
         harness
-            .ask(|owner| owner.list_automations())
+            .ask(Owner::list_automations)
             .expect("lists")
             .into_iter()
             .map(|summary| summary.automation)
@@ -1700,7 +1700,7 @@ mod tests {
         assert_eq!(saved_picture, button);
         assert!(
             harness
-                .ask(|owner| owner.list_automations())
+                .ask(Owner::list_automations)
                 .expect("lists")
                 .last()
                 .and_then(|summary| summary.problem.clone())

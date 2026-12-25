@@ -456,9 +456,7 @@ mod tests {
             .ask(|owner| owner.set_automation_enabled(&id, false))
             .expect("turns off");
         assert_eq!(harness.reloads(), 1);
-        let listed = harness
-            .ask(|owner| owner.list_automations())
-            .expect("lists");
+        let listed = harness.ask(Owner::list_automations).expect("lists");
         assert_eq!(listed.len(), 1);
         assert!(!listed[0].automation.enabled);
         assert_eq!(listed[0].automation.cooldown_ms, 1500);
@@ -473,10 +471,7 @@ mod tests {
             .ask(|owner| owner.delete_automation(&id))
             .expect("removes");
         assert_eq!(harness.reloads(), 1);
-        assert_eq!(
-            harness.ask(|owner| owner.list_automations()),
-            Ok(Vec::new())
-        );
+        assert_eq!(harness.ask(Owner::list_automations), Ok(Vec::new()));
 
         // Keys are pressed only for an application whose anti-cheat is none.
         let press: AutomationDef = serde_json::from_value(serde_json::json!({
@@ -506,9 +501,7 @@ mod tests {
             Some(AntiCheatClass::None)
         );
         let id = save_press(&mut harness).expect("saves");
-        let listed = harness
-            .ask(|owner| owner.list_automations())
-            .expect("lists");
+        let listed = harness.ask(Owner::list_automations).expect("lists");
         assert_eq!(
             listed[0].automation.actions,
             [ActionDef::Keys {
@@ -518,9 +511,7 @@ mod tests {
         );
         assert_eq!(listed[0].problem, None);
         set(&mut harness, AntiCheatClass::KernelLevel).expect("sets");
-        let listed = harness
-            .ask(|owner| owner.list_automations())
-            .expect("lists");
+        let listed = harness.ask(Owner::list_automations).expect("lists");
         assert!(
             listed[0]
                 .problem
@@ -555,9 +546,7 @@ mod tests {
         let id = harness
             .ask(|owner| owner.save_automation(None, open_and_play))
             .expect("saves");
-        let listed = harness
-            .ask(|owner| owner.list_automations())
-            .expect("lists");
+        let listed = harness.ask(Owner::list_automations).expect("lists");
         assert_eq!(
             listed[0].automation.actions,
             [

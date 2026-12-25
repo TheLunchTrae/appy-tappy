@@ -7,8 +7,8 @@ use appytappy_config::automation_file::AutomationDef;
 
 use crate::automations::{self, AutomationSummary};
 
-use super::Owner;
 use super::host::Host;
+use super::{Owner, known};
 
 impl<H: Host> Owner<H> {
     /// Whether the runtime runs, which the Automations page and the
@@ -19,8 +19,8 @@ impl<H: Host> Owner<H> {
     }
 
     /// The saved automations, as the Automations page lists them.
-    pub(crate) fn list_automations(&self) -> Result<Vec<AutomationSummary>, String> {
-        self.stores().and_then(automations::list)
+    pub(crate) fn list_automations(&mut self) -> Result<Vec<AutomationSummary>, String> {
+        self.listing.list(known(&self.stores)?)
     }
 
     /// Saves `automation` as a new automation, or over `existing`, and
@@ -101,6 +101,7 @@ mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::automation_file::AutomationDef;
 
+    use crate::owner::Owner;
     use crate::owner::test_support::{Harness, harness, with_saved_bar};
     use appytappy_config::app_file::RegionDef;
 
@@ -277,9 +278,7 @@ mod tests {
                 .is_err()
         );
         assert_eq!(harness.reloads(), 0, "nothing to turn on");
-        let listed = harness
-            .ask(|owner| owner.list_automations())
-            .expect("lists");
+        let listed = harness.ask(Owner::list_automations).expect("lists");
         assert_eq!(listed.len(), 1);
         assert!(!listed[0].automation.enabled);
         let original = id.clone();
@@ -303,10 +302,7 @@ mod tests {
             Ok(())
         );
         assert_eq!(harness.reloads(), 2, "deleted");
-        assert_eq!(
-            harness.ask(|owner| owner.list_automations()),
-            Ok(Vec::new())
-        );
+        assert_eq!(harness.ask(Owner::list_automations), Ok(Vec::new()));
         std::fs::remove_dir_all(root).expect("clean up");
     }
 }
