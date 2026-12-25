@@ -30,7 +30,8 @@ jobs:
       # CI builds once, so incremental data only fills the build cache.
       CARGO_INCREMENTAL: '0'
     steps:
-      - name: Check out repository
+      - &checkout
+        name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -54,11 +55,12 @@ jobs:
       # from an older cache, so old dependency versions don't pile up. Pull
       # requests read main's cache and never fill it or read one another's.
       # mise installs the tools, so Cargo's bin directory stays out.
-      - name: Restore the Rust build cache
+      - &restore-rust-cache
+        name: Restore the Rust build cache
         id: rust-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
+          path: &rust-cache-paths |
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
@@ -68,26 +70,25 @@ jobs:
       # The model the setup app's tests read, which `ocr:model` downloads only
       # when it is missing. The key follows installer.toml, which pins the
       # model's hash, so a new model downloads once.
-      - name: Cache the text reader model
+      - &cache-text-reader-model
+        name: Cache the text reader model
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/setup/src-tauri/models/
           key: text-reader-model-${{ runner.os }}-${{ hashFiles('.config/mise/conf.d/installer.toml') }}
       - name: Run the mandatory gate
         run: mise run standards:check:base
-      - name: Drop build output the cache leaves out
+      - &drop-uncached-output
+        name: Drop build output the cache leaves out
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         shell: bash
         run: rm -rf target/doc target/lint-wall-probe target/tmp
-      - name: Save the Rust build cache
+      - &save-rust-cache
+        name: Save the Rust build cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
+          path: *rust-cache-paths
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
   # The diff mutation lane, one shard of the selected mutants on each runner;
@@ -165,11 +166,7 @@ jobs:
         if: steps.selection.outputs.build == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
+          path: *rust-cache-paths
           key: rust-${{ runner.os }}-quality-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
           restore-keys: rust-${{ runner.os }}-quality-
       # The quality job's copy of the text reader model; the shards never save
@@ -214,10 +211,7 @@ jobs:
       # Tasks would otherwise install every tool, not only install_args.
       MISE_TASK_RUN_AUTO_INSTALL: 'false'
     steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Install pinned tools
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
@@ -227,17 +221,7 @@ jobs:
           cache: true
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       # The same build cache setup as the quality job, kept per job.
-      - name: Restore the Rust build cache
-        id: rust-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: rust-${{ runner.os }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
-          restore-keys: ${{ github.event_name != 'push' && format('rust-{0}-{1}-', runner.os, github.job) || '' }}
+      - *restore-rust-cache
       # The setup app's Rust side embeds the built UI, so the UI builds first.
       - name: Build the setup UI
         run: mise run ui:build
@@ -246,29 +230,13 @@ jobs:
       - name: Build documentation
         run: mise run rust:doc
       # The text reader model, as in the quality job.
-      - name: Cache the text reader model
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/setup/src-tauri/models/
-          key: text-reader-model-${{ runner.os }}-${{ hashFiles('.config/mise/conf.d/installer.toml') }}
+      - *cache-text-reader-model
       - name: Test
         run: mise run rust:test
       # Saved before the benchmarks, whose release build pull requests never
       # reuse.
-      - name: Drop build output the cache leaves out
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: rm -rf target/doc target/lint-wall-probe target/tmp
-      - name: Save the Rust build cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+      - *drop-uncached-output
+      - *save-rust-cache
       # Prints the screen checks' timings on a Windows runner; it fails only
       # if a benchmark errors, never on a slow time. Lint already compiles the
       # benchmarks, so pull requests skip the run and main keeps the timings;
@@ -290,10 +258,7 @@ jobs:
       CARGO_INCREMENTAL: '0'
       MISE_TASK_RUN_AUTO_INSTALL: 'false'
     steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Install pinned tools
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
@@ -303,26 +268,7 @@ jobs:
           cache: true
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       # The same build cache setup as the quality job, kept per job.
-      - name: Restore the Rust build cache
-        id: rust-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: rust-${{ runner.os }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
-          restore-keys: ${{ github.event_name != 'push' && format('rust-{0}-{1}-', runner.os, github.job) || '' }}
+      - *restore-rust-cache
       - name: Check the runtime's footprint
         run: mise run rust:footprint
-      - name: Save the Rust build cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+      - *save-rust-cache
