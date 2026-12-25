@@ -23,7 +23,8 @@ use crate::stores::{self, Stores};
 use crate::ticket::Ticket;
 use appytappy_config::app_file::RegionDef;
 
-use super::host::{ClickNow, ClickedWindow, Host};
+use super::clicks::ClickSent;
+use super::host::{ClickNow, Host};
 use super::messages::{Event, Message};
 use super::{Owner, PREVIEW_INTERVAL};
 use super::{RecordSpec, ReferenceTrial, SaveSpec, TrialSpec};
@@ -217,7 +218,7 @@ impl Host for FakeHost {
         })
     }
 
-    fn click(&self, click: ClickNow<'_>) -> Result<ClickedWindow, String> {
+    fn click(&self, click: ClickNow<'_>) -> Result<ClickSent, String> {
         let spot = match click.target {
             Target::Spot(spot) => Some(spot),
             Target::Picture(_) => None,
@@ -233,8 +234,8 @@ impl Host for FakeHost {
             .expect("test listens");
         match &self.unclicked {
             Some(why) => Err(why.clone()),
-            None => Ok(ClickedWindow {
-                handle: 7,
+            None => Ok(ClickSent {
+                window: 7,
                 title: "Example App".to_owned(),
             }),
         }

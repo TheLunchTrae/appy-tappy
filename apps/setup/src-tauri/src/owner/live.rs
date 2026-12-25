@@ -12,7 +12,7 @@ use appytappy_sources::screen::check::Check;
 use appytappy_sources::screen::saved::{AtSize, Readers, SavedValue, Unread};
 use appytappy_sources::screen::settle::Settle;
 use appytappy_sources::screen::{FrameMeaning, Image, Size};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::check_spec::{self, CharactersSpec, CheckSpec, SpecError};
 use crate::reading::{at_size, cant_read};
@@ -51,18 +51,6 @@ pub(crate) struct ReferenceTrial {
     pub(crate) app: String,
     /// The characters it is taught.
     pub(crate) characters: CharactersSpec,
-}
-
-/// What may keep a reference from reading as its samples do, for its
-/// editor to warn about.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ReadingRisks {
-    /// The pairs of characters whose learned shapes match each other, so
-    /// it may read one as the other: each pair once, in the order it
-    /// learned them.
-    pub(crate) lookalikes: Vec<(char, char)>,
 }
 
 /// The ID a value is tried under before it is saved under its own. It
@@ -255,7 +243,7 @@ impl<H: Host> Owner<H> {
     pub(crate) fn reading_risks(
         &mut self,
         spec: &CharactersSpec,
-    ) -> Result<Option<ReadingRisks>, String> {
+    ) -> Result<Option<Vec<(char, char)>>, String> {
         self.keep_reference(spec.reference.as_ref());
         self.with_session(|session| {
             let taught = match spec.teach(session, None, TAUGHT, &[]) {
@@ -267,9 +255,7 @@ impl<H: Host> Owner<H> {
                 ) => return Ok(None),
                 Err(error) => return Err(error),
             };
-            Ok(Some(ReadingRisks {
-                lookalikes: taught.reader.lookalikes(),
-            }))
+            Ok(Some(taught.reader.lookalikes()))
         })
         .map_err(|error: SpecError| error.to_string())
     }
@@ -328,9 +314,7 @@ mod tests {
         };
         assert_eq!(
             harness.owner.reading_risks(&spec(0)),
-            Ok(Some(ReadingRisks {
-                lookalikes: vec![('8', '6')],
-            })),
+            Ok(Some(vec![('8', '6')])),
             "the bar matches neither block"
         );
         assert_eq!(

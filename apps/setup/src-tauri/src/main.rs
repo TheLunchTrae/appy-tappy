@@ -118,8 +118,7 @@ fn main() -> ExitCode {
     // The owner stops its capture before it ends, so the join waits for it.
     // The owner's sender to the text reader goes with it, so the reader
     // ends after the reading it is on.
-    let stopped = sender.send(Message::Shutdown).is_ok()
-        && owner_thread.join().is_ok_and(|closed| closed.is_ok());
+    let stopped = sender.send(Message::Shutdown).is_ok() && owner_thread.join().is_ok();
     let read = reader_thread.join().is_ok();
     let looked = look_thread.join().is_ok();
     if code == 0 && stopped && read && looked {

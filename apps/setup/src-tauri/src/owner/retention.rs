@@ -14,10 +14,7 @@ use crate::stores::Stores;
 use appytappy_config::app_file::RegionDef;
 
 use super::ClickPictureView;
-use super::test_support::{
-    Harness, add_example_app, characters_in, harness_with, larger_image, scratch_store, spec,
-    text_frame,
-};
+use super::test_support::{Harness, capturing_text, characters_in, larger_image, spec, text_frame};
 use super::{FixSpec, ReferenceSaveSpec};
 
 /// The window at another size than [`text_frame`]'s 8 by 6.
@@ -93,12 +90,8 @@ fn files_under(folder: &Path) -> Vec<(String, Option<Size>)> {
 /// [`LARGER`]; and a click picture. Each is drawn on a region smaller than
 /// its screenshot.
 fn with_everything_saved(name: &str) -> (Harness, FrameHandler, Stores, PathBuf, ClickPictureView) {
-    let (stores, root) = scratch_store(name);
-    let mut harness = harness_with(false, Ok(stores.clone()));
-    add_example_app(&mut harness);
-    let mut handler = harness.pick();
-    harness.deliver(&mut handler, Ok(&text_frame()));
-    assert_eq!(harness.owner.screenshot(), Ok(0));
+    let (mut harness, mut handler, root) = capturing_text(name);
+    let stores = harness.owner.stores().expect("stores").clone();
 
     // The recording starts on the frame it records.
     harness.deliver(&mut handler, Ok(&narrow_image()));

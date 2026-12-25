@@ -37,7 +37,7 @@ const player: AppSummary = {
   id: 'player',
   error: null,
   running: null,
-  windows: [],
+  fits: [],
   file: {
     format: 1,
     name: 'Player',

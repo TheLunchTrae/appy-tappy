@@ -3,7 +3,7 @@ import { mockIPC } from '@tauri-apps/api/mocks';
 import { act, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
-import type { ReadingRisks, ReferenceDef } from '../../src/lib/bindings.ts';
+import type { ReferenceDef } from '../../src/lib/bindings.ts';
 import { RiskMark } from '../../src/components/RiskMark.tsx';
 import { appFile } from '../fixtures.ts';
 
@@ -17,12 +17,12 @@ const font: ReferenceDef = {
 const file = appFile('Player', { references: [font] });
 
 test('a saved reference is marked once its risks answer, and an answer for what it was before is dropped', async () => {
-  const answers: PromiseWithResolvers<ReadingRisks>[] = [];
+  const answers: PromiseWithResolvers<readonly [string, string][]>[] = [];
   mockIPC((called) => {
     if (called !== 'saved_reading_risks') {
       return undefined;
     }
-    const answer = Promise.withResolvers<ReadingRisks>();
+    const answer = Promise.withResolvers<readonly [string, string][]>();
     answers.push(answer);
     return answer.promise;
   });
@@ -32,12 +32,12 @@ test('a saved reference is marked once its risks answer, and an answer for what 
   view.rerender(<RiskMark app="player" file={file} reference={{ ...font, name: 'Number font' }} />);
   expect(answers).toHaveLength(2);
   await act(async () => {
-    answers[0]?.resolve({ lookalikes: [['8', '6']] });
+    answers[0]?.resolve([['8', '6']]);
     await Promise.resolve();
   });
   expect(screen.queryByText(/May misread/u)).toBeNull();
   await act(async () => {
-    answers[1]?.resolve({ lookalikes: [['3', '5']] });
+    answers[1]?.resolve([['3', '5']]);
     await Promise.resolve();
   });
   expect(screen.getByText('May misread')).not.toBeNull();
@@ -54,7 +54,7 @@ test('a check that fails is logged and leaves the reference unmarked, and the ne
   };
   try {
     let failing = true;
-    mockIPC(async () => (failing ? Promise.reject('Its saved picture is missing.') : { lookalikes: [['8', '6']] }));
+    mockIPC(async () => (failing ? Promise.reject('Its saved picture is missing.') : [['8', '6']]));
     const view = render(<RiskMark app="player" file={file} reference={font} />);
     await act(async () => {
       await Promise.resolve();
@@ -73,7 +73,7 @@ test('a check that fails is logged and leaves the reference unmarked, and the ne
 });
 
 test('the mark says why to someone who moves to it with the keyboard', async () => {
-  mockIPC(() => ({ lookalikes: [['8', '6']] }));
+  mockIPC(() => [['8', '6']]);
   const user = userEvent.setup();
   render(<RiskMark app="player" file={file} reference={font} />);
   const about = await screen.findByRole('button', { name: 'About May misread' });

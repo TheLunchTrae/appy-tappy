@@ -281,7 +281,7 @@ mod tests {
                     assert!(why.contains("appytappy-no-model.onnx"), "{why}");
                     assert!(why.contains(&format!("({cause})")), "{why}");
                 },
-                other => panic!("unexpected {other:?}"),
+                _ => panic!("only readings are answered"),
             }
         }
     }
@@ -307,7 +307,7 @@ mod tests {
                     ticket,
                     event: Event::FoundText { index, .. },
                 } => format!("search {} find {index}", ticket.number()),
-                other => panic!("unexpected {other:?}"),
+                _ => panic!("only readings are answered"),
             })
             .collect();
         assert_eq!(answered, ["recording 5 reading 2", "search 2 find 3"]);

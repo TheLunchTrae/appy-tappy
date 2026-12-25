@@ -21,7 +21,7 @@ function windows(apps: readonly AppSummary[], open: boolean): AppWindows {
   return {
     open: { windows: open ? [window] : [], antiCheat: [] },
     apps: apps.map((app) => ({
-      app,
+      ...app,
       fits: open && app.id === 'player' ? [{ handle: 7, fallback: false, best: true, tied: true }] : [],
     })),
   };

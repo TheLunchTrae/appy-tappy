@@ -41,7 +41,6 @@ import type {
   OverlayView,
   Reading,
   ReadingDetails,
-  ReadingRisks,
   RecordSpec,
   RecordingView,
   ReferenceRef,
@@ -69,7 +68,6 @@ import type {
   UpdateOffer,
   WhenDef,
   WindowDef,
-  WindowFit,
   WindowList,
   WindowScore,
 } from './bindings.ts';
@@ -256,16 +254,16 @@ export async function captureOutline(application: string, width: number, height:
  * learned shapes match each other. Null for a reference that can't learn one of its lessons, which its live
  * check says.
  */
-export async function readingRisks(spec: CharactersSpec): Promise<ReadingRisks | null> {
-  return invoke<ReadingRisks | null>('reading_risks', { spec });
+export async function readingRisks(spec: CharactersSpec): Promise<ReadonlyArray<[string, string]> | null> {
+  return invoke<ReadonlyArray<[string, string]> | null>('reading_risks', { spec });
 }
 
 /**
  * What may keep the saved reference `reference` from reading as its samples do, as `readingRisks` answers
  * for one being taught. Rejects with why when the reference cannot learn its saved pictures.
  */
-export async function savedReadingRisks(reference: ReferenceRef): Promise<ReadingRisks> {
-  return invoke<ReadingRisks>('saved_reading_risks', { reference });
+export async function savedReadingRisks(reference: ReferenceRef): Promise<ReadonlyArray<[string, string]>> {
+  return invoke<ReadonlyArray<[string, string]>>('saved_reading_risks', { reference });
 }
 
 /**
@@ -332,11 +330,6 @@ export async function explainWatched(watch: number): Promise<ReadingDetails | nu
 /** Stops the watch, unless another capture replaced it already. */
 export async function stopWatching(watch: number): Promise<void> {
   await invoke('stop_watching', { watch });
-}
-
-/** The running windows `window` takes, the one a new session would read first. */
-export async function matchWindows(window: WindowDef): Promise<ReadonlyArray<WindowFit>> {
-  return invoke<ReadonlyArray<WindowFit>>('match_windows', { window });
 }
 
 /** How each open window compares with `window`: which fields match, and how the match takes it. */

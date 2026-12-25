@@ -68,9 +68,9 @@ use crate::overlay::OverlayView;
 use crate::overlay::window::PANEL_PREFIX;
 use crate::owner::{
     AppSummary, AppWindows, ClickPictureView, ClickSent, ClickSpec, EditPreview, EditSpec,
-    ExportScope, ExportView, FixSpec, FoundClick, FoundView, ImportSpec, Live, ReadingRisks,
-    RecordSpec, ReferenceSaveSpec, ReferenceSettingsSpec, ReferenceTrial, SaveSpec, SavedValue,
-    SharedView, TrialSpec,
+    ExportScope, ExportView, FixSpec, FoundClick, FoundView, ImportSpec, Live, RecordSpec,
+    ReferenceSaveSpec, ReferenceSettingsSpec, ReferenceTrial, SaveSpec, SavedValue, SharedView,
+    TrialSpec,
 };
 use crate::pixels::{self, HEADER_BYTES};
 use crate::reading::Reading;
@@ -81,7 +81,7 @@ use crate::selection::{SelectionSpec, SelectionView};
 use crate::settings::{SettingsView, StartsWithWindows};
 use crate::sharing::MAX_SHARED_BYTES;
 use crate::updates::UpdateOffer;
-use crate::window_list::{WindowFit, WindowList, WindowScore};
+use crate::window_list::{WindowList, WindowScore};
 use crate::{commands, updates};
 use appytappy_config::app_file::{ColorDef, RegionDef};
 
@@ -243,20 +243,13 @@ fn commands(cfg: &Config) -> Vec<Command> {
     commands::table::with_commands!(rows)
 }
 
-/// The names of the parameters `module`'s command `name` takes after its
-/// app handle, as its source spells them, which Tauri reads its arguments
-/// by. The command must be a plain `#[tauri::command]`, since an attribute
-/// such as `rename_all` changes the keys Tauri reads.
-fn parameters(module: &str, name: &str) -> Vec<String> {
-    let file = source().join("src").join(format!("{module}.rs"));
-    let text = fs::read_to_string(&file).expect("the command's module can be read");
-    let opening = format!(" async fn {name}(");
-    assert_eq!(
-        text.matches(&opening).count(),
-        1,
-        "{module}.rs should define the command {name} once"
-    );
-    let (before, rest) = text.split_once(&opening).expect("counted once");
+/// The text of `name`, a command written out as a function, after its app
+/// handle. It must be a plain `#[tauri::command]`, since an attribute such
+/// as `rename_all` changes the keys Tauri reads.
+fn written_out<'text>(text: &'text str, name: &str) -> &'text str {
+    let (before, rest) = text
+        .split_once(&format!(" async fn {name}("))
+        .unwrap_or_else(|| panic!("no command {name}"));
     let (attributes, _visibility) = before
         .rsplit_once('\n')
         .expect("the command starts a line of its own");
@@ -270,6 +263,28 @@ fn parameters(module: &str, name: &str) -> Vec<String> {
         Some("#[tauri::command]"),
         "the command {name} should be a plain #[tauri::command], so Tauri reads its arguments under camelCase keys"
     );
+    let body = rest.split_once("\n}\n").map_or(rest, |(body, _after)| body);
+    for call in body.split("ask(&app, ").skip(1) {
+        assert!(
+            call.starts_with(&format!("\"{name}\"")),
+            "the command {name} should name itself where it asks the owner, as setup.log records it"
+        );
+    }
+    rest.trim_start()
+        .strip_prefix("app: AppHandle")
+        .unwrap_or_else(|| panic!("the command {name} takes the app's handle first"))
+}
+
+/// The names of the parameters `module`'s command `name` takes after its
+/// app handle, as its source spells them, which Tauri reads its arguments
+/// by: a row of the `commands!` macro, or a function.
+fn parameters(module: &str, name: &str) -> Vec<String> {
+    let file = source().join("src").join(format!("{module}.rs"));
+    let text = fs::read_to_string(&file).expect("the command's module can be read");
+    let row = ["ask", "try"]
+        .iter()
+        .find_map(|kind| text.split_once(&format!("\n    {kind} {name}(")));
+    let rest = row.map_or_else(|| written_out(&text, name), |(_before, rest)| rest);
     let mut depth = 0_usize;
     let mut parts = vec![String::new()];
     for character in rest.chars() {
@@ -285,23 +300,11 @@ fn parameters(module: &str, name: &str) -> Vec<String> {
         }
         parts.last_mut().expect("one part at least").push(character);
     }
-    let mut names = parts
+    let names: Vec<String> = parts
         .iter()
         .filter_map(|part| part.split_once(':'))
-        .map(|(name, _type)| name.trim().to_owned());
-    assert_eq!(
-        names.next().as_deref(),
-        Some("app"),
-        "the command {name} takes the app's handle first"
-    );
-    let names: Vec<String> = names.collect();
-    let body = rest.split_once("\n}\n").map_or(rest, |(body, _after)| body);
-    for call in body.split("ask(&app, ").skip(1) {
-        assert!(
-            call.starts_with(&format!("\"{name}\"")),
-            "the command {name} should name itself where it asks the owner, as setup.log records it"
-        );
-    }
+        .map(|(name, _type)| name.trim().to_owned())
+        .collect();
     assert!(
         names.iter().all(|name| !name.starts_with('_')),
         "Tauri drops the leading underscore of {name}'s argument key, which the page's key keeps; rename the parameter"

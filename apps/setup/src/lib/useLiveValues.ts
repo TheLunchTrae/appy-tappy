@@ -31,7 +31,7 @@ function pollLiveValues(applications: readonly string[], current = (): boolean =
  */
 export function useLiveValues(apps: readonly AppSummary[] | null): ReadonlyMap<string, LiveApp> {
   const running = (apps ?? [])
-    .filter((app) => app.windows.length > 0 && (app.file?.values.length ?? 0) > 0)
+    .filter((app) => app.fits.length > 0 && (app.file?.values.length ?? 0) > 0)
     .map((app) => app.id)
     .sort()
     .join('\n');

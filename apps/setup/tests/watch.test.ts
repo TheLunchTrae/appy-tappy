@@ -43,7 +43,7 @@ const example = app('example', 'Example App', [progress, status]);
 const withHull = app('example', 'Example App', [progress, status, hull]);
 const player = app('player', 'Player', [icon]);
 const fresh = app('fresh', 'Fresh', []);
-const broken: AppSummary = { id: 'broken', file: null, error: 'the file is not valid', windows: [], running: null };
+const broken: AppSummary = { id: 'broken', file: null, error: 'the file is not valid', fits: [], running: null };
 
 /** What the editor knows with `apps` as read number 5 answered them, and what `more` says besides. */
 function knows(apps: readonly AppSummary[], more: Partial<Watching> = {}): Watching {

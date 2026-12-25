@@ -12,7 +12,7 @@ use crate::pixels;
 use crate::stores::SavedApp;
 
 use super::host::Host;
-use super::{Changed, Edit, Owner, ReadingRisks};
+use super::{Changed, Edit, Owner};
 
 /// A reference to save, as the UI describes it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -164,12 +164,10 @@ impl<H: Host> Owner<H> {
     pub(crate) fn saved_reading_risks(
         &self,
         reference: &ReferenceRef,
-    ) -> Result<ReadingRisks, String> {
-        let lookalikes = self
-            .saved_reference(reference)?
+    ) -> Result<Vec<(char, char)>, String> {
+        self.saved_reference(reference)?
             .lookalikes()
-            .map_err(|error| error.to_string())?;
-        Ok(ReadingRisks { lookalikes })
+            .map_err(|error| error.to_string())
     }
 
     /// The pixels of the picture `image` of a sample of the saved reference
@@ -312,8 +310,8 @@ pub(super) fn and_list(names: &[&str]) -> String {
 mod tests {
     use crate::owner::SavedValue;
     use crate::owner::test_support::{
-        FakeHost, Harness, add_example_app, characters, harness_with, near_twins, scratch_store,
-        spec, teaching, text_frame, trial,
+        FakeHost, Harness, add_example_app, capturing_text, characters, harness_with, near_twins,
+        scratch_store, spec, teaching, text_frame, trial,
     };
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::app_file::{CheckDef, FixDef, SizeDef};
@@ -344,13 +342,8 @@ mod tests {
 
     #[test]
     fn a_reference_is_saved_read_with_and_deleted_once_unused() {
-        let (stores, root) = scratch_store("references");
-        let apps_root = stores.apps.folder("");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.owner.screenshot(), Ok(0));
+        let (mut harness, _handler, root) = capturing_text("references");
+        let apps_root = harness.owner.stores().expect("stores").apps.folder("");
         let save = |owner: &mut Owner<FakeHost>, spec| owner.save_reference(&spec);
         let delete = |owner: &mut Owner<FakeHost>, reference: &str| {
             owner.delete_reference("example", reference)
@@ -560,12 +553,7 @@ mod tests {
             };
             owner.saved_reading_risks(&reference)
         };
-        assert_eq!(
-            risks(&mut harness.owner, &saved.id),
-            Ok(ReadingRisks {
-                lookalikes: vec![('8', '6')],
-            })
-        );
+        assert_eq!(risks(&mut harness.owner, &saved.id), Ok(vec![('8', '6')]));
         assert_eq!(
             risks(&mut harness.owner, "gone"),
             Err("Example App no longer has that reference.".to_owned())
@@ -575,12 +563,7 @@ mod tests {
 
     #[test]
     fn a_saved_reference_s_settings_save_without_a_window_and_keep_its_samples() {
-        let (stores, root) = scratch_store("references-settings");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.owner.screenshot(), Ok(0));
+        let (mut harness, _handler, root) = capturing_text("references-settings");
         for name in ["Digits", "Other"] {
             harness
                 .owner
@@ -653,13 +636,13 @@ mod tests {
 
     #[test]
     fn a_saved_picture_the_reference_cannot_learn_is_shown_and_left_out() {
-        let (stores, root) = scratch_store("references-unlearned");
-        let folder = stores.apps.folder("example");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.owner.screenshot(), Ok(0));
+        let (mut harness, _handler, root) = capturing_text("references-unlearned");
+        let folder = harness
+            .owner
+            .stores()
+            .expect("stores")
+            .apps
+            .folder("example");
         harness
             .owner
             .save_reference(&reference("example", "Digits", None))
@@ -808,13 +791,14 @@ mod tests {
 
     #[test]
     fn a_saved_reference_is_read_once_until_an_application_is_written() {
-        let (stores, root) = scratch_store("references-kept");
-        let picture = stores.apps.folder("example").join("ref-digits-1.png");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.owner.screenshot(), Ok(0));
+        let (mut harness, _handler, root) = capturing_text("references-kept");
+        let picture = harness
+            .owner
+            .stores()
+            .expect("stores")
+            .apps
+            .folder("example")
+            .join("ref-digits-1.png");
         let save = |harness: &mut Harness, editing| {
             harness
                 .owner
@@ -870,18 +854,14 @@ mod tests {
 
     #[test]
     fn a_saved_reference_missing_a_picture_says_how_to_recover() {
-        let (stores, root) = scratch_store("references-missing");
-        let mut harness = harness_with(false, Ok(stores.clone()));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.owner.screenshot(), Ok(0));
+        let (mut harness, _handler, root) = capturing_text("references-missing");
         harness.forget_reloads();
         harness
             .owner
             .save_reference(&reference("example", "Digits", None))
             .expect("saves");
         assert_eq!(harness.reloads(), 1, "the runtime reads the references");
+        let stores = harness.owner.stores().expect("stores");
         std::fs::remove_file(stores.apps.folder("example").join("ref-digits-1.png"))
             .expect("remove the picture");
         // A value that reads with it says which reference to edit.

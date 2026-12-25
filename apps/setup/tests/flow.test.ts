@@ -65,7 +65,7 @@ const percent: ReferenceDef = {
   samples: [],
 };
 
-const example: AppSummary = { id: 'example', file: null, error: null, windows: [], running: null };
+const example: AppSummary = { id: 'example', file: null, error: null, fits: [], running: null };
 
 const clickPicture = {
   kind: 'picture' as const,

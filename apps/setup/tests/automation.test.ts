@@ -55,7 +55,7 @@ const apps: readonly AppSummary[] = [
     'example',
     appFile('Example App', { antiCheat: 'unknown', values: [progress, iconVisible, status, loaded] }),
   ),
-  { id: 'broken', file: null, error: 'the file is not valid', windows: [], running: null },
+  { id: 'broken', file: null, error: 'the file is not valid', fits: [], running: null },
 ];
 
 const choices = valueChoices(apps);

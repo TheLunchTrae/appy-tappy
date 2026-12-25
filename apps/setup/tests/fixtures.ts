@@ -22,5 +22,6 @@ export function appFile(name: string, parts: Partial<AppFile> = {}): AppFile {
 
 /** A saved application whose file reads, with its open `windows`. */
 export function savedApp(id: string, file: AppFile, windows: readonly number[] = []): AppSummary {
-  return { id, file, error: null, windows, running: null };
+  const fits = windows.map((handle) => ({ handle, fallback: false, best: true, tied: true }));
+  return { id, file, error: null, fits, running: null };
 }

@@ -92,10 +92,10 @@ macro_rules! with_commands {
             /// What may keep the reference `spec` teaches from reading as its samples do: the pairs of characters whose
             /// learned shapes match each other. Null for a reference that can't learn one of its lessons, which its live
             /// check says.
-            commands::reading_risks(spec: CharactersSpec) -> Option<ReadingRisks>;
+            commands::reading_risks(spec: CharactersSpec) -> Option<Vec<(char, char)>>;
             /// What may keep the saved reference `reference` from reading as its samples do, as `readingRisks` answers
             /// for one being taught. Rejects with why when the reference cannot learn its saved pictures.
-            commands::saved_reading_risks(reference: ReferenceRef) -> ReadingRisks;
+            commands::saved_reading_risks(reference: ReferenceRef) -> Vec<(char, char)>;
             /// Finds text like what `region` of screenshot `screenshot` shows, as a reference tells it from the
             /// region's background, at any size, elsewhere on that screenshot and away from the finds `added` already and those an earlier search offered
             /// that the user left out, `passed`, in place of any earlier search.
@@ -122,8 +122,6 @@ macro_rules! with_commands {
             commands::explain_watched(watch: U64AsNumber) -> Option<ReadingDetails>;
             /// Stops the watch, unless another capture replaced it already.
             commands::stop_watching(watch: U64AsNumber) -> ();
-            /// The running windows `window` takes, the one a new session would read first.
-            commands::match_windows(window: WindowDef) -> Vec<WindowFit>;
             /// How each open window compares with `window`: which fields match, and how the match takes it.
             commands::window_scores(window: WindowDef) -> Vec<WindowScore>;
             /// The window a new session would read for `window`, or null while none fits.

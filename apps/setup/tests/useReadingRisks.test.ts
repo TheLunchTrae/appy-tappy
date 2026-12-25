@@ -32,7 +32,7 @@ test('the warning names the pairs and says to check the text typed for them', ()
 test('a reference that cannot be taught shows no risks and no problem, and a failed check says so', () => {
   const none = { lookalikes: [], problem: null };
   expect(shownRisks({ answer: null, error: null })).toEqual(none);
-  expect(shownRisks({ answer: { lookalikes: [['8', '6']] }, error: null })).toEqual({
+  expect(shownRisks({ answer: [['8', '6']], error: null })).toEqual({
     lookalikes: [['8', '6']],
     problem: null,
   });
@@ -43,13 +43,11 @@ test('a reference that cannot be taught shows no risks and no problem, and a fai
 });
 
 test('a saved reference is marked for the pairs its values cannot tell apart', () => {
-  expect(riskMark({ lookalikes: [] }, [])).toBeNull();
-  expect(riskMark({ lookalikes: [['8', '6']] }, [])).toBe(
-    '8 and 6 have the same shape in what it learned. Edit it to see what to do.',
-  );
+  expect(riskMark([], [])).toBeNull();
+  expect(riskMark([['8', '6']], [])).toBe('8 and 6 have the same shape in what it learned. Edit it to see what to do.');
   // No value that reads with it needs either character.
-  expect(riskMark({ lookalikes: [['8', '6']] }, ['1', '2'])).toBeNull();
-  expect(riskMark({ lookalikes: pairs }, ['0'])).toBe(
+  expect(riskMark([['8', '6']], ['1', '2'])).toBeNull();
+  expect(riskMark(pairs, ['0'])).toBe(
     'Some characters have the same shape in what it learned. Edit it to see what to do.',
   );
 });

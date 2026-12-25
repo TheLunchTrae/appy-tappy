@@ -20,11 +20,7 @@ impl<H: Host> Owner<H> {
     /// Saves where each panel is, closes the overlays, and stops the capture,
     /// since the installer ends the process before the app's own end runs.
     pub(crate) fn close_for_update(&mut self) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the installer runs either way, and the process ends the capture with it"
-        )]
-        let _ = self.shut_down();
+        self.shut_down();
     }
 }
 

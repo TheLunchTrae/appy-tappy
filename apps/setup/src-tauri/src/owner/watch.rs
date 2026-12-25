@@ -98,10 +98,9 @@ impl<S: CaptureSession> Watching<S> {
     }
 
     /// Stops the capture, if it runs.
-    pub(super) fn close(self) -> io::Result<()> {
-        match self.capture {
-            WatchCapture::Running(running) => running.close(),
-            WatchCapture::Lost(_) => Ok(()),
+    pub(super) fn close(self) {
+        if let WatchCapture::Running(running) = self.capture {
+            running.close();
         }
     }
 
@@ -113,11 +112,7 @@ impl<S: CaptureSession> Watching<S> {
         {
             // Nothing needs this capture, even if it would go on: the editor
             // watches again, or another takes its place.
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the watch says why its capture stopped, whatever its thread ended with"
-            )]
-            let _ = running.close();
+            running.close();
         }
     }
 }
@@ -819,7 +814,14 @@ mod tests {
         // minimized, so the runtime reads window 7.
         harness.owner.host.twin = Some(40);
         let apps = harness.owner.apps().expect("lists");
-        assert_eq!(apps[0].windows, [7, 6]);
+        assert_eq!(
+            apps[0]
+                .fits
+                .iter()
+                .map(|fit| fit.handle)
+                .collect::<Vec<_>>(),
+            [7, 6]
+        );
         assert_eq!(apps[0].running.as_ref(), Some(&example_build()));
         let (_watch, _handler) = watch_bar(&mut harness);
         std::fs::remove_dir_all(root).expect("clean up");
