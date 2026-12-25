@@ -21,10 +21,8 @@ interface Props {
   readonly onChanged: () => Promise<void>;
   readonly onNew: () => void;
   readonly onEdit: (reference: SavedRef) => void;
-  /** Every saved draft, or null before they are read. */
   readonly drafts: readonly DraftSummary[] | null;
   readonly onFinish: (resumed: Resumed) => void;
-  /** Deletes a draft; the page shows why when it fails. */
   readonly onDeleteDraft: (id: string) => Promise<void>;
 }
 

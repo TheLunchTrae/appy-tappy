@@ -82,7 +82,6 @@ const PAGES: readonly { readonly id: Page; readonly name: string }[] = [
   { id: 'debug', name: 'Debug' },
 ];
 
-/** The page that lists what each kind of flow saves. */
 const LISTED_ON: Readonly<Record<Flow['kind'], Page>> = {
   automation: 'automations',
   application: 'applications',
@@ -104,7 +103,6 @@ export function App() {
   // What the open flow would lose, as it reports it, and what leaving it would lose with the flows that wait under it.
   const [reported, setReported] = useState<Held>('nothing');
   const held = heldInAll(flow, reported);
-  // What a press asked to leave the flow for, while the question asks whether to.
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   // The flow open now, for a save that finishes after the user moved on.
   const openFlow = useRef(flow);
@@ -116,7 +114,6 @@ export function App() {
   const [listed, setListed] = useState(0);
   const [automations, setAutomations] = useState<readonly AutomationSummary[] | null>(null);
   const [drafts, setDrafts] = useState<readonly DraftSummary[] | null>(null);
-  // Whether the background part runs, or null while that is not known, from the same reads as the lists.
   const [runtime, setRuntime] = useState<boolean | null>(null);
   // How the open flow saves its draft, which the leave question offers, and why its last try failed.
   const draftSaver = useRef<DraftSaver | null>(null);
@@ -265,7 +262,6 @@ export function App() {
   if (flow !== null) {
     question = leaving === 'discard' ? discardQuestion(flow, canDraft) : leaveQuestion(flow, reported, canDraft);
   }
-  // Opens the flow that finishes `resumed`, on the saved item it changes when that is still there.
   const finish = (resumed: Resumed): void => {
     const next = resumedFlow(resumed, apps ?? [], automations ?? []);
     if (next !== null) {
@@ -291,8 +287,6 @@ export function App() {
         break;
     }
   };
-  // Shows what follows the flow `ended` once it saved `made`, with 'drafted' saved or deleted its draft, or with
-  // 'canceled' was canceled. What it saved is read into the lists at once, for the page or the flow that shows next.
   const end = (ended: Flow, made: Made | null | 'drafted' | 'canceled'): void => {
     const how: Ended =
       made === 'canceled' || made === 'drafted' ? { kind: made } : { kind: 'saved', made, read: reads.current.started };
@@ -314,8 +308,6 @@ export function App() {
       background(refresh());
     }
   };
-  // Does what leaving was for, once the user agreed or nothing was held: opens the page, ends the open flow alone,
-  // or closes the window.
   const leaveFor = (target: Leaving): void => {
     const open = openFlow.current;
     if (target === 'discard') {
@@ -458,8 +450,6 @@ export function App() {
       def.changes === null || draftProblem(def, []) !== null ? [] : [def.changes],
     ),
   );
-  // What lets the flow `opener` open the application flow from its picker, and show again when that ends as its
-  // picker stood.
   const pickerFor = (opener: Opener) => ({
     onAddApplication: (): void => {
       open(applicationFor(opener, null, null, drafts), 'flow');
@@ -644,9 +634,7 @@ export function App() {
       case 'settings':
         return <SettingsPage problem={settingsProblem} onImported={refresh} />;
       case 'debug':
-        // Turning debug details off on the Settings page hides the tab, so this shows only after a change made
-        // elsewhere, such as in the file.
-        return settings.showDebug ? <DebugPage /> : <SettingsPage problem={settingsProblem} onImported={refresh} />;
+        return <DebugPage />;
     }
   })();
 

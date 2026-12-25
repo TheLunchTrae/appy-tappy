@@ -43,26 +43,18 @@ import { pickAntiCheat, shownAntiCheat } from '../lib/antiCheat.ts';
 import { Trail } from '../components/Trail.tsx';
 import { WindowsPanel, useWindowFits, useWindowScores } from '../components/WindowsPanel.tsx';
 
-/** The setup `resumed` keeps, or null when it keeps none or one of another shape. */
 function keptSetup(resumed: Resumed | null): AppSetup | null {
   return resumed !== null && isKept<AppKept>(resumed.def.state, 'application') ? resumed.def.state.state : null;
 }
 
 interface Props {
-  /** The application to change, or null to add one. */
   readonly existing: AppSummary | null;
-  /** The draft the editor finishes, or null. */
   readonly draft: Resumed | null;
-  /** The way to this editor, for its breadcrumb. */
   readonly trail: readonly string[];
   readonly onCancel: () => void;
-  /** Hears the saved application's ID. */
   readonly onSaved: (id: string) => void;
-  /** Closes the editor once its draft is saved or deleted. */
   readonly onDrafted: () => void;
-  /** Hears what leaving the editor would lose. */
   readonly onHeld: (held: Held) => void;
-  /** Hears how to save the editor's draft. */
   readonly onDraft: ReportDraft;
 }
 
@@ -72,10 +64,6 @@ function choiceLabel(option: SizeChangesDef): string {
   return note === null ? name : `${name}, ${note.toLowerCase()}`;
 }
 
-/**
- * Adding an application, or changing one's name, how its window is found, how often that window changes size, and
- * its anti-cheat.
- */
 export function ApplicationEditor({
   existing,
   draft: resumed,

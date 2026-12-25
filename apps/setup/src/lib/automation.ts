@@ -81,7 +81,6 @@ export const COMPARISON_NAMES: Readonly<Record<Comparison, string>> = {
   above: 'is above',
 };
 
-/** A target as the condition reads it. */
 export function targetText(target: TargetDef): string {
   if (typeof target === 'boolean') {
     return target ? 'yes' : 'no';
@@ -89,7 +88,6 @@ export function targetText(target: TargetDef): string {
   return String(target);
 }
 
-/** The names of the automations that watch the value `value` of the application `app`. */
 export function usedBy(automations: readonly AutomationSummary[], app: string, value: string): readonly string[] {
   return automations
     .filter(({ automation }) => automation.when.app === app && automation.when.value === value)
@@ -106,16 +104,13 @@ export function keptByAutomations(names: readonly string[]): string | undefined 
     : `${andList(names)} use it. Change or delete those automations first.`;
 }
 
-/** An automation as the editor holds it. */
 export interface Draft {
   readonly name: string;
   readonly enabled: boolean;
   /** The watched value's application and ID, or null before one is picked. */
   readonly source: { readonly app: string; readonly value: string } | null;
   readonly is: Comparison;
-  /** The number to compare with, as typed. */
   readonly number: string;
-  /** The yes or no to compare with. */
   readonly flag: boolean;
   /** The state to compare with, or empty before one is picked. */
   readonly state: string;
@@ -143,7 +138,6 @@ export const EMPTY_DRAFT: Draft = {
   release: String(LIMITS.defaultReleaseMs / 1000),
 };
 
-/** The editor's draft of a saved automation. */
 export function toDraft(automation: AutomationDef): Draft {
   const { when } = automation;
   return {
@@ -197,11 +191,9 @@ export function readsText(choice: ValueChoice): string {
   }
 }
 
-/** The shortest and longest wait after the condition stops being true, in seconds. */
 const MIN_RELEASE_SECONDS = LIMITS.minReleaseMs / 1000;
 const MAX_RELEASE_SECONDS = LIMITS.maxReleaseMs / 1000;
 
-/** The longest cooldown, in seconds. */
 const MAX_COOLDOWN_SECONDS = LIMITS.maxCooldownMs / 1000;
 
 /** The condition `draft` describes on the value `choice`, or the next thing to fill in. */
@@ -226,7 +218,6 @@ export function buildWhen(draft: Draft, choice: ValueChoice): WhenDef | string {
   return { app: choice.app, value: choice.value.id, is: draft.is, target };
 }
 
-/** The rows of `draft`'s undo that run an action. */
 export function undoActions(draft: Draft): readonly UndoDraft[] {
   return draft.undo.filter((row) => !row.putBack);
 }

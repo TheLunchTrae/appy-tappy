@@ -24,7 +24,6 @@ function classToConfirm(inFile: AntiCheatClass): AntiCheatClass {
   return inFile === 'none' ? 'unknown' : inFile;
 }
 
-/** How a value or a reference was made, as the Values and References pages say it. */
 export function originText(origin: OriginDef): string {
   switch (origin.kind) {
     case 'byHand':
@@ -76,9 +75,7 @@ export function sizeProblem(file: string, bytes: number): string | null {
 export interface AppAnswer {
   /** The ID of the saved application to add it to, or null to save it as a new application. */
   readonly into: string | null;
-  /** The new application's name. */
   readonly name: string;
-  /** The anti-cheat class the user confirms for the new application. */
   readonly antiCheat: AntiCheatClass;
 }
 
@@ -89,7 +86,6 @@ function firstAnswer(app: SharedAppView): AppAnswer {
 
 /** What the user is asked about a shared file that was read. */
 interface Asked {
-  /** The picked file's name. */
   readonly file: string;
   /** The file's bytes, which the import sends again. */
   readonly bytes: Uint8Array;
@@ -98,7 +94,6 @@ interface Asked {
   readonly answers: readonly AppAnswer[];
 }
 
-/** The import the answers of `asked` ask for. */
 export function importSpec(asked: Asked): ImportSpec {
   return {
     from: asked.file,
@@ -110,12 +105,9 @@ export function importSpec(asked: Asked): ImportSpec {
   };
 }
 
-/** The import dialog's state. */
 export type ImportState =
   | { readonly kind: 'closed' }
-  /** The picked file is being read. */
   | { readonly kind: 'reading'; readonly file: string }
-  /** The file cannot be imported; the dialog says why. */
   | { readonly kind: 'refused'; readonly file: string; readonly problem: string }
   /** The dialog shows what the file holds; `problem` is why the last import of it failed. */
   | ({ readonly kind: 'asking'; readonly problem: string | null } & Asked)
@@ -125,7 +117,6 @@ export type ImportEvent =
   /** The user picked a file; `problem` is why it is not read at all. */
   | { readonly kind: 'picked'; readonly file: string; readonly problem: string | null }
   | { readonly kind: 'read'; readonly bytes: Uint8Array; readonly view: SharedView }
-  /** The read or the import failed. */
   | { readonly kind: 'failed'; readonly problem: string }
   /** The application at `index` is to be added to `into`, or saved as a new one when it is null. */
   | { readonly kind: 'target'; readonly index: number; readonly into: string | null }

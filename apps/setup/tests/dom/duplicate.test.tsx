@@ -119,7 +119,6 @@ test.each(PAGES)('a saved %s is copied once while its copy is on its way', async
   fireEvent.click(duplicate);
   fireEvent.click(duplicate);
   expect(sent).toEqual([args]);
-  // The label stays as it is while the copy is on its way.
   expect(duplicate.textContent).toStartWith('Duplicate');
   expect(duplicate.getAttribute('aria-busy')).toBe('true');
   expect(reads).toBe(0);

@@ -21,13 +21,10 @@ export type SearchEvent =
   | { readonly kind: 'looked'; readonly step: PickerStep }
   /** The user picked `window` among several that fit equally well, as the fallback or not. */
   | { readonly kind: 'chose'; readonly window: WindowChoice; readonly fallback: boolean }
-  /** The capture that was starting runs. */
   | { readonly kind: 'started' }
-  /** The capture that was starting was refused. */
   | { readonly kind: 'refused'; readonly error: string }
   /** The capture of the window with the handle `window` ended because that window closed. */
   | { readonly kind: 'ended'; readonly window: number }
-  /** The user asked to look again. */
   | { readonly kind: 'refreshed' }
   /** The flow stopped its capture to start over. */
   | { readonly kind: 'stopped' };
@@ -247,11 +244,9 @@ export type Restoring =
   | { readonly kind: 'failed'; readonly error: string };
 
 export type RestoreEvent =
-  /** The window's capture runs. */
   | { readonly kind: 'captured' }
   | { readonly kind: 'answered'; readonly screenshots: readonly DraftShot[] }
   | { readonly kind: 'refused'; readonly error: string }
-  /** The user asked to try again after a refusal. */
   | { readonly kind: 'retried' }
   /** The user changed the window, which starts the editor over without what the draft kept. */
   | { readonly kind: 'changed' };

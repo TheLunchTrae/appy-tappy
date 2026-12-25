@@ -23,14 +23,12 @@ interface Props {
    * the one a new value or reference starts with, such as one just added for it, and its draft the one it finishes.
    */
   readonly flow: ValueFlow | RefFlow;
-  /** The way to this flow, for its breadcrumb. */
   readonly trail: readonly string[];
   /** Whether the flow shows because another flow opened it or ended, so the focus has to land somewhere. */
   readonly continued: boolean;
   readonly onCancel: () => void;
   /** Hears where the value was saved, or the reference's application. */
   readonly onSaved: (made: Made) => void;
-  /** Closes the flow once its draft is saved or deleted. */
   readonly onDrafted: () => void;
   /**
    * Closes a new value's flow once it is kept as the draft `value`, and opens `reference`, the draft of a reference
@@ -39,13 +37,9 @@ interface Props {
   readonly onMakeReference: ((reference: Resumed, value: Resumed) => void) | null;
   /** Leaves to add an application, and comes back with it chosen, or to choose again when that is canceled. */
   readonly onAddApplication: () => void;
-  /** Leaves to change how `app` is found, and comes back to it. */
   readonly onEditApplication: (app: AppSummary) => void;
-  /** The saved applications that have a draft of changes. */
   readonly draftedApps: ReadonlySet<string>;
-  /** Hears what leaving the flow would lose. */
   readonly onHeld: (held: Held) => void;
-  /** Hears how to save the flow's draft. */
   readonly onDraft: ReportDraft;
 }
 
@@ -61,10 +55,8 @@ function subject(flow: ValueFlow | RefFlow): { readonly mode: CaptureMode; reado
     : { mode: { kind: changing.how, value: changing.value }, lockedApp: changing.app };
 }
 
-/** What a capture screen that finishes no draft starts with. */
 const NOTHING_RESTORED: Restoring = { kind: 'restored', screenshots: null };
 
-/** The heading of `flow`'s page. */
 function flowHeading(flow: ValueFlow | RefFlow): string {
   if (flow.kind === 'reference') {
     return flow.existing === null ? 'New reference' : `Edit ${flow.existing.reference.name}`;

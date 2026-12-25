@@ -13,7 +13,6 @@ import { TraceMetricsTab, TracePicker, TraceRowsTab, useTraceFiles } from '../co
 /** How often the page reads the runtime's state, the newest trace and the log again. */
 const REFRESH_MS = 2000;
 
-/** The page's tabs, in order. */
 const TABS = [
   { tab: 'overview', name: 'Overview' },
   { tab: 'metrics', name: 'Metrics' },
@@ -23,7 +22,6 @@ const TABS = [
 
 type Tab = (typeof TABS)[number]['tab'];
 
-/** The two logs, as the page names them. */
 const LOGS: readonly { readonly log: LogName; readonly name: string }[] = [
   { log: 'runtime', name: 'Background part’s log' },
   { log: 'setup', name: 'Setup log' },
@@ -198,7 +196,6 @@ function LogText({ log, search }: { readonly log: LogName; readonly search: stri
   );
 }
 
-/** The end of one log, picked with a switch, and a search of its lines. */
 function Logs() {
   const [log, setLog] = useState<LogName>('runtime');
   const [search, setSearch] = useState('');
@@ -279,10 +276,6 @@ function TraceTab({ tab }: { readonly tab: 'metrics' | 'rows' }) {
   );
 }
 
-/**
- * The Debug page, shown while debug details are on: whether the runtime runs and the newest trace's timings, the
- * metrics and rows of a picked trace, both logs, and the debug bundle.
- */
 export function DebugPage() {
   const [tab, setTab] = useState<Tab>('overview');
   const [overview, setOverview] = useState<DebugOverview | null>(null);

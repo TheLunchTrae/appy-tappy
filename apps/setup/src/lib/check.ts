@@ -21,10 +21,8 @@ import { type Rect, type Size, sameRect } from './region.ts';
 import { sameSize, sizeText } from './sizes.ts';
 import { DEFAULT_COLOR_MATCH, withStep } from './selection.ts';
 
-/** The kinds of check, as the saved files name them. */
 export type CheckKind = CheckDef['kind'];
 
-/** A saved check of one kind. */
 type SavedCheck<Kind extends CheckKind> = Extract<CheckDef, { readonly kind: Kind }>;
 
 /** The kind of value a check reads, which decides the comparisons an automation offers for it. */
@@ -96,7 +94,6 @@ export const EMPTY_DRAFT: Draft = {
   characters: [],
 };
 
-/** Where the region is: its rectangle and the screenshot it was drawn on. */
 export type Drawn = Pick<Draft, 'region' | 'drawnOn'>;
 
 /**
@@ -120,10 +117,6 @@ export function settingsDiffer(draft: Draft, settings: RecordingSettings, drawnS
   );
 }
 
-/**
- * The newest of `screenshots`, each a screenshot's index and its window size, that has `size`, or null when none
- * has it.
- */
 export function newestOfSize(screenshots: readonly (readonly [number, Size])[], size: Size): number | null {
   const found = screenshots.findLast(([, each]) => each.width === size.width && each.height === size.height);
   return found?.[0] ?? null;
@@ -131,10 +124,7 @@ export function newestOfSize(screenshots: readonly (readonly [number, Size])[], 
 
 /**
  * The screenshot the reading box goes back on to read where the stopped recording's `settings` read, or null when it
- * stays. `boxOn` is the screenshot the box the recording read at is on now, or null when that box is gone, and
- * `screenshots` each screenshot's index and its window size. The box keeps its screenshot when that has the size
- * recorded at, and otherwise goes on the newest one that has it. With no screenshot of the size the box has nowhere
- * to go.
+ * stays, as it does with no screenshot of the size recorded at to go on.
  */
 export function recordedPlace(
   settings: RecordingSettings,
@@ -200,13 +190,7 @@ function nameProblem(name: string): string | null {
   return null;
 }
 
-/**
- * Why each of a state check's state `names`, as typed, cannot be saved, by its position; a name that can be saved has
- * no entry. The page saves a name trimmed, so these are the saved file's rules for a trimmed name, in the order it
- * checks them: a name has at least one character, no control character such as a tab, and at most
- * `LIMITS.maxStateNameChars` characters; it is not `NO_STATE`, which stands for no state, in any capitals; and no two
- * states share a name, ignoring case, since "Ready" and "ready" read alike.
- */
+/** Why each of the state `names`, as typed, cannot be saved, by its position, as the saved file's rules have it. */
 export function stateNameProblems(names: readonly string[]): ReadonlyMap<number, string> {
   const trimmed = names.map((name) => name.trim());
   const folded = trimmed.map((name) => name.toLowerCase());
@@ -224,7 +208,6 @@ export function stateNameProblems(names: readonly string[]): ReadonlyMap<number,
   return problems;
 }
 
-/** What a state check with the state `names` needs before it can be saved, as {@link stateNameProblems} says, or null. */
 export function stateNamesNext(names: readonly string[]): string | null {
   return stateNameProblems(names).size === 0 ? null : 'Fix each state name that has a message under it.';
 }
@@ -259,7 +242,6 @@ export type CheckState =
   | { readonly kind: 'set' }
   | { readonly kind: 'error'; readonly message: string };
 
-/** The draft's check, or what the user still has to do. */
 export type Built<Spec = CheckSpec> =
   | { readonly ok: true; readonly spec: Spec }
   | { readonly ok: false; readonly next: string };
@@ -300,10 +282,6 @@ export function reviewSpec(
   };
 }
 
-/**
- * The characters `draft` teaches so far, its kept recorded readings included, added to `reference` when it names a
- * saved one; null until the draft has a region.
- */
 export function taughtSpec(draft: Draft, reference: ReferenceRef | null): CharactersSpec | null {
   return reviewSpec(draft, recordedOf(draft), reference);
 }
@@ -350,9 +328,7 @@ export type ReferenceSaving =
       readonly kind: 'settings';
       readonly reference: ReferenceRef;
       readonly dropped: readonly string[];
-      /** The characters it reads, or none for every character it learns. */
       readonly characters?: string;
-      /** Whether a running automation guesses at the characters it has not learned. */
       readonly guesses: boolean;
     };
 
@@ -374,7 +350,6 @@ export function buildReferenceSave(
     : characters;
 }
 
-/** A saved check in a few words, and the colors it reads with. */
 interface CheckSummary {
   readonly name: string;
   readonly colors: readonly Color[];
@@ -382,11 +357,8 @@ interface CheckSummary {
 
 /** Everything the setup app knows of one kind of check. A new kind is one more entry of {@link CHECKS}. */
 interface CheckEntry<Kind extends CheckKind> {
-  /** What the kind is called on screen. */
   readonly label: string;
-  /** The tolerance the kind starts with. */
   readonly tolerance: number;
-  /** The kind of value it reads. */
   readonly reads: ValueKind;
   /** The check `draft` describes at `region` for the saved application `app`, or the next thing it needs. */
   readonly build: (draft: Draft, region: Rect, app: string) => Built;
@@ -527,7 +499,6 @@ function described<Result>(
   }
 }
 
-/** A saved check, in a few words, with its application's `references`. */
 export function checkSummary(check: CheckDef, references: readonly ReferenceDef[]): CheckSummary {
   return described(check, (entry, saved) => entry.summary(saved, references));
 }
@@ -551,7 +522,6 @@ export function buildSpec(draft: Draft, app: string, saved: readonly string[] | 
   return built.ok && draft.kind === 'number' && changed && tooMany(draft.characters) ? missing(TOO_MANY) : built;
 }
 
-/** The position of the state taken from `screenshot` in `draft`, or -1 when none is. */
 export function stateOn(draft: Draft, screenshot: number | null): number {
   return draft.states.findIndex((state) => state.screenshot === screenshot);
 }
@@ -600,18 +570,15 @@ export function withStateStep(draft: Draft, screenshot: number, step: SelectStep
   return { ...added, states: added.states.with(index, { ...state, steps }) };
 }
 
-/** `draft` with the state at `index` changed by `update`. */
 export function withStateAt(draft: Draft, index: number, update: (state: DraftState) => DraftState): Draft {
   const state = draft.states[index];
   return state === undefined ? draft : { ...draft, states: draft.states.with(index, update(state)) };
 }
 
-/** `draft` without the state at `index`. */
 export function withoutState(draft: Draft, index: number): Draft {
   return { ...draft, states: draft.states.filter((_, position) => position !== index) };
 }
 
-/** `draft` with the saved picture `image` of the reference being edited left out. */
 export function withoutSample(draft: Draft, image: string): Draft {
   return draft.dropped.includes(image) ? draft : { ...draft, dropped: [...draft.dropped, image] };
 }
@@ -639,7 +606,6 @@ export function withFixRegion(draft: Draft, region: Rect | null, shot: number): 
   return region === null || draft.region !== null ? draft : { ...draft, region, drawnOn: shot };
 }
 
-/** `draft` switched to `kind`, with that kind's starting tolerance. */
 export function withKind(draft: Draft, kind: CheckKind): Draft {
   return { ...draft, kind, tolerance: CHECKS[kind].tolerance };
 }

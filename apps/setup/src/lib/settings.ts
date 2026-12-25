@@ -37,7 +37,6 @@ export function traceRecords(trace: TraceDef, now: number): boolean {
   return trace.on && (trace.until === null || trace.until > now);
 }
 
-/** `trace` with `category` recorded or not, the categories kept in the page's order. */
 export function withCategory(trace: TraceDef, category: TraceCategory, on: boolean): TraceDef {
   const record = TRACE_CATEGORIES.filter((each) => (each === category ? on : trace.record.includes(each)));
   return { ...trace, record };
@@ -57,7 +56,6 @@ export function withWait(
     : { interval: next };
 }
 
-/** A change to the settings: the new settings, made from the current ones, or what to fix. */
 export type SettingsUpdate = (current: SettingsFile) => SettingsFile | { readonly problem: string };
 
 /** The settings every page reads, and how a page changes them: it saves, then the new settings show. */

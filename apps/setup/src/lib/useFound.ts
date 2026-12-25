@@ -1,5 +1,3 @@
-// Finding more text like a box a reference learns from, and adding what the user confirms to the draft as boxes.
-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { FoundView, ReferenceRef } from './bindings.ts';
@@ -32,15 +30,12 @@ const CHECK_DELAY_MS = 200;
 /** The widest a find is asked for: text is small, and the panel shows it a little larger. */
 const CROP_WIDTH = 320;
 
-/** The search for more text like a box, as {@link useFound} runs it. */
 export interface Finder {
   readonly view: FoundView | null;
-  /** The finds, with the user's edits. */
   readonly rows: readonly FoundRow[];
   /** Each kept find's flag, by its index. */
   readonly flags: ReadonlyMap<number, string>;
   readonly crops: ReadonlyMap<number, Picture>;
-  /** Why Add waits, or null. */
   readonly blocked: string | null;
   /** Why the last search, or the last check of the finds, failed. */
   readonly error: string | null;
@@ -56,9 +51,7 @@ export interface Finder {
    */
   readonly searchSkipped: () => Promise<void>;
   readonly edit: (index: number, entry: FoundEntry) => void;
-  /** Ticks every listed find, or with `keep` false leaves every one out. */
   readonly keepAll: (keep: boolean) => void;
-  /** Leaves out every ticked find that is flagged. */
   readonly leaveOutFlagged: () => void;
   /** Adds the kept finds to the draft and forgets the search; a later search skips the rest. */
   readonly add: () => void;
@@ -121,7 +114,6 @@ export function useFound(
   const reading = view?.finds.some((find) => find.text.kind === 'pending') ?? false;
   useRepeat(poll, FOUND_PAUSE_MS, reading);
 
-  // Fetches each find's pixels once per search.
   const searchId = view?.id ?? null;
   const findCount = view?.finds.length ?? 0;
   useEffect(() => {

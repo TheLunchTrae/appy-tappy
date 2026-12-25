@@ -54,7 +54,6 @@ export interface AutomationSetup {
   readonly app: string | null;
 }
 
-/** What a draft of an automation keeps. */
 type AutomationKept = Kept<'automation', AutomationSetup>;
 
 /** What a flow saved for the automation that opened it, as the automation's editor takes it. */
@@ -135,10 +134,6 @@ export interface ApplicationFlow {
  */
 export type Flow = AutomationFlow | ValueFlow | RefFlow | ApplicationFlow;
 
-/**
- * What a flow that saved made for the flow that opened it: the application it belongs to, and the value when it
- * saved one.
- */
 export interface Made {
   readonly app: string;
   readonly value: string | null;
@@ -224,12 +219,8 @@ export type After =
   | { readonly kind: 'page' };
 
 /**
- * What follows `flow`. `open` says the flow is still the one the window shows: a save that finishes after the user
- * left it for another changes nothing. A flow that waits under it shows again: with the saved application chosen,
- * and for an automation what was handed to it, or as it was left when the flow was canceled. A flow whose draft
- * was saved or deleted made nothing for the flow that waits, which shows again as it was left; with none waiting,
- * the page that lists the draft shows. A reference made for a value's draft opens that draft once it is saved, on
- * the value's check with the reference picked.
+ * What follows `flow`. `open` says that the window still shows it: a save that finishes after the user left it
+ * changes nothing. A reference made for a value's draft opens that draft once it is saved, with the reference picked.
  */
 export function afterFlow(flow: Flow, ended: Ended, open: boolean): After {
   if (!open) {
@@ -258,7 +249,6 @@ export function afterFlow(flow: Flow, ended: Ended, open: boolean): After {
   };
 }
 
-/** The page each kind of flow opens from. */
 const PAGE_NAMES: Readonly<Record<Flow['kind'], string>> = {
   automation: 'Automations',
   value: 'Values',
@@ -266,7 +256,6 @@ const PAGE_NAMES: Readonly<Record<Flow['kind'], string>> = {
   application: 'Applications',
 };
 
-/** A value flow as a breadcrumb names it: a new value, or the fix or the edit of a saved one. */
 function changeName(changing: Changing | null): string {
   if (changing === null) {
     return 'New value';
@@ -274,7 +263,6 @@ function changeName(changing: Changing | null): string {
   return `${changing.how === 'fix' ? 'Fix' : 'Edit'} ${changing.value.name}`;
 }
 
-/** A waiting flow as a breadcrumb names it. */
 function crumbName(flow: Opener): string {
   switch (flow.kind) {
     case 'automation':
@@ -286,10 +274,6 @@ function crumbName(flow: Opener): string {
   }
 }
 
-/**
- * The way to `flow`, for its breadcrumb: the page the first flow opened from, then each flow that waits under
- * `flow`, such as Automations, New automation for a value made for a new automation.
- */
 export function trail(flow: Flow): readonly string[] {
   const under = waitingUnder(flow);
   return [PAGE_NAMES[(under[0] ?? flow).kind], ...under.map(crumbName)];
@@ -324,10 +308,6 @@ export function startOf({ existing, resumed }: Pick<AutomationFlow, 'existing' |
   return existing === null ? kept : { ...kept, draft: { ...kept.draft, enabled: existing.enabled } };
 }
 
-/**
- * The automation flow `flow` as a draft keeps it, with `setup` as the editor has it now. `apps` are the saved
- * applications, which say what the automation still needs.
- */
 export function automationDraft(
   flow: Pick<AutomationFlow, 'existing'>,
   setup: AutomationSetup,
@@ -434,7 +414,6 @@ export function heldInAll(flow: Flow | null, reported: Held): Held {
   return waitingUnder(flow).some(holdsWork) ? 'unsaved' : 'nothing';
 }
 
-/** What leaving each kind of flow before it is saved loses. */
 const LOST: Readonly<Record<Flow['kind'], string>> = {
   value: 'The screenshots, the region and any recording are lost.',
   reference: 'The screenshots, the boxes and any recording are lost.',
@@ -445,17 +424,14 @@ const LOST: Readonly<Record<Flow['kind'], string>> = {
 /** What leaving an edit of a saved value before it is saved loses: the value itself stays as it is saved. */
 const EDIT_LOST = 'The screenshots and the changes to this value are lost.';
 
-/** Whether `flow` edits a saved value in place, which is never saved as a draft. */
 function isEdit(flow: Flow): boolean {
   return flow.kind === 'value' && flow.changing?.how === 'edit';
 }
 
-/** What a draft calls the item `flow` makes or changes. */
 function draftNoun(flow: Flow): string {
   return flow.kind === 'value' && flow.changing !== null ? 'fix' : flow.kind;
 }
 
-/** The question before leaving a flow: what it asks, what it says, and whether it offers to save a draft. */
 export interface LeaveQuestion {
   readonly title: string;
   readonly text: string;

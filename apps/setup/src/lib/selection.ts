@@ -10,14 +10,12 @@ export type SelectTool = 'box' | 'snap' | 'click';
 /** The tools, in the order the capture screen offers them. */
 export const SELECT_TOOLS: readonly SelectTool[] = ['box', 'snap', 'click'];
 
-/** What each tool is called on screen, and a few words on how it works. */
 export const TOOL_NAMES: Readonly<Record<SelectTool, { readonly name: string; readonly hint: string }>> = {
   box: { name: 'Box', hint: 'Draw it exactly' },
   snap: { name: 'Snap', hint: 'Rough box' },
   click: { name: 'Click', hint: 'Click the thing' },
 };
 
-/** A selection made for a state's steps, at a color match. */
 export interface Selection {
   readonly steps: readonly SelectStep[];
   readonly colorMatch: number;
@@ -26,7 +24,6 @@ export interface Selection {
 
 /** What a state's selection leaves of the region. */
 export interface Masking {
-  /** Whether its last steps selected anything. */
   readonly found: boolean;
   /** How many of the region's pixels are compared, or null until its selection is made. */
   readonly kept: number | null;
@@ -48,7 +45,6 @@ export function madeFor(
   return made !== undefined && made.steps === state.steps && made.colorMatch === colorMatch ? made : null;
 }
 
-/** The box the region was last fitted to, and the steps it came from. */
 export interface Fitted {
   readonly steps: ReadonlySet<readonly SelectStep[]>;
   /** Null until the steps a draft kept are selected again, since the draft keeps only the region. */
@@ -88,7 +84,6 @@ export function refit(
 /** The color match a selection starts with. */
 export const DEFAULT_COLOR_MATCH = 24;
 
-/** The combine a pointer press asks for: Shift adds, Alt takes away, and a plain press starts over. */
 export function combineOf(keys: { readonly shiftKey: boolean; readonly altKey: boolean }): Combine {
   if (keys.altKey) {
     return 'remove';
@@ -118,7 +113,6 @@ export function withStep(
   return [...steps, step];
 }
 
-/** Which pixels of the selection's own box it selects, one entry for each, row by row. */
 function selected(view: SelectionView): Uint8Array {
   const kept = new Uint8Array(view.region.width * view.region.height);
   for (const [start, end] of view.spans) {
@@ -151,7 +145,6 @@ export function ignoredPixels(view: SelectionView, region: Rect): Uint8Array {
   return ignored;
 }
 
-/** How many pixels `ignored` keeps. */
 export function keptCount(ignored: Uint8Array): number {
   return ignored.reduce((count, left) => count + (left === 1 ? 0 : 1), 0);
 }

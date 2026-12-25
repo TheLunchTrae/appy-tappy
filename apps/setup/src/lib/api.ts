@@ -659,12 +659,11 @@ export async function saveSettings(settings: SettingsFile): Promise<void> {
   await invoke('save_settings', { settings });
 }
 
-/** Whether the runtime starts when the user signs in to Windows. */
 export async function startsWithWindows(): Promise<StartsWithWindows> {
   return invoke<StartsWithWindows>('starts_with_windows');
 }
 
-/** Turns that on or off, and answers whether the runtime starts now. */
+/** Answers whether the runtime starts now. */
 export async function setStartsWithWindows(on: boolean): Promise<StartsWithWindows> {
   return invoke<StartsWithWindows>('set_starts_with_windows', { on });
 }

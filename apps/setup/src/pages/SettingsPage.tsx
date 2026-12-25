@@ -16,7 +16,6 @@ import { useShortcutChoice } from '../lib/useShortcutChoice.ts';
 interface Props {
   /** Why the saved settings cannot be read, when the page shows the defaults. */
   readonly problem: string | null;
-  /** Called once a shared file was imported, to list what it added. */
   readonly onImported: () => Promise<void>;
 }
 
@@ -188,7 +187,6 @@ function ShowDebug() {
   );
 }
 
-/** The screenshot shortcut, and a button that records a new one from the next key press. */
 function ScreenshotShortcut() {
   const { label, choosing, saveError, toggle, cancel, onKeyDown } = useShortcutChoice();
   return (
@@ -230,7 +228,6 @@ interface WaitProps {
   readonly note: string;
 }
 
-/** One of the read interval's waits. */
 function Wait({ which, label, note }: WaitProps) {
   const { settings } = useSettings();
   return (
@@ -255,7 +252,6 @@ interface ShareProps {
   readonly onImported: () => Promise<void>;
 }
 
-/** Exporting every application in one file to share, and importing a shared file. */
 function Share({ onImported }: ShareProps) {
   const [exporting, setExporting] = useState(false);
   return (

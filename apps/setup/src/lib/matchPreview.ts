@@ -10,7 +10,6 @@ import type { Selection } from './selection.ts';
 /** The settings that decide pixel by pixel: a bar's two colors, a color check's. */
 export type PreviewTarget = MatchRule['kind'];
 
-/** What the preview asks the setup app: the pixels of `area` on a screenshot that `rule` takes. */
 export interface PreviewRequest {
   readonly screenshot: number;
   /** In the screenshot's pixels. */
@@ -18,12 +17,10 @@ export interface PreviewRequest {
   readonly rule: MatchRule;
 }
 
-/** What the preview can ask now, or why it has nothing to show. */
 export type Plan =
   | { readonly kind: 'ask'; readonly request: PreviewRequest }
   | { readonly kind: 'blocked'; readonly why: string };
 
-/** The parts of a draft the preview reads. */
 export type PreviewDraft = Pick<Draft, 'tolerance' | 'filled' | 'empty' | 'color' | 'region'>;
 
 const DRAW_FIRST = 'Draw the region on the screenshot to see its matching pixels.';
@@ -58,7 +55,6 @@ export function plan(target: PreviewTarget, draft: PreviewDraft, selected: numbe
   }
 }
 
-/** An answer and the request it answers. */
 export interface Answered {
   readonly request: PreviewRequest;
   readonly view: MatchView;
@@ -226,7 +222,6 @@ function layersOf(view: MatchView): readonly Layer[] {
   }
 }
 
-/** How a layer's pixels are tinted. */
 export interface Tint {
   readonly color: Color;
   /** Whether only diagonal stripes are tinted, to tell a second layer from the first without its color. */
@@ -277,7 +272,6 @@ function packed(color: Color, alpha: number): number {
   return new Uint32Array(new Uint8Array([color.red, color.green, color.blue, alpha]).buffer)[0] ?? 0;
 }
 
-/** The runs of one kind of pixel, or null when there are too many to draw. */
 type Runs = Pick<Layer, 'spans'>;
 
 /** What to tint over the screenshot: the runs of each layer within `area`, and each layer's tint. */
@@ -288,7 +282,6 @@ export interface Painted {
   readonly tints: readonly Tint[];
 }
 
-/** An answer as the overlay tints it. */
 export function paintedOf(answered: Answered): Painted {
   return { area: answered.request.area, layers: layersOf(answered.view), tints: tintsFor(answered.request.rule) };
 }
@@ -349,7 +342,6 @@ function area(rect: Rect): number {
   return rect.width * rect.height;
 }
 
-/** How a count of a region's pixels reads. */
 function ofRegion(count: number, total: number): string {
   return `${count.toLocaleString('en-US')} of ${pixelsText(total)} in the region (${share(count, total)})`;
 }
@@ -361,7 +353,6 @@ export interface LegendEntry {
   readonly tint: Tint | null;
 }
 
-/** A bar's legend: its filled, empty, and other pixels in the region. */
 export function barLegend(
   filled: Layer,
   empty: Layer,

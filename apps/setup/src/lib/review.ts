@@ -8,30 +8,18 @@ import { sameSize, sizeText } from './sizes.ts';
 // A recording keeps a reading for a shape no reading before it showed, and a reference learns one character for
 // each shape of a kept reading from the reading's text. So a reading is worth keeping in review for the shapes no
 // other kept reading teaches, and review says which those are.
-//
-// Review starts a reading left out when the others teach all its shapes. Three rules keep that from hiding anything.
-// A start is decided once, so Keep never changes under the user. Texts that give one shape two characters are
-// compared across every reading, kept or not, and neither is left out for the other. And a shape that only readings
-// left out could teach is named above the readings, with the readings to keep for it.
-//
-// A recording of the whole window also keeps text that is not the reference's, such as a menu's label in the same
-// color and size. A reading whose text shows none of the characters the reference needs starts left out too, and
-// says so. The user can still keep it.
 
-/** The user's choice for one reading in review. */
 export interface ReviewEntry {
   readonly keep: boolean;
   readonly text: string;
 }
 
-/** The time `ms` into a recording, as minutes and seconds, such as 1:05. */
 export function clock(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** How often a reading showed, such as "seen 3 times". */
 export function seen(times: number): string {
   return times === 1 ? 'seen once' : `seen ${times} times`;
 }
@@ -371,7 +359,6 @@ export function untaught(
   return { characters: knownCharacters(characters), readings: offered };
 }
 
-/** What to tell the user about the `characters` no kept reading teaches, or null without any. */
 export function untaughtNote(characters: readonly string[]): string | null {
   return characters.length === 0 ? null : `No kept reading teaches ${andList(characters)}.`;
 }
@@ -394,7 +381,6 @@ export interface Added {
   readonly shape: RecordedShape;
 }
 
-/** The shapes `reading` adds, at `places` in it, each with its character by `text` and how often it showed. */
 export function addedShapes(
   reading: RecordedReading,
   text: string,
@@ -408,7 +394,6 @@ export function addedShapes(
   });
 }
 
-/** The readings to keep, with their text, in the order they showed. One without text is left out. */
 export function keptLabels(all: readonly ReviewEntry[]): readonly RecordedLabel[] {
   return all.flatMap((entry, reading) => {
     const text = entry.text.trim();
@@ -416,11 +401,6 @@ export function keptLabels(all: readonly ReviewEntry[]): readonly RecordedLabel[
   });
 }
 
-/**
- * What a reading's tile says under it, if anything: why the check cannot learn it, that its text and another's
- * `clash` over a shape, that it is left out as text {@link unrelated} to the characters the reference `needs`, or
- * what the reader made of it.
- */
 export function tileNote(
   reading: RecordedReading,
   entry: ReviewEntry,
@@ -577,13 +557,11 @@ export function cropAskFailed(
   return { asks: { id: of, readings, failures }, retry: true };
 }
 
-/** Each recorded reading's pixels, by its index, for the recording `id`. */
 export interface Crops {
   readonly id: number;
   readonly pictures: ReadonlyMap<number, Picture>;
 }
 
-/** No recording's pixels. */
 export const NO_CROPS: Crops = { id: -1, pictures: new Map() };
 
 /**
