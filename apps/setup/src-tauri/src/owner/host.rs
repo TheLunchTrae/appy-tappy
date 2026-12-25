@@ -80,6 +80,15 @@ pub(crate) trait Host: 'static {
     /// Returns the operating system's error.
     fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>>;
 
+    /// Whether `window` is minimized. Windows stops sending a minimized
+    /// window's frames, so what its last frame showed is old.
+    fn is_minimized(&self, window: u64) -> bool {
+        self.window_place(window)
+            .ok()
+            .flatten()
+            .is_some_and(|place| !place.shown)
+    }
+
     /// The window among `processes` and `windows` that a new session would
     /// read for `window`, the one [`session_window`] picks.
     fn read_window(
