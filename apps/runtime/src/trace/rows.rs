@@ -79,11 +79,10 @@ pub(super) fn row(record: &Record, started: Instant, names: &BTreeMap<SessionId,
         Detail::Note(note) => note.to_owned(),
         Detail::Count(count) => count.to_string(),
     };
+    let (thread, event) = thread_and_event(record.what);
     format!(
-        "{},{},{},{},{},{},{},{},{}",
+        "{},{thread},{event},{},{},{},{},{},{}",
         nanos(record.at.saturating_duration_since(started)),
-        thread(record.what),
-        event(record.what),
         field(app),
         field(item),
         field(&value),
@@ -103,40 +102,23 @@ fn item_name(plan: &Names, what: What, item: usize) -> Option<&str> {
     }
 }
 
-/// The thread a row comes from.
-const fn thread(what: What) -> &'static str {
+/// The thread a row comes from, and what it says happened.
+const fn thread_and_event(what: What) -> (&'static str, &'static str) {
     match what {
-        What::Read | What::Changed => "reader",
-        What::Started | What::Done => "action",
-        What::Snapshot => "lifecycle",
-        What::Received
-        | What::Handled
-        | What::Fired
-        | What::Held
-        | What::Released
-        | What::Queued
-        | What::Reading
-        | What::Stopped
-        | What::Reloaded => "owner",
-    }
-}
-
-const fn event(what: What) -> &'static str {
-    match what {
-        What::Read => "read",
-        What::Changed => "changed",
-        What::Received => "received",
-        What::Handled => "handled",
-        What::Fired => "fired",
-        What::Held => "held",
-        What::Released => "released",
-        What::Queued => "queued",
-        What::Started => "started",
-        What::Done => "done",
-        What::Snapshot => "snapshot",
-        What::Reading => "reading",
-        What::Stopped => "stopped",
-        What::Reloaded => "reloaded",
+        What::Read => ("reader", "read"),
+        What::Changed => ("reader", "changed"),
+        What::Received => ("owner", "received"),
+        What::Handled => ("owner", "handled"),
+        What::Fired => ("owner", "fired"),
+        What::Held => ("owner", "held"),
+        What::Released => ("owner", "released"),
+        What::Queued => ("owner", "queued"),
+        What::Started => ("action", "started"),
+        What::Done => ("action", "done"),
+        What::Snapshot => ("lifecycle", "snapshot"),
+        What::Reading => ("owner", "reading"),
+        What::Stopped => ("owner", "stopped"),
+        What::Reloaded => ("owner", "reloaded"),
     }
 }
 

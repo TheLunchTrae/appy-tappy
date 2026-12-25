@@ -23,7 +23,7 @@ use appytappy_sources::system::{System, shows};
 use crate::lifecycle::{Change, Input, Lifecycle, Watchlist};
 use crate::model::{Model, Order, ReaderNumber, Refused, SessionId};
 use crate::trace::switch::Switch;
-use crate::trace::writer::TraceReport;
+use crate::trace::writer::TraceFailed;
 use crate::trace::{Detail, Record, Trace, What};
 use crate::workers::act::ActionReport;
 use crate::workers::reader::{CHECK_AGAIN, Reader, Reading};
@@ -51,7 +51,7 @@ enum Event {
     /// actions can run.
     Actions(ActionReport),
     /// The trace writer stopped, because it could not write.
-    Trace(TraceReport),
+    Trace(TraceFailed),
     /// Wake up to recheck held automations, the trace's end time, or
     /// a retry of reading the saved files. The time limits the deadlines
     /// checked by this message to those due when it joined the queue.
@@ -112,8 +112,8 @@ impl From<ActionReport> for Event {
     }
 }
 
-impl From<TraceReport> for Event {
-    fn from(report: TraceReport) -> Self {
+impl From<TraceFailed> for Event {
+    fn from(report: TraceFailed) -> Self {
         Self::Trace(report)
     }
 }
@@ -882,7 +882,7 @@ fn handle(model: &mut Model, log: &mut Option<Log>, enabled: &EnabledStore, even
             model.set_actions_can_run(can_run);
             Step::Carry(Vec::new())
         },
-        Event::Trace(TraceReport::Failed { id, message }) => {
+        Event::Trace(TraceFailed { id, message }) => {
             note(log, &message);
             Step::TraceFailed(id)
         },
