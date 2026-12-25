@@ -33,7 +33,6 @@ impl Selection {
         self.region
     }
 
-    /// Which pixels of [`Selection::region`] are selected.
     #[must_use]
     pub(crate) const fn mask(&self) -> &Mask {
         &self.mask
@@ -194,7 +193,6 @@ fn fill_holes(selection: &Selection) -> Selection {
         for (column, row) in neighbors(column, row, size) {
             let x = region.x().saturating_add(column);
             let y = region.y().saturating_add(row);
-            // As in `grow`, a pattern keeps each pixel from being pushed twice.
             if !selection.contains(x, y)
                 && let Some(slot @ &mut false) =
                     index(column, row, size).and_then(|at| outside.get_mut(at))
@@ -261,12 +259,10 @@ fn neighbors(x: u32, y: u32, size: Size) -> impl Iterator<Item = (u32, u32)> {
     .flatten()
 }
 
-/// The number of pixels in a picture of `size`, if it fits in memory.
 fn pixels(size: Size) -> Option<usize> {
     usize::try_from(size.pixels()).ok()
 }
 
-/// The index of pixel (`x`, `y`) in a picture of `size`, row by row.
 fn index(x: u32, y: u32, size: Size) -> Option<usize> {
     usize::try_from(y)
         .ok()?

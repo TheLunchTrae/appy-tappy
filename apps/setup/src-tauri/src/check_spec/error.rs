@@ -83,21 +83,18 @@ pub(crate) enum SpecError {
     MissingSample {
         /// The reference's name.
         reference: String,
-        /// The picture's file name.
         picture: String,
     },
     /// A number reads only characters that its reference does not read.
     NotRead {
         /// The reference's name.
         reference: String,
-        /// The characters the number reads.
         characters: String,
     },
     /// A number reads only characters that its reference knows none of.
     NoCharacters {
         /// The reference's name.
         reference: String,
-        /// The characters the number reads.
         characters: String,
     },
     /// A value's reference belongs to another application.
@@ -113,32 +110,19 @@ pub(crate) enum SpecError {
     ReferenceLearn {
         /// The reference's name.
         reference: String,
-        /// The text the sample shows.
         text: String,
-        /// Why the reference cannot learn from it.
         source: LearnError,
     },
     /// The saved reference being edited lacks a sample's picture, or
     /// cannot decode it.
-    MissingPicture {
-        /// The picture's file name.
-        picture: String,
-    },
+    MissingPicture { picture: String },
     /// The saved reference being edited cannot learn from one of its saved
     /// samples.
-    SavedLearn {
-        /// The text the sample shows.
-        text: String,
-        /// Why the reference cannot learn from it.
-        source: LearnError,
-    },
+    SavedLearn { text: String, source: LearnError },
     /// A reference could not learn from a box or a kept reading.
     Learn {
-        /// Which of the two.
         lesson: Lesson,
-        /// The text the user typed, or kept.
         text: String,
-        /// Why the reference could not learn from it.
         source: LearnError,
     },
 }
