@@ -16,10 +16,11 @@ use super::*;
 fn with_saved_state(name: &str) -> (Harness, FrameHandler, PathBuf) {
     let (mut harness, mut handler, root) = capturing(name);
     harness
-        .ask(|owner| owner.save(&spec("example", "Icon visible", STATE)))
+        .owner
+        .save(&spec("example", "Icon visible", STATE))
         .expect("saves");
     harness.deliver(&mut handler, Ok(&larger_image()));
-    assert_eq!(harness.ask(Owner::screenshot), Ok(1));
+    assert_eq!(harness.owner.screenshot(), Ok(1));
     (harness, handler, root)
 }
 
@@ -112,30 +113,28 @@ fn state_picture_writes_preserve_names_owned_by_other_saved_items() {
         }
     };
     harness
-        .ask(|owner| owner.save(&spec("example", "New value", STATE)))
+        .owner
+        .save(&spec("example", "New value", STATE))
         .unwrap();
     unchanged();
-    harness
-        .ask(|owner| owner.save_fix(&state_fix("Shown")))
-        .unwrap();
+    harness.owner.save_fix(&state_fix("Shown")).unwrap();
     unchanged();
     harness
-        .ask(|owner| {
-            owner.edit_value(
-                &EditSpec {
-                    app: "example".to_owned(),
-                    value: "icon_visible".to_owned(),
-                    value_name: "Icon visible".to_owned(),
-                    pin: PinDef::TopLeft,
-                    reading_area: false,
-                    drawing: EditDrawing::Drawn {
-                        screenshot: 0,
-                        check: serde_json::from_str(STATE).unwrap(),
-                    },
+        .owner
+        .edit_value(
+            &EditSpec {
+                app: "example".to_owned(),
+                value: "icon_visible".to_owned(),
+                value_name: "Icon visible".to_owned(),
+                pin: PinDef::TopLeft,
+                reading_area: false,
+                drawing: EditDrawing::Drawn {
+                    screenshot: 0,
+                    check: serde_json::from_str(STATE).unwrap(),
                 },
-                &[],
-            )
-        })
+            },
+            &[],
+        )
         .unwrap();
     unchanged();
     std::fs::remove_dir_all(root).unwrap();
@@ -144,7 +143,7 @@ fn state_picture_writes_preserve_names_owned_by_other_saved_items() {
 #[test]
 fn a_fix_saves_its_own_pictures_replaces_the_one_at_its_size_and_can_be_removed() {
     let (mut harness, _handler, root) = with_saved_state("fix-state");
-    let saved = harness.ask(|owner| owner.save_fix(&state_fix("Shown")));
+    let saved = harness.owner.save_fix(&state_fix("Shown"));
     assert_eq!(
         saved,
         Ok(SavedValue {
@@ -169,9 +168,7 @@ fn a_fix_saves_its_own_pictures_replaces_the_one_at_its_size_and_can_be_removed(
     assert!(exists(&folder, "icon_visible-1-1.png"));
     // Fixed again at the same size, it takes the next number, so the
     // pictures it replaces are never overwritten, and they go.
-    harness
-        .ask(|owner| owner.save_fix(&state_fix("Shown")))
-        .expect("saves");
+    harness.owner.save_fix(&state_fix("Shown")).expect("saves");
     let again = FixDef {
         images: vec!["icon_visible-2-1.png".to_owned()],
         ..first
@@ -180,18 +177,18 @@ fn a_fix_saves_its_own_pictures_replaces_the_one_at_its_size_and_can_be_removed(
     assert!(!exists(&folder, "icon_visible-1-1.png"));
     assert!(exists(&folder, "icon_visible-2-1.png"));
     assert_eq!(
-        harness.ask(|owner| owner.remove_fix("example", "icon_visible", LARGER)),
+        harness.owner.remove_fix("example", "icon_visible", LARGER),
         Ok(())
     );
     assert_eq!(fixes_of(&harness), []);
     assert!(!exists(&folder, "icon_visible-2-1.png"));
     assert!(exists(&folder, "icon_visible-1.png"));
     assert_eq!(
-        harness.ask(|owner| owner.remove_fix("example", "icon_visible", LARGER)),
+        harness.owner.remove_fix("example", "icon_visible", LARGER),
         Err("Icon visible has no fix at 8 × 4 any more.".to_owned())
     );
     assert_eq!(
-        harness.ask(|owner| owner.remove_fix("example", "gone", LARGER)),
+        harness.owner.remove_fix("example", "gone", LARGER),
         Err("Example App no longer has that value.".to_owned())
     );
     std::fs::remove_dir_all(root).expect("clean up");
@@ -201,7 +198,7 @@ fn a_fix_saves_its_own_pictures_replaces_the_one_at_its_size_and_can_be_removed(
 fn a_fix_that_does_not_suit_its_value_says_what_to_change() {
     let (mut harness, _handler, root) = with_saved_state("fix-wrong");
     assert_eq!(
-        harness.ask(|owner| owner.save_fix(&state_fix("Hidden"))),
+        harness.owner.save_fix(&state_fix("Hidden")),
         Err("Take a picture of each of the value's states, in order: Shown.".to_owned())
     );
     let bar = fix(
@@ -210,14 +207,14 @@ fn a_fix_that_does_not_suit_its_value_says_what_to_change() {
             "filled":{"red":255,"green":0,"blue":0},"empty":{"red":40,"green":40,"blue":40}}"#,
     );
     assert_eq!(
-        harness.ask(|owner| owner.save_fix(&bar)),
+        harness.owner.save_fix(&bar),
         Err("A fix reads the value the way it was first drawn. Pick that kind.".to_owned())
     );
     let mut drawn_size = state_fix("Shown");
     drawn_size.check = serde_json::from_str(STATE).expect("valid JSON");
     drawn_size.screenshot = 0;
     assert_eq!(
-        harness.ask(|owner| owner.save_fix(&drawn_size)),
+        harness.owner.save_fix(&drawn_size),
         Err(
             "Icon visible was drawn at this size, so it needs no fix here. Resize the window \
              first."
@@ -227,13 +224,13 @@ fn a_fix_that_does_not_suit_its_value_says_what_to_change() {
     let mut gone = state_fix("Shown");
     "gone".clone_into(&mut gone.value);
     assert_eq!(
-        harness.ask(|owner| owner.save_fix(&gone)),
+        harness.owner.save_fix(&gone),
         Err("Example App no longer has that value.".to_owned())
     );
     let mut unshot = state_fix("Shown");
     unshot.screenshot = 5;
     assert_eq!(
-        harness.ask(|owner| owner.save_fix(&unshot)),
+        harness.owner.save_fix(&unshot),
         Err("Take a screenshot first.".to_owned())
     );
     assert_eq!(fixes_of(&harness), [], "nothing was saved");
@@ -246,7 +243,7 @@ fn a_bar_fix_keeps_only_its_region_and_the_flow_starts_from_it() {
     let place = |owner: &mut Owner<FakeHost>| owner.place_value("example", "progress_bar", LARGER);
     // Twice the height, the bar drawn on the whole window doubles.
     assert_eq!(
-        harness.ask(place),
+        place(&mut harness.owner),
         Ok(Some(RegionDef {
             x: 0,
             y: 0,
@@ -256,14 +253,14 @@ fn a_bar_fix_keeps_only_its_region_and_the_flow_starts_from_it() {
     );
     let mut handler = harness.pick();
     harness.deliver(&mut handler, Ok(&larger_image()));
-    assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-    assert_eq!(harness.ask(Owner::screenshot), Ok(1));
+    assert_eq!(harness.owner.screenshot(), Ok(0));
+    assert_eq!(harness.owner.screenshot(), Ok(1));
     let bar = fix(
         "progress_bar",
         r#"{"kind":"barFill","region":{"x":1,"y":1,"width":6,"height":2},
             "filled":{"red":0,"green":255,"blue":0},"empty":{"red":0,"green":0,"blue":0}}"#,
     );
-    harness.ask(|owner| owner.save_fix(&bar)).expect("saves");
+    harness.owner.save_fix(&bar).expect("saves");
     let region = RegionDef {
         x: 1,
         y: 1,
@@ -281,7 +278,7 @@ fn a_bar_fix_keeps_only_its_region_and_the_flow_starts_from_it() {
         "its colors are the first drawing's"
     );
     assert_eq!(
-        harness.ask(place),
+        place(&mut harness.owner),
         Ok(Some(RegionDef {
             x: 1,
             y: 1,
@@ -297,11 +294,11 @@ fn a_bar_fix_keeps_only_its_region_and_the_flow_starts_from_it() {
         height: 2,
     };
     assert_eq!(
-        harness.ask(|owner| owner.place_value("example", "progress_bar", narrow)),
+        harness.owner.place_value("example", "progress_bar", narrow),
         Ok(None)
     );
     assert_eq!(
-        harness.ask(|owner| owner.place_value("example", "gone", narrow)),
+        harness.owner.place_value("example", "gone", narrow),
         Err("Example App no longer has that value.".to_owned())
     );
     std::fs::remove_dir_all(root).expect("clean up");

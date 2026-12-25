@@ -163,10 +163,8 @@ mod tests {
         owner.overlay_state("example")
     }
 
-    fn set_overlay(
-        enabled: bool,
-    ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<Option<String>, String> {
-        move |owner: &mut Owner<FakeHost>| owner.set_overlay("example", enabled)
+    fn set_overlay(owner: &mut Owner<FakeHost>, enabled: bool) -> Result<Option<String>, String> {
+        owner.set_overlay("example", enabled)
     }
 
     fn close_overlay(owner: &mut Owner<FakeHost>) {
@@ -193,7 +191,7 @@ mod tests {
     }
 
     fn overlay_capture_of(harness: &mut Harness, crop: Region) -> FrameHandler {
-        harness.ask(overlay_state).expect("shows");
+        overlay_state(&mut harness.owner).expect("shows");
         let started = harness.handlers.try_recv().expect("capture started");
         let copied = match &started.crop {
             Crop::Layout(layout) => layout.copies().iter().map(|copy| copy.from).collect(),
@@ -226,13 +224,13 @@ mod tests {
         // window of another size.
         change_app_file(&harness, |file| file.size_changes = SizeChangesDef::Rarely);
         assert_eq!(
-            harness.ask(overlay_state),
+            overlay_state(&mut harness.owner),
             Err("Picture in picture for Example App is off.".to_owned())
         );
-        assert_eq!(harness.ask(|owner| owner.overlay_windows()), Ok(Vec::new()));
-        harness.ask(set_overlay(true)).expect("saves");
+        assert_eq!(harness.owner.overlay_windows(), Ok(Vec::new()));
+        set_overlay(&mut harness.owner, true).expect("saves");
         assert_eq!(
-            harness.ask(|owner| owner.overlay_windows()),
+            harness.owner.overlay_windows(),
             Ok(vec![OverlayWindow {
                 app: "example".to_owned(),
                 name: "Example App".to_owned(),
@@ -244,17 +242,17 @@ mod tests {
         assert!(harness.closed.try_recv().is_err());
 
         let mut handler = overlay_capture(&mut harness);
-        assert_eq!(harness.ask(overlay_state), Ok(bar_view(None, None)));
+        assert_eq!(overlay_state(&mut harness.owner), Ok(bar_view(None, None)));
         harness.deliver_at(&mut handler, Ok((WINDOW, &frame_image())), OVERLAY_INTERVAL);
         assert_eq!(
-            harness.ask(overlay_state),
+            overlay_state(&mut harness.owner),
             Ok(bar_view(Some(Reading::Number(50.0)), None))
         );
 
         // While the window is minimized, it says so in place of the
         // readings.
         harness.owner.host.minimized = true;
-        let minimized = harness.ask(overlay_state).expect("shows");
+        let minimized = overlay_state(&mut harness.owner).expect("shows");
         assert_eq!(
             minimized.message.as_deref(),
             Some("Restore Example App to see its values.")
@@ -274,7 +272,7 @@ mod tests {
             height: 2,
         });
         assert_eq!(
-            harness.ask(overlay_state),
+            overlay_state(&mut harness.owner),
             Ok(settling),
             "nothing is read until the size settles"
         );
@@ -290,7 +288,7 @@ mod tests {
             view.window_size = Some(SizeDef { width, height: 2 });
             Ok(view)
         };
-        assert_eq!(harness.ask(overlay_state), resized(6));
+        assert_eq!(overlay_state(&mut harness.owner), resized(6));
         let narrower = Size {
             width: 3,
             height: 2,
@@ -303,13 +301,13 @@ mod tests {
             .into()),
             OVERLAY_INTERVAL,
         );
-        harness.ask(overlay_state).expect("shows");
+        overlay_state(&mut harness.owner).expect("shows");
         harness.wait(SETTLE);
-        assert_eq!(harness.ask(overlay_state), resized(3));
+        assert_eq!(overlay_state(&mut harness.owner), resized(3));
         assert!(harness.closed.try_recv().is_err(), "the capture goes on");
         let white = Image::new(WINDOW, vec![255; 32]).expect("matching length");
         harness.deliver_at(&mut handler, Ok((WINDOW, &white)), OVERLAY_INTERVAL);
-        let view = harness.ask(overlay_state).expect("shows");
+        let view = overlay_state(&mut harness.owner).expect("shows");
         assert_eq!(
             view.values[0].problem.as_deref(),
             Some(
@@ -320,7 +318,7 @@ mod tests {
         // Back at the size the capture reads at, it is not started again
         // once that size settles.
         harness.wait(SETTLE);
-        harness.ask(overlay_state).expect("shows");
+        overlay_state(&mut harness.owner).expect("shows");
         assert!(harness.closed.try_recv().is_err(), "the capture goes on");
         assert!(harness.handlers.try_recv().is_err(), "and is not replaced");
 
@@ -338,7 +336,7 @@ mod tests {
         );
         assert_eq!(harness.closed.try_recv(), Ok(7));
         for _ in 0..RETRY_POLLS {
-            let view = harness.ask(overlay_state).expect("shows");
+            let view = overlay_state(&mut harness.owner).expect("shows");
             assert_eq!(
                 view.message.as_deref(),
                 Some("Example App cannot be read: the window closed.")
@@ -358,14 +356,14 @@ mod tests {
             },
         };
         assert!(harness.owner.handle(message).is_continue());
-        assert_eq!(harness.ask(overlay_state), Ok(bar_view(None, None)));
+        assert_eq!(overlay_state(&mut harness.owner), Ok(bar_view(None, None)));
         harness.deliver_at(&mut handler, Ok((WINDOW, &frame_image())), OVERLAY_INTERVAL);
 
         // Changing the setting reads the saved file again.
-        harness.ask(set_overlay(false)).expect("saves");
+        set_overlay(&mut harness.owner, false).expect("saves");
         assert_eq!(harness.closed.try_recv(), Ok(7));
         assert_eq!(
-            harness.ask(overlay_state),
+            overlay_state(&mut harness.owner),
             Err("Picture in picture for Example App is off.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
@@ -377,7 +375,7 @@ mod tests {
         // Another copy's window fits as well and is listed first, but it is
         // minimized, so the runtime reads window 7.
         harness.owner.host.twin = Some(40);
-        harness.ask(set_overlay(true)).expect("saves");
+        set_overlay(&mut harness.owner, true).expect("saves");
         let _handler = overlay_capture(&mut harness);
         std::fs::remove_dir_all(root).expect("clean up");
     }
@@ -385,12 +383,13 @@ mod tests {
     #[test]
     fn a_renamed_application_s_panel_takes_the_new_name() {
         let (mut harness, root) = with_saved_bar("overlay-renamed");
-        harness.ask(set_overlay(true)).expect("saves");
+        set_overlay(&mut harness.owner, true).expect("saves");
         harness.synced.try_iter().for_each(drop);
         let mut renamed = example_app(SizeChangesDef::Often);
         "Renamed App".clone_into(&mut renamed.name);
         harness
-            .ask(|owner| owner.save_app(Some("example"), renamed))
+            .owner
+            .save_app(Some("example"), renamed)
             .expect("saves");
         let wanted = harness.synced.try_recv().expect("the windows are told");
         assert_eq!(wanted.len(), 1);
@@ -430,7 +429,7 @@ mod tests {
         // Only the bar was drawn at 4x2, so only its region is captured.
         let mut handler = overlay_capture(&mut harness);
         harness.deliver_at(&mut handler, Ok((WINDOW, &frame_image())), OVERLAY_INTERVAL);
-        let view = harness.ask(overlay_state).expect("shows");
+        let view = overlay_state(&mut harness.owner).expect("shows");
         let lines: Vec<(&str, Option<Reading>, Option<&str>)> = view
             .values
             .iter()
@@ -470,13 +469,13 @@ mod tests {
             height: 4,
         };
         harness.deliver_at(&mut handler, Ok((large, &frame_image())), OVERLAY_INTERVAL);
-        harness.ask(overlay_state).expect("shows");
+        overlay_state(&mut harness.owner).expect("shows");
         assert!(harness.closed.try_recv().is_err(), "not settled yet");
         harness.wait(SETTLE);
         let mut handler =
             overlay_capture_of(&mut harness, Region::new(4, 2, 4, 2).expect("not empty"));
         harness.deliver_at(&mut handler, Ok((large, &frame_image())), OVERLAY_INTERVAL);
-        let view = harness.ask(overlay_state).expect("shows");
+        let view = overlay_state(&mut harness.owner).expect("shows");
         assert_eq!(
             view.values[0].problem.as_deref(),
             Some(
@@ -498,7 +497,7 @@ mod tests {
                 .expect("one result")
                 .1
         };
-        assert!(harness.ask(live).is_ok(), "the overlay is off");
+        assert!(live(&mut harness.owner).is_ok(), "the overlay is off");
         let started = harness.handlers.try_recv().expect("capture started");
         let mut handler = started.handler;
         // Twice the height, the bar it reads doubles, and the capture starts
@@ -509,7 +508,7 @@ mod tests {
         };
         let red = Image::new(large, [0, 0, 255, 0].repeat(32)).expect("matching length");
         harness.deliver_at(&mut handler, Ok((large, &red)), OVERLAY_INTERVAL);
-        harness.ask(live).expect("shows");
+        live(&mut harness.owner).expect("shows");
         assert!(harness.closed.try_recv().is_err(), "not settled yet");
         // A drag passes another size first, which starts the wait again.
         let between = Size {
@@ -520,10 +519,10 @@ mod tests {
         harness.deliver_at(&mut handler, Ok((between, &red)), OVERLAY_INTERVAL);
         harness.deliver_at(&mut handler, Ok((large, &red)), OVERLAY_INTERVAL);
         harness.wait(SETTLE / 2);
-        harness.ask(live).expect("shows");
+        live(&mut harness.owner).expect("shows");
         assert!(harness.closed.try_recv().is_err(), "the wait started again");
         harness.wait(SETTLE);
-        harness.ask(live).expect("shows");
+        live(&mut harness.owner).expect("shows");
         assert_eq!(harness.closed.try_recv(), Ok(7), "one restart");
         let started = harness.handlers.try_recv().expect("capture started again");
         assert!(harness.handlers.try_recv().is_err(), "only one");
@@ -534,7 +533,7 @@ mod tests {
         assert_eq!(copied, [Region::new(0, 0, 8, 4).expect("not empty")]);
         let mut handler = started.handler;
         harness.deliver_at(&mut handler, Ok((large, &red)), OVERLAY_INTERVAL);
-        let view = harness.ask(live).expect("shows");
+        let view = live(&mut harness.owner).expect("shows");
         assert_eq!(
             view.window_size,
             Some(SizeDef {
@@ -545,10 +544,10 @@ mod tests {
         assert_eq!(view.values[0].reading, Some(Reading::Number(100.0)));
         // The overlay's own captures are apart from the page's.
         assert_eq!(
-            harness.ask(overlay_state),
+            overlay_state(&mut harness.owner),
             Err("Picture in picture for Example App is off.".to_owned())
         );
-        assert_eq!(harness.ask(|owner| owner.live_values(Vec::new())), []);
+        assert_eq!(harness.owner.live_values(Vec::new()), []);
         assert_eq!(harness.closed.try_recv(), Ok(7), "the page stopped reading");
         std::fs::remove_dir_all(root).expect("clean up");
     }
@@ -556,7 +555,7 @@ mod tests {
     #[test]
     fn an_overlay_without_its_window_or_file_says_why_and_tries_again_about_once_a_second() {
         let (mut harness, root) = with_saved_bar("overlay-retry");
-        harness.ask(set_overlay(true)).expect("saves");
+        set_overlay(&mut harness.owner, true).expect("saves");
         harness.owner.host.unlisted = true;
         let gone = OverlayView {
             name: "Example App".to_owned(),
@@ -569,20 +568,20 @@ mod tests {
                 problem: None,
             }],
         };
-        assert_eq!(harness.ask(overlay_state), Ok(gone.clone()));
+        assert_eq!(overlay_state(&mut harness.owner), Ok(gone.clone()));
         harness.owner.host.unlisted = false;
         for _ in 0..RETRY_POLLS {
-            assert_eq!(harness.ask(overlay_state), Ok(gone.clone()));
+            assert_eq!(overlay_state(&mut harness.owner), Ok(gone.clone()));
             assert!(harness.handlers.try_recv().is_err(), "it waits");
         }
         drop(overlay_capture(&mut harness));
 
         // An overlay that cannot open reads its file again only after a
         // while, rather than on every poll.
-        harness.ask(set_overlay(false)).expect("saves");
+        set_overlay(&mut harness.owner, false).expect("saves");
         assert_eq!(harness.closed.try_recv(), Ok(7));
         let off = Err("Picture in picture for Example App is off.".to_owned());
-        assert_eq!(harness.ask(overlay_state), off);
+        assert_eq!(overlay_state(&mut harness.owner), off);
         change_app_file(&harness, |file| {
             file.overlay = Some(OverlayDef {
                 enabled: true,
@@ -590,7 +589,7 @@ mod tests {
             });
         });
         for _ in 0..RETRY_POLLS {
-            assert_eq!(harness.ask(overlay_state), off);
+            assert_eq!(overlay_state(&mut harness.owner), off);
         }
         drop(overlay_capture(&mut harness));
         std::fs::remove_dir_all(root).expect("clean up");
@@ -599,9 +598,9 @@ mod tests {
     #[test]
     fn a_panel_keeps_where_the_user_put_it_once_it_settles() {
         let (mut harness, root) = with_saved_bar("overlay-panel");
-        harness.ask(set_overlay(true)).expect("saves");
+        set_overlay(&mut harness.owner, true).expect("saves");
         drop(overlay_capture(&mut harness));
-        assert_eq!(harness.ask(overlay_state), Ok(bar_view(None, None)));
+        assert_eq!(overlay_state(&mut harness.owner), Ok(bar_view(None, None)));
         let panel = |x| PanelDef {
             x,
             y: 20,
@@ -615,7 +614,8 @@ mod tests {
         };
         let saved = |harness: &mut Harness| {
             harness
-                .ask(|owner| owner.overlay_windows())
+                .owner
+                .overlay_windows()
                 .expect("listed")
                 .first()
                 .and_then(|overlay| overlay.panel)
@@ -623,26 +623,26 @@ mod tests {
         assert!(harness.owner.handle(placed(-900)).is_continue());
         assert!(harness.owner.handle(placed(-800)).is_continue());
         for _ in 1..SETTLE_POLLS {
-            harness.ask(overlay_state).expect("shows");
+            overlay_state(&mut harness.owner).expect("shows");
             assert_eq!(
                 saved(&mut harness),
                 None,
                 "it waits for the panel to settle"
             );
         }
-        harness.ask(overlay_state).expect("shows");
+        overlay_state(&mut harness.owner).expect("shows");
         assert_eq!(saved(&mut harness), Some(panel(-800)));
 
         // Saving the overlay right after a move keeps both.
         assert!(harness.owner.handle(placed(-700)).is_continue());
-        harness.ask(set_overlay(true)).expect("saves");
+        set_overlay(&mut harness.owner, true).expect("saves");
         assert_eq!(saved(&mut harness), Some(panel(-700)));
         assert_eq!(harness.closed.try_recv(), Ok(7));
         drop(overlay_capture(&mut harness));
 
         // Its window closing saves its place at once.
         assert!(harness.owner.handle(placed(10)).is_continue());
-        harness.ask(close_overlay);
+        close_overlay(&mut harness.owner);
         assert_eq!(harness.closed.try_recv(), Ok(7));
         assert_eq!(saved(&mut harness), Some(panel(10)));
         // So does the app ending.
@@ -669,44 +669,41 @@ mod tests {
         };
         let saved = |harness: &mut Harness, app: &str| {
             harness
-                .ask(|owner| owner.stores()?.app(app))
+                .owner
+                .stores()
+                .and_then(|stores| stores.app(app))
                 .expect("saved")
                 .file
                 .overlay
                 .and_then(|overlay| overlay.panel)
         };
         for app in ["example", "example-2"] {
-            harness
-                .ask(|owner| owner.set_overlay(app, true))
-                .expect("saves");
-            harness
-                .ask(|owner| owner.overlay_state(app))
-                .expect("shows");
-            harness.ask(|owner| owner.panel_placed(app, panel));
+            harness.owner.set_overlay(app, true).expect("saves");
+            harness.owner.overlay_state(app).expect("shows");
+            harness.owner.panel_placed(app, panel);
         }
 
         // A change to one application's values keeps its panel's place, and
         // the other's waits to settle.
         harness
-            .ask(|owner| owner.save(&spec("example", "Another bar", BAR)))
+            .owner
+            .save(&spec("example", "Another bar", BAR))
             .expect("saves");
         assert_eq!(saved(&mut harness, "example"), Some(panel));
         assert_eq!(saved(&mut harness, "example-2"), None);
         // So does one application's panel window closing.
+        harness.owner.overlay_state("example").expect("shows");
         harness
-            .ask(|owner| owner.overlay_state("example"))
-            .expect("shows");
-        harness.ask(|owner| owner.panel_placed("example", PanelDef { x: 30, ..panel }));
-        harness.ask(|owner| owner.close_overlay("example"));
+            .owner
+            .panel_placed("example", PanelDef { x: 30, ..panel });
+        harness.owner.close_overlay("example");
         assert_eq!(
             saved(&mut harness, "example"),
             Some(PanelDef { x: 30, ..panel })
         );
         assert_eq!(saved(&mut harness, "example-2"), None);
         for _ in 0..SETTLE_POLLS {
-            harness
-                .ask(|owner| owner.overlay_state("example-2"))
-                .expect("shows");
+            harness.owner.overlay_state("example-2").expect("shows");
         }
         assert_eq!(
             saved(&mut harness, "example-2"),
@@ -724,20 +721,22 @@ mod tests {
             2,
             "the application and its value were saved"
         );
-        harness.ask(set_overlay(true)).expect("saves");
+        set_overlay(&mut harness.owner, true).expect("saves");
         assert_eq!(harness.reloads(), 0, "the runtime shows no overlay");
         drop(overlay_capture(&mut harness));
 
         // A setting only the runtime reads leaves the overlay alone.
         harness
-            .ask(|owner| owner.set_anti_cheat("example", AntiCheatClass::UserMode))
+            .owner
+            .set_anti_cheat("example", AntiCheatClass::UserMode)
             .expect("saves");
         assert_eq!(harness.reloads(), 1);
         assert!(harness.closed.try_recv().is_err(), "the overlay goes on");
 
         // A change to the values tells both.
         harness
-            .ask(|owner| owner.save(&spec("example", "Another bar", BAR)))
+            .owner
+            .save(&spec("example", "Another bar", BAR))
             .expect("saves");
         assert_eq!(harness.reloads(), 1);
         assert_eq!(harness.closed.try_recv(), Ok(7), "the overlay reads again");

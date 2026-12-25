@@ -280,9 +280,10 @@ mod tests {
         add_example_app(&mut harness);
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         harness
-            .ask(|owner| owner.save(&spec("example", "Progress bar", BAR)))
+            .owner
+            .save(&spec("example", "Progress bar", BAR))
             .expect("saves");
         let draft = |kind, app: Option<&str>, changes: Option<&str>| DraftDef {
             kind,
@@ -293,9 +294,10 @@ mod tests {
             pictures: Vec::new(),
             state: serde_json::Value::Null,
         };
-        let mut keep = |draft: DraftDef| {
+        let keep = |draft: DraftDef| {
             harness
-                .ask(move |owner| owner.save_draft(None, &draft, false))
+                .owner
+                .save_draft(None, &draft, false)
                 .expect("saves the draft")
         };
         let fix = keep(draft(DraftKind::Fix, Some("example"), Some("progress_bar")));
@@ -307,7 +309,8 @@ mod tests {
         let automation = keep(draft(DraftKind::Automation, None, Some("example")));
         let left = |harness: &mut Harness| -> Vec<String> {
             harness
-                .ask(|owner| owner.list_drafts())
+                .owner
+                .list_drafts()
                 .expect("lists")
                 .into_iter()
                 .map(|summary| summary.id)
@@ -315,13 +318,15 @@ mod tests {
         };
 
         harness
-            .ask(|owner| owner.delete("example", "progress_bar"))
+            .owner
+            .delete("example", "progress_bar")
             .expect("deletes the value");
         assert!(!left(&mut harness).contains(&fix), "its fix draft goes");
         assert_eq!(left(&mut harness).len(), 6, "and no other draft");
 
         harness
-            .ask(|owner| owner.remove_app("example"))
+            .owner
+            .remove_app("example")
             .expect("removes the application");
         assert_eq!(
             left(&mut harness),
@@ -335,18 +340,19 @@ mod tests {
     #[test]
     fn a_copy_follows_its_value_and_reads_from_the_same_pictures() {
         let (mut harness, _handler, root) = capturing("value-copy");
-        let stores = harness
-            .ask(|owner| owner.stores().cloned())
-            .expect("stores");
+        let stores = harness.owner.stores().cloned().expect("stores");
         harness
-            .ask(|owner| owner.save(&spec("example", "Icon", STATE)))
+            .owner
+            .save(&spec("example", "Icon", STATE))
             .expect("saves");
         harness
-            .ask(|owner| owner.save(&spec("example", "Progress bar", BAR)))
+            .owner
+            .save(&spec("example", "Progress bar", BAR))
             .expect("saves");
         let copy = |harness: &mut Harness, value: &'static str| {
             harness
-                .ask(move |owner| owner.duplicate("example", value))
+                .owner
+                .duplicate("example", value)
                 .map(|saved| saved.value)
         };
         assert_eq!(copy(&mut harness, "icon"), Ok("icon_copy".to_owned()));
@@ -377,7 +383,8 @@ mod tests {
         assert_eq!(copied.origin, original.origin);
 
         harness
-            .ask(|owner| owner.delete("example", "icon"))
+            .owner
+            .delete("example", "icon")
             .expect("deletes the original");
         let app = stores.app("example").expect("saved");
         assert!(!app.file.images().is_empty(), "the copies name pictures");
@@ -390,7 +397,7 @@ mod tests {
     #[test]
     fn names_are_told_apart_by_what_they_say_not_by_the_ids_they_make() {
         let (mut harness, _handler, root) = capturing("value-names");
-        let mut save = |name: &str| harness.ask(|owner| owner.save(&spec("example", name, BAR)));
+        let mut save = |name: &str| harness.owner.save(&spec("example", name, BAR));
         let long = "Mana of the currently selected party member, slot";
         // Names in a script without ASCII letters, and names that differ
         // only past the ID's length, make one ID, which a number keeps apart.
@@ -432,17 +439,14 @@ mod tests {
     #[test]
     fn without_a_store_saving_and_listing_say_why() {
         let mut harness = harness(false);
-        assert_eq!(harness.ask(Owner::apps), Err(NO_STORE.to_owned()));
+        assert_eq!(harness.owner.apps(), Err(NO_STORE.to_owned()));
         assert_eq!(
-            harness.ask(|owner| owner.save(&spec("example", "x", BAR))),
+            harness.owner.save(&spec("example", "x", BAR)),
             Err(NO_STORE.to_owned())
         );
+        assert_eq!(harness.owner.list_automations(), Err(NO_STORE.to_owned()));
         assert_eq!(
-            harness.ask(|owner| owner.list_automations()),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.delete_automation("x")),
+            harness.owner.delete_automation("x"),
             Err(NO_STORE.to_owned())
         );
     }

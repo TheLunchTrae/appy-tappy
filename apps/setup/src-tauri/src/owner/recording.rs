@@ -413,27 +413,28 @@ mod tests {
         let (mut harness, root) = with_example_app(name);
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         (harness, handler, root)
     }
 
-    fn start_recording(more: bool) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<u64, String> {
-        start_recording_from(0, more)
+    fn start_recording(owner: &mut Owner<FakeHost>, more: bool) -> Result<u64, String> {
+        start_recording_from(owner, 0, more)
     }
 
     /// Records columns `x` and on of the frame's middle, drawn on
     /// screenshot 0.
     fn start_recording_from(
+        owner: &mut Owner<FakeHost>,
         x: u32,
         more: bool,
-    ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<u64, String> {
+    ) -> Result<u64, String> {
         let region = region(x.saturating_add(1), 1, 4_u32.saturating_sub(x), 2);
-        move |owner: &mut Owner<FakeHost>| owner.start_recording(characters_in(region), more)
+        owner.start_recording(characters_in(region), more)
     }
 
     impl Harness {
         fn recording(&mut self) -> Option<RecordingView> {
-            self.ask(Owner::recording_state)
+            self.owner.recording_state()
         }
 
         fn readings(&mut self) -> Vec<(u32, Text)> {
@@ -450,7 +451,7 @@ mod tests {
     fn a_recording_keeps_each_reading_once_and_has_it_read_as_text() {
         let (mut harness, mut handler, root) = capturing("rec-keeps-once");
         assert_eq!(harness.recording(), None);
-        harness.ask(start_recording(false)).expect("records");
+        start_recording(&mut harness.owner, false).expect("records");
         for frame in [
             red_columns(2),
             red_columns(2),
@@ -490,12 +491,12 @@ mod tests {
         );
         let recording = harness.recording().expect("a recording").id;
         let pixels_of =
-            |index| move |owner: &mut Owner<FakeHost>| owner.recorded_pixels(recording, index, 4);
+            |owner: &mut Owner<FakeHost>, index| owner.recorded_pixels(recording, index, 4);
         assert_eq!(
-            harness.ask(pixels_of(1)),
+            pixels_of(&mut harness.owner, 1),
             Some(pixels::rgba(&red_columns(3), 4))
         );
-        assert_eq!(harness.ask(pixels_of(2)), None);
+        assert_eq!(pixels_of(&mut harness.owner, 2), None);
 
         harness.stop_recording();
         harness.deliver(&mut handler, Ok(&red_columns(4)));
@@ -514,12 +515,12 @@ mod tests {
     fn a_stop_names_its_recording_and_leaves_one_that_took_its_place() {
         let (mut harness, _handler, root) = capturing("rec-stop-names-its-own");
         let records = |harness: &mut Harness| harness.recording().map(|view| view.recording);
-        let readings = harness.ask(start_recording(false)).expect("records");
+        let readings = start_recording(&mut harness.owner, false).expect("records");
         assert_eq!(harness.recording().expect("a recording").id, readings);
-        harness.ask(move |owner| owner.stop_recording(readings));
+        harness.owner.stop_recording(readings);
         assert_eq!(records(&mut harness), Some(false));
         assert_eq!(
-            harness.ask(start_recording(true)),
+            start_recording(&mut harness.owner, true),
             Ok(readings),
             "going on keeps the number"
         );
@@ -527,29 +528,31 @@ mod tests {
         // A recording of looks takes its place, and the stop the readings'
         // screen sends as it goes leaves the looks alone.
         let looks = harness
-            .ask(|owner| owner.start_look_recording(region(1, 1, 4, 2), 0, 0))
+            .owner
+            .start_look_recording(region(1, 1, 4, 2), 0, 0)
             .expect("records");
         assert_ne!(looks, readings);
         let looking = |harness: &mut Harness| {
             harness
-                .ask(Owner::look_recording_state)
+                .owner
+                .look_recording_state()
                 .map(|view| (view.id, view.recording))
         };
-        harness.ask(move |owner| owner.stop_recording(readings));
+        harness.owner.stop_recording(readings);
         assert!(
-            harness.ask(start_recording(true)).is_err(),
+            start_recording(&mut harness.owner, true).is_err(),
             "looks hold no readings to record more of"
         );
         assert_eq!(looking(&mut harness), Some((looks, true)));
-        harness.ask(move |owner| owner.stop_recording(looks));
+        harness.owner.stop_recording(looks);
         assert_eq!(looking(&mut harness), Some((looks, false)));
 
         // And a recording of readings that takes the looks' place is left
         // by their stop.
-        let newer = harness.ask(start_recording(false)).expect("records");
-        harness.ask(move |owner| owner.stop_recording(looks));
+        let newer = start_recording(&mut harness.owner, false).expect("records");
+        harness.owner.stop_recording(looks);
         assert_eq!(records(&mut harness), Some(true));
-        harness.ask(move |owner| owner.stop_recording(newer));
+        harness.owner.stop_recording(newer);
         assert_eq!(records(&mut harness), Some(false));
         std::fs::remove_dir_all(root).expect("clean up");
     }
@@ -558,16 +561,16 @@ mod tests {
     fn a_recording_reads_the_frame_shown_when_it_starts_and_when_it_goes_on() {
         // A window sends no frame while what it shows stays the same.
         let (mut harness, mut handler, root) = capturing("rec-first-frame");
-        harness.ask(start_recording(false)).expect("records");
+        start_recording(&mut harness.owner, false).expect("records");
         assert_eq!(harness.readings(), [(1, Text::Pending)]);
         harness.stop_recording();
         harness.deliver(&mut handler, Ok(&red_columns(3)));
-        harness.ask(start_recording(true)).expect("goes on");
+        start_recording(&mut harness.owner, true).expect("goes on");
         assert_eq!(harness.readings(), [(1, Text::Pending), (1, Text::Pending)]);
         // A frame from before the capture failed is not what it shows now.
-        harness.ask(Owner::discard_recording);
+        harness.owner.discard_recording();
         harness.deliver(&mut handler, Err(io::Error::other("a frame was lost")));
-        harness.ask(start_recording(false)).expect("records");
+        start_recording(&mut harness.owner, false).expect("records");
         assert_eq!(harness.readings(), []);
         std::fs::remove_dir_all(root).expect("clean up");
     }
@@ -575,19 +578,18 @@ mod tests {
     #[test]
     fn a_reading_s_pixels_are_answered_only_for_its_own_recording() {
         let (mut harness, mut handler, root) = capturing("rec-pixels-of-its-own");
-        harness.ask(start_recording(false)).expect("records");
+        start_recording(&mut harness.owner, false).expect("records");
         harness.deliver(&mut handler, Ok(&red_columns(2)));
         let old = harness.recording().expect("a recording").id;
-        let pixels = |harness: &mut Harness, recording| {
-            harness.ask(move |owner| owner.recorded_pixels(recording, 0, 64))
-        };
+        let pixels =
+            |harness: &mut Harness, recording| harness.owner.recorded_pixels(recording, 0, 64);
         let first = pixels(&mut harness, old).expect("the reading's pixels");
 
         // Discarded and recorded again at once: the page's late ask for the
         // old recording's first reading gets none of the new one's pixels.
-        harness.ask(Owner::discard_recording);
+        harness.owner.discard_recording();
         harness.deliver(&mut handler, Ok(&red_columns(3)));
-        harness.ask(start_recording(false)).expect("records");
+        start_recording(&mut harness.owner, false).expect("records");
         let new = harness.recording().expect("a recording").id;
         assert_ne!(new, old);
         assert_eq!(pixels(&mut harness, old), None, "the old ID is dropped");
@@ -599,11 +601,11 @@ mod tests {
     #[test]
     fn review_and_the_check_learn_from_recorded_readings() {
         let (mut harness, mut handler, root) = capturing("recording-review");
-        harness.ask(start_recording(false)).expect("records");
+        start_recording(&mut harness.owner, false).expect("records");
         harness.deliver(&mut handler, Ok(&red_columns(2)));
         harness.deliver(&mut handler, Ok(&red_columns(3)));
         // Screenshot 0 shows the same two columns as reading 0.
-        let review = |labels: &str, recorded: &[(usize, &str)]| {
+        let review = |owner: &mut Owner<FakeHost>, labels: &str, recorded: &[(usize, &str)]| {
             let recorded: Vec<String> = recorded
                 .iter()
                 .map(|(reading, text)| format!(r#"{{"reading":{reading},"text":"{text}"}}"#))
@@ -615,11 +617,14 @@ mod tests {
                 recorded.join(",")
             ))
             .expect("valid JSON");
-            move |owner: &mut Owner<FakeHost>| owner.review_problems(&spec)
+            owner.review_problems(&spec)
         };
-        let problems = harness
-            .ask(review("", &[(0, "1"), (1, "12"), (1, "7"), (9, "1")]))
-            .expect("no labels to learn");
+        let problems = review(
+            &mut harness.owner,
+            "",
+            &[(0, "1"), (1, "12"), (1, "7"), (9, "1")],
+        )
+        .expect("no labels to learn");
         assert_eq!(problems[0], None);
         assert_eq!(
             problems[1].as_deref(),
@@ -631,12 +636,12 @@ mod tests {
             problems[3].as_deref(),
             Some("That recording is gone. Record the region again.")
         );
-        let labeled = harness
-            .ask(review(
-                r#"{"screenshot":0,"text":"7"}"#,
-                &[(0, "1"), (1, "1")],
-            ))
-            .expect("the label is learned");
+        let labeled = review(
+            &mut harness.owner,
+            r#"{"screenshot":0,"text":"7"}"#,
+            &[(0, "1"), (1, "1")],
+        )
+        .expect("the label is learned");
         assert_eq!(
             labeled,
             [None, None],
@@ -650,18 +655,15 @@ mod tests {
             ))
             .expect("valid JSON")
         };
-        assert_eq!(
-            harness.ask(|owner| owner.set_characters(&teaching(number(0)))),
-            Ok(())
-        );
-        harness.ask(Owner::discard_recording);
+        assert_eq!(harness.owner.set_characters(&teaching(number(0))), Ok(()));
+        harness.owner.discard_recording();
         assert_eq!(harness.recording(), None);
         assert_eq!(
-            harness.ask(|owner| owner.set_characters(&teaching(number(0)))),
+            harness.owner.set_characters(&teaching(number(0))),
             Err("That recording is gone. Record the region again.".to_owned())
         );
         assert_eq!(
-            harness.ask(review("", &[(0, "1")])),
+            review(&mut harness.owner, "", &[(0, "1")]),
             Ok(vec![Some(
                 "That recording is gone. Record the region again.".to_owned()
             )])
@@ -672,11 +674,12 @@ mod tests {
     /// Records the whole window for text like columns `x` and on of the
     /// middle of screenshot 0.
     fn start_window_recording(
+        owner: &mut Owner<FakeHost>,
         x: u32,
         more: bool,
-    ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<u64, String> {
+    ) -> Result<u64, String> {
         let region = region(x.saturating_add(1), 1, 4_u32.saturating_sub(x), 2);
-        move |owner: &mut Owner<FakeHost>| {
+        {
             owner.start_recording(
                 RecordSpec {
                     scope: Scope::Window,
@@ -692,7 +695,7 @@ mod tests {
         let (mut harness, mut handler, root) = capturing("rec-window-sample");
         // Columns 2 and 3 of the screenshot are gray.
         assert_eq!(
-            harness.ask(start_window_recording(2, false)),
+            start_window_recording(&mut harness.owner, 2, false),
             Err(
                 "That place shows no characters, so there is nothing to look for in the rest of \
                  the window. Draw it around some characters first."
@@ -700,9 +703,7 @@ mod tests {
             )
         );
         assert_eq!(harness.recording(), None, "nothing started");
-        harness
-            .ask(start_window_recording(0, false))
-            .expect("records");
+        start_window_recording(&mut harness.owner, 0, false).expect("records");
         harness.deliver(&mut handler, Ok(&red_columns(3)));
         // More frames arrive while the look is out; the owner holds none.
         harness.deliver(&mut handler, Ok(&red_columns(3)));
@@ -731,28 +732,21 @@ mod tests {
         assert_eq!(view.spots.len(), 1, "where it found the text");
         harness.stop_recording();
         assert!(
-            harness
-                .ask(start_recording(true))
+            start_recording(&mut harness.owner, true)
                 .expect_err("the place alone is another recording")
                 .contains("the same choice of where to look")
         );
-        harness
-            .ask(start_window_recording(0, true))
-            .expect("goes on over the whole window");
+        start_window_recording(&mut harness.owner, 0, true).expect("goes on over the whole window");
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
     #[test]
     fn a_whole_window_recording_that_goes_on_while_a_look_is_out_looks_at_the_frame_shown() {
         let (mut harness, _handler, root) = capturing("rec-window-more-while-out");
-        harness
-            .ask(start_window_recording(0, false))
-            .expect("records");
+        start_window_recording(&mut harness.owner, 0, false).expect("records");
         let job = harness.looks.try_iter().next().expect("a look goes out");
         harness.stop_recording();
-        harness
-            .ask(start_window_recording(0, true))
-            .expect("goes on");
+        start_window_recording(&mut harness.owner, 0, true).expect("goes on");
         assert_eq!(harness.looks.try_iter().count(), 0, "the look is still out");
         // The old look's answer is dropped, and the still window's frame
         // goes to be looked over in its place.
@@ -775,9 +769,7 @@ mod tests {
     #[test]
     fn a_whole_window_recording_looks_over_the_frame_a_still_window_skipped_once_a_look_is_due() {
         let (mut harness, mut handler, root) = capturing("rec-window-skipped");
-        harness
-            .ask(start_window_recording(0, false))
-            .expect("records");
+        start_window_recording(&mut harness.owner, 0, false).expect("records");
         let first = harness.looks.try_iter().next().expect("a look goes out");
         // The window changes while the look is out, then holds still.
         harness.deliver(&mut handler, Ok(&red_columns(3)));
@@ -845,10 +837,11 @@ mod tests {
     /// [`three_sizes`] on screenshot 0, and like each of `examples`, as a
     /// screenshot and a box's left and top; each box is 4 by 18.
     fn start_recording_sizes(
+        owner: &mut Owner<FakeHost>,
         scope: Scope,
         examples: &[(usize, u32, u32)],
         more: bool,
-    ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<u64, String> {
+    ) -> Result<u64, String> {
         let spec = RecordSpec {
             scope,
             examples: examples
@@ -860,7 +853,7 @@ mod tests {
                 .collect(),
             ..characters_in(region(0, 0, 4, 6))
         };
-        move |owner: &mut Owner<FakeHost>| owner.start_recording(spec, more)
+        owner.start_recording(spec, more)
     }
 
     #[test]
@@ -868,31 +861,26 @@ mod tests {
         let (mut harness, root) = with_example_app("rec-box-sizes");
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&three_sizes(30)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         // A screenshot of a wider window, whose pixels measure another size.
         harness.deliver(&mut handler, Ok(&three_sizes(40)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(1));
+        assert_eq!(harness.owner.screenshot(), Ok(1));
         harness.deliver(&mut handler, Ok(&three_sizes(30)));
         // The boxes: the stroke 8 tall, a place with no ink, a box past the
         // screenshot's edge, a screenshot that was never taken, and the
         // stroke 16 tall on the screenshot of the other size.
         let boxes = [(0, 9, 9), (0, 25, 9), (0, 28, 9), (5, 9, 9), (1, 19, 9)];
-        harness
-            .ask(start_recording_sizes(Scope::Place, &boxes, false))
-            .expect("records");
+        start_recording_sizes(&mut harness.owner, Scope::Place, &boxes, false).expect("records");
         let place = harness.recording().expect("a recording");
         assert_eq!(place.sizes, [0_u32; 0], "one place looks for no size");
-        harness
-            .ask(start_recording_sizes(Scope::Window, &boxes, false))
-            .expect("records");
+        start_recording_sizes(&mut harness.owner, Scope::Window, &boxes, false).expect("records");
         assert_eq!(harness.recording().expect("a recording").sizes, [4, 8]);
         harness.deliver(&mut handler, Ok(&three_sizes(30)));
         let job = harness.looks.try_iter().next().expect("a look goes out");
         assert_eq!(job.sizes.heights(), [4, 8]);
         harness.stop_recording();
         // Going on adds the size of a box drawn since, and keeps the others.
-        harness
-            .ask(start_recording_sizes(Scope::Window, &[(0, 19, 9)], true))
+        start_recording_sizes(&mut harness.owner, Scope::Window, &[(0, 19, 9)], true)
             .expect("goes on");
         assert_eq!(harness.recording().expect("a recording").sizes, [4, 8, 16]);
         std::fs::remove_dir_all(root).expect("clean up");
@@ -920,9 +908,7 @@ mod tests {
         // Twice as wide as it was and as tall: red by its right edge alone.
         let wide = red_at(12, &[10]);
         let mut kept = |harness: &mut Harness| {
-            harness
-                .ask(start_recording_from(2, false))
-                .expect("records");
+            start_recording_from(&mut harness.owner, 2, false).expect("records");
             harness.deliver(&mut handler, Ok(&wide));
             harness.wait(SETTLE);
             harness.deliver(&mut handler, Ok(&wide));
@@ -937,7 +923,8 @@ mod tests {
             "nearest the right edge, the region stays at it"
         );
         harness
-            .ask(|owner| owner.save_app(Some("example"), example_app(SizeChangesDef::Rarely)))
+            .owner
+            .save_app(Some("example"), example_app(SizeChangesDef::Rarely))
             .expect("saves");
         assert_eq!(
             kept(&mut harness),
@@ -958,9 +945,7 @@ mod tests {
         let (mut harness, mut handler, root) = capturing("rec-settles-unasked");
         let wide = red_at(12, &[10]);
         // One frame at the new size, and no more: nothing on it changes.
-        harness
-            .ask(start_recording_from(2, false))
-            .expect("records");
+        start_recording_from(&mut harness.owner, 2, false).expect("records");
         harness.deliver(&mut handler, Ok(&wide));
         let view = harness.recording().expect("a recording");
         assert_eq!((view.at.width, view.readings.len()), (6, 0), "not yet");
@@ -981,11 +966,7 @@ mod tests {
             app: "other".to_owned(),
             ..characters_in(region(1, 1, 4, 2))
         };
-        assert!(
-            harness
-                .ask(|owner| owner.start_recording(spec, false))
-                .is_err()
-        );
+        assert!(harness.owner.start_recording(spec, false).is_err());
         assert_eq!(harness.recording(), None, "nothing started");
         std::fs::remove_dir_all(root).expect("clean up");
     }
@@ -996,9 +977,7 @@ mod tests {
         // The look thread ended, so nothing takes the frames, starting
         // with the frame shown when it starts.
         drop(std::mem::replace(&mut harness.looks, mpsc::channel().1));
-        harness
-            .ask(start_window_recording(0, false))
-            .expect("records");
+        start_window_recording(&mut harness.owner, 0, false).expect("records");
         let view = harness.recording().expect("a recording");
         assert!(!view.recording);
         assert_eq!(
@@ -1009,9 +988,7 @@ mod tests {
             )
         );
         // Record more sends the frame shown again, and stops the same way.
-        harness
-            .ask(start_window_recording(0, true))
-            .expect("goes on");
+        start_window_recording(&mut harness.owner, 0, true).expect("goes on");
         assert!(!harness.recording().expect("a recording").recording);
         std::fs::remove_dir_all(root).expect("clean up");
     }
@@ -1020,7 +997,7 @@ mod tests {
     fn recording_goes_on_after_a_stop_and_starts_over_for_another_place() {
         let (mut harness, mut handler, root) = capturing("rec-goes-on");
         assert_eq!(
-            harness.ask(start_recording(true)),
+            start_recording(&mut harness.owner, true),
             Err(
                 "That recording is gone, so there is nothing to record more of. Start a new \
                  recording."
@@ -1029,16 +1006,16 @@ mod tests {
             "recording more never starts a recording"
         );
         assert!(harness.recording().is_none());
-        harness.ask(start_recording(false)).expect("records");
+        start_recording(&mut harness.owner, false).expect("records");
         harness.deliver(&mut handler, Ok(&red_columns(2)));
         harness.stop_recording();
-        harness.ask(start_recording(true)).expect("goes on");
+        start_recording(&mut harness.owner, true).expect("goes on");
         assert!(harness.recording().expect("kept").recording);
         harness.deliver(&mut handler, Ok(&red_columns(3)));
         assert_eq!(harness.readings().len(), 2, "the same recording went on");
         harness.stop_recording();
         assert_eq!(
-            harness.ask(start_recording_from(1, true)),
+            start_recording_from(&mut harness.owner, 1, true),
             Err(
                 "Recording more needs the settings it was recorded with: the same place, a \
                  screenshot of the same window size, and the same choice of where to look. Use \
@@ -1049,9 +1026,8 @@ mod tests {
         );
         assert_eq!(harness.readings().len(), 2, "kept as it was");
         let replaced = harness.recording().expect("a recording").id;
-        let another = harness
-            .ask(start_recording_from(1, false))
-            .expect("records another place");
+        let another =
+            start_recording_from(&mut harness.owner, 1, false).expect("records another place");
         assert_eq!(
             harness.readings().len(),
             1,
@@ -1081,18 +1057,18 @@ mod tests {
     fn a_recording_needs_a_window_a_screenshot_and_a_region_inside_it() {
         let mut harness = harness(false);
         assert_eq!(
-            harness.ask(start_recording(false)),
+            start_recording(&mut harness.owner, false),
             Err("Pick a window to record.".to_owned())
         );
         let mut handler = harness.pick();
         assert_eq!(
-            harness.ask(start_recording(false)),
+            start_recording(&mut harness.owner, false),
             Err("Take a screenshot first.".to_owned())
         );
         harness.deliver(&mut handler, Ok(&red_at(3, &[1])));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         assert_eq!(
-            harness.ask(start_recording(false)),
+            start_recording(&mut harness.owner, false),
             Err(
                 "The region reaches past the edge of the window. Draw it inside the window."
                     .to_owned()
@@ -1103,7 +1079,7 @@ mod tests {
     #[test]
     fn a_capture_failure_stops_the_recording_and_says_why() {
         let (mut harness, mut handler, root) = capturing("rec-capture-failure");
-        harness.ask(start_recording(false)).expect("records");
+        start_recording(&mut harness.owner, false).expect("records");
         harness.deliver(&mut handler, Ok(&red_columns(2)));
         harness.deliver(&mut handler, Err(io::Error::other("a frame was lost")));
         let stopped = harness.recording().expect("kept for review");
@@ -1114,7 +1090,7 @@ mod tests {
         );
         assert_eq!(stopped.readings.len(), 1, "what it kept stays");
         harness.deliver(&mut handler, Ok(&red_columns(3)));
-        harness.ask(start_recording(true)).expect("goes on");
+        start_recording(&mut harness.owner, true).expect("goes on");
         let going = harness.recording().expect("the same recording");
         assert!(going.recording);
         assert_eq!(going.problem, None, "going on clears why it stopped");
@@ -1124,7 +1100,7 @@ mod tests {
     #[test]
     fn a_passing_failure_leaves_a_stopped_recording_as_it_was() {
         let (mut harness, mut handler, root) = capturing("rec-stopped-then-closed");
-        harness.ask(start_recording(false)).expect("records");
+        start_recording(&mut harness.owner, false).expect("records");
         harness.deliver(&mut handler, Ok(&red_columns(2)));
         harness.stop_recording();
         harness.deliver(&mut handler, Err(io::Error::other("a frame was lost")));
@@ -1141,7 +1117,7 @@ mod tests {
         let (mut harness, mut handler, root) = capturing("rec-reader-gone");
         let (closed, _) = mpsc::channel();
         harness.owner.ocr = closed;
-        harness.ask(start_recording(false)).expect("records");
+        start_recording(&mut harness.owner, false).expect("records");
         harness.deliver(&mut handler, Ok(&red_columns(2)));
         assert_eq!(
             harness.readings(),

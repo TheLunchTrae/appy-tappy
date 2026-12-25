@@ -113,7 +113,7 @@ mod tests {
 
     use super::{Image, LEFT_OUT};
     use crate::drafts::{DraftDef, DraftKind, DraftShot};
-    use crate::owner::Owner;
+
     use crate::owner::test_support::{BAR, capturing, frame_image, spec};
     use crate::pixels;
 
@@ -132,17 +132,19 @@ mod tests {
     #[test]
     fn a_draft_keeps_the_screenshots_and_gives_them_back_in_order() {
         let (mut harness, _handler, root) = capturing("owner-drafts");
-        assert_eq!(harness.ask(Owner::screenshot), Ok(1));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(2));
+        assert_eq!(harness.owner.screenshot(), Ok(1));
+        assert_eq!(harness.owner.screenshot(), Ok(2));
         // A removed screenshot leaves its index empty, in the draft too.
-        assert_eq!(harness.ask(|owner| owner.remove_screenshots(&[1])), Ok(()));
+        assert_eq!(harness.owner.remove_screenshots(&[1]), Ok(()));
         let id = harness
-            .ask(|owner| owner.save_draft(None, &value_draft(), true))
+            .owner
+            .save_draft(None, &value_draft(), true)
             .expect("saves");
         let without = harness
-            .ask(|owner| owner.save_draft(None, &value_draft(), false))
+            .owner
+            .save_draft(None, &value_draft(), false)
             .expect("saves");
-        let listed = harness.ask(|owner| owner.list_drafts()).expect("lists");
+        let listed = harness.owner.list_drafts().expect("lists");
         let counts: Vec<(String, u32)> = listed
             .into_iter()
             .map(|summary| (summary.id, summary.screenshots))
@@ -151,9 +153,9 @@ mod tests {
 
         // A new window forgets the session's screenshots; the draft brings them back.
         let _next = harness.pick();
-        assert_eq!(harness.ask(|owner| owner.screenshot_pixels(0, 4)), None);
+        assert_eq!(harness.owner.screenshot_pixels(0, 4), None);
         assert_eq!(
-            harness.ask(|owner| owner.restore_draft_screenshots(&id)),
+            harness.owner.restore_draft_screenshots(&id),
             Ok(vec![
                 DraftShot {
                     index: 0,
@@ -167,27 +169,25 @@ mod tests {
         );
         for index in [0, 2] {
             assert_eq!(
-                harness.ask(|owner| owner.screenshot_pixels(index, 4)),
+                harness.owner.screenshot_pixels(index, 4),
                 Some(pixels::rgba(&frame_image(), 4))
             );
         }
-        assert_eq!(harness.ask(|owner| owner.screenshot_pixels(1, 4)), None);
+        assert_eq!(harness.owner.screenshot_pixels(1, 4), None);
         assert_eq!(
-            harness.ask(|owner| owner.restore_draft_screenshots(&without)),
+            harness.owner.restore_draft_screenshots(&without),
             Ok(Vec::new()),
             "a draft without screenshots leaves none"
         );
         // With no window picked, there is no session to give them back to.
-        harness.ask(Owner::stop);
+        harness.owner.stop();
         assert_eq!(
-            harness.ask(|owner| owner.restore_draft_screenshots(&id)),
+            harness.owner.restore_draft_screenshots(&id),
             Err("Pick the window first.".to_owned())
         );
 
-        harness
-            .ask(|owner| owner.delete_draft(&id))
-            .expect("deletes");
-        let left = harness.ask(|owner| owner.list_drafts()).expect("lists");
+        harness.owner.delete_draft(&id).expect("deletes");
+        let left = harness.owner.list_drafts().expect("lists");
         assert_eq!(left.len(), 1);
         fs::remove_dir_all(root).expect("clean up");
     }
@@ -197,7 +197,8 @@ mod tests {
         let (mut harness, mut handler, root) = capturing("owner-drafts-recorded");
         let region = serde_json::from_str(r#"{"x":2,"y":0,"width":2,"height":2}"#).expect("JSON");
         harness
-            .ask(|owner| owner.start_look_recording(region, 0, 0))
+            .owner
+            .start_look_recording(region, 0, 0)
             .expect("records");
         // The right half is red here and gray on screenshot 0, so the
         // recording keeps this frame as screenshot 1.
@@ -212,14 +213,15 @@ mod tests {
         harness.deliver(&mut handler, Ok(&red));
         harness.stop_recording();
         let id = harness
-            .ask(|owner| owner.save_draft(None, &value_draft(), true))
+            .owner
+            .save_draft(None, &value_draft(), true)
             .expect("saves");
 
         // A new window forgets the session's screenshots; the draft brings
         // them back with the mark.
         let _next = harness.pick();
         assert_eq!(
-            harness.ask(|owner| owner.restore_draft_screenshots(&id)),
+            harness.owner.restore_draft_screenshots(&id),
             Ok(vec![
                 DraftShot {
                     index: 0,
@@ -233,9 +235,7 @@ mod tests {
         );
         let mut on_recorded = spec("example", "Progress bar", BAR);
         on_recorded.screenshot = 1;
-        harness
-            .ask(|owner| owner.save(&on_recorded))
-            .expect("saves");
+        harness.owner.save(&on_recorded).expect("saves");
         let saved = harness
             .owner
             .stores()
@@ -257,11 +257,12 @@ mod tests {
         };
         let large = Image::new(wide, vec![0; 32_772]).expect("matching length");
         harness.deliver(&mut handler, Ok(&large));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(1));
+        assert_eq!(harness.owner.screenshot(), Ok(1));
         let id = harness
-            .ask(|owner| owner.save_draft(None, &value_draft(), true))
+            .owner
+            .save_draft(None, &value_draft(), true)
             .expect("saves without it");
-        let listed = harness.ask(|owner| owner.list_drafts()).expect("lists");
+        let listed = harness.owner.list_drafts().expect("lists");
         let [summary] = listed.as_slice() else {
             panic!("one draft");
         };
@@ -271,9 +272,10 @@ mod tests {
             ["Pick the filled color", LEFT_OUT]
         );
         let kept = harness
-            .ask(|owner| owner.save_draft(None, &value_draft(), false))
+            .owner
+            .save_draft(None, &value_draft(), false)
             .expect("saves");
-        let listed = harness.ask(|owner| owner.list_drafts()).expect("lists");
+        let listed = harness.owner.list_drafts().expect("lists");
         let fresh = listed.iter().find(|each| each.id == kept).expect("listed");
         assert_eq!(
             fresh.draft.as_ref().expect("reads").missing,
@@ -288,16 +290,18 @@ mod tests {
         let (mut harness, _handler, root) = capturing("owner-drafts-broken");
         let folder = root.join("AppyTappy").join("drafts");
         let id = harness
-            .ask(|owner| owner.save_draft(None, &value_draft(), true))
+            .owner
+            .save_draft(None, &value_draft(), true)
             .expect("saves");
         fs::write(folder.join(&id).join("shot-0.png"), b"not a picture").expect("breaks it");
         assert!(
             harness
-                .ask(|owner| owner.restore_draft_screenshots(&id))
+                .owner
+                .restore_draft_screenshots(&id)
                 .is_err_and(|error| error.starts_with("A screenshot of the draft cannot be read")),
         );
         assert!(
-            harness.ask(|owner| owner.screenshot_pixels(0, 4)).is_some(),
+            harness.owner.screenshot_pixels(0, 4).is_some(),
             "the session keeps its own"
         );
         fs::remove_dir_all(root).expect("clean up");

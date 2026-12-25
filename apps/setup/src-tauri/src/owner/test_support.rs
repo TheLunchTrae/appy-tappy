@@ -432,12 +432,6 @@ impl Harness {
         self.owner.host.clock = self.owner.host.clock.checked_add(time).expect("in range");
     }
 
-    /// Calls `command` on the owner directly and returns its answer. How a
-    /// `Run` reaches the owner is tested in `messages.rs`.
-    pub(super) fn ask<T>(&mut self, command: impl FnOnce(&mut Owner<FakeHost>) -> T) -> T {
-        command(&mut self.owner)
-    }
-
     /// Forgets the reloads that arrived so far, so a later
     /// [`Harness::reloads`] counts only those that follow.
     pub(super) fn forget_reloads(&self) {
@@ -471,7 +465,7 @@ impl Harness {
     /// Picks window 7 and returns the capture's number, as the page gets
     /// it, with the capture's handler.
     pub(super) fn pick_numbered(&mut self) -> (u64, FrameHandler) {
-        let capture = self.ask(|owner| owner.pick(7)).expect("capture starts");
+        let capture = self.owner.pick(7).expect("capture starts");
         let started = self.handlers.try_recv().expect("capture started");
         assert_eq!(
             (started.window, started.crop, started.interval),
@@ -597,7 +591,7 @@ pub(super) fn capturing(name: &str) -> (Harness, FrameHandler, std::path::PathBu
     let (mut harness, root) = with_example_app(name);
     let mut handler = harness.pick();
     harness.deliver(&mut handler, Ok(&frame_image()));
-    assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+    assert_eq!(harness.owner.screenshot(), Ok(0));
     (harness, handler, root)
 }
 
@@ -607,7 +601,7 @@ pub(super) fn capturing_text(name: &str) -> (Harness, FrameHandler, std::path::P
     let (mut harness, root) = with_example_app(name);
     let mut handler = harness.pick();
     harness.deliver(&mut handler, Ok(&text_frame()));
-    assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+    assert_eq!(harness.owner.screenshot(), Ok(0));
     (harness, handler, root)
 }
 
@@ -629,27 +623,27 @@ pub(super) fn example_app(size_changes: SizeChangesDef) -> AppSpec {
 /// Saves `Example App`, with no values and a window that changes size
 /// often, as the application `example`.
 pub(super) fn add_example_app(harness: &mut Harness) {
-    let saved = harness.ask(|owner| owner.save_app(None, example_app(SizeChangesDef::Often)));
+    let saved = harness
+        .owner
+        .save_app(None, example_app(SizeChangesDef::Often));
     assert_eq!(saved, Ok("example".to_owned()));
 }
 
 /// Saves `Other App`, with no values, as the application `other`.
 pub(super) fn add_other_app(harness: &mut Harness) {
-    let saved = harness.ask(|owner| {
-        owner.save_app(
-            None,
-            AppSpec {
-                name: "Other App".to_owned(),
-                window: WindowDef::exact(appytappy_config::window_match::WindowFacts {
-                    title: "Other App",
-                    class: "OtherWindow",
-                    executable: "Other.exe",
-                }),
-                size_changes: SizeChangesDef::Often,
-                anti_cheat: None,
-            },
-        )
-    });
+    let saved = harness.owner.save_app(
+        None,
+        AppSpec {
+            name: "Other App".to_owned(),
+            window: WindowDef::exact(appytappy_config::window_match::WindowFacts {
+                title: "Other App",
+                class: "OtherWindow",
+                executable: "Other.exe",
+            }),
+            size_changes: SizeChangesDef::Often,
+            anti_cheat: None,
+        },
+    );
     assert_eq!(saved, Ok("other".to_owned()));
 }
 
@@ -664,7 +658,8 @@ pub(super) const BAR: &str = r#"{"kind":"barFill","region":{"x":0,"y":0,"width":
 pub(super) fn with_saved_bar(name: &str) -> (Harness, std::path::PathBuf) {
     let (mut harness, _handler, root) = capturing(name);
     harness
-        .ask(|owner| owner.save(&spec("example", "Progress bar", BAR)))
+        .owner
+        .save(&spec("example", "Progress bar", BAR))
         .expect("saves");
     (harness, root)
 }
@@ -680,10 +675,11 @@ pub(super) fn add_other_bar(harness: &mut Harness) {
     let mut other = example_app(SizeChangesDef::Often);
     "Other App".clone_into(&mut other.name);
     assert_eq!(
-        harness.ask(|owner| owner.save_app(None, other)),
+        harness.owner.save_app(None, other),
         Ok("example-2".to_owned())
     );
     harness
-        .ask(|owner| owner.save(&spec("example-2", "Progress bar", BAR)))
+        .owner
+        .save(&spec("example-2", "Progress bar", BAR))
         .expect("saves");
 }
