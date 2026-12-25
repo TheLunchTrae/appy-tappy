@@ -3,14 +3,14 @@ import { describe, expect, test } from 'bun:test';
 import type { AppSummary, AutomationDef, DraftDef, ReferenceDef, ValueDef } from '../src/lib/bindings.ts';
 import { newAction, newUndo } from '../src/lib/actions.ts';
 import { EMPTY_DRAFT, toDraft } from '../src/lib/automation.ts';
-import { type Resumed, keep } from '../src/lib/drafts.ts';
+import { type Resumed, type Saved, keep } from '../src/lib/drafts.ts';
 import { keptSetup, storeSetup } from '../src/lib/captureDraft.ts';
 import { EMPTY_DRAFT as EMPTY_CHECK } from '../src/lib/check.ts';
 import {
   type ApplicationFlow,
   type AutomationFlow,
   type Ended,
-  type Keeping,
+  type Flow,
   type Made,
   type RefFlow,
   type ValueFlow,
@@ -21,7 +21,7 @@ import {
   draftUnder,
   heldInAll,
   holdsAutomation,
-  keepStep,
+  keepDrafts,
   keptAutomation,
   leaveQuestion,
   makesReference,
@@ -608,7 +608,6 @@ describe('changing how an application is found, from a picker', () => {
 
 describe('leaving a stack of flows with Save as draft', () => {
   const forValue = valueFor(waits, 'example');
-  const idle: Keeping<string> = { kind: 'idle' };
   const valueDraft: Resumed = {
     id: 'v1',
     def: { kind: 'value', app: 'example', changes: null, name: 'Hull', missing: [], pictures: [], state: null },
@@ -617,114 +616,64 @@ describe('leaving a stack of flows with Save as draft', () => {
   /** The open flow once it knows the draft it saved. */
   const knows = { ...forValue, resumed: valueDraft };
 
-  test('saves the open flow first, then the automation that waits, then leaves', () => {
-    const asked = keepStep(idle, { kind: 'asked', target: 'values', here: true }, forValue, []);
-    expect(asked).toEqual({
-      state: { kind: 'here', flow: forValue, target: 'values' },
-      effects: [{ kind: 'saveHere', flow: forValue }],
-    });
-    const here = keepStep(asked.state, { kind: 'here', flow: forValue, result: valueDraft }, forValue, []);
-    expect(here).toEqual({
-      state: { kind: 'under', flow: knows, target: 'values', here: true },
-      effects: [
-        { kind: 'adopt', flow: knows },
-        { kind: 'saveUnder', flow: knows, id: null, def: automationDef },
-      ],
-    });
-    // The answers that follow are for the flow that knows its draft, which is the open one from here on.
-    const adopted = here.state.kind === 'under' ? here.state.flow : forValue;
-    expect(keepStep(here.state, { kind: 'under', flow: adopted, failed: null }, adopted, [])).toEqual({
-      state: idle,
-      effects: [{ kind: 'leave', target: 'values' }],
-    });
+  /** Saves that log what they are asked, `under` failing with `refusal` when it has one. */
+  function saves(here: Saved | null, refusal: string | null = null) {
+    const log: unknown[] = [];
+    return {
+      log,
+      here:
+        here === null
+          ? null
+          : async () => {
+              log.push('here');
+              return Promise.resolve(here);
+            },
+      under: async (id: string | null, def: DraftDef) => {
+        log.push({ id, def });
+        const { promise, resolve, reject } = Promise.withResolvers<undefined>();
+        if (refusal === null) {
+          resolve(undefined);
+        } else {
+          reject(refusal);
+        }
+        return promise;
+      },
+      adopt: (flow: Flow) => {
+        log.push(flow);
+      },
+    };
+  }
+
+  test('saves the open flow first, then the automation that waits', async () => {
+    const both = saves(valueDraft);
+    expect(await keepDrafts(forValue, [], both)).toBeNull();
+    expect(both.log).toEqual(['here', knows, { id: null, def: automationDef }]);
   });
 
-  test('saves only what holds work', () => {
-    // The open flow holds nothing a draft keeps: only the automation is saved.
-    expect(keepStep(idle, { kind: 'asked', target: 'values', here: false }, forValue, [])).toEqual({
-      state: { kind: 'under', flow: forValue, target: 'values', here: false },
-      effects: [{ kind: 'saveUnder', flow: forValue, id: null, def: automationDef }],
-    });
-    // No automation waits with work: the open flow's draft is the only one, and leaving follows it.
-    const alone = keepStep(idle, { kind: 'asked', target: 'values', here: true }, value, []);
-    expect(keepStep(alone.state, { kind: 'here', flow: value, result: valueDraft }, value, [])).toEqual({
-      state: idle,
-      effects: [{ kind: 'leave', target: 'values' }],
-    });
-    // An automation that finishes a draft is saved over that draft.
+  test('saves only what holds work, an automation over the draft it finishes', async () => {
+    const alone = saves(valueDraft);
+    expect(await keepDrafts(value, [], alone)).toBeNull();
+    expect(alone.log).toEqual(['here', { ...value, resumed: valueDraft }]);
+    const under = saves(null);
     const resumed: Resumed = { id: 'a7', def: automationDef };
     const finishing = valueFor(waiting({ ...automation, resumed }, { ...typed, cooldown: '9' }), 'example');
-    const [effect] = keepStep(idle, { kind: 'asked', target: 'values', here: false }, finishing, []).effects;
-    expect(effect).toMatchObject({ kind: 'saveUnder', id: 'a7' });
+    expect(await keepDrafts(finishing, [], under)).toBeNull();
+    expect(under.log).toMatchObject([{ id: 'a7' }]);
   });
 
-  test('a first save that fails keeps the stack and says why', () => {
-    const asked = keepStep(idle, { kind: 'asked', target: 'values', here: true }, forValue, []);
-    expect(
-      keepStep(asked.state, { kind: 'here', flow: forValue, result: { failed: 'The disk is full.' } }, forValue, []),
-    ).toEqual({ state: idle, effects: [{ kind: 'fail', text: 'The draft could not be saved. The disk is full.' }] });
+  test('a first save that fails says why and saves nothing more', async () => {
+    const first = saves({ failed: 'The disk is full.' });
+    expect(await keepDrafts(forValue, [], first)).toBe('The draft could not be saved. The disk is full.');
+    expect(first.log).toEqual(['here']);
   });
 
-  test('a second save that fails says the first is saved, and a retry saves over it', () => {
-    const under: Keeping<string> = { kind: 'under', flow: knows, target: 'values', here: true };
-    expect(keepStep(under, { kind: 'under', flow: knows, failed: 'The disk is full.' }, knows, [])).toEqual({
-      state: idle,
-      effects: [
-        {
-          kind: 'fail',
-          text: "The automation's draft could not be saved. The disk is full. The draft of what shows here is saved.",
-        },
-      ],
-    });
-    // The open flow is the one that knows its draft now, so its saver names that draft's ID.
-    const again = keepStep(idle, { kind: 'asked', target: 'values', here: true }, knows, []);
-    expect(again.effects).toEqual([{ kind: 'saveHere', flow: knows }]);
-    const [retry] = again.effects;
-    expect(retry?.kind === 'saveHere' ? retry.flow.resumed?.id : null).toBe('v1');
-    // Without a draft of the open flow on the way, the failure names only the automation's.
-    const only: Keeping<string> = { ...under, here: false };
-    expect(keepStep(only, { kind: 'under', flow: knows, failed: 'No.' }, knows, []).effects).toEqual([
-      { kind: 'fail', text: "The automation's draft could not be saved. No." },
-    ]);
-  });
-
-  test('an answer for a flow that is no longer the open one is dropped', () => {
-    const here: Keeping<string> = { kind: 'here', flow: forValue, target: 'values' };
-    const under: Keeping<string> = { kind: 'under', flow: knows, target: 'values', here: true };
-    // The flow closed while its draft saved: nothing is left, and nothing more is saved.
-    expect(keepStep(here, { kind: 'here', flow: forValue, result: valueDraft }, waits, [])).toEqual({
-      state: idle,
-      effects: [],
-    });
-    expect(keepStep(under, { kind: 'under', flow: knows, failed: null }, null, [])).toEqual({
-      state: idle,
-      effects: [],
-    });
-    // An answer for another flow than the one the saves are for, or of the other save, changes nothing.
-    expect(keepStep(under, { kind: 'under', flow: forValue, failed: null }, knows, [])).toEqual({
-      state: under,
-      effects: [],
-    });
-    expect(keepStep(under, { kind: 'here', flow: knows, result: valueDraft }, knows, [])).toEqual({
-      state: under,
-      effects: [],
-    });
-    expect(keepStep(idle, { kind: 'under', flow: knows, failed: null }, knows, [])).toEqual({
-      state: idle,
-      effects: [],
-    });
-  });
-
-  test('a second press while the saves run, or with no flow open, does nothing', () => {
-    const here: Keeping<string> = { kind: 'here', flow: forValue, target: 'values' };
-    expect(keepStep(here, { kind: 'asked', target: 'settings', here: true }, forValue, [])).toEqual({
-      state: here,
-      effects: [],
-    });
-    expect(keepStep(idle, { kind: 'asked', target: 'settings', here: true }, null, [])).toEqual({
-      state: idle,
-      effects: [],
-    });
+  test('a second save that fails says the first is saved, which the open flow then knows for a retry', async () => {
+    const second = saves(valueDraft, 'The disk is full.');
+    expect(await keepDrafts(forValue, [], second)).toBe(
+      "The automation's draft could not be saved. The disk is full. The draft of what shows here is saved.",
+    );
+    expect(second.log).toContainEqual(knows);
+    expect(await keepDrafts(knows, [], saves(null, 'No.'))).toBe("The automation's draft could not be saved. No.");
   });
 });
 
