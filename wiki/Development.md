@@ -130,9 +130,7 @@ needs no secret. A page removed from `wiki/` leaves the wiki on the next run.
 When the wiki repository does not exist, the run fails and says how to create
 it: turn on **Wikis** in the repository's settings and save any first page.
 
-A manual run of the workflow on `main` publishes too. On any other branch it
-is a dry run: it builds the wiki and keeps it in the run's artifacts for 3
-days, without publishing.
+A manual run of the workflow on `main` publishes too.
 
 ### Pages
 
