@@ -191,3 +191,16 @@ test('why a value was not saved goes when the value changes, and while it is sav
   await press(/How to read it$/u);
   expect(saysWhy()).toBe(false);
 });
+
+test('why a reference was not saved goes when the reference changes, and while it is saved again', async () => {
+  const { refuse, saysWhy } = await openRefused({ kind: 'reference', existing: DIGITS }, 'Save reference');
+  await press('Save reference');
+  await refuse();
+  expect(saysWhy()).toBe(true);
+  await press('Save reference');
+  expect(saysWhy()).toBe(false);
+  await refuse();
+  expect(saysWhy()).toBe(true);
+  await userEvent.type(screen.getByLabelText('Name'), ' 2');
+  expect(saysWhy()).toBe(false);
+});
