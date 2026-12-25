@@ -1012,8 +1012,9 @@ fn visit(width: usize, at: usize, mut visit: impl FnMut(usize)) {
     visit(at.saturating_add(width));
 }
 
-/// Which of an image's `pixels` pixels those of `from` reach, themselves
-/// included, step by step to a neighbor that `passes(from, to)`.
+/// Which of an image's `pixels` pixels those of `from` reach, step by step
+/// to a neighbor that `passes(from, to)`. A step visits the pixel it is
+/// taken from too, so each of `from` that passes to itself is reached.
 ///
 /// Only a pixel not reached yet is stepped from, so the loop ends. A pattern
 /// says so rather than a test of the slot, which mutation testing could
@@ -1027,11 +1028,6 @@ fn reached(
 ) -> Vec<bool> {
     let mut reached = vec![false; pixels];
     let mut next: Vec<usize> = from.collect();
-    for &at in &next {
-        if let Some(reached) = reached.get_mut(at) {
-            *reached = true;
-        }
-    }
     while let Some(at) = next.pop() {
         visit(width, at, |to| {
             if let Some(slot @ &mut false) = reached.get_mut(to)
@@ -1093,6 +1089,38 @@ mod tests {
         // An outline along the image's edge, and one with a gap.
         closes_in(&["####", "#xx#", "####"]);
         closes_in(&["#.##", "#..#", "####"]);
+        // One pixel, which reaches no other.
+        closes_in(&["###", "#x#", "###"]);
+    }
+
+    #[test]
+    fn a_character_beside_the_text_counts_whole_over_darker_ground_too() {
+        // Red text, and a white `0` on the right, where the ground is half
+        // as light. The ground inside the `0` shows no color under a shade,
+        // and counts because the `0` closes it in.
+        let size = Size::new(20, 9);
+        let bgra = (0..size.height)
+            .flat_map(|y| (0..size.width).map(move |x| (x, y)))
+            .flat_map(|(x, y)| match (x, y) {
+                (2..6, 2..7) => [0, 0, 220, 255],
+                (14..16, 4) => [20, 20, 20, 255],
+                (12..18, 2..7) => [255; 4],
+                (10.., _) => [20, 20, 20, 255],
+                _ => [40, 40, 40, 255],
+            })
+            .collect();
+        let layers = Layers::new(&Image::new(size, bgra).unwrap());
+        let red = layers.all().into_iter().find(|&layer| {
+            let color = layers.color(layer);
+            color.is_some_and(|color| color.near(Rgb::new(220, 0, 0), PURE))
+        });
+        let others = layers.others(red.unwrap());
+        for y in 0..size.height {
+            for x in 0..size.width {
+                let zero = (12..18).contains(&x) && (2..7).contains(&y);
+                assert_eq!(others.at(x, y), zero, "{x}, {y}");
+            }
+        }
     }
 
     #[test]
