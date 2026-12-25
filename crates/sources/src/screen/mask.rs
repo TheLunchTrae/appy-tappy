@@ -38,7 +38,7 @@ impl Mask {
     /// Returns [`MaskError::Length`] when `kept` does not hold one entry for
     /// each pixel, and [`MaskError::Empty`] when it keeps no pixel.
     pub fn new(size: Size, kept: Vec<bool>) -> Result<Self, MaskError> {
-        if pixels(size) != Some(kept.len()) {
+        if size.pixels_in_memory() != Some(kept.len()) {
             return Err(MaskError::Length { size });
         }
         if !kept.contains(&true) {
@@ -71,13 +71,6 @@ impl Mask {
     pub(crate) fn is_full(&self) -> bool {
         !self.kept.contains(&false)
     }
-}
-
-/// The number of pixels in a region of `size`, if it fits in memory.
-pub(crate) fn pixels(size: Size) -> Option<usize> {
-    usize::try_from(size.width)
-        .ok()?
-        .checked_mul(usize::try_from(size.height).ok()?)
 }
 
 /// A mask could not be made or used.
