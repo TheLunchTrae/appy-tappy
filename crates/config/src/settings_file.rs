@@ -178,7 +178,7 @@ impl ReadInterval {
 /// it changes, and at least every `slowest_ms` while it holds still.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct ReadIntervalDef {
     /// The shortest wait between two reads, in milliseconds.
     pub fastest_ms: u32,
@@ -488,6 +488,13 @@ mod tests {
                 "The fastest read cannot wait longer than the slowest.".to_owned()
             ))
         );
+    }
+
+    #[test]
+    fn a_wait_the_file_leaves_out_takes_its_default() {
+        let settings =
+            SettingsFile::parse(r#"{"format": 1, "readInterval": {"fastestMs": 40}}"#).unwrap();
+        assert_eq!(settings, with_interval(40, 500));
     }
 
     #[test]

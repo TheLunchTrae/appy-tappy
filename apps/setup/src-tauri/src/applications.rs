@@ -53,12 +53,14 @@ pub(crate) struct AntiCheatPick {
 pub(crate) fn apply(
     stores: &Stores,
     existing: Option<&str>,
-    spec: AppSpec,
+    mut spec: AppSpec,
 ) -> Result<AppFile, String> {
     let name = spec.name.trim();
     if name.is_empty() {
         return Err("Name the application first.".to_owned());
     }
+    // A space at either end shows nowhere in the field.
+    spec.window.executable = String::from(spec.window.executable.trim());
     spec.window.check().map_err(|error| {
         match error {
             WindowDefError::NoExecutable => "Fill in the executable.",
@@ -98,7 +100,7 @@ pub(crate) fn apply(
         .window
         .executable
         .trim()
-        .eq_ignore_ascii_case(spec.window.executable.trim())
+        .eq_ignore_ascii_case(&spec.window.executable)
     {
         file.checked = None;
     }
@@ -211,7 +213,7 @@ mod tests {
         let (stores, folder) = stores("save");
         let id = save(&stores, None, spec(" Example App ", "Example.exe")).expect("saves");
         assert_eq!(id, "example");
-        let mut changed = spec("Renamed", "Other.exe");
+        let mut changed = spec("Renamed", " Other.exe ");
         changed.window.must_match = MustMatch {
             title: true,
             class: true,
@@ -221,6 +223,7 @@ mod tests {
         assert_eq!(save(&stores, Some(&id), changed.clone()), Ok(id.clone()));
         let apps = stores.apps.load().expect("loads");
         assert_eq!(apps.len(), 1);
+        changed.window.executable = "Other.exe".to_owned();
         let file = apps[0].file.as_ref().expect("readable");
         assert_eq!(file.name, "Renamed");
         assert_eq!(file.window, changed.window);

@@ -207,7 +207,7 @@ impl Crew {
     /// Has every thread that records record to `trace` from now on: the
     /// owner, the action thread, detection, and each reader, which keeps its
     /// capture and what it read.
-    fn set_trace(&mut self, trace: Trace, log: &mut Log) {
+    fn set_trace(&mut self, trace: Trace, log: &mut Option<Log>) {
         self.act(act::Control::Trace(trace.clone()), log);
         self.detect(Input::Trace(trace.clone()));
         for reader in self.readers.values() {
@@ -222,7 +222,7 @@ impl Crew {
     /// thread had not run are dropped, and what it changed is not undone,
     /// because its journal ended with it. When no new thread starts,
     /// `control` is dropped, and the next send tries again.
-    fn act(&mut self, control: act::Control, log: &mut Log) {
+    fn act(&mut self, control: act::Control, log: &mut Option<Log>) {
         let Err(SendError(control)) = self.actor.jobs.send(control) else {
             return;
         };
@@ -289,7 +289,7 @@ impl Crew {
         number: ReaderNumber,
         started: io::Result<Reader>,
         name: &str,
-        log: &mut Log,
+        log: &mut Option<Log>,
     ) {
         match started {
             Ok(reader) => {
@@ -338,7 +338,7 @@ impl Crew {
 /// root model applies them. It ends on Quit from the tray, when Windows asks
 /// it to close, or when detection ends.
 #[mutants::skip]
-pub(crate) fn watch(locations: &Locations, log: &mut Log) -> io::Result<()> {
+pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<()> {
     let stores = Stores {
         apps: AppStore::new(locations.apps()),
         automations: AutomationStore::new(locations.automations()),
@@ -652,7 +652,7 @@ struct Saved {
 /// this returns, so it names every row.
 fn read_saved(
     stores: &Stores,
-    log: &mut Log,
+    log: &mut Option<Log>,
     model: &mut Model,
     reloads: &mut Reloads,
     (read, tracing, reports): (Stale, &mut Switch, &Sender<Event>),
@@ -779,7 +779,7 @@ fn run_once(
     model: &Model,
     reloads: &Reloads,
     request: io::Result<Option<String>>,
-    log: &mut Log,
+    log: &mut Option<Log>,
 ) -> Vec<Order> {
     let unreadable;
     let (line, orders) = match request {
@@ -801,7 +801,7 @@ fn run_once(
 /// action thread, with the trace records [`records`] names for each and
 /// the one [`Crew::read`] makes for a reader that started.
 #[mutants::skip] // Starts threads; `records` and `Crew::read` hold its decisions.
-fn carry(orders: Vec<Order>, crew: &mut Crew, log: &mut Log) {
+fn carry(orders: Vec<Order>, crew: &mut Crew, log: &mut Option<Log>) {
     for order in orders {
         if let Some(line) = order_line(&order) {
             note(log, &line);
@@ -927,7 +927,7 @@ fn record(
 
 /// Applies one event to the model and logs it. A pick of Enabled from the
 /// tray is also kept in `enabled`, for the settings that remember it.
-fn handle(model: &mut Model, log: &mut Log, enabled: &EnabledStore, event: Event) -> Step {
+fn handle(model: &mut Model, log: &mut Option<Log>, enabled: &EnabledStore, event: Event) -> Step {
     match event {
         Event::Detected(change) => {
             if let Some(line) = describe(model, &change) {
@@ -1069,7 +1069,7 @@ mod tests {
     #[test]
     fn events_update_the_model_and_the_log_until_quit() {
         let folder = env::temp_dir().join(format!("appytappy-handle-{}", process::id()));
-        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).expect("open");
+        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).ok();
         let enabled = EnabledStore::new(folder.join("enabled.txt"));
         let mut model = Model::default();
         let started = Event::from(Change::Started {
@@ -1291,7 +1291,7 @@ mod tests {
     #[test]
     fn a_value_s_problem_is_logged_with_its_newest_name() {
         let folder = env::temp_dir().join(format!("appytappy-value-names-{}", process::id()));
-        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).expect("open");
+        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).ok();
         let named = |app: &str, value: &str| {
             let mut plan = app_plan(app, &["Pause"]);
             Arc::get_mut(&mut plan).expect("unshared").labels.values = vec![value.to_owned()];
@@ -1340,7 +1340,7 @@ mod tests {
     #[test]
     fn only_the_reader_that_reads_a_session_is_logged_as_unseeing_or_ended() {
         let folder = env::temp_dir().join(format!("appytappy-reader-ended-{}", process::id()));
-        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).expect("open");
+        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).ok();
         let enabled = EnabledStore::new(folder.join("enabled.txt"));
         let mut model = Model::default();
         model.replan(BTreeMap::from([(
@@ -1440,7 +1440,7 @@ mod tests {
     struct Scratch {
         folder: std::path::PathBuf,
         stores: Stores,
-        log: Log,
+        log: Option<Log>,
         tracing: Switch,
     }
 
@@ -1456,7 +1456,7 @@ mod tests {
                 enabled: EnabledStore::new(folder.join("enabled.txt")),
                 run_once: RunOnceStore::new(folder.join("run-once.txt")),
             };
-            let log = Log::open(&folder.join("logs"), "runtime", LOG_LIMIT).expect("open");
+            let log = Log::open(&folder.join("logs"), "runtime", LOG_LIMIT).ok();
             let tracing = Switch::new(folder.join("traces"));
             Self {
                 folder,

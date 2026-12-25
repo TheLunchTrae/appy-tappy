@@ -274,8 +274,9 @@ impl<O: Copy + PartialEq, C: Controls> Actions<O, C> {
     /// # Errors
     ///
     /// Returns [`ActionError`] when the target is missing, refuses, or the
-    /// operating system fails. Changes made before the failure stay in the
-    /// journal, so a release still undoes them.
+    /// operating system fails. An action on several sessions still reaches
+    /// the others when one fails, and the journal keeps what it changed, so
+    /// a release still undoes that.
     pub fn perform(
         &mut self,
         owner: O,
@@ -285,38 +286,10 @@ impl<O: Copy + PartialEq, C: Controls> Actions<O, C> {
     ) -> Result<(), ActionError> {
         match action {
             Performable::Media { target, command } => {
-                for session in self.pick_sessions(target, command)? {
-                    let after = match command {
-                        MediaCommand::Pause => false,
-                        MediaCommand::Play => true,
-                        MediaCommand::Next | MediaCommand::Previous => {
-                            send(&mut self.controls, &session.key, command)?;
-                            continue;
-                        },
-                    };
-                    if after != session.playing {
-                        send(&mut self.controls, &session.key, command)?;
-                    }
-                    let change = Change::Media {
-                        session: session.key,
-                        before: session.playing,
-                        after,
-                    };
-                    self.record(owner, change, keeps);
-                }
+                self.command_media(owner, target, command, keeps)?;
             },
             Performable::SetVolume { target, level } => {
-                for volume in self.pick_volumes(target)? {
-                    if !self.controls.set_volume(&volume.key, level)? {
-                        return Err(ActionError::NoAudio);
-                    }
-                    let change = Change::Volume {
-                        control: volume.key,
-                        before: volume.level,
-                        after: level,
-                    };
-                    self.record(owner, change, keeps);
-                }
+                self.set_volumes(owner, target, level, keeps)?;
             },
             // Pressed keys cannot be unpressed, and nothing opened or played
             // has a state to put back, so they leave no record.
@@ -329,6 +302,73 @@ impl<O: Copy + PartialEq, C: Controls> Actions<O, C> {
             },
         }
         Ok(())
+    }
+
+    /// Sends `command` to every session `target` picks, and answers the
+    /// first failure once each had its turn.
+    fn command_media(
+        &mut self,
+        owner: O,
+        target: &MediaTarget,
+        command: MediaCommand,
+        keeps: Keeps,
+    ) -> Result<(), ActionError> {
+        let mut failure = None;
+        for session in self.pick_sessions(target, command)? {
+            let after = match command {
+                MediaCommand::Pause => Some(false),
+                MediaCommand::Play => Some(true),
+                MediaCommand::Next | MediaCommand::Previous => None,
+            };
+            if after != Some(session.playing)
+                && let Err(error) = send(&mut self.controls, &session.key, command)
+            {
+                failure.get_or_insert(error);
+                continue;
+            }
+            if let Some(after) = after {
+                let change = Change::Media {
+                    session: session.key,
+                    before: session.playing,
+                    after,
+                };
+                self.record(owner, change, keeps);
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+
+    /// Sets every volume `target` picks to `level`, and answers the first
+    /// failure once each had its turn. An audio session that ended since it
+    /// was listed has nothing to set, which fails only when no other one
+    /// was set.
+    fn set_volumes(
+        &mut self,
+        owner: O,
+        target: &VolumeTarget,
+        level: VolumeLevel,
+        keeps: Keeps,
+    ) -> Result<(), ActionError> {
+        let mut result = Err(ActionError::NoAudio);
+        let mut failure = None;
+        for volume in self.pick_volumes(target)? {
+            match self.controls.set_volume(&volume.key, level) {
+                Ok(true) => {
+                    let change = Change::Volume {
+                        control: volume.key,
+                        before: volume.level,
+                        after: level,
+                    };
+                    self.record(owner, change, keeps);
+                    result = Ok(());
+                },
+                Ok(false) => {},
+                Err(error) => {
+                    failure.get_or_insert(error);
+                },
+            }
+        }
+        failure.map_or(result, |error| Err(error.into()))
     }
 
     /// Undoes what `owner` changed, newest first, and forgets it.
@@ -571,9 +611,13 @@ mod tests {
         sessions: Vec<MediaSession<u32>>,
         current: Option<u32>,
         refuse: bool,
+        /// The one session that refuses, when not all do.
+        refuses: Option<u32>,
         system: Option<Volume<&'static str>>,
         apps: Vec<(String, Volume<&'static str>)>,
         broken: Option<&'static str>,
+        /// An audio session that ended after it was listed.
+        ended: Option<&'static str>,
         focused: Option<u32>,
         held: Vec<Modifier>,
         /// How many strokes each next send takes, first first; once it runs
@@ -606,7 +650,7 @@ mod tests {
 
         fn media_command(&mut self, session: &u32, command: MediaCommand) -> io::Result<bool> {
             self.log.push(format!("{command:?} {session}"));
-            if self.refuse {
+            if self.refuse || self.refuses == Some(*session) {
                 return Ok(false);
             }
             let found = self
@@ -633,6 +677,9 @@ mod tests {
         fn set_volume(&mut self, control: &&'static str, level: VolumeLevel) -> io::Result<bool> {
             if self.broken == Some(*control) {
                 return Err(io::Error::other("device unplugged"));
+            }
+            if self.ended == Some(*control) {
+                return Ok(false);
             }
             self.log.push(format!("{control} {}", level.scalar()));
             let found = self
@@ -1329,6 +1376,60 @@ mod tests {
         ));
         actions.release('a', Instant::now).expect("restored");
         assert_eq!(actions.controls().level("call"), Some(percent(100)));
+    }
+
+    #[test]
+    fn a_session_that_refuses_does_not_stop_the_others() {
+        let mut actions = Actions::new(Fake {
+            sessions: vec![session(1, "Browser", true), session(2, "Browser", true)],
+            refuses: Some(1),
+            ..Fake::default()
+        });
+        let pause = media(MediaTarget::App(app("Browser")), MediaCommand::Pause);
+        assert!(matches!(
+            actions.perform('a', step(&pause), Keeps::ForRelease, &watched()),
+            Err(ActionError::Refused)
+        ));
+        actions.release('a', Instant::now).expect("resumed");
+        assert_eq!(
+            actions.controls().log,
+            ["Pause 1", "Pause 2", "Play 2"],
+            "only the session that paused is resumed"
+        );
+    }
+
+    #[test]
+    fn an_audio_session_that_ended_or_fails_does_not_stop_the_others() {
+        let chat = |key, level| {
+            let level = percent(level);
+            ("Chat.exe".to_owned(), Volume { key, level })
+        };
+        let quiet = volume(VolumeTarget::App(app("Chat.exe")), 20);
+        let mut actions = Actions::new(Fake {
+            apps: vec![chat("call", 100), chat("ping", 40)],
+            ended: Some("call"),
+            ..Fake::default()
+        });
+        actions
+            .perform('a', step(&quiet), Keeps::ForRelease, &watched())
+            .expect("one was set");
+        assert_eq!(actions.controls().level("ping"), Some(percent(20)));
+
+        actions.controls().ended = None;
+        actions.controls().broken = Some("call");
+        assert!(matches!(
+            actions.perform('b', step(&quiet), Keeps::ForRelease, &watched()),
+            Err(ActionError::Os(_))
+        ));
+        assert_eq!(actions.controls().log, ["ping 0.2", "ping 0.2"]);
+
+        actions.controls().apps.truncate(1);
+        actions.controls().broken = None;
+        actions.controls().ended = Some("call");
+        assert!(matches!(
+            actions.perform('c', step(&quiet), Keeps::ForRelease, &watched()),
+            Err(ActionError::NoAudio)
+        ));
     }
 
     #[test]

@@ -93,13 +93,18 @@ impl<T> Retrying<T> {
         }
     }
 
-    /// Makes it again with `make` if it is missing and the wait is over at
-    /// `now`. Answers whether this call made it.
-    pub fn make_again(&mut self, now: Instant, make: impl FnOnce() -> io::Result<T>) -> bool {
+    /// Makes it again with `make` if it is missing and the wait is over.
+    /// Answers whether this call made it. `now` is the clock: another
+    /// failure waits from when `make` came back, which can take seconds.
+    pub fn make_again(
+        &mut self,
+        mut now: impl FnMut() -> Instant,
+        make: impl FnOnce() -> io::Result<T>,
+    ) -> bool {
         let Err(missing) = &mut self.made else {
             return false;
         };
-        if !missing.backoff.is_over(now) {
+        if !missing.backoff.is_over(now()) {
             return false;
         }
         match make() {
@@ -109,7 +114,7 @@ impl<T> Retrying<T> {
             },
             Err(error) => {
                 missing.error = error.to_string();
-                missing.backoff.failed_again(now);
+                missing.backoff.failed_again(now());
                 false
             },
         }
@@ -190,15 +195,23 @@ mod tests {
             tries += 1;
             Err(io::Error::other("still not ready"))
         };
-        assert!(!made.make_again(start, &mut fail), "the wait is not over");
-        assert!(!made.make_again(at(1), &mut fail));
+        assert!(
+            !made.make_again(|| start, &mut fail),
+            "the wait is not over"
+        );
+        let mut clock = [at(1), at(3)].into_iter();
+        assert!(!made.make_again(|| clock.next().expect("two reads"), &mut fail));
         assert_eq!(tries, 1);
         assert_eq!(made.get(), Err("still not ready"));
-        assert_eq!(made.retry_at(), Some(at(3)), "the wait doubled");
-        assert!(made.make_again(at(3), || Ok(7)));
+        assert_eq!(
+            made.retry_at(),
+            Some(at(5)),
+            "the wait doubled, and counts from when making it failed"
+        );
+        assert!(made.make_again(|| at(5), || Ok(7)));
         assert_eq!(made.get(), Ok(&7));
         assert_eq!(made.retry_at(), None);
-        assert!(!made.make_again(at(9), || Ok(8)), "a made thing stays");
+        assert!(!made.make_again(|| at(9), || Ok(8)), "a made thing stays");
         assert_eq!(made.get_mut().map(|made| *made), Ok(7));
     }
 }

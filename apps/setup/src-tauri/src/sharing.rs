@@ -843,6 +843,9 @@ pub(crate) enum ShareError {
 impl fmt::Display for ShareError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Zip(ZipError::UnsupportedArchive(ZipError::PASSWORD_REQUIRED)) => {
+                formatter.write_str("it is protected with a password")
+            },
             // An entry packed another way than deflate is found when it is
             // read, so it comes as either error.
             Self::Zip(
@@ -1407,6 +1410,23 @@ mod tests {
             refusal(&bytes),
             "it uses a compression AppyTappy can't read"
         );
+    }
+
+    #[test]
+    fn a_zip_file_with_a_password_says_so() {
+        let (file, _image, _picture) = with_status();
+        let mut bytes = zip_of(&[(APP_FILE, file.to_json().as_bytes())]);
+        // The lowest bit of the flags says an entry is encrypted. They are 6
+        // bytes past an entry's signature and 8 past the one that lists it.
+        for at in 0..bytes.len() {
+            let flags = match bytes[at..].first_chunk() {
+                Some(b"PK\x03\x04") => 6,
+                Some(b"PK\x01\x02") => 8,
+                _ => continue,
+            };
+            bytes[at..][flags] |= 1;
+        }
+        assert_eq!(refusal(&bytes), "it is protected with a password");
     }
 
     #[test]

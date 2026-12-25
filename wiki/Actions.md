@@ -287,8 +287,9 @@ another window while the icon shows puts the volume back but keeps the music
 paused.
 
 A rule that does not put back makes a permanent change: no earlier rule's
-release undoes it. So does each action of an undo. If an action fails partway, such as on the second of two
-audio sessions, what it changed before the failure is still restored.
+release undoes it. So does each action of an undo. If an action fails on one of
+several sessions, it still reaches the others, and what it changed is still
+restored.
 
 A restore that fails is kept and tried again, and the log says so:
 

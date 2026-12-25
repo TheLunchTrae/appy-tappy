@@ -223,7 +223,7 @@ impl<H: Host> Owner<H> {
     ) -> Result<String, String> {
         let file = applications::apply(self.stores()?, existing, spec)?;
         if let Some(id) = existing {
-            self.write_app(id, Changed::Values, Write::Save(&file, &Vec::new()))?;
+            self.write_app(id, Changed::Applications, Write::Save(&file, &Vec::new()))?;
             return Ok(id.to_owned());
         }
         let id = self

@@ -75,6 +75,9 @@ pub(crate) struct LookRecording {
     kept: Vec<usize>,
     /// Until when it compares no frame, after its last comparison.
     rests_until: Option<Instant>,
+    /// Whether the newest frame came while it rested, so it was not
+    /// compared. A window that holds still sends no other frame.
+    skipped: bool,
 }
 
 impl LookRecording {
@@ -104,6 +107,7 @@ impl LookRecording {
             looks,
             kept: Vec::new(),
             rests_until: None,
+            skipped: false,
         }
     }
 
@@ -123,7 +127,8 @@ impl LookRecording {
         if !self.life.is_recording() {
             return;
         }
-        if self.rests_until.is_some_and(|until| now() < until) {
+        self.skipped = self.rests(now());
+        if self.skipped {
             return;
         }
         let crop = match cut(frame, self.region, self.window_size) {
@@ -157,6 +162,16 @@ impl LookRecording {
         let compared = now();
         let took = compared.saturating_duration_since(arrived);
         self.rests_until = compared.checked_add(took.saturating_mul(REST));
+    }
+
+    /// Whether it compares no frame at `now`.
+    fn rests(&self, now: Instant) -> bool {
+        self.rests_until.is_some_and(|until| now < until)
+    }
+
+    /// Whether the newest frame was skipped and can be compared at `now`.
+    pub(crate) fn owes_comparison(&self, now: Instant) -> bool {
+        self.skipped && self.life.is_recording() && !self.rests(now)
     }
 
     /// What the UI shows of it at `now`.
@@ -244,6 +259,8 @@ mod tests {
             [0],
             "a frame handled while it rests is not compared"
         );
+        assert!(!recording.owes_comparison(after(49)));
+        assert!(recording.owes_comparison(after(50)));
         // Handled at 50, the same look is new. It arrived at 48, so it took
         // 2 and the recording rests until 58.
         recording.offer(&shade(100), after(48), || after(50), &mut screenshots);
@@ -257,6 +274,12 @@ mod tests {
         assert_eq!(recording.view(start).kept, [0, 1]);
         recording.offer(&shade(200), after(180), || after(180), &mut screenshots);
         assert_eq!(recording.view(start).kept, [0, 1, 2]);
+        assert!(!recording.owes_comparison(after(300)), "none was skipped");
+        recording.offer(&shade(250), after(180), || after(180), &mut screenshots);
+        recording.offer(&shade(100), after(180), || after(190), &mut screenshots);
+        recording.offer(&shade(50), after(191), || after(191), &mut screenshots);
+        recording.life.stop(after(192));
+        assert!(!recording.owes_comparison(after(300)), "it stopped");
     }
 
     #[test]
