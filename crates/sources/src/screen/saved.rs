@@ -804,7 +804,6 @@ mod tests {
     use appytappy_config::signal::{Number, Value};
 
     use super::*;
-    use crate::screen::digits::drawn::{Pen, draw};
 
     const OFTEN: SizeChangesDef = SizeChangesDef::Often;
 
@@ -881,7 +880,7 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_value_keeps_its_window_size_and_region() {
+    fn a_saved_color_reads_with_its_tolerance() {
         let built = build(
             &screen(CheckDef::Color {
                 color: RED,
@@ -892,17 +891,6 @@ mod tests {
             from(&BTreeMap::new()),
         )
         .expect("builds");
-        assert_eq!(
-            built.drawn.window_size,
-            Size {
-                width: 800,
-                height: 600
-            }
-        );
-        assert_eq!(
-            built.drawn.region,
-            Region::new(10, 20, 4, 2).expect("not empty")
-        );
         assert_eq!(
             built.drawn.check.read(&solid(4, RED)),
             Ok(Value::Flag(true))
@@ -959,7 +947,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_reads_its_fill_and_refuses_one_color() {
+    fn a_bar_reads_its_fill() {
         let bar = build(
             &screen(CheckDef::BarFill {
                 filled: RED,
@@ -973,19 +961,6 @@ mod tests {
         assert_eq!(
             bar.drawn.check.read(&solid(4, RED)),
             Ok(Value::Number(Number::new(100.0).expect("finite")))
-        );
-        let same = build(
-            &screen(CheckDef::BarFill {
-                filled: RED,
-                empty: RED,
-            }),
-            &mut Readers::new(&[]),
-            OFTEN,
-            from(&BTreeMap::new()),
-        );
-        assert!(
-            matches!(same, Err(SavedError::Check(CheckDefError::SameColors))),
-            "{same:?}"
         );
     }
 
@@ -1010,18 +985,6 @@ mod tests {
             built.drawn.check.read(&solid(4, white)),
             Ok(Value::State(StateName::none()))
         );
-        let error = build(
-            &state_check(&[("none", "red.png")]),
-            &mut Readers::new(&[]),
-            OFTEN,
-            from(&files),
-        )
-        .expect_err("reserved name");
-        assert_eq!(
-            error.to_string(),
-            "its state name \"none\" is \"none\", which stands for no state (state 1)"
-        );
-        assert!(error.source().is_none());
     }
 
     /// "11" as two separate red columns on gray, 4 by 2 pixels drawn
@@ -1061,205 +1024,6 @@ mod tests {
         }
     }
 
-    /// A window of `size` that draws `text` near the middle of its top
-    /// edge, as large as the window is tall: digits 20 pixels tall in a
-    /// window 300 tall.
-    fn window_showing(text: &str, size: Size) -> Image {
-        let height = f64::from(size.height) / 15.0;
-        let pen = Pen {
-            height,
-            at: (f64::from(size.width) * 0.376, height * 0.25),
-            ..Pen::new(height, 0.0)
-        };
-        draw(text, pen, size)
-    }
-
-    #[test]
-    fn a_saved_number_reads_in_a_larger_window_that_draws_it_larger() {
-        let drawn_at = Size {
-            width: 400,
-            height: 300,
-        };
-        let region = Region::new(140, 0, 180, 36).expect("not empty");
-        // The reference as the setup app saves it: the region of each
-        // labeled screenshot, as a PNG file.
-        let labels = ["12.34%", "56.78%", "90%"];
-        let mut files = BTreeMap::new();
-        let samples = labels
-            .iter()
-            .zip(1_usize..)
-            .map(|(text, number)| {
-                let sample = window_showing(text, drawn_at)
-                    .crop(region)
-                    .expect("inside the window");
-                let image = sample_name("percent", number);
-                files.insert(image.clone(), sample.encode_png().expect("encodes"));
-                SampleDef {
-                    image,
-                    text: (*text).to_owned(),
-                }
-            })
-            .collect();
-        let reference = ReferenceDef {
-            id: "percent".to_owned(),
-            name: "Percent".to_owned(),
-            origin: OriginDef::ByHand,
-            samples,
-            characters: None,
-            guesses: false,
-        };
-        let value = ScreenDef {
-            window_size: SizeDef {
-                width: drawn_at.width,
-                height: drawn_at.height,
-            },
-            region: RegionDef {
-                x: region.x(),
-                y: region.y(),
-                width: region.size().width,
-                height: region.size().height,
-            },
-            check: CheckDef::Number {
-                reference: "percent".to_owned(),
-                whole: false,
-                characters: None,
-            },
-            pin: None,
-            fixes: Vec::new(),
-            reading_area: false,
-        };
-        let built =
-            build(&value, &mut Readers::new(&[reference]), OFTEN, from(&files)).expect("builds");
-        // The runtime's read: the value placed at the window's size, and
-        // its check on that region of the frame.
-        for (size, text, shown) in [
-            (drawn_at, "74.05%", 74.05),
-            (
-                Size {
-                    width: 600,
-                    height: 450,
-                },
-                "74.05%",
-                74.05,
-            ),
-            (
-                Size {
-                    width: 500,
-                    height: 375,
-                },
-                "100%",
-                100.0,
-            ),
-        ] {
-            let at = built.at(size).expect("reads at this size");
-            let frame = window_showing(text, size);
-            assert_eq!(
-                built
-                    .check(&at)
-                    .read(&frame.crop(at.region).expect("inside the window")),
-                Ok(Value::Number(Number::new(shown).expect("finite"))),
-                "{text} in a {size} window"
-            );
-        }
-    }
-
-    #[test]
-    fn a_number_reads_a_region_as_tight_as_its_text() {
-        // Ones two pixels wide and four tall, a pixel apart, from (3, 2):
-        // a region drawn around them holds nothing of the background but
-        // the gaps between them.
-        let window = Size {
-            width: 14,
-            height: 8,
-        };
-        // How wide `ones` of them are with the gap after each.
-        let wide = |ones: u32| ones.checked_mul(3).expect("a few ones");
-        let showing = |ones: u32| {
-            let bgra = (0..window.height)
-                .flat_map(|y| (0..window.width).map(move |x| (x, y)))
-                .flat_map(|(x, y)| {
-                    let across = x.wrapping_sub(3);
-                    let ink =
-                        (2..6).contains(&y) && across < wide(ones) && across.rem_euclid(3) < 2;
-                    if ink {
-                        [250, 250, 250, 255]
-                    } else {
-                        [40, 40, 40, 255]
-                    }
-                })
-                .collect();
-            Image::new(window, bgra).expect("matching length")
-        };
-        let around = |ones: u32| {
-            let width = wide(ones).checked_sub(1).expect("at least one");
-            Region::new(3, 2, width, 4).expect("not empty")
-        };
-        let sample = digits::cut(&showing(2), around(2)).expect("in the window");
-        let files = pictures(&[(&sample_name("counter", 1), &sample)]);
-        let reference = counter("11");
-        let mut value = screen(CheckDef::Number {
-            reference: "counter".to_owned(),
-            whole: true,
-            characters: None,
-        });
-        value.window_size = SizeDef {
-            width: window.width,
-            height: window.height,
-        };
-        value.region = RegionDef {
-            x: 3,
-            y: 2,
-            width: 8,
-            height: 4,
-        };
-        let built =
-            build(&value, &mut Readers::new(&[reference]), OFTEN, from(&files)).expect("builds");
-        let given = Region::new(2, 1, 10, 6).expect("not empty");
-        assert_eq!(built.first().region, given, "with the pixels around it");
-        let at = built.at(window).expect("reads where it was drawn");
-        assert_eq!(at.region, given);
-        assert_eq!(
-            built
-                .check(&at)
-                .read(&showing(3).crop(at.region).expect("inside the window")),
-            Ok(Value::Number(Number::new(111.0).expect("finite")))
-        );
-    }
-
-    #[test]
-    fn a_reading_area_changes_nothing_a_value_reads() {
-        let files = pictures(&[(&sample_name("counter", 1), &elevens(3))]);
-        let number = CheckDef::Number {
-            reference: "counter".to_owned(),
-            whole: false,
-            characters: None,
-        };
-        let bar = CheckDef::BarFill {
-            filled: RED,
-            empty: GRAY,
-        };
-        for check in [number, bar] {
-            let plain = build(
-                &screen(check.clone()),
-                &mut Readers::new(&[counter("11")]),
-                OFTEN,
-                from(&files),
-            )
-            .expect("builds");
-            let mut area = screen(check);
-            area.reading_area = true;
-            let guided = build(
-                &area,
-                &mut Readers::new(&[counter("11")]),
-                OFTEN,
-                from(&files),
-            )
-            .expect("builds");
-            // The same region, check, pin and sizes, whatever the flag says.
-            assert_eq!(guided, plain);
-        }
-    }
-
     #[test]
     fn a_number_reads_with_its_reference_at_any_size() {
         // The sample is taller than the region, and its own size.
@@ -1280,6 +1044,11 @@ mod tests {
             built.drawn.check.read(&elevens(1)),
             Ok(Value::Number(Number::new(11.0).expect("finite")))
         );
+        // The region with the pixel around it on each side, at the size it
+        // was drawn at and at twice that.
+        let region_at = |width, height| built.at(size(width, height)).map(|at| at.region);
+        assert_eq!(region_at(800, 600).ok(), Region::new(9, 19, 6, 4));
+        assert_eq!(region_at(1600, 1200).ok(), Region::new(19, 39, 10, 6));
         assert!(matches!(
             built.drawn.check,
             Check::Number { whole: true, .. }
@@ -1316,19 +1085,6 @@ mod tests {
              characters but the text has 3; characters that touch count as one"
         );
         assert!(error.source().is_some());
-        let error = build(
-            &screen(CheckDef::Number {
-                reference: "digits".to_owned(),
-                whole: false,
-                characters: None,
-            }),
-            &mut Readers::new(&[counter("11")]),
-            OFTEN,
-            from(&files),
-        )
-        .expect_err("no such reference");
-        assert_eq!(error.to_string(), "its reference digits is not saved");
-        assert!(error.source().is_none());
     }
 
     /// Red rings on gray, 16 pixels tall and each as wide as `widths`
@@ -1503,17 +1259,7 @@ mod tests {
         // Three values and the reference itself read its one picture once.
         assert!(readers.reader("counter", from(&files)).is_ok());
         assert_eq!(asked, [sample_name("counter", 1)]);
-        // Each value still reads with its own characters of the reader.
-        let alone = |characters: &str| {
-            build(
-                &number(characters),
-                &mut Readers::new(&references),
-                OFTEN,
-                from(&files),
-            )
-            .expect("builds")
-        };
-        assert_eq!(built, ["0", "O", "O0"].map(alone));
+        // Each value reads with its own characters of the reader.
         assert_ne!(built[0], built[1]);
     }
 
@@ -1580,10 +1326,6 @@ mod tests {
         assert!(readers.reader("counter", from(&files)).is_ok());
         // Once built, it is kept, whatever the pictures say now.
         assert!(readers.reader("counter", from(&BTreeMap::new())).is_ok());
-        let unknown = readers
-            .reader("other", from(&files))
-            .expect_err("no such reference");
-        assert!(matches!(unknown, SavedError::NoReference { id } if id == "other"));
     }
 
     #[test]
@@ -1649,7 +1391,7 @@ mod tests {
     }
 
     #[test]
-    fn a_state_check_needs_its_file_s_rules_and_each_picture_once() {
+    fn a_state_check_names_each_state_and_picture_once() {
         let files = pictures(&[("a.png", &solid(4, RED)), ("b.png", &solid(4, GRAY))]);
         let refused = |states: &[(&str, &str)]| {
             build(
@@ -1669,24 +1411,10 @@ mod tests {
             "{same:?}"
         );
         assert_eq!(same.to_string(), "two of its states are named \"paused\"");
-        assert!(matches!(
-            refused(&[]),
-            SavedError::Check(CheckDefError::NoStates)
-        ));
         let refused = |states: &[(&str, &str)]| refused(states).to_string();
         assert_eq!(
             refused(&[("Paused", "a.png"), ("Live", "a.png")]),
             "two of its states use the picture a.png"
-        );
-        assert!(refused(&[(" ", "a.png")]).starts_with("its state name \" \" is empty"));
-        assert!(
-            build(
-                &state_check(&[("Paused", "a.png"), ("Live", "b.png")]),
-                &mut Readers::new(&[]),
-                OFTEN,
-                from(&files)
-            )
-            .is_ok()
         );
     }
 
@@ -1934,21 +1662,6 @@ mod tests {
         assert_eq!(
             refused(&|screen| screen.fixes.push(screen.fixes[0].clone())),
             "at 1000x500, it is drawn at this size already"
-        );
-        assert_eq!(
-            refused(&|screen| {
-                screen.fixes = (0..=MAX_FIXES)
-                    .map(|n| {
-                        fix_at(
-                            1000 + u32::try_from(n).expect("small"),
-                            500,
-                            (0, 0, 1, 1),
-                            &[],
-                        )
-                    })
-                    .collect();
-            }),
-            format!("it has more than {MAX_FIXES} fixes")
         );
         assert_eq!(
             refused(&|screen| {

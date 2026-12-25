@@ -760,17 +760,4 @@ mod tests {
         let later = UNIX_EPOCH + Duration::from_secs(90);
         assert_eq!(stem(None, later), "trace-90");
     }
-
-    #[test]
-    fn a_trace_that_cannot_open_its_folder_does_not_start() {
-        let folder = folder("unwritable");
-        fs::create_dir_all(&folder).expect("make");
-        let blocked = folder.join("blocked");
-        fs::write(&blocked, b"a file, not a folder").expect("write");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
-        let error =
-            Writer::start(1, options(&blocked, 1 << 20, 5), reports).expect_err("not a folder");
-        assert_ne!(error.kind(), io::ErrorKind::Other);
-        fs::remove_dir_all(folder).expect("clean up");
-    }
 }

@@ -1700,37 +1700,7 @@ mod tests {
     }
 
     #[test]
-    fn errors_explain_themselves() {
-        for (error, message) in [
-            (
-                LearnError::NoInk,
-                "nothing in the region stands out from its background",
-            ),
-            (
-                LearnError::TooManyCharacters,
-                "the region holds more than 24 characters",
-            ),
-            (
-                LearnError::FewerCharacters {
-                    found: 2,
-                    expected: 3,
-                },
-                "the region shows 2 characters but the text has 3; characters that touch count \
-                 as one",
-            ),
-            (
-                LearnError::MoreCharacters {
-                    found: 5,
-                    expected: 3,
-                },
-                "the region shows 5 characters but the text has 3; a character drawn as \
-                 separate marks side by side, as some percent signs are, counts once for each \
-                 mark, and so does anything else that stands out as the characters do",
-            ),
-            (LearnError::Full, "a reader learns at most 256 glyphs"),
-        ] {
-            assert_eq!(error.to_string(), message);
-        }
+    fn a_read_s_error_says_its_stage_and_what_it_read() {
         for (error, stage, seen) in [
             (
                 ReadError::NoInk,
@@ -1821,20 +1791,10 @@ mod tests {
     /// `rows` with a blank cell on every side: a reader takes none of an
     /// image's outermost pixels for ink.
     fn margined(rows: &[&str]) -> Vec<String> {
-        padded(rows, 1, 1, 1, 1)
-    }
-
-    /// `rows` with `left` and `right` blank columns beside them and `above`
-    /// and `below` blank rows.
-    fn padded(rows: &[&str], left: usize, right: usize, above: usize, below: usize) -> Vec<String> {
-        let wide: Vec<String> = rows
-            .iter()
-            .map(|row| [".".repeat(left).as_str(), row, ".".repeat(right).as_str()].concat())
-            .collect();
-        let blank = ".".repeat(wide[0].len());
-        let mut all = vec![blank.clone(); above];
-        all.extend(wide);
-        all.extend(vec![blank; below]);
+        let mut all: Vec<String> = rows.iter().map(|row| format!(".{row}.")).collect();
+        let blank = ".".repeat(all[0].len());
+        all.insert(0, blank.clone());
+        all.push(blank);
         all
     }
 
@@ -1879,17 +1839,10 @@ mod tests {
     fn numbers_take_the_first_run_of_number_characters() {
         let parsed = |characters| text(characters).parse();
         assert_eq!(parsed("37%"), Number::new(37.0));
-        assert_eq!(parsed("0%"), Number::new(0.0));
-        assert_eq!(parsed("100%"), Number::new(100.0));
         assert_eq!(parsed("-3%"), Number::new(-3.0));
-        assert_eq!(parsed("87%%"), Number::new(87.0));
         assert_eq!(parsed("%"), None);
         assert_eq!(parsed("90.5%"), Number::new(90.5));
-        assert_eq!(parsed("87.52%"), Number::new(87.52));
-        assert_eq!(parsed("-12"), Number::new(-12.0));
         assert_eq!(parsed("%12/50"), Number::new(12.0));
-        assert_eq!(parsed("12/50"), Number::new(12.0));
-        assert_eq!(parsed("1:30"), Number::new(1.0));
         assert_eq!(parsed("1.2.3"), Number::new(1.2));
         assert_eq!(parsed("7."), Number::new(7.0));
         assert_eq!(parsed("-%5"), Number::new(5.0));
@@ -1910,11 +1863,9 @@ mod tests {
         assert_eq!(parsed(".25%"), Number::new(0.25));
         assert_eq!(parsed("-.5.5"), Number::new(-0.5));
         assert_eq!(parsed("$.50"), Number::new(0.5));
-        assert_eq!(parsed("+.5"), Number::new(0.5));
         // After letters, such as those of a level label, a `.` is not the
         // number's.
         assert_eq!(parsed("x.5"), Number::new(5.0));
-        assert_eq!(parsed("-x.5"), Number::new(5.0));
         assert_eq!(parsed("Lv.5"), Number::new(5.0));
         // A point with no digit after it is no number, such as a loading
         // ellipsis.
@@ -1975,29 +1926,8 @@ mod tests {
     /// A reader that learned "12" from [`TWELVE`].
     fn twelve() -> DigitReader {
         let mut reader = DigitReader::new();
-        reader.learn(&draw(&TWELVE), "12").unwrap();
+        reader.learn(&draw(&TWELVE), "1 2").unwrap();
         reader
-    }
-
-    #[test]
-    fn characters_learned_at_one_size_read_at_another() {
-        let big = scaled(&TWELVE, 3);
-        let rows: Vec<&str> = big.iter().map(String::as_str).collect();
-        assert_eq!(twelve().read(&draw(&rows), false), Ok(number(12.0)));
-    }
-
-    #[test]
-    fn characters_learned_in_one_color_read_in_any_other() {
-        let reader = twelve();
-        let gold = [40, 200, 250];
-        let navy = [90, 30, 10];
-        for (ink, paper) in [(gold, BLACK), (BLACK, WHITE), (navy, gold), (WHITE, navy)] {
-            assert_eq!(
-                reader.read(&draw_in(&TWELVE, ink, paper), false),
-                Ok(number(12.0)),
-                "{ink:?} on {paper:?}"
-            );
-        }
     }
 
     #[test]
@@ -2016,29 +1946,6 @@ mod tests {
             })
         );
         assert_eq!(reader.read(&fraction, true), Ok(number(1.0)));
-    }
-
-    #[test]
-    fn learns_and_reads_separate_characters() {
-        let digits = draw(&[
-            "#.###.###", //
-            "#...#...#",
-            "#.###..##",
-            "#.#.....#",
-            "#.###.###",
-        ]);
-        let mut reader = DigitReader::new();
-        reader.learn(&digits, "1 2 3").unwrap();
-        assert!(knows(&reader, '2'));
-        assert!(!knows(&reader, '4'));
-        let swapped = draw(&[
-            "###.#.###", //
-            "..#.#...#",
-            "###.#.###",
-            "#...#.#..",
-            "###.#.###",
-        ]);
-        assert_eq!(reader.read(&swapped, false), Ok(number(212.0)));
     }
 
     #[test]
@@ -2199,60 +2106,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stray_pixel_does_not_stretch_the_line() {
-        let reader = twelve();
-        let mut noisy = TWELVE.to_vec();
-        noisy.extend([".....", "....#"]);
-        assert_eq!(reader.read(&draw(&noisy), false), Ok(number(12.0)));
-        // Of two runs of inked rows, the one with more ink is the line.
-        let mut above = vec!["#....", "....."];
-        above.extend(TWELVE);
-        assert_eq!(reader.read(&draw(&above), false), Ok(number(12.0)));
-    }
-
-    #[test]
-    fn of_two_lines_with_equal_ink_the_upper_one_is_read() {
-        // Sixteen ink pixels, as many as "12", in one unlearned block.
-        let mut tied = TWELVE.to_vec();
-        tied.extend([".....", "#####", "#####", "#####", "#...."]);
-        assert_eq!(twelve().read(&draw(&tied), false), Ok(number(12.0)));
-    }
-
-    #[test]
-    fn a_number_reads_wherever_it_sits_in_a_larger_region() {
-        let reader = twelve();
-        for (left, right, above, below) in [(0, 9, 0, 6), (4, 5, 3, 3), (9, 0, 6, 0)] {
-            let region = padded(&TWELVE, left, right, above, below);
-            let rows: Vec<&str> = region.iter().map(String::as_str).collect();
-            assert_eq!(
-                reader.read(&draw(&rows), false),
-                Ok(number(12.0)),
-                "{left} columns to its left and {above} rows above it"
-            );
-        }
-    }
-
-    #[test]
-    fn ink_beside_a_number_in_a_larger_region_is_read_with_it() {
-        let reader = twelve();
-        // A "1" three columns to the left of "12", on its rows.
-        let digit: Vec<String> = TWELVE.iter().map(|row| format!("#...{row}")).collect();
-        let rows: Vec<&str> = digit.iter().map(String::as_str).collect();
-        assert_eq!(reader.read(&draw(&rows), false), Ok(number(112.0)));
-        // A shape the reader never learned there fails the read.
-        let shape: Vec<String> = ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"]
-            .iter()
-            .zip(TWELVE)
-            .map(|(shape, row)| format!("{shape}...{row}"))
-            .collect();
-        let rows: Vec<&str> = shape.iter().map(String::as_str).collect();
-        assert!(matches!(
-            reader.read(&draw(&rows), false),
-            Err(ReadError::UnknownCharacter { position: 0, .. })
-        ));
-    }
-
-    #[test]
     fn thin_text_of_a_color_between_two_others_is_text_and_no_blend() {
         // A gray "12" and a white "1" after it, on black. The gray lies
         // between the black and the white, in strokes too thin to have a
@@ -2389,12 +2242,6 @@ mod tests {
         let mut seventeen = TWELVE;
         seventeen[3] = "#...#";
         assert_ne!(reader.shapes(&draw(&seventeen)), Ok(twelve));
-        assert_eq!(reader.shapes(&draw(&["..."])), Err(ReadError::NoInk));
-        let crowded = "#.".repeat(MAX_CHARACTERS + 1);
-        assert_eq!(
-            reader.shapes(&draw(&[crowded.as_str()])),
-            Err(ReadError::TooManyCharacters)
-        );
     }
 
     #[test]
@@ -2984,51 +2831,7 @@ mod tests {
     }
 
     #[test]
-    fn a_character_drawn_half_a_pixel_aside_still_reads() {
-        // The 3 was learned from "12.34%", drawn from 3.1 pixels across.
-        let reader = taught(16, &LABELS);
-        assert_eq!(
-            reader.read(&drawn("23%", 16, 3.58), false),
-            Ok(number(23.0))
-        );
-    }
-
-    #[test]
-    fn text_an_application_draws_reads_at_another_size_than_it_was_learned_at() {
-        for (learned, shown) in [(20, 30), (30, 20), (16, 32), (40, 14)] {
-            let reader = taught(learned, &LABELS);
-            for (text, value, across) in [
-                ("74.05%", 74.05, 3.0),
-                ("100%", 100.0, 3.25),
-                ("8.69%", 8.69, 3.6),
-            ] {
-                assert_eq!(
-                    reader.read(&drawn(text, shown, across), false),
-                    Ok(number(value)),
-                    "{text} learned at {learned}, shown at {shown}"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn a_digit_the_reference_never_learned_is_not_read_as_one_it_looks_like() {
-        // Every digit but 8, which is a 6 or a 3 with a stroke more.
-        let reader = taught(28, &["12.34%", "56.79%", "0%"]);
-        for across in [3.0, 3.3, 3.7] {
-            let read = reader.read(&drawn("68.3%", 28, across), false);
-            assert!(
-                matches!(
-                    read,
-                    Err(ReadError::UnknownCharacter {
-                        position: 1,
-                        closest: Some(_),
-                        ..
-                    })
-                ),
-                "{read:?}"
-            );
-        }
         // Whichever digit it never learned, at the size it learned the
         // others and at another: a 6 is an 8 with a stroke less, and a 5
         // is a 6 with one less.

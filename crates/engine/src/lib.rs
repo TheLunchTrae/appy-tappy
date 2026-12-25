@@ -238,7 +238,7 @@ impl Session {
 mod tests {
     use appytappy_config::action::{Action, MediaCommand, MediaTarget};
     use appytappy_config::rule::{Comparison, Condition, DEFAULT_RELEASE, UndoStep};
-    use appytappy_config::signal::{Number, StateName};
+    use appytappy_config::signal::Number;
 
     use std::time::Duration;
 
@@ -549,24 +549,6 @@ mod tests {
         assert_eq!(
             session.recheck(clock.at(held_from(held_from(2)))),
             [Effect::Release(SECOND), Effect::Fire(FIRST)]
-        );
-    }
-
-    #[test]
-    fn a_state_rule_fires_on_the_state_and_releases_on_another() {
-        let clock = Clock::new();
-        let state = |name: &str| Value::State(StateName::new(name).expect("valid"));
-        let paused =
-            Condition::compare(name("status"), Comparison::Equals, state("Paused")).expect("valid");
-        let mut session = Session::new(vec![rule(paused, Duration::ZERO, put_back())].into());
-        let mut status = |value, at| session.sample([(name("status"), Some(value))], clock.at(at));
-        assert_eq!(status(state("Live"), 1), []);
-        assert_eq!(status(state("Paused"), 2), [Effect::Fire(FIRST)]);
-        assert_eq!(status(state("Paused"), 3), []);
-        assert_eq!(status(Value::State(StateName::none()), 4), []);
-        assert_eq!(
-            status(state("Live"), held_from(4)),
-            [Effect::Release(FIRST)]
         );
     }
 

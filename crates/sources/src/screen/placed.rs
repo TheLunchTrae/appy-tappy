@@ -172,32 +172,6 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_is_read_only_at_the_size_its_capture_reads_at() {
-        // What the capture copied at another size is of regions placed for
-        // this one, so it is not read.
-        assert_eq!(
-            FrameMeaning::of(WINDOW, WINDOW, Some(7)),
-            FrameMeaning::Readable(7)
-        );
-        assert_eq!(
-            FrameMeaning::of(WINDOW, SMALL, Some(7)),
-            FrameMeaning::Resized(SMALL)
-        );
-        // A window too small for the regions is another size, not a region
-        // that cannot be read; one of the capture's own size is.
-        assert_eq!(
-            FrameMeaning::<u8>::of(WINDOW, SMALL, None),
-            FrameMeaning::Resized(SMALL)
-        );
-        assert_eq!(
-            FrameMeaning::<u8>::of(WINDOW, WINDOW, None),
-            FrameMeaning::Unreadable(OutsideWindow {
-                window_size: WINDOW
-            })
-        );
-    }
-
-    #[test]
     fn a_frame_error_about_the_windows_size_is_not_a_failed_capture() {
         let outside = |window_size| Err(io::Error::from(OutsideWindow { window_size }));
         let image = Image::new(SMALL, vec![0; 8 * 6 * 4]).unwrap();

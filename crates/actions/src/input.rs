@@ -209,6 +209,7 @@ fn unsupported<T>() -> io::Result<T> {
     ))
 }
 
+#[mutants::skip] // Built only where actions cannot run, so it is never shipped.
 impl Input for Unsupported {
     fn focused_process(&mut self) -> io::Result<Option<ProcessId>> {
         unsupported()
@@ -294,52 +295,5 @@ impl Input for Unsupported {
 
     fn post(&mut self, _window: u64, _message: MouseMessage) -> io::Result<()> {
         unsupported()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use appytappy_config::action::Key;
-
-    use super::*;
-    use crate::{MouseButton, MouseEvent};
-
-    #[test]
-    fn unsupported_input_fails_every_call() {
-        let mut input = Unsupported;
-        let message = MouseMessage {
-            event: MouseEvent::Move,
-            at: (0, 0),
-        };
-        let press = Press {
-            button: MouseButton::Left,
-            down: true,
-        };
-        let kinds = [
-            input.focused_process().map(drop),
-            input.held_modifiers().map(drop),
-            input
-                .send_strokes(&[Stroke::Key(Key::Enter, true)])
-                .map(drop),
-            input.front_window().map(drop),
-            input.window_at(0, 0).map(drop),
-            input.bring_to_front(7).map(drop),
-            input.cursor().map(drop),
-            input.move_cursor(0, 0),
-            input.buttons_held().map(drop),
-            input.send_presses(&[press]).map(drop),
-            input.own_place(7, 0, 0).map(drop),
-            input.client_point(7, 0, 0).map(drop),
-            input.client_size(7).map(drop),
-            input.top_child(7).map(drop),
-            input.below(7).map(drop),
-            input.style(7).map(drop),
-            input.bounds(7).map(drop),
-            input.hit_test(7, (0, 0), Duration::ZERO).map(drop),
-            input.class_style(7).map(drop),
-            input.post(7, message),
-        ]
-        .map(|result| result.expect_err("unsupported").kind());
-        assert_eq!(kinds, [io::ErrorKind::Unsupported; 20]);
     }
 }

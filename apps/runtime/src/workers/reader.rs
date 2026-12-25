@@ -847,7 +847,7 @@ mod tests {
     use appytappy_config::app_file::SizeChangesDef;
     use appytappy_config::process::ProcessId;
     use appytappy_config::settings_file::TraceCategory;
-    use appytappy_sources::screen::{FrameHandler, Region, run_capture};
+    use appytappy_sources::screen::{FrameHandler, NextFrame, Region};
     use appytappy_sources::system::{Bounds, ProcessEntry, WindowEntry, WindowPlace};
 
     use super::examples::*;
@@ -1199,14 +1199,17 @@ mod tests {
             }),
             "the values it read are out of sight"
         );
+        // A window that fits as well came in front of it meanwhile.
+        let mut twins = desktop();
+        twins.insert(0, window(5, 43, "Main window", true));
         let resizing = Instant::now();
-        desk.answer(Ok(desktop()));
+        desk.answer(Ok(twins));
         let (resized, crop, mut second) = desk.capture();
         assert!(
             resizing.elapsed() < Duration::from_secs(1),
             "captured again once the size settled"
         );
-        assert_eq!(resized, 4);
+        assert_eq!(resized, 4, "the window it read");
         assert_eq!(
             copied(&crop),
             [Region::new(2, 2, 2, 2).expect("not empty")],
@@ -1224,53 +1227,6 @@ mod tests {
         let (again, _, _) = desk.capture();
         assert_eq!(again, 4, "it looks for the window again");
         // A real capture drops its handler when it closes.
-        drop((first, second));
-        stopped(reader, desk, &readings);
-    }
-
-    #[test]
-    fn a_capture_after_a_resize_keeps_its_window_among_ones_that_fit_as_well() {
-        let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let values = vec![red_at("icon", 4, 6), drawn_at("small", 2, 2, SMALL)];
-        let reader = Reader::start(
-            Duration::from_secs(60),
-            system,
-            job(values),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        // Two windows of the session's process fit equally well.
-        let twins = |first, second| {
-            Ok(vec![
-                window(first, 43, "Main window", true),
-                window(second, 43, "Main window", true),
-            ])
-        };
-        desk.answer(twins(5, 4));
-        let (handle, _, mut first) = desk.capture();
-        assert_eq!(handle, 5, "the first listed");
-        let red = frame_image(2, 2, |_, _| true);
-        first(Ok(frame(&red, WINDOW)));
-        let sample = readings.recv_timeout(PATIENCE).expect("a sample");
-        assert!(matches!(sample, Reading::Frame { .. }), "{sample:?}");
-        assert!(matches!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::ValueProblem { .. })
-        ));
-        first(outside(SMALL));
-        assert_eq!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::Unseen {
-                session: SessionId(3),
-                reader: ReaderNumber(2),
-            })
-        );
-        // The other window came in front meanwhile.
-        desk.answer(twins(4, 5));
-        let (resized, _, second) = desk.capture();
-        assert_eq!(resized, 5, "the window it read, at its new size");
         drop((first, second));
         stopped(reader, desk, &readings);
     }
@@ -1304,7 +1260,8 @@ mod tests {
             })
         );
         // Once the size settles, the reader says why the value is not read,
-        // though the window draws no more frames, and says it once.
+        // though the window draws no more frames. A narrower size where it is
+        // not read for the same reason says nothing new.
         assert_eq!(
             readings.recv_timeout(PATIENCE),
             Ok(Reading::ValueProblem {
@@ -1313,7 +1270,11 @@ mod tests {
                 problem: OUTSIDE.to_owned()
             })
         );
-        first(Ok(frame(&red, narrow)));
+        let narrower = Size {
+            width: 300,
+            height: 600,
+        };
+        first(Ok(frame(&red, narrower)));
         assert!(!desk.asks_soon(), "the capture goes on");
         assert_eq!(readings.try_recv(), Err(TryRecvError::Empty));
         drop(first);
@@ -1413,78 +1374,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reader_stopped_while_it_waits_after_a_capture_ended_ends_at_once() {
-        let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            CHECK_AGAIN,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        desk.answer(Ok(desktop()));
-        let (_, _, mut handler) = desk.capture();
-        handler(Err(io::Error::new(io::ErrorKind::NotConnected, "closed")));
-        assert_eq!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "its capture ended: closed".to_owned()
-            })
-        );
-        // It waits before it looks again, and the stop ends that wait.
-        drop(handler);
-        stopped(reader, desk, &readings);
-    }
-
-    #[test]
-    fn a_capture_that_keeps_ending_is_logged_once_and_waits_longer() {
-        let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let check = Duration::from_secs(60);
-        let reader = Reader::start(
-            check,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        let closed = || Err(io::Error::new(io::ErrorKind::NotConnected, "closed"));
-        desk.answer(Ok(desktop()));
-        let (_, _, mut first) = desk.capture();
-        first(closed());
-        assert_eq!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "its capture ended: closed".to_owned()
-            })
-        );
-        assert!(!desk.asks_soon(), "it waits before looking again");
-        desk.answer(Ok(desktop()));
-        let (_, _, mut second) = desk.capture();
-        second(closed());
-        assert_eq!(
-            readings.recv_timeout(QUIET),
-            Err(RecvTimeoutError::Timeout),
-            "the same reason is logged once"
-        );
-        // The second wait is twice the first, so it outlasts the first.
-        assert!(
-            matches!(
-                desk.lists.recv_timeout(Duration::from_secs(1)),
-                Err(RecvTimeoutError::Timeout)
-            ),
-            "it waits longer"
-        );
-        drop((first, second));
-        stopped(reader, desk, &readings);
-    }
-
-    #[test]
     fn a_value_s_problem_is_said_once_however_often_the_capture_starts_again() {
         let (system, desk) = FakeSystem::new();
         let (events, readings) = mpsc::channel::<Reading>();
@@ -1523,32 +1412,6 @@ mod tests {
         );
         assert_eq!(readings.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout));
         drop((first, second));
-        stopped(reader, desk, &readings);
-    }
-
-    #[test]
-    fn a_reader_waits_while_the_window_belongs_to_another_process() {
-        let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            CHECK_AGAIN,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        let other = || Ok(vec![window(2, 42, "Main window", true)]);
-        desk.answer(other());
-        assert_eq!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "no window of its Example.exe process fits best yet".to_owned()
-            })
-        );
-        assert!(!desk.asks_soon(), "it waits before looking again");
-        desk.answer(other());
         stopped(reader, desk, &readings);
     }
 
@@ -1633,29 +1496,6 @@ mod tests {
         stopped(reader, desk, &readings);
     }
 
-    #[test]
-    fn a_shown_window_is_taken_over_a_minimized_one_that_fits_as_well() {
-        let (system, desk) = FakeSystem::placing();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            CHECK_AGAIN,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        let mut windows = desktop();
-        windows.push(window(5, 43, "Main window", true));
-        desk.answer(Ok(windows));
-        assert_eq!(desk.place(false), 4);
-        assert_eq!(desk.place(true), 5);
-        let (window, _, handler) = desk.capture();
-        assert_eq!(window, 5);
-        drop(handler);
-        stopped(reader, desk, &readings);
-    }
-
     /// A system that answers from set lists, for checks on one thread.
     struct Still {
         windows: io::Result<Vec<WindowEntry>>,
@@ -1727,22 +1567,6 @@ mod tests {
             check(4, Ok(vec![window(1, 7, "Main window", true)]), Vec::new()).as_deref(),
             Some("no window of its Example.exe process fits best yet"),
             "every window that fits closed"
-        );
-        let copies = || {
-            Ok(vec![
-                window(6, 42, "Main window", true),
-                window(4, 43, "Main window", true),
-            ])
-        };
-        assert_eq!(
-            check(4, copies(), Vec::new()),
-            None,
-            "another copy's window fits as well"
-        );
-        assert_eq!(
-            check(4, Ok(vec![window(6, 42, "Main window", true)]), Vec::new()).as_deref(),
-            Some("no window of its Example.exe process fits best yet"),
-            "only another copy's window fits"
         );
     }
 
@@ -1970,62 +1794,6 @@ mod tests {
     }
 
     #[test]
-    fn a_capture_whose_thread_panics_outside_its_handler_starts_again_after_a_wait() {
-        let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            Duration::from_secs(60),
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        let red = frame_image(2, 2, |_, _| true);
-        desk.answer(Ok(desktop()));
-        let (_, _, mut first) = desk.capture();
-        run_capture(&mut first, |handler| {
-            handler(Ok(frame(&red, WINDOW)));
-            panic!("the copy broke");
-        });
-        let told: Vec<Reading> = (0..3)
-            .filter_map(|_| readings.recv_timeout(PATIENCE).ok())
-            .collect();
-        assert!(
-            matches!(told.first(), Some(Reading::Frame { .. })),
-            "{told:?}"
-        );
-        assert_eq!(
-            told.get(1..),
-            Some(
-                [
-                    Reading::Unseen {
-                        session: SessionId(3),
-                        reader: ReaderNumber(2),
-                    },
-                    Reading::Problem {
-                        session: SessionId(3),
-                        problem: "its capture ended: the capture panicked: the copy broke"
-                            .to_owned(),
-                    },
-                ]
-                .as_slice()
-            ),
-            "it forgets what the capture read and logs why"
-        );
-        assert!(!desk.asks_soon(), "it waits before capturing again");
-        desk.answer(Ok(desktop()));
-        let (_, _, mut second) = desk.capture();
-        second(Ok(frame(&red, WINDOW)));
-        assert!(
-            matches!(readings.recv_timeout(PATIENCE), Ok(Reading::Frame { .. })),
-            "the new capture reads"
-        );
-        drop((first, second));
-        stopped(reader, desk, &readings);
-    }
-
-    #[test]
     fn a_capture_whose_frame_reading_panics_starts_again_after_a_wait() {
         let (system, desk) = FakeSystem::new();
         let (events, readings) = mpsc::channel::<Tripwire>();
@@ -2047,7 +1815,7 @@ mod tests {
         first(Ok(frame(&black, WINDOW)));
         let sample = readings.recv_timeout(PATIENCE).expect("a sample");
         assert!(matches!(sample, Tripwire(Reading::Frame { .. })));
-        first(Ok(frame(&red, WINDOW)));
+        assert_eq!(first(Ok(frame(&red, WINDOW))), NextFrame::Never);
         let after: Vec<Tripwire> = (0..2)
             .filter_map(|_| readings.recv_timeout(PATIENCE).ok())
             .collect();

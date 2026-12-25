@@ -701,52 +701,6 @@ mod tests {
     use crate::system::{Bounds, System};
     use crate::win::window_handle;
 
-    /// Captures a visible window on the desktop of whoever runs it. It is
-    /// ignored because CI runners have no visible windows.
-    #[test]
-    #[ignore = "needs a visible window on an interactive desktop"]
-    fn captures_a_visible_window() {
-        let system = WindowsSystem::new();
-        let window = system
-            .windows()
-            .unwrap()
-            .into_iter()
-            .find(|window| {
-                window.visible
-                    && window
-                        .bounds
-                        .size()
-                        .is_some_and(|size| size.width >= 64 && size.height >= 64)
-                    && !window.title.is_empty()
-            })
-            .expect("a visible window of at least 64 by 64 pixels");
-        let (frames, received) = mpsc::channel();
-        let session = system
-            .start(
-                window.handle,
-                Crop::Layout(Layout::one(Region::new(0, 0, 32, 16).unwrap())),
-                Duration::ZERO,
-                Box::new(move |frame| {
-                    let frame = frame.unwrap();
-                    frames.send((frame.image.size(), frame.latency())).unwrap();
-                    NextFrame::After(Duration::from_millis(10))
-                }),
-            )
-            .unwrap();
-        let (size, latency) = received
-            .recv_timeout(Duration::from_secs(5))
-            .expect("a frame within five seconds");
-        session.close().unwrap();
-        assert_eq!(
-            size,
-            Size {
-                width: 32,
-                height: 16
-            }
-        );
-        assert!(latency < Duration::from_secs(5), "{latency:?}");
-    }
-
     /// The newest frame's window size and image for `crop` of `window`.
     fn capture_once(system: &WindowsSystem, window: u64, crop: Crop) -> (Size, Image) {
         let (frames, received) = mpsc::channel();
@@ -757,6 +711,8 @@ mod tests {
                 Duration::ZERO,
                 Box::new(move |frame| {
                     let frame = frame.unwrap();
+                    let latency = frame.latency();
+                    assert!(latency < Duration::from_secs(5), "{latency:?}");
                     // The test stops listening after the first frame.
                     let _sent = frames.send((frame.window_size, frame.image.clone()));
                     NextFrame::After(Duration::from_secs(60))

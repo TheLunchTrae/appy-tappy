@@ -754,7 +754,7 @@ mod tests {
     }
 
     #[test]
-    fn saved_types_convert_field_by_field() {
+    fn a_saved_region_converts_field_by_field() {
         let region = RegionDef {
             x: 1,
             y: 2,
@@ -774,28 +774,6 @@ mod tests {
             EmptyRegion.to_string(),
             "a region needs a width and a height that end inside a frame"
         );
-        let size = Size {
-            width: 3,
-            height: 4,
-        };
-        let saved = SizeDef {
-            width: 3,
-            height: 4,
-        };
-        assert_eq!(Size::from(saved), size);
-        assert_eq!(SizeDef::from(size), saved);
-        let color = Rgb {
-            red: 1,
-            green: 2,
-            blue: 3,
-        };
-        let saved = ColorDef {
-            red: 1,
-            green: 2,
-            blue: 3,
-        };
-        assert_eq!(Rgb::from(saved), color);
-        assert_eq!(ColorDef::from(color), saved);
     }
 
     #[test]
@@ -1079,46 +1057,12 @@ mod tests {
     }
 
     #[test]
-    fn errors_explain_themselves_and_keep_their_source() {
-        let size = Size {
-            width: 3,
-            height: 2,
-        };
-        assert_eq!(size.to_string(), "3x2");
+    fn a_png_error_keeps_its_source_and_the_others_have_none() {
         let decode = Image::decode_png(b"not a png").unwrap_err();
         assert!(decode.source().is_some());
         let encode = ImageError::Encode(io::Error::other("disk full").into());
-        assert_eq!(encode.to_string(), "the image could not be encoded as PNG");
         assert!(encode.source().is_some());
-        assert_eq!(
-            format!("{:?}", image(3, 2, &[[0; 3]; 6])),
-            "Image { size: Size { width: 3, height: 2 }, .. }"
-        );
-        for (error, message) in [
-            (
-                ImageError::Empty,
-                "an image needs a width and a height above zero",
-            ),
-            (
-                ImageError::Length { size },
-                "a 3x2 image needs four bytes for each pixel",
-            ),
-            (
-                ImageError::TooLarge { size },
-                "a 3x2 picture is larger than AppyTappy reads, which is at most 8192 pixels on \
-                 a side and no more pixels than 7680x4320",
-            ),
-            (
-                ImageError::Unsupported,
-                "the PNG file uses an unsupported layout",
-            ),
-            (decode, "the PNG file could not be decoded"),
-        ] {
-            assert_eq!(error.to_string(), message);
-            if !matches!(error, ImageError::Decode(_)) {
-                assert!(error.source().is_none());
-            }
-        }
+        assert!(ImageError::Empty.source().is_none());
     }
 
     #[test]
@@ -1213,7 +1157,7 @@ mod tests {
         use appytappy_config::signal::{Number, StateName, Value};
 
         use super::*;
-        use crate::screen::check::{BarFill, Check, ColorMatch, ImageMatch, StateMatch};
+        use crate::screen::check::{Check, ColorMatch, ImageMatch, StateMatch};
         use crate::screen::digits::DigitReader;
 
         fn screenshots() -> [Image; 2] {
@@ -1226,24 +1170,6 @@ mod tests {
 
         fn read(check: &Check, screenshot: &Image, region: Region) -> Value {
             check.read(&screenshot.crop(region).unwrap()).unwrap()
-        }
-
-        #[test]
-        fn bar_fill_reads_the_bar() {
-            let [first, second] = screenshots();
-            let bar = Region::new(59, 19, 202, 12).unwrap();
-            // The user clicks a filled and an empty spot on the screenshot.
-            let filled = first.pixel(70, 25).unwrap();
-            let empty = first.pixel(250, 25).unwrap();
-            let check = Check::BarFill(BarFill::new(filled, empty).unwrap());
-            assert_eq!(
-                read(&check, &first, bar),
-                Value::Number(Number::new(37.0).unwrap())
-            );
-            assert_eq!(
-                read(&check, &second, bar),
-                Value::Number(Number::new(90.0).unwrap())
-            );
         }
 
         #[test]

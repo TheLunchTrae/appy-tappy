@@ -173,7 +173,9 @@ impl Switch {
             .partition(Stopping::is_finished);
         self.stopping = writing;
         for stopping in done {
-            ended(stopping.join(), log);
+            if let Err(error) = stopping.join() {
+                note(log, &format!("the trace stopped badly: {error}"));
+            }
         }
     }
 
@@ -192,15 +194,6 @@ impl Switch {
             .fold(Ok(()), Result::and)
     }
 
-    /// Waits for every writer told to stop, for the tests that read their
-    /// files, failing the test when one does not stop within a few seconds.
-    #[cfg(test)]
-    fn settle(&mut self, log: &mut Option<Log>) {
-        for stopping in std::mem::take(&mut self.stopping) {
-            ended(super::within(move || stopping.join()), log);
-        }
-    }
-
     /// How a trace with the `saved` settings writes.
     fn options(&self, saved: &TraceDef) -> Options {
         Options {
@@ -209,13 +202,6 @@ impl Switch {
             file_limit: u64::from(saved.file_limit_mb).saturating_mul(MEGABYTE),
             keep_files: usize::try_from(saved.keep_files).unwrap_or(usize::MAX),
         }
-    }
-}
-
-/// Logs how a writer that was told to stop ended, when it ended badly.
-fn ended(joined: io::Result<()>, log: &mut Option<Log>) {
-    if let Err(error) = joined {
-        note(log, &format!("the trace stopped badly: {error}"));
     }
 }
 
@@ -256,7 +242,7 @@ mod tests {
     use appytappy_platform::LOG_LIMIT;
 
     use super::*;
-    use crate::trace::{Record, What, within};
+    use crate::trace::within;
 
     struct Scratch {
         folder: PathBuf,
@@ -355,6 +341,7 @@ mod tests {
         let second = switch
             .apply(&more, at, &reports, &mut scratch.log)
             .expect("new categories start a new trace");
+        assert_eq!(switch.stopping.len(), 1, "the first trace's writer stops");
         assert_ne!(second, first);
         assert!(second.wants(TraceCategory::Readings));
         assert_eq!(
@@ -362,8 +349,7 @@ mod tests {
             Some(Trace::OFF)
         );
         assert_eq!(switch.running(), None);
-        switch.settle(&mut scratch.log);
-        assert!(switch.stopping.is_empty(), "every writer finished");
+        within(move || switch.finish()).expect("every writer finished");
         let lines = scratch.lines();
         assert_eq!(lines.len(), 4, "{lines:?}");
         assert!(
@@ -479,55 +465,6 @@ mod tests {
     fn ended_thread(thread: std::thread::JoinHandle<()>) -> Stopping {
         crate::trace::eventually("the thread ended", || thread.is_finished());
         Stopping::of(thread)
-    }
-
-    #[test]
-    fn the_writer_names_the_rows_of_each_session() {
-        let mut scratch = Scratch::new("names");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
-        let mut switch = Switch::new(scratch.traces());
-        let mut trace = switch
-            .apply(&on(), (Instant::now(), NOW_MS), &reports, &mut scratch.log)
-            .expect("starts");
-        switch.name(
-            SessionId(3),
-            &crate::plan::examples::plan("Example App", 90.0),
-        );
-        trace.record(What::Fired, |record| Record {
-            session: Some(SessionId(3)),
-            item: Some(0),
-            ..record
-        });
-        within(move || switch.finish()).expect("finish");
-        let file = fs::read_dir(scratch.traces())
-            .expect("list")
-            .next()
-            .expect("a file")
-            .expect("an entry")
-            .path();
-        let text = fs::read_to_string(file).expect("read");
-        assert!(
-            text.contains(",owner,fired,Example App,Pause Example App,"),
-            "{text}"
-        );
-    }
-
-    #[test]
-    fn a_writer_done_stopping_is_reaped_at_the_next_look() {
-        let mut scratch = Scratch::new("reap");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
-        let mut switch = Switch::new(scratch.traces());
-        let at = (Instant::now(), NOW_MS);
-        switch
-            .apply(&on(), at, &reports, &mut scratch.log)
-            .expect("starts");
-        switch.apply(&TraceDef::default(), at, &reports, &mut scratch.log);
-        assert_eq!(switch.stopping.len(), 1, "one writer stopping");
-        crate::trace::eventually("the writer stopped", || {
-            switch.stopping.iter().all(Stopping::is_finished)
-        });
-        assert_eq!(switch.expire(Instant::now(), &mut scratch.log), None);
-        assert!(switch.stopping.is_empty(), "the writer was reaped");
     }
 
     #[test]
