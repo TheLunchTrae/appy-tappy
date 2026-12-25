@@ -1583,7 +1583,8 @@ pub enum ReadError {
         /// character.
         position: usize,
         /// The character of the learned glyph its shape is closest to, or
-        /// `None` when the reader has learned no glyph.
+        /// `None` when every glyph is as far from it as a shape can be, or
+        /// it is in another color than the number.
         closest: Option<char>,
         /// Every character the read made out.
         read: ReadText,
@@ -1647,7 +1648,7 @@ impl fmt::Display for ReadError {
                     Some(closest) => {
                         write!(formatter, "closest to the `{closest}` it learned")
                     },
-                    None => formatter.write_str("unlike any, since it has learned none"),
+                    None => formatter.write_str("unlike any it learned"),
                 }
             },
             Self::LeftOut { read } | Self::NoNumber { read } => {
@@ -1748,7 +1749,7 @@ mod tests {
                     read: read_text("?"),
                 },
                 "a character has a shape the reference has not learned",
-                ": it read `?`, and character 1 is unlike any, since it has learned none",
+                ": it read `?`, and character 1 is unlike any it learned",
             ),
             (
                 ReadError::LeftOut {
