@@ -227,7 +227,7 @@ impl WindowsControls {
     /// it before and the wait since the last try is over. Each request can
     /// take up to [`MEDIA_TIMEOUT`], so it is not made on every action.
     fn media(&mut self) -> io::Result<&GlobalSystemMediaTransportControlsSessionManager> {
-        self.media.make_again(Instant::now(), media_manager);
+        self.media.make_again(Instant::now, media_manager);
         self.media.get().map_err(|error| {
             io::Error::other(format!("the media session manager is not ready: {error}"))
         })

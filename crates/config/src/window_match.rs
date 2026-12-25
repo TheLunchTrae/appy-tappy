@@ -39,10 +39,8 @@ impl Pattern {
     pub fn new(text: &str) -> Self {
         let matcher = match text {
             "*" => Matcher::Any,
-            _ if text.contains(['*', '?']) => {
-                Matcher::Wildcard(text.to_lowercase().chars().collect())
-            },
-            _ => Matcher::Literal(text.to_lowercase()),
+            _ if text.contains(['*', '?']) => Matcher::Wildcard(folded(text).collect()),
+            _ => Matcher::Literal(folded(text).collect()),
         };
         Self {
             text: text.to_owned(),
@@ -65,9 +63,9 @@ impl Pattern {
             // each name against every watched application.
             Matcher::Literal(text) => {
                 text.eq_ignore_ascii_case(candidate)
-                    || (!candidate.is_ascii() && *text == candidate.to_lowercase())
+                    || (!candidate.is_ascii() && text.chars().eq(folded(candidate)))
             },
-            Matcher::Wildcard(pattern) => glob(pattern, candidate.to_lowercase().chars()),
+            Matcher::Wildcard(pattern) => glob(pattern, folded(candidate)),
         }
     }
 }
@@ -78,10 +76,20 @@ impl fmt::Display for Pattern {
     }
 }
 
+/// `text` with its case ignored, one character at a time:
+/// [`str::to_lowercase`] writes a capital sigma one way at the end of a word
+/// and another inside it, so a pattern that stops partway through a word
+/// would not match.
+fn folded(text: &str) -> impl Iterator<Item = char> + Clone {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|character| if character == 'ς' { 'σ' } else { character })
+}
+
 /// Whether `text` matches `pattern`. On a mismatch after a `*`, the `*` takes
 /// one more character and matching resumes, so the work stays near the
 /// product of the two lengths at worst.
-fn glob(mut pattern: &[char], mut text: std::str::Chars<'_>) -> bool {
+fn glob(mut pattern: &[char], mut text: impl Iterator<Item = char> + Clone) -> bool {
     // The pattern after the last star and where it stops in the folded text.
     let mut star = None;
     loop {
@@ -244,6 +252,10 @@ mod tests {
             ("keeper.exe", "\u{212a}eeper.EXE", true),
             ("MÜNCHEN", "München", true),
             ("MÜNCHEN", "Zürich", false),
+            ("ΑΣ*", "ΑΣΑ", true),
+            ("ΑΣ*", "ασα", true),
+            ("ΑΣ", "ας", true),
+            ("ας", "ΑΣ", true),
             ("?Ü*", "München", true),
             ("*🌗?", "a🌗🌗x", true),
             ("*🌗?", "a🌗xy", false),

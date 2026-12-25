@@ -197,7 +197,7 @@ pub(crate) fn run<C, S, E>(
                 });
                 done.notes
             },
-            None => worker.retry(Instant::now()),
+            None => worker.retry(Instant::now),
         };
         if !report(notes, worker.can_run()) {
             break;
@@ -249,7 +249,7 @@ where
         screen: &S,
         mut now: impl FnMut() -> Instant,
     ) -> Done {
-        let mut notes = self.make_again(now());
+        let mut notes = self.make_again(&mut now);
         let actions = match self.actions.get_mut() {
             Ok(actions) => actions,
             Err(error) => {
@@ -337,12 +337,14 @@ where
     }
 
     /// When no job came in time: makes the controls again if they are
-    /// missing and their wait is over, or else retries the pending restores
-    /// at `now`, as [`Actions::retry_restores`] does: every volume restore,
+    /// missing and their wait is over, or else retries the pending restores,
+    /// as [`Actions::retry_restores`] does: every volume restore,
     /// and each media restore whose wait is over.
-    fn retry(&mut self, now: Instant) -> Vec<String> {
+    fn retry(&mut self, mut now: impl FnMut() -> Instant) -> Vec<String> {
         match self.actions.get_mut() {
-            Ok(actions) => given_up(actions.retry_restores(now)).into_iter().collect(),
+            Ok(actions) => given_up(actions.retry_restores(now()))
+                .into_iter()
+                .collect(),
             Err(_) => self.make_again(now),
         }
     }
@@ -371,7 +373,7 @@ where
     }
 
     /// Makes the controls again if they are missing and their wait is over.
-    fn make_again(&mut self, now: Instant) -> Vec<String> {
+    fn make_again(&mut self, now: impl FnMut() -> Instant) -> Vec<String> {
         let make = &mut self.make;
         if self.actions.make_again(now, || make().map(Actions::new)) {
             vec!["actions can run now".to_owned()]
@@ -910,7 +912,7 @@ mod tests {
             ]
         );
         assert_eq!(worker.retry_in(at(6)), Some(Duration::from_secs(1)));
-        assert_eq!(worker.retry(at(6)), Vec::<String>::new(), "not due yet");
+        assert_eq!(worker.retry(|| at(6)), Vec::<String>::new(), "not due yet");
         assert_eq!(
             worker.job(fire(pause()), &Unsupported, || at(7)).notes,
             ["actions can run now"],
@@ -980,11 +982,17 @@ mod tests {
         );
         // A blocked player takes longer to refuse than the entire retry delay.
         let failed_at = start + MEDIA_RETRY + Duration::from_secs(1);
-        let mut times = std::iter::once(start).chain(std::iter::repeat(failed_at));
+        let mut commands_sent = Vec::new();
+        let clock = || {
+            commands_sent.extend(sent.try_iter());
+            if commands_sent.contains(&MediaCommand::Play) {
+                failed_at
+            } else {
+                start
+            }
+        };
         assert_eq!(
-            worker
-                .job(release(), &Unsupported, || times.next().expect("clock"))
-                .notes,
+            worker.job(release(), &Unsupported, clock).notes,
             [
                 "Pause near the end: undo step 1 failed: the media session did not take the command, so it is tried again"
             ]
@@ -995,16 +1003,17 @@ mod tests {
             worker.retry_in(soon),
             Some(MEDIA_RETRY.saturating_sub(Duration::from_millis(500)))
         );
-        assert_eq!(worker.retry(soon), Vec::<String>::new(), "not due yet");
+        assert_eq!(worker.retry(|| soon), Vec::<String>::new(), "not due yet");
         assert_eq!(
-            worker.retry(failed_at + MEDIA_RETRY),
+            worker.retry(|| failed_at + MEDIA_RETRY),
             [
                 "a media restore failed again, so it is given up: the media session did not take the command"
             ]
         );
         assert_eq!(worker.retry_in(failed_at + MEDIA_RETRY), None);
+        commands_sent.extend(sent.try_iter());
         assert_eq!(
-            sent.try_iter().collect::<Vec<_>>(),
+            commands_sent,
             [MediaCommand::Pause, MediaCommand::Play, MediaCommand::Play]
         );
     }
@@ -1059,7 +1068,7 @@ mod tests {
             worker.retry_in(soon),
             Some(MEDIA_RETRY.saturating_sub(Duration::from_millis(10)))
         );
-        assert_eq!(worker.retry(start + MEDIA_RETRY), Vec::<String>::new());
+        assert_eq!(worker.retry(|| start + MEDIA_RETRY), Vec::<String>::new());
         assert_eq!(sent.try_iter().collect::<Vec<_>>(), [MediaCommand::Play]);
         assert!(controls(&mut worker).playing, "the music plays again");
     }
@@ -1291,7 +1300,7 @@ mod tests {
         );
         assert_eq!(worker.retry_in(now), Some(VOLUME_RETRY));
         assert_eq!(
-            worker.retry(now),
+            worker.retry(|| now),
             Vec::<String>::new(),
             "a volume restore is never given up"
         );
