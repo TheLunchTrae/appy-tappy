@@ -104,14 +104,18 @@ Var IsFirstInstall
 
 ; Tauri's "Delete the application data" box removes only the setup app's web
 ; view data, so it also removes AppyTappy's saved values, automations, logs,
-; and drafts, whose screenshots show whole windows. The install folder is
+; traces, and drafts, whose screenshots show whole windows. These are the files
+; that Locations in crates/config/src/paths.rs names. The install folder is
 ; their parent, so it goes once it is empty.
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
     RMDir /r "$APPDATA\AppyTappy"
     RMDir /r "$LOCALAPPDATA\AppyTappy\logs"
+    RMDir /r "$LOCALAPPDATA\AppyTappy\traces"
     RMDir /r "$LOCALAPPDATA\AppyTappy\drafts"
+    Delete "$LOCALAPPDATA\AppyTappy\enabled.txt"
+    Delete "$LOCALAPPDATA\AppyTappy\run-once.txt"
     RMDir "$LOCALAPPDATA\AppyTappy"
   ${EndIf}
 !macroend

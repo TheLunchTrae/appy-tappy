@@ -34,9 +34,10 @@ installer uninstalls the old version first.
 
 The uninstaller's **Delete the application data** box also removes that value,
 the saved applications, values, and automations in `%APPDATA%\AppyTappy`, and
-the logs and the setup app's [drafts](Setup-app.md#drafts), with their
-screenshots, in `%LOCALAPPDATA%\AppyTappy`. No test covers the hooks: they
-run only in the installer on Windows.
+the logs, the [runtime trace](Trace.md)'s files, `enabled.txt`, `run-once.txt`,
+and the setup app's [drafts](Setup-app.md#drafts), with their screenshots, in
+`%LOCALAPPDATA%\AppyTappy`. No test covers the hooks: they run only in the
+installer on Windows.
 
 The installer also holds the text reader model,
 `models\text-recognition.onnx` beside the setup app and the runtime, which

@@ -1225,7 +1225,7 @@ is the background the find's characters stand out from.
   again or the user deletes it, which its row says. It keeps its own
   screenshots until it is deleted.
 - The uninstaller's **Delete the application data** removes the drafts folder
-  with the saved files and the logs ([Installer](Installer.md)).
+  with the saved files, the logs, and the traces ([Installer](Installer.md)).
 
 ## Debug page
 
