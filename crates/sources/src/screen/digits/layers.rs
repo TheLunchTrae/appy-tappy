@@ -136,15 +136,12 @@ impl Palette {
         // The red, green, and blue of each counted color's pixels, summed.
         let mut sums = vec![[0_u32; 3]; COUNTED];
         for (&pixel, &counted) in pixels.iter().zip(&counted) {
-            if let Some(sums) = sums.get_mut(usize::from(counted)) {
+            let counted = usize::from(counted);
+            if let (Some(count), Some(sums)) = (counts.get_mut(counted), sums.get_mut(counted)) {
+                *count = count.saturating_add(1);
                 for (sum, channel) in sums.iter_mut().zip([pixel.red, pixel.green, pixel.blue]) {
                     *sum = sum.saturating_add(u32::from(channel));
                 }
-            }
-        }
-        for &color in &counted {
-            if let Some(count) = counts.get_mut(usize::from(color)) {
-                *count = count.saturating_add(1);
             }
         }
         // The mean color of the pixels counted as `counted`: a flat color
@@ -183,22 +180,17 @@ impl Palette {
             .zip(&around)
             .max_by_key(|&(color, &count)| (count, std::cmp::Reverse(color)))
             .map(|(color, _)| color);
-        // The most common colors, each with whether it may be a blend.
+        // The most common colors, each with whether it may be a blend, and
+        // the place among them of each counted color the image has.
         let mut found: Vec<(Rgb, bool)> = Vec::new();
-        for &(_, counted) in &common {
-            let color = mean(counted);
-            if found.len() < MAX_COLORS.saturating_mul(2)
-                && !found.iter().any(|&(one, _)| same(one, color))
-            {
-                found.push((color, Some(counted) != behind));
-            }
-        }
-        // The place in `found` of each counted color the image has, and of
-        // each pixel.
         let mut spots = vec![NO_LAYER; COUNTED];
         for &(_, counted) in &common {
             let color = mean(counted);
-            let place = found.iter().position(|&(one, _)| same(one, color));
+            let mut place = found.iter().position(|&(one, _)| same(one, color));
+            if place.is_none() && found.len() < MAX_COLORS.saturating_mul(2) {
+                place = Some(found.len());
+                found.push((color, Some(counted) != behind));
+            }
             if let (Some(place), Some(slot)) = (place, spots.get_mut(counted)) {
                 *slot = u8::try_from(place).unwrap_or(NO_LAYER);
             }
@@ -208,11 +200,6 @@ impl Palette {
             .map(|&counted| spots.get(usize::from(counted)).copied().unwrap_or(NO_LAYER))
             .collect();
         Self { found, placed }
-    }
-
-    /// The blends among the colors, in rows `width` long.
-    fn blends(&self, width: usize) -> Blends {
-        blends(&self.found, &self.placed, width)
     }
 }
 
@@ -232,7 +219,7 @@ impl Layers {
             .map(|&pixel| Rgb::of_pixel(pixel))
             .collect();
         let mut palette = Palette::of(&pixels, size);
-        let mut blends = palette.blends(width);
+        let mut blends = blends_among(&palette, width);
         let colors: Vec<Rgb> = palette.found.iter().map(|&(color, _)| color).collect();
         // The color each pixel is all of, where it is no blend.
         let own: Vec<Option<u8>> = palette
@@ -251,7 +238,7 @@ impl Layers {
         if let Some(lit) = shade::lit(&pixels, size, &colors, &own) {
             pixels = lit;
             palette = Palette::of(&pixels, size);
-            blends = palette.blends(width);
+            blends = blends_among(&palette, width);
         }
         let Palette { found, placed } = palette;
         let Blends { gone, mixed } = blends;
@@ -310,7 +297,7 @@ impl Layers {
                         .filter(move |&(other, _)| other != place)
                 };
                 !others().any(|(one, &first)| {
-                    others().any(|(other, &second)| one < other && within(color, first, second))
+                    others().any(|(other, &second)| one < other && blend(color, first, second, 0))
                 })
             })
             .map(|(place, _)| bit(place))
@@ -645,10 +632,9 @@ struct Blends {
     mixed: Vec<bool>,
 }
 
-/// Which of the colors `found` in an image, each with whether it may be a
-/// blend, are the blend along an edge and no color of their own, and
-/// which pixels of the rest are blends. `placed` holds each pixel's
-/// color, in rows `width` long.
+/// Which of the colors found in an image are the blend along an edge and
+/// no color of their own, and which pixels of the rest are blends, in rows
+/// `width` long.
 ///
 /// A color between two others may be the blend along their edge,
 /// whichever of the three is the most common: an outline less than two
@@ -656,7 +642,7 @@ struct Blends {
 /// color whose other pixels are only specks is gone too, since those are
 /// blends that lie apart from one of their two colors. The least common
 /// color is judged first, and a color that is gone is no end of another.
-fn blends(found: &[(Rgb, bool)], placed: &[u8], width: usize) -> Blends {
+fn blends_among(Palette { found, placed }: &Palette, width: usize) -> Blends {
     let mut blends = Blends {
         gone: vec![false; found.len()],
         mixed: vec![false; placed.len()],
@@ -902,13 +888,6 @@ fn unmixed(pixel: Rgb, own: Rgb, met: Rgb, background: Rgb) -> Option<u8> {
 /// [`BLEND_SLACK`] past.
 fn between(color: Rgb, one: Rgb, other: Rgb) -> bool {
     blend(color, one, other, BLEND_SLACK)
-}
-
-/// Whether `color` lies within `one` and `other`, as the color of a whole
-/// edge does and the lightest or darkest of three colors does not:
-/// [`blend`] with nothing past.
-fn within(color: Rgb, one: Rgb, other: Rgb) -> bool {
-    blend(color, one, other, 0)
 }
 
 /// Whether `color` is a blend of `one` and `other`: it lies about as far
