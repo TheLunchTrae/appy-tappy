@@ -82,16 +82,19 @@ without it.
 
 Small text under a shade reads less often: in the reader's tests, about
 four in five pictures of digits 20 pixels tall with a shade over a part
-read, and nearly all at 28 and 40. None reads as another number. Under a
-shade so dark that text in it is the background's color to a reader, the
-read fails rather than leave that text out.
+read, and nearly all at 28 and 40. None reads as another number. Text under
+a dark shade can be the background's color to a reader. Where the shade
+leaves about a quarter of each color or more and covers the region from top
+to bottom, the read fails rather than leave that text out. Under a darker
+shade, or one that ends inside the region, a number can still read without
+the characters in it.
 
 Each color is a layer, and the characters are in one of them. The typed text
 chooses the layer a lesson learns from, so a box whose text is typed as it
 shows always teaches when one layer splits into that many characters. Where
 two layers the reference knows about as much of read as different text, the
 read fails rather than choose (`ReadError::ColorsDisagree`). The docs of
-`DigitReader` in `screen/digits.rs` and of `layers.rs` hold the rest.
+`Attempt::chosen` in `screen/digits.rs` and of `layers.rs` hold the rest.
 
 ### Matching
 
