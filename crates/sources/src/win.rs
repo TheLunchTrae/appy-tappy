@@ -283,6 +283,16 @@ impl System for WindowsSystem {
         Ok(found)
     }
 
+    fn executable_name(&self, process: ProcessId) -> io::Result<Option<String>> {
+        build::executable_name(process)
+    }
+
+    fn owns_window(&self, process: ProcessId) -> io::Result<bool> {
+        Ok(top_level_windows()?
+            .into_iter()
+            .any(|window| window_owner(window) == Some(process.raw())))
+    }
+
     fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>> {
         let handle = window_handle(window)?;
         let mut rect = RECT::default();
@@ -420,6 +430,9 @@ mod tests {
             .map(|(entry, _)| entry.handle)
             .collect();
         assert!(handles.contains(&(window.0.addr() as u64)), "{handles:?}");
+        let process = ProcessId::new(std::process::id());
+        assert!(system.owns_window(process).unwrap());
+        assert!(!system.owns_window(ProcessId::new(0x7FFF_FFFE)).unwrap());
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: this thread created the window and destroys it once.
         unsafe { DestroyWindow(window) }.unwrap();

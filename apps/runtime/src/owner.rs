@@ -20,9 +20,9 @@ use appytappy_platform::{
     Log, ReloadRequest, Tray, TrayEvent, TrayMenu, WindowWatch, watch_reload_requests,
 };
 use appytappy_sources::HostSystem;
-use appytappy_sources::system::{System, shows};
+use appytappy_sources::system::System;
 
-use crate::lifecycle::{Change, Input, Lifecycle, Watchlist};
+use crate::lifecycle::{Change, Follow, Input, Lifecycle, Watchlist};
 use crate::model::{Model, Order, ReaderNumber, Refused, SessionId};
 use crate::plan::LearnedByApp;
 use crate::trace::switch::Switch;
@@ -352,6 +352,7 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
     show(tray.as_ref(), &model, &mut shown);
     let lifecycle = Lifecycle::new(first.watchlist.unwrap_or_default(), Instant::now());
     let detect = Arc::clone(&system);
+    let follower = windows.follower();
     let changes = sender.clone();
     let detector = spawn("lifecycle", move || {
         let detecting = || {
@@ -359,10 +360,11 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
                 lifecycle,
                 &input_events,
                 &changes,
-                || detect.processes(),
-                || detect.windows(),
-                |window| shows(detect.window_place(window)),
-                |process| detect.executable_build(process),
+                detect.as_ref(),
+                |follow| match follow {
+                    Follow::Start(process) => follower.follow(process.raw()),
+                    Follow::Stop(process) => follower.unfollow(process.raw()),
+                },
             );
         };
         tell_end(detecting, &changes, Event::DetectionEnded);

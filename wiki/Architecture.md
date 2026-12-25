@@ -240,26 +240,39 @@ thread that receives them must never show UI.
 ### Lifecycle
 
 The runtime is idle, attached, or degraded. Attached means a watched application
-runs, and idle means none does. Idle still watches: the window
-event hook runs, and a new top-level window anywhere on the desktop, a tooltip
-or a menu included, leads to a snapshot. [Footprint](#footprint) measures idle
-CPU on a CI desktop, where few windows open; a busy desktop's snapshots are not
-measured. Degraded means process snapshots fail; it overrides the other two
-states until a snapshot works again. A value that cannot be read is logged
-instead, because the other applications still run.
+runs, and idle means none does. Idle still watches: the window event hook
+runs, and a new top-level window of a process whose executable a watched
+application matches leads to a snapshot. [Footprint](#footprint) measures idle
+CPU on a CI desktop, where few windows open. Degraded means process snapshots
+fail; it overrides the other two states until a snapshot works again. A value
+that cannot be read is logged instead, because the other applications still run.
 
 Detection runs on two threads. The window events thread, in
-`appytappy-platform`, holds an out-of-context `SetWinEventHook` for window
-creation and destruction across the desktop. Its callback keeps a created
-window only when it is top-level; Windows cannot say whether a destroyed
-window was, so it keeps every destroyed window. The lifecycle thread, in the
-runtime, turns those events into snapshots:
+`appytappy-platform`, holds an out-of-context `SetWinEventHook` for windows
+created anywhere on the desktop, and one for windows destroyed in each process
+that a session follows. Its callback keeps a created window only when it is
+top-level; Windows cannot say whether a destroyed window was. Every control in
+a new window is an event of its own, and waking up costs more than an event does.
+So once an event wakes the thread, it sleeps for a fifth of a second and then
+takes all that came at once. That delays no snapshot, because each waits a
+little longer than that for a burst of events to settle, counted from when the
+first of them happened. But a window that opens and closes within that time is
+never asked about. The lifecycle thread, in the runtime, turns those events into
+snapshots:
 
+- A snapshot takes milliseconds, so a new window leads to one only when its
+  process runs an executable that a watched application matches, or cannot be
+  named. A new window of any other process leads to one only half a minute or
+  more after the last, which finds an application that opens no window.
+- A destroyed window leads to one only once the process the session follows owns
+  no window any more, or while several processes fit one application.
 - Bursts of events become one snapshot, so a busy desktop does not cost one
   snapshot per window.
 - While an application runs or snapshots fail, a backstop snapshot finds an
   application that exits without an event, such as a process that never made a
-  window, so an exit can take a few seconds to notice.
+  window, so an exit can take a few seconds to notice. A process can take a
+  while to exit after its last window closed, so the first ones after that come
+  sooner.
 - The first snapshot runs at startup, so an application that already runs is
   found.
 
@@ -622,9 +635,9 @@ setup app's owner checks the classes of the application it clicks in and of
 the watched one before it sends it ([Actions](Actions.md#trying-a-click)).
 
 Nothing in AppyTappy opens another application's process. [Build
-detection](#build-detection) reads only the executable file, detection reads a
-snapshot of all processes, and a reader asks the system for the executable
-names of the processes that own visible windows.
+detection](#build-detection) reads only the executable file. Detection reads a
+snapshot of all processes, and it and the readers ask the system for the
+executable names of processes that open or show windows.
 
 ## The setup app
 
