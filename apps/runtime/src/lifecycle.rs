@@ -16,7 +16,8 @@
 //!
 //! So nothing polls while no watched app runs. While one does, a backstop
 //! snapshot runs every [`RESCAN`] in case it exits without an event, such as
-//! a process that never made a window.
+//! a process that never made a window, and sooner for a while after a
+//! process lost its last window ([`WINDOWLESS_RESCAN`]).
 //!
 //! When several running processes fit an app's executable pattern, such as
 //! a launcher or helper beside the app itself, the session follows the one
@@ -47,6 +48,12 @@ const SETTLE: Duration = Duration::from_millis(250);
 
 /// How often a snapshot runs while an app runs or snapshots fail.
 const RESCAN: Duration = Duration::from_secs(5);
+
+/// How long after the snapshot that found a running app's process without
+/// a window the next one runs, and each later one waits twice as long as the
+/// one before, up to [`RESCAN`]. A process can take a while to exit after its
+/// last window closed.
+const WINDOWLESS_RESCAN: Duration = Duration::from_millis(500);
 
 /// How long after the last snapshot a new window of a process that no
 /// watched app fits leads to one.
@@ -181,6 +188,8 @@ pub(crate) struct Lifecycle {
     check_at: Option<Instant>,
     /// When the backstop snapshot runs.
     rescan_at: Option<Instant>,
+    /// How long after the next snapshot the backstop runs.
+    rescan_after: Duration,
 }
 
 fn later(now: Instant, delay: Duration) -> Instant {
@@ -213,6 +222,7 @@ impl Lifecycle {
             scan_at,
             check_at: None,
             rescan_at: None,
+            rescan_after: RESCAN,
         }
     }
 
@@ -236,7 +246,6 @@ impl Lifecycle {
                 }
             },
             WindowEvent::Destroyed if self.running.is_empty() => {},
-            WindowEvent::Destroyed if self.several => self.scan_at = Some(settled),
             WindowEvent::Destroyed => {
                 self.check_at.get_or_insert(settled);
             },
@@ -268,22 +277,27 @@ impl Lifecycle {
         }
     }
 
-    /// Whether a snapshot is due at `now`. When a window of a running app was
-    /// destroyed, this is also where detection looks whether each running
-    /// app's process still `owns_window`, and one that does not makes a
-    /// snapshot due.
+    /// Whether a snapshot is due at `now`. After a window of a running app
+    /// was destroyed, this is also where detection looks whether each
+    /// running app's process still `owns_window`. One that does not makes a
+    /// snapshot due, and so does any such event while several processes fit
+    /// one app.
     pub(crate) fn scan_due(
         &mut self,
         now: Instant,
         mut owns_window: impl FnMut(ProcessId) -> io::Result<bool>,
     ) -> bool {
-        if self.check_at.take_if(|at| *at <= now).is_some()
-            && !self
+        if self.check_at.take_if(|at| *at <= now).is_some() {
+            let all_own_windows = self
                 .running
                 .values()
-                .all(|watched| owns_window(watched.process).unwrap_or(false))
-        {
-            self.scan_at = Some(now);
+                .all(|watched| owns_window(watched.process).unwrap_or(false));
+            if !all_own_windows {
+                self.rescan_after = WINDOWLESS_RESCAN;
+            }
+            if !all_own_windows || self.several {
+                self.scan_at = Some(now);
+            }
         }
         [self.scan_at, self.rescan_at]
             .into_iter()
@@ -360,7 +374,9 @@ impl Lifecycle {
                 self.reconcile(&processes, windows, shown, now, &mut changes);
             },
         }
-        self.rescan_at = (self.failing || !self.running.is_empty()).then(|| later(now, RESCAN));
+        self.rescan_at =
+            (self.failing || !self.running.is_empty()).then(|| later(now, self.rescan_after));
+        self.rescan_after = self.rescan_after.saturating_mul(2).min(RESCAN);
         changes
     }
 
@@ -814,7 +830,13 @@ mod tests {
             let mut answer = Some(no_window);
             assert!(lifecycle.scan_due(settled, |_| answer.take().expect("asked once")));
             lifecycle.scan_unlisted(Ok(vec![entry(42, "Example.exe")]), settled);
-            assert_eq!(lifecycle.deadline(), Some(later(settled, RESCAN)));
+            let mut last = settled;
+            for wait in [500, 1_000, 2_000, 4_000, 5_000, 5_000] {
+                let next = later(last, Duration::from_millis(wait));
+                assert_eq!(lifecycle.deadline(), Some(next), "it may still exit");
+                lifecycle.scan_unlisted(Ok(vec![entry(42, "Example.exe")]), next);
+                last = next;
+            }
         }
     }
 
@@ -822,11 +844,12 @@ mod tests {
     fn a_destroyed_window_of_one_of_several_copies_makes_a_snapshot_due() {
         let now = Instant::now();
         let mut lifecycle = after_a_snapshot(&[42, 50], now);
-        lifecycle.window_event(WindowEvent::Destroyed, now, unnamed);
-        assert!(lifecycle.scan_due(later(now, SETTLE), unlooked));
-        lifecycle.scan_unlisted(Ok(vec![entry(42, "Example.exe")]), now);
-        lifecycle.window_event(WindowEvent::Destroyed, now, unnamed);
         let owns = |_| Ok(true);
+        lifecycle.window_event(WindowEvent::Destroyed, now, unnamed);
+        assert!(lifecycle.scan_due(later(now, SETTLE), owns));
+        lifecycle.scan_unlisted(Ok(vec![entry(42, "Example.exe")]), now);
+        assert_eq!(lifecycle.deadline(), Some(later(now, RESCAN)));
+        lifecycle.window_event(WindowEvent::Destroyed, now, unnamed);
         assert!(!lifecycle.scan_due(later(now, SETTLE), owns), "one is left");
     }
 

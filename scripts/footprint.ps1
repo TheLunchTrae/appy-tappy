@@ -25,7 +25,9 @@ param(
     # no targets.
     [switch]$Background,
     # Shorter samples, for a first look.
-    [switch]$Quick
+    [switch]$Quick,
+    # Ends after the busy desktop.
+    [switch]$Busy
 )
 
 $ErrorActionPreference = 'Stop'
@@ -686,6 +688,7 @@ public static class Churn {
             & $measure 'Busy desktop, steady' $probeExe $ProbeTitle 'steady'
         }
         finally { Stop-Process -Id $churn.Id -ErrorAction SilentlyContinue }
+        if ($Busy) { throw 'stopped after the busy desktop, as asked' }
         Measure-Background 'Quiet desktop, idle'
         Measure-Latency 'Quiet desktop'
         & $measure 'Minimized' $probeExe $ProbeTitle 'minimized'
