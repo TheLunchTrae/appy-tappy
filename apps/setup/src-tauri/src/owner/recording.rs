@@ -572,7 +572,7 @@ mod tests {
         assert_ne!(looks, readings);
         let looking = |harness: &mut Harness| {
             harness
-                .ask(|owner| owner.look_recording_state())
+                .ask(Owner::look_recording_state)
                 .map(|view| (view.id, view.recording))
         };
         harness.ask(move |owner| owner.stop_recording(readings));

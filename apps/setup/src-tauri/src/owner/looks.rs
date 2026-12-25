@@ -38,8 +38,15 @@ impl<H: Host> Owner<H> {
     }
 
     /// The recording of looks as the interface shows it, or `None` without
-    /// one.
-    pub(crate) fn look_recording_state(&self) -> Option<LookRecordingView> {
+    /// one. A frame that came while the recording rested is compared once
+    /// it no longer does.
+    pub(crate) fn look_recording_state(&mut self) -> Option<LookRecordingView> {
+        let now = self.host.now();
+        if let Some(Recorder::Looks(recording)) = self.capture.recording()
+            && recording.owes_comparison(now)
+        {
+            self.record_newest();
+        }
         match self.capture.recording() {
             Some(Recorder::Looks(recording)) => Some(recording.view(Instant::now())),
             Some(Recorder::Readings(_)) | None => None,
@@ -104,7 +111,7 @@ mod tests {
     impl Harness {
         /// The recording of looks as the UI sees it.
         fn looks(&mut self) -> Option<LookRecordingView> {
-            self.ask(|owner| owner.look_recording_state())
+            self.ask(Owner::look_recording_state)
         }
 
         /// The screenshots the recording of looks kept.
@@ -302,8 +309,20 @@ mod tests {
             "the frame still shows in the preview"
         );
         harness.wait(Duration::from_secs(1));
-        harness.deliver(&mut handler, Ok(&shade(150)));
-        assert_eq!(harness.kept(), [1, 2], "it records again once rested");
+        assert_eq!(
+            harness.kept(),
+            [1, 2],
+            "a still window's frame is compared once it rested"
+        );
+        harness.deliver_late(&mut handler, &shade(200), Duration::from_secs(10));
+        harness.deliver(&mut handler, Ok(&shade(50)));
+        harness.stop_recording();
+        harness.wait(Duration::from_secs(40));
+        assert_eq!(
+            harness.kept(),
+            [1, 2, 3],
+            "a stopped recording compares nothing"
+        );
     }
 
     #[test]
