@@ -9,6 +9,12 @@
 //! fail them, so the loop checks for both every [`HEALTH_CHECK`], whatever
 //! arrives meanwhile.
 //!
+//! The system keeps a few frames in textures and copies the window into one
+//! for each frame, so both cost what the textures hold, not what is read. It
+//! clips a window larger than the textures to them, from the window's corner,
+//! so a capture of a layout makes them only as large as reaching its regions
+//! takes ([`first_frames`]).
+//!
 //! The loop holds every decision, and a [`FrameSource`] makes the system
 //! calls, so the loop reads the same on every platform and tests drive it
 //! with a scripted source.
@@ -31,6 +37,10 @@ const LONGEST_WAIT: Duration = Duration::from_hours(24);
 /// capture keeps its throttle, so a value that changes on every other read
 /// does not change the capture's setting on every read.
 const SHORTEST_PACED_WAIT: Duration = Duration::from_millis(64);
+
+/// How far past a layout's regions its frames reach, so a title bar that
+/// appears moves the regions down without new textures.
+const MARGIN: u32 = 96;
 
 /// A system time span's ticks in a second: each is 100 nanoseconds.
 const TICKS_PER_SECOND: i128 = 10_000_000;
@@ -101,7 +111,9 @@ pub trait FrameSource {
     /// Returns the operating system's error.
     fn frame_size(&self, frame: &Self::Frame) -> io::Result<Size>;
 
-    /// Makes the system's later frames `size`.
+    /// Makes the textures of the system's later frames `size`. A window
+    /// larger than that is clipped to them, while
+    /// [`FrameSource::frame_size`] still gives its whole size.
     ///
     /// # Errors
     ///
@@ -115,7 +127,7 @@ pub trait FrameSource {
     /// Copies each of `copies` out of `frame` into a picture of `size`, at
     /// the left edge of the row the copy names, and fills `buffer` with
     /// that picture. The loop makes sure every copy lies inside the frame's
-    /// picture and lands inside `size`.
+    /// picture and its texture, and lands inside `size`.
     ///
     /// # Errors
     ///
@@ -141,7 +153,7 @@ struct Held<F> {
 
 /// What one capture's loop keeps between frames.
 struct FrameLoop {
-    /// The size the system makes its frames at.
+    /// The size of the textures the system keeps its frames in.
     frames: Size,
     /// The least time between two frames that the capture may ask for.
     throttle: Duration,
@@ -165,8 +177,9 @@ struct FrameLoop {
 /// wait has ended, until the session stops or the capture ends.
 ///
 /// An ending reaches the handler as a [`io::ErrorKind::NotConnected`] error
-/// that says why. The system makes frames of `frames` size and was asked for at most one
-/// every `throttle` when the capture started.
+/// that says why. The system keeps its frames in textures of `frames` size,
+/// which [`first_frames`] gives, and was asked for at most one frame every
+/// `throttle` when the capture started.
 pub fn run_frames<S: FrameSource>(
     source: &mut S,
     frames: Size,
@@ -349,8 +362,8 @@ impl FrameLoop {
     }
 
     /// Copies `crop` of `frame`'s content into the buffer and returns the
-    /// content's size, or `None` when the frame was dropped because the
-    /// window changed size.
+    /// content's size, or `None` when the frame was dropped because its
+    /// texture does not hold all of `crop`.
     fn copy<S: FrameSource>(
         &mut self,
         source: &mut S,
@@ -358,24 +371,12 @@ impl FrameLoop {
         crop: &Crop,
     ) -> io::Result<Option<Size>> {
         let captured = source.frame_size(frame)?;
-        if captured != self.frames {
-            source.resize_frames(captured).map_err(|error| {
-                ended(&format!(
-                    "the capture cannot follow the window's new size: {error}"
-                ))
-            })?;
-            self.frames = captured;
-            return Ok(None);
+        if matches!(crop, Crop::Whole) && captured != self.frames {
+            return self.remake_frames(source, captured);
         }
-        // Without a client area that covers some of the frame, the whole
-        // frame is the content.
-        let area = source
-            .window_bounds()
-            .and_then(|(frame, client)| content(frame, client, captured))
-            .or_else(|| Region::whole(captured))
-            .ok_or(OutsideWindow {
-                window_size: captured,
-            })?;
+        let area = content_or_whole(source.window_bounds(), captured).ok_or(OutsideWindow {
+            window_size: captured,
+        })?;
         let window_size = area.size();
         let outside = OutsideWindow { window_size };
         let whole = [Placement {
@@ -387,14 +388,30 @@ impl FrameLoop {
             Crop::Layout(layout) => (layout.size(), layout.copies()),
         };
         self.copies.clear();
-        for placement in placements {
-            self.copies.push(Placement {
-                from: in_frame(placement.from, area).ok_or(outside)?,
-                y: placement.y,
-            });
+        for placement in placed_in_frame(placements, area) {
+            self.copies.push(placement.ok_or(outside)?);
+        }
+        if !hold(self.frames, &self.copies) {
+            return self.remake_frames(source, reach(&self.copies, captured));
         }
         source.copy(frame, size, &self.copies, &mut self.buffer)?;
         Ok(Some(window_size))
+    }
+
+    /// Has the system keep its later frames in textures of `size`, which
+    /// drops this one.
+    fn remake_frames<S: FrameSource>(
+        &mut self,
+        source: &mut S,
+        size: Size,
+    ) -> io::Result<Option<Size>> {
+        source.resize_frames(size).map_err(|error| {
+            ended(&format!(
+                "the capture cannot follow the window's new size: {error}"
+            ))
+        })?;
+        self.frames = size;
+        Ok(None)
     }
 
     /// Records a read whose handler asked to wait `wait`, and asks the
@@ -412,6 +429,65 @@ impl FrameLoop {
             self.asked = interval;
             source.ask_interval(interval);
         }
+    }
+}
+
+/// The size of the textures that a capture of `crop` starts with.
+///
+/// The window's picture has `captured` size, and its frame and client area
+/// lie at `bounds` on the screen. For a layout it is what the regions reach
+/// now and [`MARGIN`] more, and for the whole window, or while the regions
+/// lie outside it, the whole picture.
+#[must_use]
+pub fn first_frames(crop: &Crop, captured: Size, bounds: Option<(Bounds, Bounds)>) -> Size {
+    let copies: Option<Vec<Placement>> = match crop {
+        Crop::Whole => None,
+        Crop::Layout(layout) => content_or_whole(bounds, captured)
+            .and_then(|area| placed_in_frame(layout.copies(), area).collect()),
+    };
+    copies.map_or(captured, |copies| reach(&copies, captured))
+}
+
+/// Where the window's content lies in its picture of `captured` size, as
+/// [`content`] finds it, or the whole picture without a client area that
+/// covers some of it. It is `None` for an empty picture.
+fn content_or_whole(bounds: Option<(Bounds, Bounds)>, captured: Size) -> Option<Region> {
+    bounds
+        .and_then(|(frame, client)| content(frame, client, captured))
+        .or_else(|| Region::whole(captured))
+}
+
+/// Each of `placements`, measured from the content at `area`, in the frame's
+/// own coordinates, or `None` for one that reaches past the content.
+fn placed_in_frame(
+    placements: &[Placement],
+    area: Region,
+) -> impl Iterator<Item = Option<Placement>> {
+    placements.iter().map(move |placement| {
+        in_frame(placement.from, area).map(|from| Placement {
+            from,
+            y: placement.y,
+        })
+    })
+}
+
+/// Whether a texture of `size` holds all of `copies`.
+fn hold(size: Size, copies: &[Placement]) -> bool {
+    copies
+        .iter()
+        .all(|copy| copy.from.right() <= size.width && copy.from.bottom() <= size.height)
+}
+
+/// The size of the texture that holds `copies` and [`MARGIN`] more, but
+/// nothing past the window's picture of `captured` size.
+fn reach(copies: &[Placement], captured: Size) -> Size {
+    let edge = |edges: fn(&Region) -> u32, most: u32| {
+        let furthest = copies.iter().map(|copy| edges(&copy.from)).max();
+        furthest.map_or(most, |edge| edge.saturating_add(MARGIN).min(most))
+    };
+    Size {
+        width: edge(|from| from.right(), captured.width),
+        height: edge(|from| from.bottom(), captured.height),
     }
 }
 
@@ -985,6 +1061,80 @@ mod tests {
             assert_eq!(
                 script.did().first(),
                 Some(&&Call::Copied(7, copied, vec![Placement { from, y: 0 }]))
+            );
+        }
+    }
+
+    #[test]
+    fn a_layout_s_frames_reach_its_regions_and_no_further_than_the_window() {
+        let layout = |regions: &[(u32, u32, u32, u32)]| {
+            let regions = regions
+                .iter()
+                .map(|&(x, y, width, height)| Region::new(x, y, width, height));
+            Crop::Layout(Layout::new(regions).unwrap())
+        };
+        let window = size(1_600, 1_200);
+        let corners = layout(&[(400, 0, 10, 10), (0, 300, 10, 10)]);
+        assert_eq!(first_frames(&Crop::Whole, window, None), window);
+        assert_eq!(
+            first_frames(&corners, window, None),
+            size(410 + MARGIN, 310 + MARGIN)
+        );
+        let (titled_window, bounds) = (size(800, 631), Some(titled()));
+        assert_eq!(
+            first_frames(&corners, titled_window, bounds),
+            size(411 + MARGIN, 341 + MARGIN),
+            "below the title bar"
+        );
+        let near = size(420, 320);
+        assert_eq!(first_frames(&corners, near, None), near);
+        assert_eq!(
+            first_frames(&layout(&[(790, 0, 10, 10)]), titled_window, bounds),
+            titled_window,
+            "the region lies past the content"
+        );
+    }
+
+    #[test]
+    fn a_window_s_new_size_keeps_the_frames_while_they_hold_the_layout() {
+        let crop = Crop::Layout(Layout::one(Region::new(10, 20, 30, 40).unwrap()));
+        let sizes = [size(800, 600), size(3_840, 2_160), size(40, 60)];
+        let arrivals = (1..)
+            .zip(sizes)
+            .map(|frame| (0, Happens::Frames(vec![frame])));
+        let mut script = Script::new(arrivals.chain([(0, Happens::Stop)]));
+        let saw = run_at(&mut script, size(40, 60), &crop, &[after(0)]);
+        assert_eq!(
+            saw.into_iter()
+                .map(|frame| frame.unwrap().window_size)
+                .collect::<Vec<_>>(),
+            sizes
+        );
+        assert!(
+            !script
+                .calls
+                .iter()
+                .any(|call| matches!(call, Call::Resized(_)))
+        );
+    }
+
+    #[test]
+    fn frames_that_do_not_hold_the_layout_are_remade_and_the_next_one_is_read() {
+        let crop = Crop::Layout(Layout::one(Region::new(10, 20, 30, 40).unwrap()));
+        for too_small in [size(39, 60), size(40, 59)] {
+            let mut script = Script::new([(0, frames([1])), (16, frames([2])), (0, Happens::Stop)]);
+            let saw = run_at(&mut script, too_small, &crop, &[after(500)]);
+            assert_eq!(saw.len(), 1);
+            assert_eq!(saw[0].as_ref().unwrap().frame, 2);
+            assert_eq!(
+                script.did().get(..2),
+                Some(
+                    [
+                        &Call::Resized(size(40 + MARGIN, 60 + MARGIN)),
+                        &Call::Released(1)
+                    ]
+                    .as_slice()
+                )
             );
         }
     }
