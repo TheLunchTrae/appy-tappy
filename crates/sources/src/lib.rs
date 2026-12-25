@@ -13,10 +13,9 @@
 //! [`screen::digits::DigitReader::shapes`] and
 //! [`screen::digits::DigitReader::tone`] are the shapes and the ink a
 //! read itself decides with, so what the setup app shows of a reading
-//! cannot differ from the reading. [`system::ScreenPixels`] serves only the
-//! MCP server. Code that only the setup app needs and that stands by
-//! itself, such as selecting the thing a state check looks for, lives in
-//! the setup app.
+//! cannot differ from the reading. Code that only the setup app needs and
+//! that stands by itself, such as selecting the thing a state check looks
+//! for, lives in the setup app.
 //!
 //! See `wiki/Architecture.md` for this crate's boundaries.
 

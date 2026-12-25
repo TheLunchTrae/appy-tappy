@@ -518,9 +518,7 @@ mod tests {
     fn entry(id: u32, executable: &str) -> ProcessEntry {
         ProcessEntry {
             id: ProcessId::new(id),
-            parent: ProcessId::new(0),
             executable: executable.to_owned(),
-            threads: 1,
         }
     }
 

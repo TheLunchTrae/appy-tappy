@@ -12,7 +12,6 @@ use appytappy_config::app_file::BuildDef;
 use appytappy_config::process::ProcessId;
 use windows::Win32::Foundation::{CloseHandle, ERROR_NO_MORE_FILES, HANDLE, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{CLR_INVALID, GetDC, GetPixel, ReleaseDC};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -25,8 +24,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-use crate::screen::{Rgb, content_on_screen};
-use crate::system::{Bounds, ProcessEntry, ScreenPixels, System, WindowEntry, WindowPlace};
+use crate::screen::content_on_screen;
+use crate::system::{Bounds, ProcessEntry, System, WindowEntry, WindowPlace};
 
 mod build;
 mod capture;
@@ -39,7 +38,7 @@ pub struct WindowsSystem(());
 
 impl WindowsSystem {
     /// Prepares the adapter. It makes the process aware of per-monitor DPI,
-    /// so window bounds and screen pixels share physical pixel coordinates.
+    /// so window bounds are in physical pixels.
     #[must_use]
     pub fn new() -> Self {
         #[expect(
@@ -217,9 +216,7 @@ impl System for WindowsSystem {
         while found {
             processes.push(ProcessEntry {
                 id: ProcessId::new(entry.th32ProcessID),
-                parent: ProcessId::new(entry.th32ParentProcessID),
                 executable: utf16_to_string(&entry.szExeFile),
-                threads: entry.cntThreads,
             });
             #[expect(unsafe_code, reason = "a Win32 call")]
             // SAFETY: as for Process32FirstW.
@@ -286,30 +283,6 @@ impl System for WindowsSystem {
     }
 }
 
-impl ScreenPixels for WindowsSystem {
-    fn screen_pixel(&self, x: i32, y: i32) -> io::Result<Rgb> {
-        #[expect(unsafe_code, reason = "Win32 calls")]
-        // SAFETY: the screen device context is released before the block ends and
-        // used for nothing else.
-        let color = unsafe {
-            let screen = GetDC(None);
-            if screen.is_invalid() {
-                return Err(io::Error::other("cannot get the screen's device context"));
-            }
-            let color = GetPixel(screen, x, y);
-            ReleaseDC(None, screen);
-            color
-        };
-        if color.0 == CLR_INVALID {
-            return Err(io::Error::other(format!(
-                "pixel ({x}, {y}) is outside the screen"
-            )));
-        }
-        let [red, green, blue, _] = color.0.to_le_bytes();
-        Ok(Rgb { red, green, blue })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,15 +304,10 @@ mod tests {
             "{} is not {name}",
             entry.executable
         );
-        assert_ne!(entry.parent, own, "a process is not its own parent");
-        assert!(entry.threads > 0, "a running process has a thread");
     }
 
     #[test]
-    fn enumerates_windows_and_reads_screen_pixels() {
-        let system = WindowsSystem::new();
-        system.windows().unwrap();
-        system.screen_pixel(0, 0).unwrap();
-        assert!(system.screen_pixel(-1_000_000, -1_000_000).is_err());
+    fn enumerates_windows() {
+        WindowsSystem::new().windows().unwrap();
     }
 }

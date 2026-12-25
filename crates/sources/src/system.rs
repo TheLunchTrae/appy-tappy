@@ -1,6 +1,6 @@
-//! The operating system services the runtime, the setup app, and the MCP
-//! server read: process and window discovery that never opens a process, an
-//! executable's build, and screen pixels.
+//! The operating system services the runtime and the setup app read:
+//! process and window discovery that never opens a process, and an
+//! executable's build.
 
 #![forbid(unsafe_code)]
 
@@ -11,7 +11,7 @@ use appytappy_config::app_file::BuildDef;
 use appytappy_config::process::ProcessId;
 use appytappy_config::window_match::{WindowFacts, WindowMatch};
 
-use crate::screen::{Rgb, Size};
+use crate::screen::Size;
 
 /// A running process, as a system-wide snapshot reports it without opening
 /// the process.
@@ -19,12 +19,8 @@ use crate::screen::{Rgb, Size};
 pub struct ProcessEntry {
     /// The process ID.
     pub id: ProcessId,
-    /// The ID of the process that started it.
-    pub parent: ProcessId,
     /// The executable's file name, such as `Example.exe`.
     pub executable: String,
-    /// How many threads it runs.
-    pub threads: u32,
 }
 
 /// A top-level window, as window enumeration reports it without opening the
@@ -134,17 +130,6 @@ pub trait System {
     fn executable_build(&self, process: ProcessId) -> io::Result<BuildDef>;
 }
 
-/// Reading the screen itself, which only the MCP server does. It is apart
-/// from [`System`] so that nothing else carries it.
-pub trait ScreenPixels {
-    /// Reads one pixel of the screen.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
-    fn screen_pixel(&self, x: i32, y: i32) -> io::Result<Rgb>;
-}
-
 /// The system of a platform AppyTappy does not support: every call fails
 /// with [`io::ErrorKind::Unsupported`].
 #[derive(Debug, Default)]
@@ -171,12 +156,6 @@ impl System for Unsupported {
     }
 
     fn executable_build(&self, _process: ProcessId) -> io::Result<BuildDef> {
-        unsupported()
-    }
-}
-
-impl ScreenPixels for Unsupported {
-    fn screen_pixel(&self, _x: i32, _y: i32) -> io::Result<Rgb> {
         unsupported()
     }
 }
@@ -316,9 +295,7 @@ mod tests {
     fn process(id: u32, executable: &str) -> ProcessEntry {
         ProcessEntry {
             id: ProcessId::new(id),
-            parent: ProcessId::new(0),
             executable: executable.to_owned(),
-            threads: 1,
         }
     }
 
@@ -561,9 +538,8 @@ mod tests {
             system.window_place(7).map(drop),
             system.content_bounds(7).map(drop),
             system.executable_build(ProcessId::new(1)).map(drop),
-            system.screen_pixel(0, 0).map(drop),
         ]
         .map(|result| result.expect_err("unsupported").kind());
-        assert_eq!(kinds, [io::ErrorKind::Unsupported; 6]);
+        assert_eq!(kinds, [io::ErrorKind::Unsupported; 5]);
     }
 }
