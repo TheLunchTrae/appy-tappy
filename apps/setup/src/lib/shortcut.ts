@@ -13,37 +13,14 @@ export interface KeyPress {
   readonly metaKey: boolean;
 }
 
-/** A screenshot shortcut's named key. */
-type ShortcutKey = (typeof SHORTCUT_KEYS.named)[number];
-
-/** The browser's `code` for each named key a shortcut can end with, and its name in a sentence. */
-const SHORTCUT_KEY_CODES: Readonly<Record<ShortcutKey, { readonly code: string; readonly words: string }>> = {
-  Space: { code: 'Space', words: 'Space' },
-  Up: { code: 'ArrowUp', words: 'an arrow' },
-  Down: { code: 'ArrowDown', words: 'an arrow' },
-  Left: { code: 'ArrowLeft', words: 'an arrow' },
-  Right: { code: 'ArrowRight', words: 'an arrow' },
-  Insert: { code: 'Insert', words: 'Insert' },
-  Delete: { code: 'Delete', words: 'Delete' },
-  Home: { code: 'Home', words: 'Home' },
-  End: { code: 'End', words: 'End' },
-  PageUp: { code: 'PageUp', words: 'Page Up' },
-  PageDown: { code: 'PageDown', words: 'Page Down' },
-  PrintScreen: { code: 'PrintScreen', words: 'Print Screen' },
-  Pause: { code: 'Pause', words: 'Pause' },
-};
-
-/** Which key press flag holds each modifier a shortcut can hold down, and its keycap name. */
+/** Which key press flag holds each modifier a shortcut can hold down. */
 const SHORTCUT_MODIFIERS: Readonly<
-  Record<
-    (typeof SHORTCUT_KEYS.modifiers)[number],
-    { readonly flag: keyof Omit<KeyPress, 'code' | 'key'>; readonly keycap: string }
-  >
+  Record<(typeof SHORTCUT_KEYS.modifiers)[number], keyof Omit<KeyPress, 'code' | 'key'>>
 > = {
-  Control: { flag: 'ctrlKey', keycap: 'Ctrl' },
-  Alt: { flag: 'altKey', keycap: 'Alt' },
-  Shift: { flag: 'shiftKey', keycap: 'Shift' },
-  Super: { flag: 'metaKey', keycap: 'Win' },
+  Control: 'ctrlKey',
+  Alt: 'altKey',
+  Shift: 'shiftKey',
+  Super: 'metaKey',
 };
 
 /** The named keys that may be a shortcut with no modifier without stealing typing. */
@@ -79,24 +56,9 @@ function pressedKey<Named extends string>({ key, code }: KeyPress, keys: Keys<Na
  */
 export function accelerator(press: KeyPress): string | null {
   const key = pressedKey(press, SHORTCUT_KEYS);
-  const modifiers = SHORTCUT_KEYS.modifiers.filter((modifier) => press[SHORTCUT_MODIFIERS[modifier].flag]);
+  const modifiers = SHORTCUT_KEYS.modifiers.filter((modifier) => press[SHORTCUT_MODIFIERS[modifier]]);
   const alone = key !== undefined && (/^F\d/u.test(key) || STAND_ALONE.has(key));
   return key === undefined || (modifiers.length === 0 && !alone) ? null : [...modifiers, key].join('+');
-}
-
-/** `items` joined as a sentence lists them, such as `a, b, or c`. */
-function listed(items: readonly string[], type: 'conjunction' | 'disjunction'): string {
-  return new Intl.ListFormat('en', { type }).format(items);
-}
-
-/** Which shortcuts the screenshot shortcut can be, in words. */
-export function shortcutKeysInWords(): string {
-  const words = (names: readonly ShortcutKey[]): string[] => [
-    ...new Set(names.map((name) => SHORTCUT_KEY_CODES[name].words)),
-  ];
-  const typing = SHORTCUT_KEYS.named.filter((name) => !STAND_ALONE.has(name));
-  const modifiers = SHORTCUT_KEYS.modifiers.map((modifier) => SHORTCUT_MODIFIERS[modifier].keycap);
-  return `${listed([`F1 to F${SHORTCUT_KEYS.maxFunctionKey}`, ...words(SHORTCUT_KEYS.alone)], 'conjunction')} work alone. ${listed(['A letter', 'a digit', ...words(typing)], 'disjunction')} needs ${listed(modifiers, 'disjunction')} with it, so it keeps working everywhere else. Other keys can't be the shortcut.`;
 }
 
 /** The accelerator as the keycap labels show it, such as `Ctrl+Shift+S`. */

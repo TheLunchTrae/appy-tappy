@@ -53,7 +53,7 @@ import { ReferencesPage } from './pages/ReferencesPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { ValuesPage } from './pages/ValuesPage.tsx';
 import { SettingsContext, type SettingsHandle, type SettingsUpdate } from './lib/settings.ts';
-import { type Held, onClose, onLeave, sameContent } from './lib/unsaved.ts';
+import { type Held, onClose, sameContent } from './lib/unsaved.ts';
 import { type DraftSaver, type Resumed, draftProblem, draftsOf } from './lib/drafts.ts';
 
 type Page = 'automations' | 'applications' | 'values' | 'references' | 'settings' | 'debug';
@@ -271,14 +271,14 @@ export function App() {
   };
   // A tab leaves an open flow only once the user agrees to lose its work, and never while it saves.
   const pressTab = (target: Page): void => {
-    switch (onLeave(held)) {
-      case 'leave':
+    switch (held) {
+      case 'nothing':
         goTo(target);
         break;
-      case 'ask':
+      case 'unsaved':
         setLeaving(target);
         break;
-      case 'wait':
+      case 'saving':
         break;
     }
   };
@@ -338,14 +338,14 @@ export function App() {
   // **Discard** or **Cancel** in the flow `ending` ends it once the user agrees to lose its own work, and never while
   // it saves. A flow that waits under it shows again as it was left, so only the open flow's work counts.
   const cancel = (ending: Flow): void => {
-    switch (onLeave(reported)) {
-      case 'leave':
+    switch (reported) {
+      case 'nothing':
         end(ending, 'canceled');
         break;
-      case 'ask':
+      case 'unsaved':
         setLeaving('discard');
         break;
-      case 'wait':
+      case 'saving':
         break;
     }
   };
@@ -380,11 +380,11 @@ export function App() {
   useEffect(() => {
     const stop = getCurrentWindow().onCloseRequested((event) => {
       const now = onClose(closing.current.held, closing.current.keeping);
-      if (now === 'leave') {
+      if (now === 'nothing') {
         return;
       }
       event.preventDefault();
-      if (now === 'ask') {
+      if (now === 'unsaved') {
         setLeaving('close');
       } else {
         setCloseWaits(true);
@@ -403,11 +403,11 @@ export function App() {
       return;
     }
     const now = onClose(held, keeping);
-    if (now === 'wait') {
+    if (now === 'saving') {
       return;
     }
     setCloseWaits(false);
-    if (now === 'leave') {
+    if (now === 'nothing') {
       background(getCurrentWindow().destroy());
     } else {
       setLeaving('close');

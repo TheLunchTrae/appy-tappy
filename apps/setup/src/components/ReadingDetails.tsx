@@ -4,7 +4,7 @@ import type { ReadingDetails, WorkingsView } from '../lib/bindings.ts';
 import { durationText } from '../lib/debug.ts';
 import { useRepeat } from '../lib/repeat.ts';
 import { useSettings } from '../lib/settings.ts';
-import { averageDifference, channelsText, cssColor, distanceText, percentOf } from '../lib/workings.ts';
+import { averageDifference, channelsText, cssColor, percentOf } from '../lib/workings.ts';
 
 /** How long the details wait between reads. A read scores every glyph, so it runs less often than the reading. */
 const DETAILS_PAUSE_MS = 500;
@@ -24,10 +24,10 @@ function Characters({ workings }: { readonly workings: Extract<WorkingsView, { k
             <li key={index} className={best?.matches === true ? 'glyph-score' : 'glyph-score off'}>
               <span className="glyph-char">{best === null ? '?' : best.character}</span>
               <span className="glyph-close">
-                {best === null ? 'no glyphs' : `${distanceText(best)}${leftOut ? ', left out' : ''}`}
+                {best === null ? 'no glyphs' : `${best.distance} apart${leftOut ? ', left out' : ''}`}
               </span>
               <span className="note">
-                {runnerUp === null ? 'no other' : `next: ${runnerUp.character}, ${distanceText(runnerUp)}`}
+                {runnerUp === null ? 'no other' : `next: ${runnerUp.character}, ${runnerUp.distance} apart`}
               </span>
             </li>
           );

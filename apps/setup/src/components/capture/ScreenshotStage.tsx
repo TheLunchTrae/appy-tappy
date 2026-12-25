@@ -8,6 +8,7 @@ import type { Size } from '../../lib/region.ts';
 import { background } from '../../lib/repeat.ts';
 import { useScreenshotShortcut } from '../../lib/useScreenshotShortcut.ts';
 import { useScreenshots } from '../../lib/useScreenshots.ts';
+import { shotNumber } from '../../lib/words.ts';
 import { LiveCanvas, PictureCanvas } from '../canvas.tsx';
 import { ZoomView } from '../ZoomView.tsx';
 import { ScreenshotStrip } from './ScreenshotStrip.tsx';
@@ -107,7 +108,7 @@ export function ScreenshotStage({
   foot = null,
 }: Props) {
   const { screenshots, shownPicture } = stage;
-  const { selected, setSelected, position } = screenshots;
+  const { selected, setSelected } = screenshots;
   const windowShows = watching && absent === null;
   const take = onTake ?? screenshots.take;
   const shortcut = useScreenshotShortcut(windowShows ? take : null);
@@ -184,7 +185,7 @@ export function ScreenshotStage({
             <>
               {sheeted || !watching ? null : selected !== null ? (
                 shownPicture === null ? null : (
-                  <PictureCanvas picture={shownPicture} label={`Screenshot ${position(selected)}`} />
+                  <PictureCanvas picture={shownPicture} label={`Screenshot ${shotNumber(selected)}`} />
                 )
               ) : held.picture !== null ? (
                 <PictureCanvas picture={held.picture} label="The screenshot the region goes on" />
@@ -207,7 +208,6 @@ export function ScreenshotStage({
         shots={strip.shots ?? screenshots.shots}
         selected={selected}
         live={absent === null}
-        position={position}
         hidden={sheeted}
         removal={strip.removal ?? null}
         note={strip.note}

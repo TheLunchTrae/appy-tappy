@@ -17,6 +17,7 @@ import { type Picture, cropPicture } from '../lib/pixels.ts';
 import { useLiveRead } from '../lib/useLiveCheck.ts';
 import type { Rect } from '../lib/region.ts';
 import type { Masking } from '../lib/selection.ts';
+import { shotNumber } from '../lib/words.ts';
 import { PictureCanvas } from './canvas.tsx';
 import { ToleranceField } from './Fields.tsx';
 
@@ -29,8 +30,6 @@ interface Props {
   readonly masks: ReadonlyMap<number, Masking>;
   /** What the live window reads, which says the state that shows there now. */
   readonly reads: LiveReads;
-  /** The screenshot's number as the strip shows it. */
-  readonly position: (index: number) => number;
   readonly onDraft: (update: (draft: Draft) => Draft) => void;
   /** Shows the screenshot a state is taken from. */
   readonly onShow: (screenshot: number) => void;
@@ -165,7 +164,7 @@ function StateCard(props: CardProps) {
   );
 }
 
-export function StatesField({ draft, full, selected, masks, reads, position, onDraft, onShow, fix }: Props) {
+export function StatesField({ draft, full, selected, masks, reads, onDraft, onShow, fix }: Props) {
   const { reading } = useLiveRead(reads);
   const blocked = addBlocked(draft, selected);
   const selecting = draft.states.some((state) => state.steps.length > 0);
@@ -192,7 +191,7 @@ export function StatesField({ draft, full, selected, masks, reads, position, onD
                 shown={state.screenshot === selected}
                 matches={reading?.kind === 'state' && reading.value === state.name.trim()}
                 problem={problems.get(index) ?? null}
-                number={position(state.screenshot)}
+                number={shotNumber(state.screenshot)}
                 onName={(name) => {
                   onDraft((current) => withStateAt(current, index, (old) => ({ ...old, name })));
                 }}

@@ -539,7 +539,7 @@ export function withStateStep(draft: Draft, screenshot: number, step: SelectStep
   if (state === undefined) {
     return draft;
   }
-  const steps = withStep(state.steps, screenshot, screenshot, step);
+  const steps = withStep(state.steps, step);
   if (steps === null) {
     return draft;
   }

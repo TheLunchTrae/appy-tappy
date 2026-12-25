@@ -267,7 +267,7 @@ export function Capture({
   const [saveError, setSaveError] = useState<string | null>(null);
   const stage = useScreenshotStage(opening.shots);
   const { screenshots, liveSize, liveError, shownPicture } = stage;
-  const { shots, full, selected, setSelected, position } = screenshots;
+  const { shots, full, selected, setSelected } = screenshots;
   const boxes = useBoxes(draft, setDraft, selected);
   const looks = useLookRecording(screenshots.adopt);
   // The screenshots the recording the user just stopped kept, until the first that the strip lists shows.
@@ -888,9 +888,9 @@ export function Capture({
     barFill: () =>
       fixing === null ? (
         <>
-          <BarDetect bar={bar} picked={draft} position={position} blocked={detectBlocked} />
+          <BarDetect bar={bar} picked={draft} blocked={detectBlocked} />
           <BarColorFields {...colorsOf} />
-          <BarReadings bar={bar} position={position} />
+          <BarReadings bar={bar} />
         </>
       ) : (
         firstDrawing
@@ -922,7 +922,6 @@ export function Capture({
           selected={selected}
           masks={selection.masks}
           reads={check.reads}
-          position={position}
           onDraft={setDraft}
           onShow={setSelected}
           fix={fixing !== null}
@@ -1282,7 +1281,6 @@ export function Capture({
           appName={choice.name}
           file={file}
           full={full}
-          position={position}
           setSelected={setSelected}
           saving={referenceSave ?? NO_REFERENCE_SAVE}
           check={check}
