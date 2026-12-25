@@ -14,13 +14,8 @@ appytappy-config.workspace = true
 # nothing.
 mutants.workspace = true
 
-# Microsoft's Windows API bindings; the features select the APIs the adapter
-# in `win.rs` calls: media sessions, Core Audio, COM, `SendInput` for key
-# presses, `ShellExecuteExW` for opening a program, file, or link (its
-# settings structure names a registry key type), `PlaySoundW` for
-# sounds, attaching to another thread's input to bring a window to the
-# front, and, for a click sent as messages, a screen place in a window's
-# own coordinates and the window's way of counting pixels.
+# The structure `ShellExecuteExW` takes names a registry key type, so it needs
+# the registry feature.
 # `windows-future` is the part of the same bindings that `windows`
 # already uses for requests that finish later; naming it lets the adapter
 # wait for a media request with a timeout. It has to be the release line
@@ -46,10 +41,6 @@ windows = { workspace = true, features = [
 ] }
 windows-future = "0.3.2"
 
-# The manual media player test names audio sessions from the same process
-# list the runtime hands the controls. The adapter's click tests compare the
-# button flags a message carries with the ones Windows names, and register
-# window classes of their own, which belong to the test program's module.
 [target.'cfg(windows)'.dev-dependencies]
 appytappy-sources.workspace = true
 windows = { workspace = true, features = [
