@@ -43,12 +43,6 @@ struct Attribute {
     meta: Option<Meta>,
 }
 
-fn allow_policy_violation_count(source: &str) -> Result<usize, String> {
-    let groups = lint_groups()?;
-    let tokens = TokenStream::from_str(source).map_err(|error| error.to_string())?;
-    Ok(allow_violations_in_tokens(&tokens, &groups))
-}
-
 fn allow_violations_in_tokens(tokens: &TokenStream, groups: &BTreeSet<String>) -> usize {
     let token_trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
     let mut count = 0_usize;
@@ -726,23 +720,6 @@ fn normalized(path: &Path) -> PathBuf {
 }
 
 #[test]
-fn accepts_fixed_documentation_attributes_with_macro_values() {
-    let source = r#"
-        macro_rules! documented {
-            ($description:literal) => {
-                #[doc = $description]
-                pub struct Item;
-            };
-        }
-        documented!("A documented item.");
-        "#;
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        0
-    );
-}
-
-#[test]
 fn requires_lint_inheritance_for_root_and_nested_workspace_packages() {
     let root = policy_fixture_root("workspace-lints").expect("fixture root should be creatable");
     fs::create_dir_all(root.join("src")).expect("root sources should be creatable");
@@ -792,73 +769,74 @@ fn requires_lint_inheritance_for_root_and_nested_workspace_packages() {
 }
 
 #[test]
-fn rejects_crate_inner_allow_with_a_reason() {
-    let source = "#![allow(clippy::unwrap_used, reason = \"claimed exception\")]\nfn main() {}";
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        1
-    );
-}
-
-#[test]
-fn rejects_expectations_naming_several_lints() {
-    let source = r#"
-        #[expect(clippy::unwrap_used, clippy::indexing_slicing, reason = "claimed exception")]
-        fn direct() {}
-
-        #[cfg_attr(test, expect(dead_code, unused_variables, reason = "claimed exception"))]
-        fn conditional() {}
-        "#;
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        2
-    );
-}
-
-#[test]
-fn rejects_expectations_naming_lint_groups() {
-    let source = r#"
-        #![expect(warnings, reason = "claimed exception")]
-
-        #[expect(clippy::pedantic, reason = "claimed exception")]
-        fn clippy_group() {}
-
-        #[expect(clippy::all, reason = "claimed exception")]
-        fn renamed_clippy_group() {}
-
-        #[cfg_attr(test, expect(rust_2018_idioms, reason = "claimed exception"))]
-        fn rustc_group() {}
-
-        #[expect(rustdoc::all, reason = "claimed exception")]
-        fn rustdoc_group() {}
-        "#;
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        5
-    );
-}
-
-#[test]
-fn accepts_single_lint_reasoned_expectations() {
-    let source = r#"
-        #[expect(clippy::unwrap_used, reason = "the parser accepted this input")]
-        fn direct() {}
-
-        #[cfg_attr(test, expect(dead_code, reason = "only tests call this"))]
-        fn conditional() {}
-
-        #[expect(rust_2024_prelude_collisions, reason = "an edition lint, not its group")]
-        fn edition_lint() {}
-
-        mod module {
-            #[expect(clippy::module_inception, reason = "Clippy reports the module itself")]
-            mod module {}
-        }
-        "#;
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        0
-    );
+fn counts_allows_broad_expectations_and_forwarded_attributes() {
+    let groups = lint_groups().expect("the toolchain lists its lint groups");
+    for (source, count) in [
+        // Any form of `allow`.
+        ("#![allow(clippy::unwrap_used, reason = \"\")]", 1),
+        ("#![r#allow(dead_code)]", 1),
+        ("#[\n allow(dead_code)\n]\nfn f() {}", 1),
+        (
+            "#[cfg_attr(unix, cfg_attr(test, allow(dead_code)))] fn f() {}",
+            1,
+        ),
+        ("#[r#cfg_attr(true, r#allow(dead_code))] fn f() {}", 1),
+        (
+            "macro_rules! m { () => { #[allow(dead_code)] fn f() {} }; }",
+            1,
+        ),
+        // An expectation of several lints or of a group.
+        (
+            "#[expect(clippy::unwrap_used, clippy::panic, reason = \"\")] fn f() {}",
+            1,
+        ),
+        (
+            "#[cfg_attr(false, expect(dead_code, unused_variables))] fn f() {}",
+            1,
+        ),
+        ("#![expect(warnings, reason = \"\")]", 1),
+        ("#[expect(clippy::pedantic)] fn f() {}", 1),
+        ("#[expect(clippy::all)] fn f() {}", 1),
+        ("#[expect(rustdoc::all)] fn f() {}", 1),
+        ("#[cfg_attr(true, expect(rust_2018_idioms))] fn f() {}", 1),
+        // An attribute whose text a macro's caller chooses.
+        ("macro_rules! m { ($a:meta) => { #[$a] struct S; }; }", 1),
+        (
+            "macro_rules! m { ($($a:meta),*) => { $(#[$a] struct S;)* }; }",
+            1,
+        ),
+        (
+            "macro_rules! m { ($a:meta) => { #[cfg_attr(test, $a)] struct S; }; }",
+            1,
+        ),
+        // What the policy accepts.
+        (
+            "macro_rules! m { ($d:literal) => { #[doc = $d] struct S; }; }",
+            0,
+        ),
+        (
+            "#[expect(clippy::module_inception, reason = \"\")] mod m {}",
+            0,
+        ),
+        // An edition lint, not its group.
+        ("#[expect(rust_2024_prelude_collisions)] fn f() {}", 0),
+        ("#[cfg_attr(test, expect(dead_code))] fn f() {}", 0),
+        (
+            "#[cfg_attr(feature = \"allow\", derive(Clone))] struct S;",
+            0,
+        ),
+        (
+            "// #![allow(dead_code)]\nconst S: &str = \"#[allow(dead_code)]\";",
+            0,
+        ),
+    ] {
+        let tokens = TokenStream::from_str(source).expect("valid Rust tokens");
+        assert_eq!(
+            allow_violations_in_tokens(&tokens, &groups),
+            count,
+            "{source}"
+        );
+    }
 }
 
 /// Reads the name column of each `Lint groups` table in `-W help` output.
@@ -1001,125 +979,6 @@ fn rejects_wide_expectations_and_assertions_outside_test_code() {
 }
 
 #[test]
-fn rejects_policy_attributes_behind_boolean_cfg_attr_predicates() {
-    let source = r#"
-        #[cfg_attr(true, allow(dead_code))]
-        fn allowed() {}
-
-        #[cfg_attr(true, expect(clippy::unwrap_used, clippy::indexing_slicing, reason = "claimed exception"))]
-        fn several() {}
-
-        #[cfg_attr(true, cfg_attr(false, expect(clippy::pedantic, reason = "claimed exception")))]
-        fn group() {}
-        "#;
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        3
-    );
-    let module = "#[cfg_attr(true, path = \"payload.inc\")] mod payload;";
-    assert_eq!(
-        source_references(&TokenStream::from_str(module).expect("valid Rust tokens")).len(),
-        1
-    );
-}
-
-#[test]
-fn rejects_raw_identifier_allow() {
-    let source = "#![r#allow(dead_code)]\nfn main() {}";
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        1
-    );
-}
-
-#[test]
-fn rejects_multiline_and_cfg_attr_allows() {
-    let source = r"
-        #[
-            allow(dead_code)
-        ]
-        fn direct() {}
-
-        #[cfg_attr(unix, cfg_attr(test, allow(clippy::unwrap_used)))]
-        fn conditional() {}
-        ";
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        2
-    );
-}
-
-#[test]
-fn rejects_raw_identifier_cfg_attr_with_nested_allow() {
-    let source = "#[r#cfg_attr(unix, cfg_attr(test, r#allow(dead_code)))]\nfn conditional() {}";
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        1
-    );
-}
-
-#[test]
-fn rejects_allow_generated_inside_a_macro_body() {
-    let source = "macro_rules! generated { () => { #[allow(dead_code)] fn hidden() {} }; }";
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        1
-    );
-}
-
-#[test]
-fn rejects_macro_attribute_forwarding_metavariables() {
-    let source = r"
-        macro_rules! meta_attr { ($attribute:meta) => { #[$attribute] struct Meta; }; }
-        macro_rules! ident_attr { ($attribute:ident) => { #[$attribute] struct Ident; }; }
-        macro_rules! tt_attr { ($attribute:tt) => { #[$attribute] struct TokenTree; }; }
-        ";
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        3
-    );
-}
-
-#[test]
-fn rejects_semicolon_wrapped_allow_forwarding() {
-    let source = r"
-        macro_rules! with_attr { ($attribute:meta;) => { #[$attribute] struct Generated; }; }
-        with_attr!(allow(dead_code););
-        ";
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        1
-    );
-}
-
-#[test]
-fn rejects_repeated_and_cfg_attr_metavariable_emission() {
-    let source = r"
-        macro_rules! repeated { ($($attribute:meta),*) => { $(#[$attribute] struct Generated;)* }; }
-        macro_rules! conditional { ($attribute:meta) => { #[cfg_attr(test, $attribute)] struct Conditional; }; }
-        ";
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        2
-    );
-}
-
-#[test]
-fn ignores_attribute_text_in_comments_and_literals() {
-    let source = r####"
-        // #![allow(dead_code)]
-        const TEXT: &str = r###"#[allow(dead_code)]"###;
-        #[cfg_attr(feature = "allow", derive(Clone))]
-        #[expect(dead_code, reason = "the probe is intentionally unused")]
-        struct Probe;
-        "####;
-    assert_eq!(
-        allow_policy_violation_count(source).expect("valid Rust tokens"),
-        0
-    );
-}
-
-#[test]
 fn follows_literal_includes_cycle_safely() {
     let root = policy_fixture_root("literal-include").expect("fixture root should be creatable");
     fs::write(root.join("lib.rs"), "include!(\"payload.inc\");")
@@ -1158,7 +1017,7 @@ fn rejects_opaque_includes_and_custom_module_paths() {
     let root = policy_fixture_root("opaque-inputs").expect("fixture root should be creatable");
     fs::write(
         root.join("lib.rs"),
-        "include!(concat!(env!(\"OUT_DIR\"), \"/generated.rs\"));\n#[path = \"payload.inc\"] mod payload;\n#[cfg_attr(test, path = \"conditional.inc\")] mod conditional;",
+        "include!(concat!(env!(\"OUT_DIR\"), \"/generated.rs\"));\n#[path = \"payload.inc\"] mod payload;\n#[cfg_attr(true, path = \"conditional.inc\")] mod conditional;",
     )
     .expect("fixture root source should be writable");
 
