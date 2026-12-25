@@ -16,12 +16,11 @@ mod select;
 use select::{Selection, grow, snap};
 
 /// How a step's pick combines with the selection before it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Combine {
     /// The pick becomes the selection.
-    #[default]
     Replace,
     /// The pick joins the selection.
     Add,
@@ -35,18 +34,9 @@ pub(crate) enum Combine {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum SelectStep {
     /// Dragged a rough box, which snaps to the thing inside it.
-    Snap {
-        region: RegionDef,
-        #[serde(default)]
-        combine: Combine,
-    },
+    Snap { region: RegionDef, combine: Combine },
     /// Clicked a point, which grows over the colors like it.
-    Click {
-        x: u32,
-        y: u32,
-        #[serde(default)]
-        combine: Combine,
-    },
+    Click { x: u32, y: u32, combine: Combine },
 }
 
 /// What the user selected, as the steps they took.
