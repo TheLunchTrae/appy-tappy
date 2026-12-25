@@ -2,11 +2,10 @@ import { useEffect, useRef } from 'react';
 
 import { type FoundRow, addLabel, keptState, listed } from '../lib/found.ts';
 import { CHECK_CHARACTERS_HINT, FIND_LIKE_HINT, FOUND_HINT } from '../lib/hints.ts';
-import type { Picture } from '../lib/pixels.ts';
 import { background } from '../lib/repeat.ts';
 import type { Finder } from '../lib/useFound.ts';
 import type { Size } from '../lib/region.ts';
-import { PictureCanvas } from './canvas.tsx';
+import { Crop } from './canvas.tsx';
 import { Hint } from './Hint.tsx';
 import { Problem } from './Problem.tsx';
 
@@ -20,13 +19,6 @@ interface PanelProps {
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
-}
-
-/** A find's pixels, or an empty box until they arrive. */
-function Crop({ picture, label }: { readonly picture: Picture | undefined; readonly label: string }) {
-  return (
-    <span className="crop">{picture === undefined ? null : <PictureCanvas picture={picture} label={label} />}</span>
-  );
 }
 
 function placeholder(row: FoundRow): string {

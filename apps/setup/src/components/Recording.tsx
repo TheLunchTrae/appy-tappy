@@ -8,7 +8,7 @@ import type { RecordFocus } from '../lib/useReview.ts';
 import { Hint } from './Hint.tsx';
 import { Problem } from './Problem.tsx';
 import { Question, useAskFirst } from './Question.tsx';
-import { PictureCanvas } from './canvas.tsx';
+import { Crop } from './canvas.tsx';
 import { CharacterChips, MissingChips } from './CharacterChips.tsx';
 import type { Discovery } from '../lib/discovery.ts';
 import type { Picture } from '../lib/pixels.ts';
@@ -149,13 +149,6 @@ function Following({ view }: { readonly view: RecordingView }) {
         </Hint>
       </span>
     </div>
-  );
-}
-
-/** A recorded reading's pixels, or an empty box until they arrive. */
-function Crop({ picture, label }: { readonly picture: Picture | undefined; readonly label: string }) {
-  return (
-    <span className="crop">{picture === undefined ? null : <PictureCanvas picture={picture} label={label} />}</span>
   );
 }
 
