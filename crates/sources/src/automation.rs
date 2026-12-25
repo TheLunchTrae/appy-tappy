@@ -17,7 +17,7 @@ use std::io;
 use appytappy_config::action::Action;
 use appytappy_config::app_file::AppFile;
 use appytappy_config::automation_file::{AutomationDef, Compiled};
-use appytappy_config::click::{Click, ClickAt, ClickPicture, InvalidClick};
+use appytappy_config::click::{Click, ClickAt, ClickPicture};
 use appytappy_config::rule::UndoStep;
 
 use crate::screen::click::{ClickPictureError, ClickSearch};
@@ -211,14 +211,6 @@ impl fmt::Display for Problem {
                 ClickPictureError::Read(error) => {
                     write!(formatter, "its picture {image} cannot be read: {error}")
                 },
-                ClickPictureError::Misfit(InvalidClick::PressOutside) => write!(
-                    formatter,
-                    "the place it presses lies outside its picture {image}"
-                ),
-                ClickPictureError::Misfit(InvalidClick::LargePicture) => write!(
-                    formatter,
-                    "its picture {image} is larger than the area it is looked for in"
-                ),
                 ClickPictureError::Misfit(misfit) => {
                     write!(formatter, "its picture {image} cannot be used: {misfit}")
                 },
@@ -250,6 +242,7 @@ mod tests {
         ActionDef, ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef, PointDef, TargetDef,
         UndoDef, WhenDef,
     };
+    use appytappy_config::click::InvalidClick;
     use appytappy_config::rule::Comparison;
     use appytappy_config::window_match::MustMatch;
 
@@ -526,12 +519,12 @@ mod tests {
             (
                 vec![on_picture("button-1.png", 10, 4)],
                 &apps[..],
-                "the place it presses lies outside its picture button-1.png",
+                "its picture button-1.png cannot be used: the place a click presses must lie on",
             ),
             (
                 vec![on_picture("button-1.png", 3, 0)],
                 &apps[..],
-                "its picture button-1.png is larger than the area it is looked for in",
+                "its picture button-1.png cannot be used: a click's picture must fit inside",
             ),
             (
                 vec![on_picture("button-1.png", 10, 0)],
