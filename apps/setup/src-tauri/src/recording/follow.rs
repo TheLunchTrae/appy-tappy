@@ -125,6 +125,19 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_rarely_changes_size_is_looked_over_only_at_the_size_drawn() {
+        let larger = tall(400, 200);
+        assert_eq!(
+            Follows::Drawn.near(region(10, 10, 20, 10), DRAWN, larger),
+            Err(Unplaced::NotFollowed)
+        );
+        assert_eq!(
+            Follows::Drawn.height(12, DRAWN, larger),
+            Err(Unplaced::NotFollowed)
+        );
+    }
+
+    #[test]
     fn a_region_scaled_outside_a_window_and_a_window_without_pixels_are_refused() {
         // Pinned left, its 160 from the left edge is past a narrow window.
         let place = region(160, 10, 20, 10);
