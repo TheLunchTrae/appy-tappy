@@ -122,9 +122,10 @@ export function ApplicationEditor({
   const holds = held(busy || drafting.saving, start, setup);
   useReportHeld(onHeld, holds);
 
+  // Why a save failed gives way to the next change, and to whether the draft then saves or is deleted.
   useEffect(() => {
     setSaveError(null);
-  }, [name, window, sizeChanges, antiCheat]);
+  }, [name, window, sizeChanges, antiCheat, drafting.saving]);
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -384,7 +385,6 @@ export function ApplicationEditor({
                 disabled={holds !== 'unsaved'}
                 aria-describedby="hint-draft"
                 onClick={() => {
-                  setSaveError(null);
                   background(drafting.saveAndClose());
                 }}
               >
