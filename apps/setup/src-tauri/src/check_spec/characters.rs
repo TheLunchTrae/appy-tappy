@@ -20,7 +20,7 @@ use crate::recording::Recording;
 use crate::screenshots::Shots;
 use crate::words::sentence;
 
-use super::error::{Lesson, cant_learn};
+use super::error::Lesson;
 use super::{
     Cut, Pictures, ReferenceRef, SpecError, drawn, expected_characters, same_size, size_of,
     to_region,
@@ -166,7 +166,7 @@ impl SavedReference {
                                 reader = trial;
                                 return None;
                             },
-                            Err(error) => sentence(&cant_learn(&error)),
+                            Err(error) => sentence(&error.to_string()),
                         }
                     },
                     None => "Its picture is missing or can't be opened.".to_owned(),
@@ -517,7 +517,7 @@ impl CharactersSpec {
                         reader = trial;
                         None
                     },
-                    Err(error) => Some(sentence(&cant_learn(&error))),
+                    Err(error) => Some(sentence(&error.to_string())),
                 }
             })
             .collect())

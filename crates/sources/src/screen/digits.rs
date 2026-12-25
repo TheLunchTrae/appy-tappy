@@ -1511,7 +1511,8 @@ impl fmt::Display for ReadText {
     }
 }
 
-/// A screenshot could not teach a reader its glyphs.
+/// A screenshot could not teach a reader its glyphs. Its text ends a sentence
+/// that says what the reader can't learn from, without the full stop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LearnError {
     /// No pixel was ink.
@@ -1541,31 +1542,45 @@ pub enum LearnError {
 
 impl fmt::Display for LearnError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let shown = |found: usize| {
+            if found == 1 {
+                "1 character".to_owned()
+            } else {
+                format!("{found} characters")
+            }
+        };
         match self {
-            Self::NoInk => formatter.write_str(NO_INK),
-            Self::TooManyCharacters => formatter.write_str(TOO_MANY),
+            Self::NoInk => formatter.write_str("nothing in it stands out from its background"),
+            Self::TooManyCharacters => {
+                write!(formatter, "it shows more than {MAX_CHARACTERS} characters")
+            },
             Self::FewerCharacters { found, expected } => write!(
                 formatter,
-                "the region shows {found} characters but the text has {expected}; characters \
-                 that touch count as one"
+                "it shows {} but the text has {expected}. Characters that touch count as one",
+                shown(*found)
             ),
             Self::MoreCharacters { found, expected } => write!(
                 formatter,
-                "the region shows {found} characters but the text has {expected}; a character \
-                 drawn as separate marks side by side, as some percent signs are, counts once \
-                 for each mark, and so does anything else that stands out as the characters do"
+                "it shows {} but the text has {expected}. A character drawn as separate marks \
+                 side by side, as some percent signs are, counts once for each mark, and so does \
+                 anything else that stands out as the characters do",
+                shown(*found)
             ),
-            Self::Full => write!(formatter, "a reader learns at most {MAX_GLYPHS} glyphs"),
+            Self::Full => write!(
+                formatter,
+                "the reference holds {MAX_GLYPHS} character shapes already, the most one can \
+                 hold. Remove boxes, readings, or saved pictures it doesn't need"
+            ),
         }
     }
 }
 
 impl Error for LearnError {}
 
-/// What a read or a lesson says when the region has no ink.
+/// What a read says when the region has no ink.
 const NO_INK: &str = "nothing in the region stands out from its background";
 
-/// What a read or a lesson says when the region has too many characters.
+/// What a read says when the region has too many characters.
 const TOO_MANY: &str = "the region holds more than 24 characters";
 const _: () = assert!(MAX_CHARACTERS == 24, "TOO_MANY states the limit");
 
@@ -1694,30 +1709,33 @@ mod tests {
         for (error, message) in [
             (
                 LearnError::NoInk,
-                "nothing in the region stands out from its background",
+                "nothing in it stands out from its background",
             ),
             (
                 LearnError::TooManyCharacters,
-                "the region holds more than 24 characters",
+                "it shows more than 24 characters",
             ),
             (
                 LearnError::FewerCharacters {
-                    found: 2,
+                    found: 1,
                     expected: 3,
                 },
-                "the region shows 2 characters but the text has 3; characters that touch count \
-                 as one",
+                "it shows 1 character but the text has 3. Characters that touch count as one",
             ),
             (
                 LearnError::MoreCharacters {
                     found: 5,
                     expected: 3,
                 },
-                "the region shows 5 characters but the text has 3; a character drawn as \
-                 separate marks side by side, as some percent signs are, counts once for each \
-                 mark, and so does anything else that stands out as the characters do",
+                "it shows 5 characters but the text has 3. A character drawn as separate marks \
+                 side by side, as some percent signs are, counts once for each mark, and so does \
+                 anything else that stands out as the characters do",
             ),
-            (LearnError::Full, "a reader learns at most 256 glyphs"),
+            (
+                LearnError::Full,
+                "the reference holds 256 character shapes already, the most one can hold. Remove \
+                 boxes, readings, or saved pictures it doesn't need",
+            ),
         ] {
             assert_eq!(error.to_string(), message);
         }
