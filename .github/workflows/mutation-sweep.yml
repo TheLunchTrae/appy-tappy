@@ -15,10 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # One shard of the workspace's mutants on each of the 20 runners GitHub's
-  # free plan runs at once, so the sweep takes about two hours;
-  # wiki/Rust-standards.md#mutation-testing says how the shard count and time
-  # limit follow from the mutant count.
+  # One shard of the workspace's mutants on each runner.
+  # wiki/Rust-standards.md#mutation-testing gives the reasons for the shard
+  # count, the time limits and turning off swap.
   mutants:
     name: mutants ${{ strategy.job-index }}/${{ strategy.job-total }}
     runs-on: ubuntu-26.04
@@ -32,7 +31,6 @@ jobs:
       MISE_LOCKED: '1'
       MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
       CARGO_INCREMENTAL: '0'
-      # Tasks would otherwise install every tool, not only install_args.
       MISE_TASK_RUN_AUTO_INSTALL: 'false'
       MUTANTS_COPY_TARGET: 'true'
       MUTANTS_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
@@ -49,18 +47,12 @@ jobs:
           install_args: rust github:sourcefrog/cargo-mutants bun
           cache: true
           cache_save: ${{ github.ref == 'refs/heads/main' }}
-      # A mutant that grows memory without end should die by the kernel's
-      # out-of-memory killer, which fails its tests, rather than push the
-      # runner into swap, where it slows until the job's limit cancels the
-      # shard and loses its log.
       - name: Turn off swap
         run: sudo swapoff -a
       - name: Install the webview build libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev
-      # Reads the quality job's cache, which holds the same Linux builds, and
-      # never saves one.
       - name: Restore the Rust build cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -71,17 +63,13 @@ jobs:
             target/
           key: rust-${{ runner.os }}-quality-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
           restore-keys: rust-${{ runner.os }}-quality-
-      # The quality job's copy of the text reader model.
       - name: Restore the text reader model
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/setup/src-tauri/models/
           key: text-reader-model-${{ runner.os }}-${{ hashFiles('.config/mise/conf.d/installer.toml') }}
-      # The setup app's Rust side embeds the built UI, so the UI builds first.
       - name: Build the setup UI
         run: mise run ui:build
-      # Stops before the job's limit, so a shard that runs too long still
-      # uploads its report.
       - name: Mutation-test the shard
         timeout-minutes: 170
         run: mise run rust:mutants

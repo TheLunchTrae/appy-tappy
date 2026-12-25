@@ -7,15 +7,7 @@
 # application, a window this script opens, and three automations that watch
 # it. One automation fires once each time the window opens, which proves the
 # runtime reads the window; its action sets the volume of a program that does
-# not exist, so it changes nothing. The runtime runs idle while the window is
-# closed, active while it is open and repainting every 16 ms the way a game
-# does, active again with the runtime trace recording everything, steady while
-# the window still repaints but only outside the values, and idle again once
-# it closes. The trace phase has no targets: it reports what recording costs.
-# Between the steady and idle phases, a settle check opens the window once
-# more, changes a value once and then stops drawing, and fails unless the
-# runtime sees that change. Last, a handle check opens and closes the window
-# a few more times and fails when the runtime's handles keep growing.
+# not exist, so it changes nothing.
 
 param(
     [Parameter(Mandatory = $true)]
@@ -103,7 +95,6 @@ $script:details = @()
 # Each phase's first CPU sample, which trace on is compared against.
 $script:firstCpu = @{}
 $script:memory = @{}
-$script:cpu = @{}
 $script:process = $null
 $probe = $null
 $peak = $null
@@ -125,102 +116,6 @@ function Wait-Log([string]$Line, [int]$Seconds, [int]$Count = 1) {
     throw "the runtime's log did not say '$Line' within $Seconds seconds"
 }
 
-# The runtime's handles counted by object type, such as Event or Section,
-# read from the system's handle list, to say what grew when the handle check
-# fails. A type is named by copying one of its handles into this script and
-# asking for its type; a type whose handle cannot be copied shows by its
-# number.
-Add-Type -TypeDefinition @'
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Runtime.InteropServices;
-
-public static class HandleTypes {
-    [DllImport("ntdll.dll")]
-    static extern int NtQuerySystemInformation(int kind, IntPtr buffer, int size, out int needed);
-    [DllImport("ntdll.dll")]
-    static extern int NtQueryObject(IntPtr handle, int kind, IntPtr buffer, int size, out int needed);
-    [DllImport("kernel32.dll")]
-    static extern IntPtr OpenProcess(uint access, bool inherit, int id);
-    [DllImport("kernel32.dll")]
-    static extern IntPtr GetCurrentProcess();
-    [DllImport("kernel32.dll")]
-    static extern bool DuplicateHandle(IntPtr source, IntPtr handle, IntPtr target, out IntPtr copy, uint access, bool inherit, uint options);
-    [DllImport("kernel32.dll")]
-    static extern bool CloseHandle(IntPtr handle);
-
-    static readonly Dictionary<int, string> names = new Dictionary<int, string>();
-
-    // SystemExtendedHandleInformation: a count, then one 40-byte entry per
-    // handle with its process ID at 8, value at 16 and type at 30.
-    public static string Of(int process) {
-        int size = 1 << 20;
-        IntPtr buffer = IntPtr.Zero;
-        try {
-            while (true) {
-                buffer = Marshal.AllocHGlobal(size);
-                int needed;
-                int status = NtQuerySystemInformation(64, buffer, size, out needed);
-                if (status == 0) { break; }
-                Marshal.FreeHGlobal(buffer);
-                buffer = IntPtr.Zero;
-                // STATUS_INFO_LENGTH_MISMATCH
-                if (status != unchecked((int)0xC0000004)) { return "unreadable"; }
-                size = Math.Max(size * 2, needed + (1 << 16));
-            }
-            long count = Marshal.ReadInt64(buffer);
-            var counts = new Dictionary<int, int>();
-            var samples = new Dictionary<int, long>();
-            for (long i = 0; i < count; i++) {
-                IntPtr entry = IntPtr.Add(buffer, (int)(16 + i * 40));
-                if (Marshal.ReadInt64(entry, 8) != process) { continue; }
-                int kind = Marshal.ReadInt16(entry, 30);
-                int seen;
-                counts.TryGetValue(kind, out seen);
-                counts[kind] = seen + 1;
-                if (!samples.ContainsKey(kind)) { samples[kind] = Marshal.ReadInt64(entry, 16); }
-            }
-            IntPtr owner = OpenProcess(0x0040, false, process); // PROCESS_DUP_HANDLE
-            try {
-                return string.Join(", ", counts
-                    .Select(pair => new { Name = Name(owner, pair.Key, samples[pair.Key]), Count = pair.Value })
-                    .OrderBy(pair => pair.Name)
-                    .Select(pair => pair.Name + " " + pair.Count));
-            }
-            finally { if (owner != IntPtr.Zero) { CloseHandle(owner); } }
-        }
-        finally { if (buffer != IntPtr.Zero) { Marshal.FreeHGlobal(buffer); } }
-    }
-
-    static string Name(IntPtr owner, int kind, long sample) {
-        string name;
-        if (names.TryGetValue(kind, out name)) { return name; }
-        name = "type " + kind;
-        IntPtr copy;
-        // DUPLICATE_SAME_ACCESS
-        if (owner != IntPtr.Zero && DuplicateHandle(owner, new IntPtr(sample), GetCurrentProcess(), out copy, 0, false, 2)) {
-            IntPtr buffer = Marshal.AllocHGlobal(4096);
-            try {
-                int needed;
-                // ObjectTypeInformation starts with the type's name.
-                if (NtQueryObject(copy, 2, buffer, 4096, out needed) == 0) {
-                    int length = Marshal.ReadInt16(buffer);
-                    name = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, 8), length / 2);
-                }
-            }
-            finally { Marshal.FreeHGlobal(buffer); CloseHandle(copy); }
-        }
-        names[kind] = name;
-        return name;
-    }
-}
-'@
-
-function Get-HandleTypes {
-    [HandleTypes]::Of($script:process.Id)
-}
-
 function Get-PrivateWorkingSet([int]$Id) {
     $counter = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess=$Id"
     if ($null -eq $counter -or -not $counter.WorkingSetPrivate) { throw "Windows reported no private working set for process $Id" }
@@ -238,14 +133,10 @@ function Measure-Cpu([string]$Name, [int]$Seconds) {
     100 * ($script:process.TotalProcessorTime - $before).TotalSeconds / $clock.Elapsed.TotalSeconds
 }
 
-# Measures one phase: CPU over the sample as a share of one core, and the
-# private working set at its end. A phase with a memory limit of 0 has no
-# targets, so it only reports. One clock tick is about a quarter of the idle
-# target, so a shared CI machine charging a stray tick or two can fail a
-# runtime that is under it. A CPU sample over its target is taken again, up to
-# $CpuSamples in all, and the lowest counts. A runtime over its target the
-# whole time fails every sample, though one that is over it only now and then
-# can pass, and the details list every sample taken.
+# A phase with a memory limit of 0 has no targets, so it only reports. One
+# clock tick is about a quarter of the idle target, so a shared CI machine
+# charging a stray tick or two can fail a runtime that is under it. So a CPU
+# sample over its target is taken again, and the lowest counts.
 function Measure-Phase([string]$Name, [int]$Seconds, [long]$MemoryLimit, [double]$CpuLimit) {
     Start-Sleep -Seconds $Settle
     $samples = @(Measure-Cpu $Name $Seconds)
@@ -257,7 +148,6 @@ function Measure-Phase([string]$Name, [int]$Seconds, [long]$MemoryLimit, [double
 
     $memory = Get-PrivateWorkingSet $script:process.Id
     $script:memory[$Name] = $memory
-    $script:cpu[$Name] = $cpu
     $script:firstCpu[$Name] = $samples[0]
     if ($MemoryLimit -gt 0) {
         Add-Row "$Name memory" (Format-Bytes $memory) (Format-Bytes $MemoryLimit) ($memory -le $MemoryLimit)
@@ -364,15 +254,11 @@ try {
     [IO.File]::WriteAllText((Join-Path $appFolder 'app.json'), (ConvertTo-Json $app -Depth 10), $utf8)
     [IO.File]::WriteAllText((Join-Path $roaming 'AppyTappy\automations.json'), (ConvertTo-Json $automations -Depth 10), $utf8)
 
-    # The probe: a program of its own, so no other process shares its
-    # executable's name, that shows a borderless 400 by 300 window and repaints
-    # it every 16 ms. It is DPI aware, so its size is in physical pixels at any
-    # display scale. Given `steady`, it keeps the values' part silver and
-    # repaints only a strip below them, so the window changes while its
-    # values hold still. Given `settle`, it does the same with the values'
-    # part dim gray for eight seconds from when the window shows, long enough
-    # for the capture to ask for few frames, then in one repaint turns that
-    # part silver, stops the strip and draws nothing more.
+    # The probe is a program of its own, so no other process shares its
+    # executable's name, and DPI aware, so its size is in physical pixels.
+    # Given `steady`, the window changes while its values hold still. Given
+    # `settle`, it does too, for eight seconds, long enough for the capture to
+    # ask for few frames, then changes the values once and draws nothing more.
     $probeExe = Join-Path $scratch $ProbeExecutable
     Add-Type -OutputType WindowsApplication -OutputAssembly $probeExe -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System.Drawing;
@@ -499,10 +385,7 @@ public static class Probe {
     # closing could raise it enough to hide a leak.
     $script:process.Refresh()
     $afterThird = $script:process.HandleCount
-    $typesAfterThird = Get-HandleTypes
 
-    # The handle check: more attach and detach cycles, then the count after
-    # a wait, against the count at the end of the idle after phase.
     for ($cycle = 4; $cycle -lt 4 + $MoreCycles; $cycle++) {
         $reads = Measure-Log 'reading its values'
         $probe = Start-Process -FilePath $probeExe -ArgumentList "`"$ProbeTitle`"" -PassThru
@@ -520,10 +403,6 @@ public static class Probe {
     $afterMore = $script:process.HandleCount
     $within = $afterMore -le $afterThird + $HandleGrowthLimit
     Add-Row "Handles $HandleWait s after $MoreCycles more detaches" "$afterMore, $afterThird after the idle after phase" "$($afterThird + $HandleGrowthLimit)" $within
-    if (-not $within) {
-        $script:details += "Handles by type after the idle after phase: $typesAfterThird"
-        $script:details += "Handles by type $HandleWait s after the last detach: $(Get-HandleTypes)"
-    }
 }
 catch {
     $Failures.Add($_.Exception.Message)

@@ -53,8 +53,7 @@ approval. A single site inside an application uses a reasoned `#[expect]`.
 ## Source policy scan
 
 `tests/allow_policy.rs` checks that every package, the root included,
-inherits the lint wall and keeps Cargo's conventional target layout, so the
-scan knows every crate root. It walks the tree, follows no symlink and reports
+inherits the lint wall. It walks the tree, follows no symlink and reports
 any it finds, and skips `.git`, `node_modules`, any folder that holds a
 `CACHEDIR.TAG` as every Cargo build folder does, and `target`, `vendor`,
 `mutants.out`, and `mutants.out.old` beside a manifest. It parses every other
@@ -68,12 +67,14 @@ Rust source, and rejects:
 - outside test code, panic-lint expectations that cover a module, `impl`, or
   `trait`, and calls to `assert!`, `assert_eq!`, and `assert_ne!`;
 - `unsafe` outside the `win.rs` modules of `actions`, `platform`, and
-  `sources`, and a library or binary root of any other package without
-  `#![forbid(unsafe_code)]`.
+  `sources`.
 
 Test code is a Cargo test target, an item under a `cfg` that requires `test`,
-or a function with a `test` attribute. The scan follows the module tree from
-each target root through `mod` declarations and literal `include!` inputs.
+or a function with a `test` attribute. To tell it apart, the scan follows
+`mod` declarations from each target root that Cargo finds by convention, so
+keep that layout. The rules that spare test code do not reach into macro
+definitions or `include!` inputs, and skip constants, which run at compile
+time.
 
 The scan cannot see macro output. A macro that builds an `allow` from split or
 generated tokens is a prohibited bypass that review must catch. Non-literal
@@ -101,17 +102,13 @@ requirements, and unknown registries, and warns on duplicate versions.
 `rust:machete` fails on unused `[dependencies]` entries; it does not check dev
 or build dependencies.
 
-`tests/dependency_policy.rs` checks the version requirements in every Cargo
-manifest and `package.json`. A requirement is a plain `major.minor.patch` floor
-that takes compatible releases, never `=`, a wildcard, or a range; write the
-version in use when you add or upgrade a dependency, and the lockfiles pin
-what builds. A crate that more than one package uses comes from
-`[workspace.dependencies]`. Only what must match a counterpart holds to its
-minor with `~`, and the test checks that the pair shares it: `tauri` and its
-hotkey plugin with their `@tauri-apps/*` packages, and TypeScript with
-`oxlint-tsgolint`.
-`react` and `react-dom` name the same version, and release profiles live in
-the root manifest, with overflow checks on.
+Requirements are ranges, so write the version in use when you add or upgrade a
+dependency, and let the lockfiles pin what builds. A crate that more than one
+package uses comes from `[workspace.dependencies]`. Only what must match a
+counterpart holds to its minor with `~`: `tauri` and its hotkey plugin with
+their `@tauri-apps/*` packages, and TypeScript with `oxlint-tsgolint`.
+`tests/dependency_policy.rs` fails when such a pair is on different minors, or
+when a Cargo or Bun manifest pins an exact version.
 
 ## Mutation testing
 
