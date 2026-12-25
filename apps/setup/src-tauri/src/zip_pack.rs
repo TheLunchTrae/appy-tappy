@@ -6,9 +6,8 @@ use std::fs::{self, File};
 use std::io::{self, Cursor, Write as _};
 use std::path::Path;
 
-use appytappy_platform::LocalTime;
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, DateTime, ZipWriter};
+use zip::{CompressionMethod, ZipWriter};
 
 /// Whether `name` names a picture, by its `.png` extension.
 pub(crate) fn is_picture(name: &str) -> bool {
@@ -21,30 +20,12 @@ pub(crate) fn is_picture(name: &str) -> bool {
 #[derive(Debug)]
 pub(crate) struct ZipPack {
     zip: ZipWriter<Cursor<Vec<u8>>>,
-    /// When the entries were made, as zip records it.
-    made: DateTime,
 }
 
 impl ZipPack {
-    /// An empty zip file, whose entries are dated now.
     pub(crate) fn new() -> Self {
-        let made = LocalTime::now()
-            .and_then(|time| {
-                let small = |part: u16| u8::try_from(part).ok();
-                DateTime::from_date_and_time(
-                    time.year,
-                    small(time.month)?,
-                    small(time.day)?,
-                    small(time.hour)?,
-                    small(time.minute)?,
-                    small(time.second)?,
-                )
-                .ok()
-            })
-            .unwrap_or_default();
         Self {
             zip: ZipWriter::new(Cursor::new(Vec::new())),
-            made,
         }
     }
 
@@ -62,9 +43,7 @@ impl ZipPack {
         } else {
             CompressionMethod::Deflated
         };
-        let options = SimpleFileOptions::default()
-            .compression_method(method)
-            .last_modified_time(self.made);
+        let options = SimpleFileOptions::default().compression_method(method);
         self.zip.start_file(name, options).map_err(io::Error::other)
     }
 
