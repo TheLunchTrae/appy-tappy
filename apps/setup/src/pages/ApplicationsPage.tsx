@@ -93,7 +93,7 @@ export function ApplicationsPage({
   const set = async (app: string, antiCheat: AntiCheatClass): Promise<void> => {
     setSettingAntiCheat(app);
     if (await page.run(() => setAntiCheat(app, antiCheat))) {
-      setAskingAntiCheat(null);
+      setAskingAntiCheat((current) => (current === app ? null : current));
     }
     setSettingAntiCheat(null);
   };
