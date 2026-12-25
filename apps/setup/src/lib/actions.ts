@@ -15,17 +15,7 @@ import { type Guarded, clickBlocked, keysBlocked } from './antiCheat.ts';
 import { clickName, savedApps } from './click.ts';
 import { andList } from './reference.ts';
 import { keysOf } from './tables.ts';
-import {
-  appName,
-  hasControl,
-  openTarget,
-  soundFile,
-  spellKeys,
-  trimmed,
-  typedNumber,
-  typedPath,
-  utf8Bytes,
-} from './text.ts';
+import { hasControl, openTarget, soundFile, spellKeys, trimmed, typedNumber, typedPath, utf8Bytes } from './text.ts';
 
 function capital(step: string): string {
   return `${step.charAt(0).toUpperCase()}${step.slice(1)}`;
@@ -128,7 +118,9 @@ function namedApp(draft: ActionDraft, step: string): { readonly app: string | nu
   if (hasControl(app)) {
     return `The application name in ${step} has a tab or line break in it. Remove it.`;
   }
-  return appName(app) === null ? `The application name in ${step} is too long to save. Shorten it.` : { app };
+  return utf8Bytes(app) > LIMITS.maxActionAppBytes
+    ? `The application name in ${step} is too long to save. Shorten it.`
+    : { app };
 }
 
 /**

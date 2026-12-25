@@ -1353,7 +1353,9 @@ in the window itself. `PARSE_CASES` holds what the Rust side makes of a fixed
 list of samples, one for each way a parser accepts or refuses, and where
 sample spots land in sample windows, and
 `apps/setup/tests/parse-cases.test.ts` fails when the page reads one
-differently. A parser that gains a rule needs a sample for it in
+differently. An app name's rules and a path's or link's length and control
+characters have no samples: the action row checks them (`lib/actions.ts`), and
+its own tests cover them. A parser that gains a rule needs a sample for it in
 `bindings.rs`.
 
 ## Running it
