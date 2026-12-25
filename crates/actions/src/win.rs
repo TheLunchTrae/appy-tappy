@@ -392,6 +392,8 @@ impl Controls for WindowsControls {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct WindowsInput;
 
+// A method left to its default would fail as if this were not Windows.
+#[deny(clippy::missing_trait_methods)]
 impl Input for WindowsInput {
     fn focused_process(&mut self) -> io::Result<Option<ProcessId>> {
         #[expect(unsafe_code, reason = "a Win32 call")]

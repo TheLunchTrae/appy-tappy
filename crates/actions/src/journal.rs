@@ -588,7 +588,7 @@ mod tests {
     use appytappy_config::click::{Click, ClickAt, ClickButton, ClickDelivery, Corner, Spot};
 
     use super::*;
-    use crate::{Input, MouseMessage, Press, Stroke};
+    use crate::{Input, Stroke};
 
     /// Controls over a few media sessions and volume controls that apply every
     /// command, and log each one.
@@ -692,10 +692,6 @@ mod tests {
 
     /// The journal presses keys and leaves clicks to [`crate::click`], so
     /// these controls have no mouse.
-    fn no_mouse<T>() -> io::Result<T> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
     impl Input for Fake {
         fn focused_process(&mut self) -> io::Result<Option<ProcessId>> {
             Ok(self.focused.map(ProcessId::new))
@@ -724,83 +720,6 @@ mod tests {
                 .collect();
             self.log.push(format!("keys {}", words.join(" ")));
             Ok(sent)
-        }
-
-        fn front_window(&mut self) -> io::Result<Option<u64>> {
-            no_mouse()
-        }
-
-        fn window_at(&mut self, _x: i32, _y: i32) -> io::Result<Option<u64>> {
-            no_mouse()
-        }
-
-        fn bring_to_front(&mut self, _window: u64) -> io::Result<bool> {
-            no_mouse()
-        }
-
-        fn cursor(&mut self) -> io::Result<(i32, i32)> {
-            no_mouse()
-        }
-
-        fn move_cursor(&mut self, _x: i32, _y: i32) -> io::Result<()> {
-            no_mouse()
-        }
-
-        fn buttons_held(&mut self) -> io::Result<bool> {
-            no_mouse()
-        }
-
-        fn send_press(&mut self, _press: Press) -> io::Result<bool> {
-            no_mouse()
-        }
-
-        fn own_place(&mut self, _window: u64, _x: i32, _y: i32) -> io::Result<(i32, i32)> {
-            no_mouse()
-        }
-
-        fn client_point(&mut self, _window: u64, _x: i32, _y: i32) -> io::Result<(i32, i32)> {
-            no_mouse()
-        }
-
-        fn client_size(&mut self, _window: u64) -> io::Result<(i32, i32)> {
-            no_mouse()
-        }
-
-        fn top_child(&mut self, _window: u64) -> io::Result<Option<u64>> {
-            no_mouse()
-        }
-
-        fn below(&mut self, _window: u64) -> io::Result<Option<u64>> {
-            no_mouse()
-        }
-
-        fn style(&mut self, _window: u64) -> io::Result<u32> {
-            no_mouse()
-        }
-
-        fn bounds(&mut self, _window: u64) -> io::Result<(i32, i32, i32, i32)> {
-            no_mouse()
-        }
-
-        fn hit_test(
-            &mut self,
-            _window: u64,
-            _at: (i16, i16),
-            _wait: Duration,
-        ) -> io::Result<usize> {
-            no_mouse()
-        }
-
-        fn now(&mut self) -> Instant {
-            Instant::now()
-        }
-
-        fn class_style(&mut self, _window: u64) -> io::Result<u32> {
-            no_mouse()
-        }
-
-        fn post(&mut self, _window: u64, _message: MouseMessage) -> io::Result<()> {
-            no_mouse()
         }
 
         fn hold(&mut self, time: Duration) {

@@ -462,11 +462,10 @@ mod tests {
     use std::time::Duration;
 
     use appytappy_actions::{
-        Input, MEDIA_RETRY, MediaSession, MouseEvent, MouseMessage, Press, Stroke, VOLUME_RETRY,
-        Volume,
+        Input, MEDIA_RETRY, MediaSession, MouseEvent, MouseMessage, VOLUME_RETRY, Volume,
     };
     use appytappy_config::action::{
-        MediaCommand, MediaTarget, Modifier, OpenTarget, VolumeLevel, VolumeTarget,
+        MediaCommand, MediaTarget, OpenTarget, VolumeLevel, VolumeTarget,
     };
     use appytappy_config::click::{ClickAt, ClickButton, Corner, Spot};
     use appytappy_config::process::ProcessId;
@@ -497,52 +496,10 @@ mod tests {
     #[derive(Default)]
     struct Posts(Vec<(u64, MouseEvent, (i16, i16))>);
 
-    fn no_input<T>() -> io::Result<T> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
     impl Input for Posts {
         fn focused_process(&mut self) -> io::Result<Option<ProcessId>> {
             Ok(None)
         }
-
-        fn held_modifiers(&mut self) -> io::Result<Vec<Modifier>> {
-            no_input()
-        }
-
-        fn send_strokes(&mut self, _strokes: &[Stroke]) -> io::Result<usize> {
-            no_input()
-        }
-
-        fn front_window(&mut self) -> io::Result<Option<u64>> {
-            no_input()
-        }
-
-        fn window_at(&mut self, _x: i32, _y: i32) -> io::Result<Option<u64>> {
-            no_input()
-        }
-
-        fn bring_to_front(&mut self, _window: u64) -> io::Result<bool> {
-            no_input()
-        }
-
-        fn cursor(&mut self) -> io::Result<(i32, i32)> {
-            no_input()
-        }
-
-        fn move_cursor(&mut self, _x: i32, _y: i32) -> io::Result<()> {
-            no_input()
-        }
-
-        fn buttons_held(&mut self) -> io::Result<bool> {
-            no_input()
-        }
-
-        fn send_press(&mut self, _press: Press) -> io::Result<bool> {
-            no_input()
-        }
-
-        fn hold(&mut self, _time: Duration) {}
 
         fn own_place(&mut self, _window: u64, x: i32, y: i32) -> io::Result<(i32, i32)> {
             Ok((x, y))
@@ -584,10 +541,6 @@ mod tests {
         ) -> io::Result<usize> {
             // The place is in the window's client area.
             Ok(1)
-        }
-
-        fn now(&mut self) -> Instant {
-            Instant::now()
         }
 
         fn class_style(&mut self, _window: u64) -> io::Result<u32> {
