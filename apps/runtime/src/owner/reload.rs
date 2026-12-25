@@ -36,29 +36,16 @@ impl Stale {
     };
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Reloads {
     retry: Option<Retry>,
     failing: Stale,
     /// Whether the applications and automations ever read.
-    had: Had,
+    had_files: bool,
     had_settings: bool,
     /// Whether the user picked Enable or Disable from the tray in this run,
     /// which outranks how the tray left them in an earlier run.
     picked: bool,
-}
-
-impl Default for Reloads {
-    /// Before the first read.
-    fn default() -> Self {
-        Self {
-            retry: None,
-            failing: Stale::default(),
-            had: Had::Nothing,
-            had_settings: false,
-            picked: false,
-        }
-    }
 }
 
 impl Reloads {
@@ -75,8 +62,8 @@ impl Reloads {
 
     pub(super) fn due(&self, now: Instant) -> Option<Stale> {
         self.retry
-            .is_some_and(|retry| retry.due(now))
-            .then_some(self.failing)
+            .filter(|retry| retry.at <= now)
+            .map(|_| self.failing)
     }
 }
 
@@ -85,32 +72,6 @@ struct Retry {
     at: Instant,
     /// How many more tries follow this one, should it fail too.
     left: u32,
-}
-
-impl Retry {
-    /// Whether the files are to be read again at `now`.
-    fn due(self, now: Instant) -> bool {
-        self.at <= now
-    }
-}
-
-/// What the runtime runs while the saved files cannot be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Had {
-    /// Nothing, since no read has worked since it started.
-    Nothing,
-    /// The plan from the last read that worked.
-    Plan,
-}
-
-impl Had {
-    /// What the runtime does meanwhile, as the log says it.
-    const fn keeps(self) -> &'static str {
-        match self {
-            Self::Nothing => "runs no automations",
-            Self::Plan => "keeps running what it ran",
-        }
-    }
 }
 
 const DEFAULTS: &str = "uses the default settings";
@@ -208,13 +169,18 @@ impl Reloads {
             Some(Ok(plan)) => {
                 notes.extend(plan.problems.iter().cloned());
                 notes.push(loaded_line(&plan));
-                self.had = Had::Plan;
+                self.had_files = true;
                 watchlist = Some(Watchlist::new(plan.windows()));
                 apps = Some(plan.apps);
             },
             Some(Err(error)) => {
                 failing.files = true;
-                retry = failed(&mut notes, &error, previous, now, self.had.keeps());
+                let keeps = if self.had_files {
+                    "keeps running what it ran"
+                } else {
+                    "runs no automations"
+                };
+                retry = failed(&mut notes, &error, previous, now, keeps);
             },
             None => {},
         }
@@ -505,7 +471,7 @@ mod tests {
         let later = now.checked_add(RETRY_WAIT).expect("a later time");
         let mut model = muting();
         let mut reloads = Reloads {
-            had: Had::Plan,
+            had_files: true,
             ..Reloads::default()
         };
         let broken = || Read {
