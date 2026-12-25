@@ -1,21 +1,50 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 
 import type { RecordingView, SelectionView } from '../../src/lib/bindings.ts';
 import { type Draft, EMPTY_DRAFT, withKind } from '../../src/lib/check.ts';
-import { useRecorder } from '../../src/lib/useRecorder.ts';
 import { useRecording } from '../../src/lib/useRecording.ts';
 import { useScreenshots } from '../../src/lib/useScreenshots.ts';
 import { useStateSelections } from '../../src/lib/useStateSelections.ts';
 
-// Deferred IPC makes each race deterministic: the test controls when the old work answers.
-afterEach(() => {
-  cleanup();
-  clearMocks();
-});
+const settings = {
+  app: 'example',
+  region: { x: 0, y: 0, width: 4, height: 2 },
+  drawnOn: 0,
+  scope: 'place' as const,
+  examples: [],
+};
 
+/** The recording `id` of `settings` as its state reads, with `count` readings. */
+function recordingView(recording: boolean, count = 0, id = 7): RecordingView {
+  const size = { width: 4, height: 2 };
+  return {
+    id,
+    recording,
+    elapsedMs: 0,
+    full: null,
+    problem: null,
+    settings: { region: settings.region, windowSize: size, scope: settings.scope },
+    readings: Array.from({ length: count }, () => ({
+      firstMs: 0,
+      seen: 1,
+      size: null,
+      text: { kind: 'read', text: '5' },
+      shapes: [],
+      width: 4,
+      characters: [],
+    })),
+    shapes: [],
+    sizes: [],
+    spots: [],
+    place: null,
+    at: size,
+  };
+}
+
+// Deferred IPC makes each race deterministic: the test controls when the old work answers.
 test('a state selection cannot move a different kind of check after switching kinds', async () => {
   const pending = Promise.withResolvers<SelectionView>();
   let asked = false;
@@ -94,24 +123,14 @@ test('closing the reference editor stops a late recording start without reviving
     }
     return undefined;
   });
-  const { result, rerender } = renderHook(({ active }) => useRecording(active), { initialProps: { active: true } });
+  const { result, unmount } = renderHook(() => useRecording());
   let start: Promise<void> | undefined;
   act(() => {
-    start = result.current.start(
-      {
-        app: 'example',
-        region: { x: 0, y: 0, width: 4, height: 2 },
-        drawnOn: 0,
-        scope: 'place',
-        examples: [],
-      },
-      false,
-      () => {
-        started = true;
-      },
-    );
+    start = result.current.start(settings, false, () => {
+      started = true;
+    });
   });
-  rerender({ active: false });
+  unmount();
   await act(async () => {
     pending.resolve(7);
     await start;
@@ -132,33 +151,16 @@ test('closing the reference editor cancels a stop waiting for its final state', 
     }
     return undefined;
   });
-  const { result, rerender } = renderHook(({ active }) => useRecording(active), { initialProps: { active: true } });
-  let stop: Promise<boolean> | undefined;
+  const { result, unmount } = renderHook(() => useRecording());
+  let stop: Promise<RecordingView | null> | undefined;
   act(() => {
     stop = result.current.stop();
   });
   await waitFor(() => expect(asked).toBe(true));
-  rerender({ active: false });
+  unmount();
   await act(async () => {
-    pending.resolve({
-      id: 7,
-      recording: false,
-      elapsedMs: 0,
-      full: null,
-      problem: null,
-      settings: {
-        region: { x: 0, y: 0, width: 4, height: 2 },
-        windowSize: { width: 4, height: 2 },
-        scope: 'place',
-      },
-      readings: [],
-      shapes: [],
-      sizes: [],
-      spots: [],
-      place: null,
-      at: { width: 4, height: 2 },
-    });
-    expect(await stop).toBe(false);
+    pending.resolve(recordingView(false));
+    expect(await stop).toBeNull();
   });
   expect(result.current.view).toBeNull();
 });
@@ -179,16 +181,6 @@ test('repeated Record more clicks share one pending command without stopping its
     return null;
   });
   const { result } = renderHook(() => useRecording());
-  const settings = {
-    app: 'example',
-    region: { x: 0, y: 0, width: 4, height: 2 },
-    ink: null,
-    tolerance: 40,
-    drawnOn: 0,
-    pin: null,
-    scope: 'place' as const,
-    examples: [],
-  };
   const onStarted = (): void => {
     started += 1;
   };
@@ -203,31 +195,81 @@ test('repeated Record more clicks share one pending command without stopping its
   expect(stopped).toEqual([]);
 });
 
-test('a state read begun during a command cannot replace the command result after it finishes', async () => {
-  const reading = Promise.withResolvers<boolean>();
-  const changing = Promise.withResolvers<void>();
-  const read = async (): Promise<boolean> => reading.promise;
-  const live = (): boolean => false;
-  const { result } = renderHook(() => useRecorder(read, live));
-  let command: Promise<boolean> | undefined;
-  let state: Promise<void> | undefined;
+test('a state read begun during a stop cannot replace the stopped recording after it finishes', async () => {
+  const stopping = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<RecordingView>();
+  let stopAsked = false;
+  let lateAsked = false;
+  let stopped = false;
+  mockIPC(async (command) => {
+    switch (command) {
+      case 'start_recording':
+        return 7;
+      case 'stop_recording':
+        stopAsked = true;
+        await stopping.promise;
+        stopped = true;
+        return undefined;
+      case 'recording_state':
+        if (stopAsked && !stopped) {
+          lateAsked = true;
+          return late.promise;
+        }
+        return recordingView(!stopped);
+      default:
+        return undefined;
+    }
+  });
+  const shown: (boolean | undefined)[] = [];
+  const { result } = renderHook(() => {
+    const recording = useRecording();
+    shown.push(recording.view?.recording);
+    return recording;
+  });
+  await act(async () => result.current.start(settings, false, () => undefined));
+  expect(result.current.view?.recording).toBe(true);
+  let stop: Promise<RecordingView | null> | undefined;
   act(() => {
-    command = result.current.command(async (current) => {
-      await changing.promise;
-      if (current()) {
-        result.current.show(false);
-      }
-    });
-    state = result.current.readState();
+    stop = result.current.stop();
   });
+  await waitFor(() => expect(lateAsked).toBe(true));
   await act(async () => {
-    changing.resolve();
-    expect(await command).toBe(true);
+    stopping.resolve();
+    expect((await stop)?.recording).toBe(false);
   });
-  expect(result.current.view).toBe(false);
+  shown.length = 0;
   await act(async () => {
-    reading.resolve(true);
-    await state;
+    late.resolve(recordingView(true));
+    await late.promise;
   });
-  expect(result.current.view).toBe(false);
+  // The next read would put the stopped recording back, so what showed meanwhile counts too.
+  expect(shown).not.toContain(true);
+  expect(result.current.view?.recording).toBe(false);
+});
+
+test("each recorded reading's picture is asked for once, and all of a new recording's", async () => {
+  const views = [recordingView(true, 2), recordingView(true, 3), recordingView(false, 1, 8)];
+  const asked: unknown[] = [];
+  mockIPC((command, args) => {
+    switch (command) {
+      case 'start_recording':
+        return 7;
+      case 'recording_state':
+        return views.length > 1 ? views.shift() : views[0];
+      case 'recorded_reading':
+        asked.push(args);
+        return new ArrayBuffer(0);
+      default:
+        return undefined;
+    }
+  });
+  const { result } = renderHook(() => useRecording());
+  await act(async () => result.current.start(settings, false, () => undefined));
+  await waitFor(() => expect(result.current.view?.id).toBe(8));
+  expect(asked).toMatchObject([
+    { recording: 7, index: 0 },
+    { recording: 7, index: 1 },
+    { recording: 7, index: 2 },
+    { recording: 8, index: 0 },
+  ]);
 });

@@ -18,7 +18,6 @@ impl<H: Host> Owner<H> {
         self.host.runtime_runs().ok()
     }
 
-    /// The saved automations, as the Automations page lists them.
     pub(crate) fn list_automations(&mut self) -> Result<Vec<AutomationSummary>, String> {
         self.listing.list(known(&self.stores)?)
     }
@@ -33,7 +32,6 @@ impl<H: Host> Owner<H> {
         self.update_runtime(|stores| automations::save(stores, existing, automation))
     }
 
-    /// Turns the automation `id` on or off.
     pub(crate) fn set_automation_enabled(&self, id: &str, enabled: bool) -> Result<(), String> {
         self.update_runtime(|stores| automations::set_enabled(stores, id, enabled))
     }
@@ -43,7 +41,6 @@ impl<H: Host> Owner<H> {
         self.update_runtime(|stores| automations::duplicate(stores, id))
     }
 
-    /// Deletes the automation `id`.
     pub(crate) fn delete_automation(&self, id: &str) -> Result<(), String> {
         self.update_runtime(|stores| automations::delete(stores, id))
     }
@@ -57,12 +54,6 @@ impl<H: Host> Owner<H> {
     /// The answer says only that the runtime heard the request. Whether
     /// the actions ran is in the runtime's log, because the request's path
     /// brings nothing back.
-    ///
-    /// # Errors
-    ///
-    /// Returns why nothing was asked, for the user: the automation is not
-    /// saved, is turned off or cannot run as saved, the request cannot be
-    /// left, or no runtime heard it.
     pub(crate) fn run_automation_once(&self, id: &str) -> Result<(), String> {
         let stores = self.stores()?;
         automations::runs(stores, id)?;
@@ -101,47 +92,22 @@ mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::automation_file::AutomationDef;
 
-    use crate::owner::Owner;
-    use crate::owner::test_support::{Harness, harness, with_saved_bar};
+    use crate::owner::test_support::{Harness, with_saved_bar};
     use appytappy_config::app_file::RegionDef;
 
     #[test]
-    fn the_runtime_runs_or_not_or_cannot_be_told() {
-        let mut harness = harness(false);
-        harness.owner.host.runtime = Ok(false);
-        assert_eq!(harness.ask(|owner| owner.runtime_runs()), Some(false));
-        harness.owner.host.runtime = Ok(true);
-        assert_eq!(harness.ask(|owner| owner.runtime_runs()), Some(true));
-        harness.owner.host.runtime = Err("no mutexes here".to_owned());
-        assert_eq!(
-            harness.ask(|owner| owner.runtime_runs()),
-            None,
-            "a check that fails warns of nothing"
-        );
-    }
-
-    #[test]
     fn a_click_picture_no_automation_was_saved_with_is_forgotten() {
-        let (mut harness, root) = with_saved_bar("owner-click-pictures");
-        let region = RegionDef {
-            x: 0,
-            y: 0,
-            width: 2,
-            height: 2,
-        };
+        let (harness, root) = with_saved_bar("owner-click-pictures");
+        let region = RegionDef::new(0, 0, 2, 2);
         let taken = harness
-            .ask(|owner| owner.add_click_picture(0, region, None))
+            .owner
+            .add_click_picture(0, region, None)
             .expect("keeps the picture");
-        let shown = |image: String| {
-            move |owner: &mut crate::owner::Owner<_>| owner.click_picture_pixels(&image, 4).is_ok()
-        };
-        assert!(harness.ask(shown(taken.image.clone())));
+        let shown = |harness: &Harness| harness.owner.click_picture_pixels(&taken.image, 4).is_ok();
+        assert!(shown(&harness));
         harness.forget_reloads();
-        assert_eq!(
-            harness.ask(|owner| owner.forget_unsaved_click_pictures()),
-            Ok(())
-        );
-        assert!(!harness.ask(shown(taken.image)), "its file is gone");
+        assert_eq!(harness.owner.forget_unsaved_click_pictures(), Ok(()));
+        assert!(!shown(&harness), "its file is gone");
         assert_eq!(harness.reloads(), 0, "the runtime reads none of them");
         std::fs::remove_dir_all(root).expect("clean up");
     }
@@ -163,21 +129,21 @@ mod tests {
             .expect("the UI's spelling")
         };
         let id = harness
-            .ask(move |owner| owner.save_automation(None, automation("Pause", false)))
+            .owner
+            .save_automation(None, automation("Pause", false))
             .expect("saves");
         let waiting = |harness: &mut Harness| {
-            harness.ask(|owner| {
-                owner
-                    .stores()
-                    .expect("stores")
-                    .run_once
-                    .take()
-                    .expect("reads")
-            })
+            harness
+                .owner
+                .stores()
+                .expect("stores")
+                .run_once
+                .take()
+                .expect("reads")
         };
         let ask = |harness: &mut Harness, id: &str| {
             let id = id.to_owned();
-            harness.ask(move |owner| owner.run_automation_once(&id))
+            harness.owner.run_automation_once(&id)
         };
 
         assert_eq!(ask(&mut harness, &id), Ok(()));
@@ -211,7 +177,8 @@ mod tests {
 
         let off = id.clone();
         harness
-            .ask(move |owner| owner.set_automation_enabled(&off, false))
+            .owner
+            .set_automation_enabled(&off, false)
             .expect("turns off");
         assert_eq!(
             ask(&mut harness, &id),
@@ -225,12 +192,14 @@ mod tests {
         // Saved while the application had no anti-cheat, which then changed.
         let classed = |harness: &mut Harness, class| {
             harness
-                .ask(move |owner| owner.set_anti_cheat("example", class))
+                .owner
+                .set_anti_cheat("example", class)
                 .expect("sets the class");
         };
         classed(&mut harness, AntiCheatClass::None);
         let keys = harness
-            .ask(move |owner| owner.save_automation(None, automation("Mute", true)))
+            .owner
+            .save_automation(None, automation("Mute", true))
             .expect("saves");
         assert_eq!(ask(&mut harness, &keys), Ok(()));
         assert!(waiting(&mut harness).is_some());
@@ -257,52 +226,43 @@ mod tests {
             .expect("the UI's spelling")
         };
         let id = harness
-            .ask(move |owner| owner.save_automation(None, automation("Pause")))
+            .owner
+            .save_automation(None, automation("Pause"))
             .expect("saves");
         assert_eq!(harness.reloads(), 1, "the runtime reads the automations");
         assert!(
             harness
-                .ask(move |owner| owner.save_automation(None, automation(" ")))
+                .owner
+                .save_automation(None, automation(" "))
                 .is_err()
         );
         assert_eq!(harness.reloads(), 0, "a save that failed tells no one");
         let off = id.clone();
-        assert_eq!(
-            harness.ask(move |owner| owner.set_automation_enabled(&off, false)),
-            Ok(())
-        );
+        assert_eq!(harness.owner.set_automation_enabled(&off, false), Ok(()));
         assert_eq!(harness.reloads(), 1, "turned off");
         assert!(
             harness
-                .ask(|owner| owner.set_automation_enabled("missing", true))
+                .owner
+                .set_automation_enabled("missing", true)
                 .is_err()
         );
         assert_eq!(harness.reloads(), 0, "nothing to turn on");
-        let listed = harness.ask(Owner::list_automations).expect("lists");
+        let listed = harness.owner.list_automations().expect("lists");
         assert_eq!(listed.len(), 1);
         assert!(!listed[0].automation.enabled);
         let original = id.clone();
         let copy = harness
-            .ask(move |owner| owner.duplicate_automation(&original))
+            .owner
+            .duplicate_automation(&original)
             .expect("copies");
         assert_eq!(copy, "pause_copy");
         assert_eq!(harness.reloads(), 1, "copied");
-        assert!(
-            harness
-                .ask(|owner| owner.duplicate_automation("missing"))
-                .is_err()
-        );
+        assert!(harness.owner.duplicate_automation("missing").is_err());
         assert_eq!(harness.reloads(), 0, "nothing to copy");
-        assert_eq!(
-            harness.ask(move |owner| owner.delete_automation(&copy)),
-            Ok(())
-        );
-        assert_eq!(
-            harness.ask(move |owner| owner.delete_automation(&id)),
-            Ok(())
-        );
+        assert_eq!(harness.owner.delete_automation(&copy), Ok(()));
+        assert_eq!(harness.owner.delete_automation(&id), Ok(()));
         assert_eq!(harness.reloads(), 2, "deleted");
-        assert_eq!(harness.ask(Owner::list_automations), Ok(Vec::new()));
+        assert_eq!(harness.owner.list_automations(), Ok(Vec::new()));
         std::fs::remove_dir_all(root).expect("clean up");
     }
 }

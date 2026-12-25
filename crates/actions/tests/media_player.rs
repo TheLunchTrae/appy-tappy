@@ -54,7 +54,7 @@ fn player() -> io::Result<AppName> {
             "set APPYTAPPY_TEST_PLAYER to the player's executable name: {error}"
         ))
     })?;
-    AppName::new(&name).map_err(io::Error::other)
+    AppName::new(&name).ok_or_else(|| io::ErrorKind::InvalidInput.into())
 }
 
 /// Whether a session of the player is playing, or `None` when it has none.

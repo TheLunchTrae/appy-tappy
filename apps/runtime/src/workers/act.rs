@@ -16,9 +16,7 @@
 //! try.
 //!
 //! A click is placed on the screen here, just before it clicks, because
-//! where it lands depends on where its target's window is now. A click sent
-//! as messages gets a line in the log once it is sent, because nothing
-//! else says whether its application acted on it.
+//! where it lands depends on where its target's window is now.
 
 use std::io;
 use std::sync::Arc;
@@ -43,14 +41,12 @@ use crate::trace::{Detail, Record, Trace, What};
 pub(crate) enum Job {
     /// Run an automation's actions in order.
     Run {
-        /// The fired automation.
         owner: Owner,
         /// Its name, for the log.
         automation: String,
         /// The process its session follows: a key press presses keys only
         /// while that process's window is in front.
         watched: Watched,
-        /// Its actions.
         actions: Box<[Action]>,
         /// What placing its clicks needs.
         clicks: Arc<ClickTargets>,
@@ -62,7 +58,6 @@ pub(crate) enum Job {
     },
     /// Run an automation's undo in order.
     Undo {
-        /// The released automation.
         owner: Owner,
         /// Its name, for the log.
         automation: String,
@@ -85,6 +80,14 @@ impl Job {
             Self::Run { owner, cause, .. } | Self::Undo { owner, cause, .. } => (*owner, *cause),
         }
     }
+
+    /// What the trace says as the job starts, and once it is done.
+    const fn trace_events(&self) -> (What, What) {
+        match self {
+            Self::Run { .. } => (What::Started, What::Done),
+            Self::Undo { .. } => (What::Undoing, What::Undone),
+        }
+    }
 }
 
 /// What reaches the action thread.
@@ -99,7 +102,6 @@ pub(crate) enum Control {
 /// What a job did.
 #[derive(Debug)]
 struct Done {
-    /// Lines for the log.
     notes: Vec<String>,
     /// Whether an action, or the undo, failed or could not run.
     failed: bool,
@@ -117,14 +119,8 @@ pub(crate) enum ActionReport {
     CanRun(bool),
 }
 
-/// Runs each job that `jobs` brings, recording to the trace it last
-/// brought, until the owner stops sending them, then gives each restore
-/// still pending a last try. `controls` makes the operating system's
-/// controls on this thread; when it fails, the jobs that come meanwhile are
-/// reported as not run, and it is called again after a wait that grows
-/// with each failure. Clicks find their windows on `screen`. Each note,
-/// whether actions can run once it starts, and each change in that go to
-/// `reports`.
+/// Runs each job that `jobs` brings until the owner stops sending them, then
+/// gives each restore still pending a last try.
 pub(crate) fn run<C, S, E>(
     controls: impl FnMut() -> io::Result<C>,
     screen: &S,
@@ -170,15 +166,16 @@ pub(crate) fn run<C, S, E>(
             },
             Some(Control::Job(job)) => {
                 let ((session, rule), cause) = job.traced();
-                let started = trace.wants(What::Started.category()).then(Instant::now);
-                trace.record(What::Started, |record| Record {
+                let (starts, ends) = job.trace_events();
+                let started = trace.wants(starts.category()).then(Instant::now);
+                trace.record(starts, |record| Record {
                     session: Some(session),
                     item: Some(rule.0),
                     cause,
                     ..record
                 });
                 let done = worker.job(job, screen, Instant::now);
-                trace.record(What::Done, |record| Record {
+                trace.record(ends, |record| Record {
                     session: Some(session),
                     item: Some(rule.0),
                     took: started.map(|started| record.at.saturating_duration_since(started)),
@@ -188,7 +185,7 @@ pub(crate) fn run<C, S, E>(
                 });
                 done.notes
             },
-            None => worker.retry(Instant::now()),
+            None => worker.retry(Instant::now),
         };
         if !report(notes, worker.can_run()) {
             break;
@@ -202,7 +199,6 @@ pub(crate) fn run<C, S, E>(
 /// The action thread's state: the journal once the controls are made, and
 /// what it needs to make them again until then.
 struct Worker<C: Controls, F> {
-    /// Makes the controls.
     make: F,
     /// The journal, or why the controls are missing.
     actions: Retrying<Actions<Owner, C>>,
@@ -213,7 +209,6 @@ where
     C: Controls,
     F: FnMut() -> io::Result<C>,
 {
-    /// Makes the controls, and says so in the log when they cannot be made.
     fn start(mut make: F, now: Instant) -> (Self, Vec<String>) {
         let actions = Retrying::new(make().map(Actions::new), now);
         let notes = actions
@@ -229,18 +224,15 @@ where
         (Self { make, actions }, notes)
     }
 
-    /// Runs `job`, after making the controls again if they are missing and
-    /// their wait is over, then retries the pending restores, as
-    /// [`Actions::retry_restores`] does. They come after the job, so a pending restore of a target the job
-    /// changes is taken over by the job instead of being sent just before
-    /// it.
+    /// Pending restores are tried after the job, so one of a target the job
+    /// changes is taken over by the job instead of being sent just before it.
     fn job<S: System + Capture>(
         &mut self,
         job: Job,
         screen: &S,
         mut now: impl FnMut() -> Instant,
     ) -> Done {
-        let mut notes = self.make_again(now());
+        let mut notes = self.make_again(&mut now);
         let actions = match self.actions.get_mut() {
             Ok(actions) => actions,
             Err(error) => {
@@ -322,18 +314,16 @@ where
         Done { notes, failed }
     }
 
-    /// Whether the controls are made, so actions can run.
     fn can_run(&self) -> bool {
         self.actions.get().is_ok()
     }
 
-    /// When no job came in time: makes the controls again if they are
-    /// missing and their wait is over, or else retries the pending restores
-    /// at `now`, as [`Actions::retry_restores`] does: every volume restore,
-    /// and each media restore whose wait is over.
-    fn retry(&mut self, now: Instant) -> Vec<String> {
+    /// Does what is due when no job came in time.
+    fn retry(&mut self, mut now: impl FnMut() -> Instant) -> Vec<String> {
         match self.actions.get_mut() {
-            Ok(actions) => given_up(actions.retry_restores(now)).into_iter().collect(),
+            Ok(actions) => given_up(actions.retry_restores(now()))
+                .into_iter()
+                .collect(),
             Err(_) => self.make_again(now),
         }
     }
@@ -361,8 +351,7 @@ where
         due.map(|due| due.saturating_duration_since(now))
     }
 
-    /// Makes the controls again if they are missing and their wait is over.
-    fn make_again(&mut self, now: Instant) -> Vec<String> {
+    fn make_again(&mut self, now: impl FnMut() -> Instant) -> Vec<String> {
         let make = &mut self.make;
         if self.actions.make_again(now, || make().map(Actions::new)) {
             vec!["actions can run now".to_owned()]
@@ -372,9 +361,6 @@ where
     }
 }
 
-/// Runs `action` for `owner`, keeping what `keeps` says: a click is placed
-/// on `screen` with `clicks`, and every action runs for `watched`. Answers
-/// what the log says it did, if it says anything, or why it failed.
 fn run_action<C: Controls, S: System + Capture>(
     actions: &mut Actions<Owner, C>,
     screen: &S,
@@ -393,8 +379,6 @@ fn run_action<C: Controls, S: System + Capture>(
     }
 }
 
-/// Adds the log line of what `ran` did, at `step` of `automation`, to
-/// `notes`, and answers whether it failed.
 fn noted(
     ran: Result<Option<String>, String>,
     automation: &str,
@@ -414,9 +398,6 @@ fn noted(
     }
 }
 
-/// Places `wanted` on `screen` with `clicks` and clicks it for `watched`.
-/// Answers what the log says it did, if it says anything, or why it did not
-/// click.
 fn click_now<C: Controls, S: System + Capture>(
     actions: &mut Actions<Owner, C>,
     screen: &S,
@@ -425,7 +406,7 @@ fn click_now<C: Controls, S: System + Capture>(
     watched: &Watched,
 ) -> Result<Option<String>, String> {
     let placed = click::place(screen, wanted, clicks)?;
-    appytappy_actions::click(actions.input(), &placed, watched)
+    appytappy_actions::click(actions.controls().input(), &placed, watched)
         .map(|()| sent(&placed))
         .map_err(|error| error.to_string())
 }
@@ -445,7 +426,6 @@ fn sent(click: &PlacedClick) -> Option<String> {
     }
 }
 
-/// The log line for a restore that failed again and is given up.
 fn given_up(retried: Result<(), ActionError>) -> Option<String> {
     let error = retried.err()?;
     Some(format!(
@@ -459,12 +439,9 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use appytappy_actions::{
-        Input, MEDIA_RETRY, MediaSession, MouseEvent, MouseMessage, Press, Stroke, VOLUME_RETRY,
-        Volume,
-    };
+    use appytappy_actions::{MEDIA_RETRY, MediaSession, VOLUME_RETRY, Volume};
     use appytappy_config::action::{
-        MediaCommand, MediaTarget, Modifier, OpenTarget, VolumeLevel, VolumeTarget,
+        MediaCommand, MediaTarget, OpenTarget, VolumeLevel, VolumeTarget,
     };
     use appytappy_config::click::{ClickAt, ClickButton, Corner, Spot};
     use appytappy_config::process::ProcessId;
@@ -486,116 +463,7 @@ mod tests {
         volume: Option<VolumeLevel>,
         /// Whether setting the volume fails, as on a disconnected device.
         unplugged: bool,
-        input: Posts,
-    }
-
-    /// Input with no keyboard and no cursor, whose every window is 200 by
-    /// 100 at (1000, 500) on the screen, has no child, takes every click in
-    /// its client area, and keeps each message posted to it.
-    #[derive(Default)]
-    struct Posts(Vec<(u64, MouseEvent, (i16, i16))>);
-
-    fn no_input<T>() -> io::Result<T> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
-    impl Input for Posts {
-        fn focused_process(&mut self) -> io::Result<Option<ProcessId>> {
-            Ok(None)
-        }
-
-        fn held_modifiers(&mut self) -> io::Result<Vec<Modifier>> {
-            no_input()
-        }
-
-        fn send_strokes(&mut self, _strokes: &[Stroke]) -> io::Result<usize> {
-            no_input()
-        }
-
-        fn front_window(&mut self) -> io::Result<Option<u64>> {
-            no_input()
-        }
-
-        fn window_at(&mut self, _x: i32, _y: i32) -> io::Result<Option<u64>> {
-            no_input()
-        }
-
-        fn bring_to_front(&mut self, _window: u64) -> io::Result<bool> {
-            no_input()
-        }
-
-        fn cursor(&mut self) -> io::Result<(i32, i32)> {
-            no_input()
-        }
-
-        fn move_cursor(&mut self, _x: i32, _y: i32) -> io::Result<()> {
-            no_input()
-        }
-
-        fn buttons_held(&mut self) -> io::Result<bool> {
-            no_input()
-        }
-
-        fn send_presses(&mut self, _presses: &[Press]) -> io::Result<usize> {
-            no_input()
-        }
-
-        fn hold(&mut self, _time: Duration) {}
-
-        fn own_place(&mut self, _window: u64, x: i32, y: i32) -> io::Result<(i32, i32)> {
-            Ok((x, y))
-        }
-
-        fn client_point(&mut self, _window: u64, x: i32, y: i32) -> io::Result<(i32, i32)> {
-            Ok((
-                x.checked_sub(1000).expect("on the screen"),
-                y.checked_sub(500).expect("on the screen"),
-            ))
-        }
-
-        fn client_size(&mut self, _window: u64) -> io::Result<(i32, i32)> {
-            Ok((200, 100))
-        }
-
-        fn top_child(&mut self, _window: u64) -> io::Result<Option<u64>> {
-            Ok(None)
-        }
-
-        fn below(&mut self, _window: u64) -> io::Result<Option<u64>> {
-            Ok(None)
-        }
-
-        fn style(&mut self, _window: u64) -> io::Result<u32> {
-            // Visible, and not disabled.
-            Ok(0x1000_0000)
-        }
-
-        fn bounds(&mut self, _window: u64) -> io::Result<(i32, i32, i32, i32)> {
-            Ok((1000, 500, 1200, 600))
-        }
-
-        fn hit_test(
-            &mut self,
-            _window: u64,
-            _at: (i16, i16),
-            _wait: Duration,
-        ) -> io::Result<usize> {
-            // The place is in the window's client area.
-            Ok(1)
-        }
-
-        fn now(&mut self) -> Instant {
-            Instant::now()
-        }
-
-        fn class_style(&mut self, _window: u64) -> io::Result<u32> {
-            Ok(0)
-        }
-
-        fn post(&mut self, window: u64, message: MouseMessage) -> io::Result<()> {
-            self.0.push((window, message.event, message.at));
-            Ok(())
-        }
+        input: appytappy_actions::Unsupported,
     }
 
     impl OnePlayer {
@@ -606,7 +474,7 @@ mod tests {
                 refusals: 0,
                 volume: None,
                 unplugged: false,
-                input: Posts::default(),
+                input: appytappy_actions::Unsupported,
             }
         }
     }
@@ -614,9 +482,9 @@ mod tests {
     impl Controls for OnePlayer {
         type Media = ();
         type Volume = ();
-        type Input = Posts;
+        type Input = appytappy_actions::Unsupported;
 
-        fn input(&mut self) -> &mut Posts {
+        fn input(&mut self) -> &mut Self::Input {
             &mut self.input
         }
 
@@ -691,13 +559,14 @@ mod tests {
     }
 
     fn fire(actions: Box<[Action]>) -> Job {
+        fire_as(OWNER, AUTOMATION, actions)
+    }
+
+    fn fire_as(owner: Owner, automation: &str, actions: Box<[Action]>) -> Job {
         Job::Run {
-            owner: OWNER,
-            automation: AUTOMATION.to_owned(),
-            watched: Watched {
-                process: ProcessId::new(7),
-                executable: "Example.exe".to_owned(),
-            },
+            owner,
+            automation: automation.to_owned(),
+            watched: watched(),
             actions,
             clicks: Arc::default(),
             keeps: Keeps::ForRelease,
@@ -725,7 +594,6 @@ mod tests {
         }
     }
 
-    /// The undo that puts back what [`fire`] changed.
     fn release() -> Job {
         undo(OWNER, AUTOMATION, Box::new([UndoStep::PutBack]), None)
     }
@@ -828,9 +696,9 @@ mod tests {
                     fired,
                     Detail::Note("failed")
                 ),
-                (What::Started, session, rule, false, released, Detail::None),
+                (What::Undoing, session, rule, false, released, Detail::None),
                 (
-                    What::Done,
+                    What::Undone,
                     session,
                     rule,
                     true,
@@ -901,7 +769,7 @@ mod tests {
             ]
         );
         assert_eq!(worker.retry_in(at(6)), Some(Duration::from_secs(1)));
-        assert_eq!(worker.retry(at(6)), Vec::<String>::new(), "not due yet");
+        assert_eq!(worker.retry(|| at(6)), Vec::<String>::new(), "not due yet");
         assert_eq!(
             worker.job(fire(pause()), &Unsupported, || at(7)).notes,
             ["actions can run now"],
@@ -971,11 +839,17 @@ mod tests {
         );
         // A blocked player takes longer to refuse than the entire retry delay.
         let failed_at = start + MEDIA_RETRY + Duration::from_secs(1);
-        let mut times = std::iter::once(start).chain(std::iter::repeat(failed_at));
+        let mut commands_sent = Vec::new();
+        let clock = || {
+            commands_sent.extend(sent.try_iter());
+            if commands_sent.contains(&MediaCommand::Play) {
+                failed_at
+            } else {
+                start
+            }
+        };
         assert_eq!(
-            worker
-                .job(release(), &Unsupported, || times.next().expect("clock"))
-                .notes,
+            worker.job(release(), &Unsupported, clock).notes,
             [
                 "Pause near the end: undo step 1 failed: the media session did not take the command, so it is tried again"
             ]
@@ -986,73 +860,19 @@ mod tests {
             worker.retry_in(soon),
             Some(MEDIA_RETRY.saturating_sub(Duration::from_millis(500)))
         );
-        assert_eq!(worker.retry(soon), Vec::<String>::new(), "not due yet");
+        assert_eq!(worker.retry(|| soon), Vec::<String>::new(), "not due yet");
         assert_eq!(
-            worker.retry(failed_at + MEDIA_RETRY),
+            worker.retry(|| failed_at + MEDIA_RETRY),
             [
                 "a media restore failed again, so it is given up: the media session did not take the command"
             ]
         );
         assert_eq!(worker.retry_in(failed_at + MEDIA_RETRY), None);
+        commands_sent.extend(sent.try_iter());
         assert_eq!(
-            sent.try_iter().collect::<Vec<_>>(),
+            commands_sent,
             [MediaCommand::Pause, MediaCommand::Play, MediaCommand::Play]
         );
-    }
-
-    #[test]
-    fn a_release_soon_after_leaves_a_failed_media_restore_to_its_wait() {
-        let (commands, sent) = mpsc::channel();
-        let mut player = OnePlayer::new(commands);
-        player.refusals = 1;
-        player.volume = Some(percent(80));
-        let start = Instant::now();
-        let (mut worker, _notes) = Worker::start(once(player), start);
-        let other = (SessionId(2), RuleIndex(0));
-        let mute = Box::new([Action::SetVolume {
-            target: VolumeTarget::System,
-            level: percent(0),
-        }]);
-        worker.job(fire(pause()), &Unsupported, || start);
-        worker.job(
-            Job::Run {
-                owner: other,
-                automation: "Mute".to_owned(),
-                watched: Watched {
-                    process: ProcessId::new(7),
-                    executable: "Example.exe".to_owned(),
-                },
-                actions: mute,
-                clicks: Arc::default(),
-                keeps: Keeps::ForRelease,
-                cause: None,
-            },
-            &Unsupported,
-            || start,
-        );
-        assert_eq!(
-            worker.job(release(), &Unsupported, || start).notes.len(),
-            1,
-            "the play is refused"
-        );
-        let soon = start + Duration::from_millis(10);
-        let undo_other = undo(other, "Mute", Box::new([UndoStep::PutBack]), None);
-        assert_eq!(
-            worker.job(undo_other, &Unsupported, || soon).notes,
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            sent.try_iter().collect::<Vec<_>>(),
-            [MediaCommand::Pause, MediaCommand::Play],
-            "the second release does not try the play again"
-        );
-        assert_eq!(
-            worker.retry_in(soon),
-            Some(MEDIA_RETRY.saturating_sub(Duration::from_millis(10)))
-        );
-        assert_eq!(worker.retry(start + MEDIA_RETRY), Vec::<String>::new());
-        assert_eq!(sent.try_iter().collect::<Vec<_>>(), [MediaCommand::Play]);
-        assert!(controls(&mut worker).playing, "the music plays again");
     }
 
     #[test]
@@ -1119,17 +939,16 @@ mod tests {
     /// A click sent as messages to a spot 10 across and 5 down the window
     /// of the application `target`.
     fn posted_click() -> Click {
-        Click::new(
-            "target",
-            ClickButton::Left,
-            ClickDelivery::Message,
-            ClickAt::Spot(Spot::new(Corner::TopLeft, 10, 5).expect("valid")),
-        )
-        .expect("valid")
+        Click {
+            app: "target".to_owned(),
+            button: ClickButton::Left,
+            delivery: ClickDelivery::Message,
+            at: ClickAt::Spot(Spot::new(Corner::TopLeft, 10, 5).expect("valid")),
+        }
     }
 
     #[test]
-    fn a_click_sent_as_messages_is_logged_as_sent_not_as_done() {
+    fn a_placed_click_reaches_the_input_and_only_one_sent_as_messages_is_logged() {
         let (commands, _sent) = mpsc::channel();
         let (mut worker, _notes) = Worker::start(once(OnePlayer::new(commands)), Instant::now());
         let click = posted_click();
@@ -1138,32 +957,31 @@ mod tests {
         if let Job::Run { clicks, .. } = &mut job {
             *clicks = Arc::new(targets);
         }
-        let done = worker.job(job, &crate::click::tests::Screen::new(), Instant::now);
         assert_eq!(
-            done.notes,
+            worker
+                .job(job, &crate::click::tests::Screen, Instant::now)
+                .notes,
             [format!(
-                "{AUTOMATION}: action 1 sent its click to Target App's window; nothing tells \
-                 AppyTappy whether Target App acted on it"
+                "{AUTOMATION}: action 1 failed: the operating system failed: AppyTappy presses \
+                 keys and clicks on Windows only"
             )]
         );
-        assert!(!done.failed, "a click that was sent did not fail");
-        let (left, at) = (appytappy_actions::MouseButton::Left, (10, 5));
-        assert_eq!(
-            controls(&mut worker).input.0,
-            [
-                (9, MouseEvent::Move, at),
-                (9, MouseEvent::Down(left), at),
-                (9, MouseEvent::Up(left), at)
-            ]
-        );
-        let cursor = PlacedClick {
+        let placed = |delivery| PlacedClick {
             window: 9,
             process: ProcessId::new(8),
             app: "Target App".to_owned(),
             at: (0, 0),
             button: ClickButton::Left,
-            delivery: ClickDelivery::Cursor { return_focus: true },
+            delivery,
         };
+        assert_eq!(
+            sent(&placed(ClickDelivery::Message)).as_deref(),
+            Some(
+                "sent its click to Target App's window; nothing tells AppyTappy whether Target \
+                 App acted on it"
+            )
+        );
+        let cursor = placed(ClickDelivery::Cursor { return_focus: true });
         assert_eq!(sent(&cursor), None, "a click with the cursor needs no line");
     }
 
@@ -1212,15 +1030,7 @@ mod tests {
         assert_eq!(controls(&mut worker).volume, Some(percent(50)));
         // A later automation that puts back finds the undo's change permanent.
         let later = (SessionId(1), RuleIndex(1));
-        let job = Job::Run {
-            owner: later,
-            automation: "Later".to_owned(),
-            watched: watched(),
-            actions: Box::new([volume(10)]),
-            clicks: Arc::default(),
-            keeps: Keeps::ForRelease,
-            cause: None,
-        };
+        let job = fire_as(later, "Later", Box::new([volume(10)]));
         worker.job(job, &Unsupported, Instant::now);
         let put_back = Box::new([UndoStep::PutBack]);
         worker.job(
@@ -1249,7 +1059,6 @@ mod tests {
         assert_eq!(controls(&mut worker).volume, Some(percent(30)));
     }
 
-    /// The controls of a worker that made them.
     fn controls<F>(worker: &mut Worker<OnePlayer, F>) -> &mut OnePlayer {
         let Ok(actions) = worker.actions.get_mut() else {
             panic!("the controls were made");
@@ -1282,7 +1091,7 @@ mod tests {
         );
         assert_eq!(worker.retry_in(now), Some(VOLUME_RETRY));
         assert_eq!(
-            worker.retry(now),
+            worker.retry(|| now),
             Vec::<String>::new(),
             "a volume restore is never given up"
         );

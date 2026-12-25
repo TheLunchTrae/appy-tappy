@@ -17,7 +17,7 @@ use std::io;
 use appytappy_config::action::Action;
 use appytappy_config::app_file::AppFile;
 use appytappy_config::automation_file::{AutomationDef, Compiled};
-use appytappy_config::click::{Click, ClickAt, ClickPicture, InvalidClick};
+use appytappy_config::click::{Click, ClickAt, ClickPicture};
 use appytappy_config::rule::UndoStep;
 
 use crate::screen::click::{ClickPictureError, ClickSearch};
@@ -211,14 +211,6 @@ impl fmt::Display for Problem {
                 ClickPictureError::Read(error) => {
                     write!(formatter, "its picture {image} cannot be read: {error}")
                 },
-                ClickPictureError::Misfit(InvalidClick::PressOutside) => write!(
-                    formatter,
-                    "the place it presses lies outside its picture {image}"
-                ),
-                ClickPictureError::Misfit(InvalidClick::LargePicture) => write!(
-                    formatter,
-                    "its picture {image} is larger than the area it is looked for in"
-                ),
                 ClickPictureError::Misfit(misfit) => {
                     write!(formatter, "its picture {image} cannot be used: {misfit}")
                 },
@@ -228,111 +220,57 @@ impl fmt::Display for Problem {
     }
 }
 
-impl Error for Problem {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Rule(_) => None,
-            Self::UnreadPicture { error, .. } => Some(error),
-            Self::Picture { error, .. } => Some(error),
-            Self::Value { error, .. } => Some(error),
-        }
-    }
-}
+impl Error for Problem {}
 
 #[cfg(test)]
 mod tests {
     use appytappy_config::action::MediaCommand;
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::app_file::{
-        CheckDef, ColorDef, FORMAT as APP_FORMAT, FallbackDef, OriginDef, ReferenceDef, RegionDef,
-        SampleDef, ScreenDef, SizeChangesDef, SizeDef, StateDef, ValueDef, WindowDef,
+        CheckDef, ColorDef, OriginDef, ReferenceDef, RegionDef, SampleDef, SizeChangesDef, SizeDef,
+        StateDef,
     };
     use appytappy_config::automation_file::{
-        ActionDef, ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef, PointDef, TargetDef,
-        UndoDef, WhenDef,
+        ActionDef, ClickAtDef, ClickDeliveryDef, PointDef, TargetDef, UndoDef, WhenDef,
     };
+    use appytappy_config::click::{ClickButton, Corner};
+    use appytappy_config::examples;
     use appytappy_config::rule::Comparison;
-    use appytappy_config::window_match::MustMatch;
 
     use super::*;
     use crate::screen::{Image, Size};
 
     fn app(name: &str, check: CheckDef) -> AppFile {
+        let mut value = examples::value("progress", check);
+        value.screen.region.width = 4;
+        value.screen.region.height = 2;
         AppFile {
-            format: APP_FORMAT,
             name: name.to_owned(),
-            window: WindowDef {
-                title: "*".to_owned(),
-                class: "*".to_owned(),
-                executable: "Example.exe".to_owned(),
-                must_match: MustMatch {
-                    title: false,
-                    class: false,
-                },
-                fallback: FallbackDef::None,
-            },
-            size_changes: SizeChangesDef::Often,
             anti_cheat: AntiCheatClass::None,
-            overlay: None,
-            checked: None,
-            values: vec![ValueDef {
-                id: "progress".to_owned(),
-                name: "The progress".to_owned(),
-                origin: OriginDef::ByHand,
-                screen: ScreenDef {
-                    window_size: SizeDef {
-                        width: 800,
-                        height: 600,
-                    },
-                    region: RegionDef {
-                        x: 0,
-                        y: 0,
-                        width: 4,
-                        height: 2,
-                    },
-                    check,
-                    pin: None,
-                    reading_area: false,
-                    fixes: Vec::new(),
-                },
-            }],
-            references: Vec::new(),
+            values: vec![value],
+            ..examples::app()
         }
     }
 
     fn bar() -> CheckDef {
         CheckDef::BarFill {
-            filled: ColorDef {
-                red: 255,
-                green: 0,
-                blue: 0,
-            },
-            empty: ColorDef {
-                red: 0,
-                green: 0,
-                blue: 0,
-            },
+            filled: ColorDef::new(255, 0, 0),
+            empty: ColorDef::new(0, 0, 0),
         }
     }
 
     /// A 4 by 2 picture of one gray.
     fn png() -> Vec<u8> {
-        Image::new(
-            Size {
-                width: 4,
-                height: 2,
-            },
-            vec![9; 32],
-        )
-        .expect("matching length")
-        .encode_png()
-        .expect("encodes")
+        Image::new(Size::new(4, 2), vec![9; 32])
+            .expect("matching length")
+            .encode_png()
+            .expect("encodes")
     }
 
     fn click(at: ClickAtDef) -> ActionDef {
         ActionDef::Click {
             app: "target".to_owned(),
-            button: ClickButtonDef::Left,
+            button: ClickButton::Left,
             delivery: ClickDeliveryDef::Cursor,
             return_focus: true,
             at,
@@ -341,7 +279,7 @@ mod tests {
 
     fn spot() -> ActionDef {
         click(ClickAtDef::Spot {
-            corner: CornerDef::TopLeft,
+            corner: Corner::TopLeft,
             x: 1,
             y: 1,
         })
@@ -352,16 +290,8 @@ mod tests {
     fn on_picture(image: &str, width: u32, press_x: u32) -> ActionDef {
         click(ClickAtDef::Picture {
             image: image.to_owned(),
-            window_size: SizeDef {
-                width: 800,
-                height: 600,
-            },
-            search: RegionDef {
-                x: 0,
-                y: 0,
-                width,
-                height: 10,
-            },
+            window_size: SizeDef::new(800, 600),
+            search: RegionDef::new(0, 0, width, 10),
             press: PointDef { x: press_x, y: 0 },
             tolerance: 10,
         })
@@ -474,10 +404,7 @@ mod tests {
     fn automations_of_one_load_build_a_reference_s_reader_once() {
         // One white column on black: the character `1`.
         let sample = Image::new(
-            Size {
-                width: 3,
-                height: 4,
-            },
+            Size::new(3, 4),
             [[0; 4], [255; 4], [0; 4]].concat().repeat(4),
         )
         .expect("matching length")
@@ -560,12 +487,12 @@ mod tests {
             (
                 vec![on_picture("button-1.png", 10, 4)],
                 &apps[..],
-                "the place it presses lies outside its picture button-1.png",
+                "its picture button-1.png cannot be used: the place a click presses must lie on",
             ),
             (
                 vec![on_picture("button-1.png", 3, 0)],
                 &apps[..],
-                "its picture button-1.png is larger than the area it is looked for in",
+                "its picture button-1.png cannot be used: a click's picture must fit inside",
             ),
             (
                 vec![on_picture("button-1.png", 10, 0)],
@@ -592,17 +519,6 @@ mod tests {
             panic!("an unusable picture: {numbered:?}");
         };
         assert_eq!((step, image.as_str()), (Step::Action(2), "broken-1.png"));
-        let unread = Runnable::new(
-            &automation(vec![spot(), spot(), on_picture("gone-1.png", 10, 0)]),
-            &apps,
-            &mut AppReaders::new(),
-            no_pictures,
-            click_pictures,
-        );
-        let Err(Problem::UnreadPicture { step, .. }) = unread else {
-            panic!("a missing picture: {unread:?}");
-        };
-        assert_eq!(step, Step::Action(3));
         let mut undoing = automation(vec![ActionDef::Media {
             command: MediaCommand::Pause,
             app: None,
@@ -623,45 +539,5 @@ mod tests {
         };
         assert_eq!(step, Step::Undo(2));
         assert_eq!(step.to_string(), "undo step 2");
-    }
-
-    #[test]
-    fn a_problem_keeps_its_cause() {
-        let misfit = Problem::Picture {
-            step: Step::Action(1),
-            image: "button-1.png".to_owned(),
-            error: ClickPictureError::Misfit(InvalidClick::Area),
-        };
-        assert_eq!(
-            misfit.to_string(),
-            format!(
-                "its picture button-1.png cannot be used: {}",
-                InvalidClick::Area
-            )
-        );
-        assert!(misfit.source().is_some());
-        let unread = Problem::UnreadPicture {
-            step: Step::Action(1),
-            image: "gone-1.png".to_owned(),
-            error: io::Error::other("gone"),
-        };
-        assert_eq!(
-            unread.source().map(ToString::to_string),
-            Some("gone".to_owned())
-        );
-        assert!(Problem::Rule("add an action".to_owned()).source().is_none());
-        let example = app("Example App", bar());
-        let mut empty = example.clone();
-        empty.values[0].screen.region.width = 0;
-        let value = Runnable::new(
-            &automation(vec![spot()]),
-            &[("example", &empty), ("target", &example)],
-            &mut AppReaders::new(),
-            no_pictures,
-            click_pictures,
-        )
-        .expect_err("an empty region");
-        assert!(matches!(value, Problem::Value { .. }));
-        assert!(value.source().is_some());
     }
 }

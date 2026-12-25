@@ -1,4 +1,12 @@
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 
 import type { Combine } from '../lib/bindings.ts';
 import { type Drag, type DragInput, IDLE, shownBoxes, step } from '../lib/drag.ts';
@@ -23,7 +31,6 @@ const DRAG_SLOP = 3;
 /** The room a region's label needs beside its box, in drawn pixels. */
 const TAG_ROOM = 26;
 
-/** The corner handle that `target` is, or null when it is anything else. */
 function cornerOf(target: EventTarget): Corner | null {
   const name = target instanceof HTMLElement ? target.dataset['corner'] : undefined;
   return CORNERS.find((corner) => corner === name) ?? null;
@@ -33,7 +40,6 @@ function cornerOf(target: EventTarget): Corner | null {
 interface OtherBox {
   readonly id: number;
   readonly rect: Rect;
-  /** What its tag says, such as its number. */
   readonly label: string;
 }
 
@@ -45,7 +51,6 @@ interface Props {
   /** The screenshot shown, or null for the live view. A drag ends when it changes. */
   readonly screenshot: number | null;
   readonly region: Rect | null;
-  /** Whether the region is being recorded. */
   readonly recording?: boolean;
   /** Whether the region is a reading area, larger than what it reads, which shows dashed. */
   readonly area?: boolean;
@@ -72,7 +77,6 @@ interface Props {
   readonly onPointer?: (phase: 'down' | 'up') => void;
   /** Called with the region a finished drag made, drawn anew or adjusted. A drag that is interrupted calls nothing. */
   readonly onRegion: (region: Rect, made: 'drawn' | 'adjusted') => void;
-  /** Called with the rough box dragged with the snap tool. */
   readonly onSnap?: (rough: Rect, combine: Combine) => void;
   /** Called with the pixel clicked with the click tool. */
   readonly onSelectAt?: (point: Point, combine: Combine) => void;
@@ -144,7 +148,6 @@ function Shade({ ignored, width }: { readonly ignored: Uint8Array; readonly widt
   return <canvas ref={canvas} className="shade" width={width} height={height} aria-hidden="true" />;
 }
 
-/** The region over a picture, drawn and adjusted with the pointer. */
 export function RegionSurface({
   size,
   shown,
@@ -212,25 +215,23 @@ export function RegionSurface({
     pointer.current = { x: event.clientX, y: event.clientY };
     return under(pointer.current, event.currentTarget.getBoundingClientRect());
   };
-  const shifted = (): void => {
+  const shifted = useEffectEvent((): void => {
     const bounds = surface.current?.getBoundingClientRect();
     if (pointer.current !== null && bounds !== undefined) {
       send({ type: 'shifted', point: under(pointer.current, bounds) });
     }
-  };
-
-  const latestly = useRef({ send, shifted });
-  useEffect(() => {
-    latestly.current = { send, shifted };
+  });
+  const endDrag = useEffectEvent((): void => {
+    send({ type: 'changed' });
   });
   // A drag belongs to one picture and one way of taking presses, so a change to either ends it.
   useEffect(() => {
-    latestly.current.send({ type: 'changed' });
+    endDrag();
   }, [screenshot, size.width, size.height, editable, picking, tool]);
   // A scroll or a zoom moves the picture under a pointer that stays still, and no pointer event tells of it.
   useEffect(() => {
     const scrolled = (): void => {
-      latestly.current.shifted();
+      shifted();
     };
     document.addEventListener('scroll', scrolled, true);
     return () => {
@@ -238,7 +239,7 @@ export function RegionSurface({
     };
   }, []);
   useEffect(() => {
-    latestly.current.shifted();
+    shifted();
   }, [shown.width, shown.height]);
 
   const start = (event: PointerEvent<HTMLDivElement>): void => {

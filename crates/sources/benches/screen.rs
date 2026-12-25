@@ -62,7 +62,7 @@ fn main() -> BenchResult {
         first.pixel(70, 25).ok_or_else(missing)?,
         first.pixel(250, 25).ok_or_else(missing)?,
     )
-    .map_err(|_same| io::Error::other("the fixture bar's colors match"))?;
+    .ok_or_else(|| io::Error::other("the fixture bar's colors match"))?;
     let glyphs = Image::decode_png(include_bytes!("../tests/fixtures/digits.png"))?;
     let mut reader = DigitReader::new();
     reader.learn(&glyphs, "0123456789.%")?;
@@ -92,10 +92,7 @@ fn main() -> BenchResult {
     })?;
     // A capture of one value copies only its region, so the frame is the
     // value's pixels already.
-    let alone = Size {
-        width: 400,
-        height: 100,
-    };
+    let alone = Size::new(400, 100);
     let frame = Image::new(alone, vec![0; 400 * 100 * 4])?;
     let placed = Placed::new(
         alone,

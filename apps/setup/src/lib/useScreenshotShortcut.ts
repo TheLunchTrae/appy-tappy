@@ -1,6 +1,6 @@
 // The global shortcut that takes a screenshot, and choosing a new one.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 
 import { type ShortcutEvent, register, unregister } from '@tauri-apps/plugin-global-shortcut';
 
@@ -47,9 +47,10 @@ export function useScreenshotShortcut(onPress: (() => Promise<unknown>) | null):
   const { shortcut, ...choice } = useShortcutChoice();
   const { choosing } = choice;
   const [error, setError] = useState<string | null>(null);
-  const latest = useRef(onPress);
-  useEffect(() => {
-    latest.current = onPress;
+  const take = useEffectEvent((): void => {
+    if (onPress !== null) {
+      background(onPress());
+    }
   });
 
   const takes = onPress !== null;
@@ -60,8 +61,8 @@ export function useScreenshotShortcut(onPress: (() => Promise<unknown>) | null):
     let active = true;
     const registration = { shortcut };
     const pressed = (event: ShortcutEvent): void => {
-      if (active && event.state === 'Pressed' && latest.current !== null) {
-        background(latest.current());
+      if (active && event.state === 'Pressed') {
+        take();
       }
     };
     const cancel = ask(

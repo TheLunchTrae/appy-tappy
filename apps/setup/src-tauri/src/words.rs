@@ -1,5 +1,7 @@
 //! Words every message for the user shares.
 
+use std::iter;
+
 /// `text` as a sentence: a capital letter first and a full stop last, which
 /// text that ends with one keeps. Empty text stays empty.
 pub(crate) fn sentence(text: &str) -> String {
@@ -15,46 +17,35 @@ pub(crate) fn sentence(text: &str) -> String {
 }
 
 /// `name`, or `name` with ` 2`, ` 3` and so on, whichever comes first that
-/// none of `taken` is, with spaces at either end trimmed and the capitals of
-/// ASCII letters ignored, as
-/// [`AppFile::check`](appytappy_config::app_file::AppFile::check) tells
-/// names apart.
+/// none of `taken` is, with spaces at either end trimmed.
 pub(crate) fn free_name(taken: &[&str], name: &str) -> String {
     let name = name.trim();
-    let is_taken = |candidate: &str| {
-        taken
-            .iter()
-            .any(|other| other.trim().eq_ignore_ascii_case(candidate))
-    };
-    if !is_taken(name) {
-        return name.to_owned();
-    }
-    // `taken` is finite, so one of its length plus one numbers is free.
-    (2_usize..=taken.len().saturating_add(2))
-        .map(|number| format!("{name} {number}"))
-        .find(|candidate| !is_taken(candidate))
-        .unwrap_or_else(|| name.to_owned())
+    first_free(taken, name.to_owned(), |number| format!("{name} {number}"))
 }
 
 /// The name of a copy of what is named `name`, as Windows names a copied
 /// file: `Pause music - Copy`, then `Pause music - Copy (2)` and on, the
-/// first that none of `names` has. Names compare as the pages compare them:
-/// without spaces at either end, ignoring the capitals of ASCII letters.
+/// first that none of `names` has.
 pub(crate) fn copy_name(name: &str, names: &[&str]) -> String {
-    let taken = |candidate: &str| {
-        names
-            .iter()
-            .any(|each| each.trim().eq_ignore_ascii_case(candidate))
-    };
     let first = format!("{} - Copy", name.trim());
-    if !taken(&first) {
-        return first;
-    }
+    first_free(names, first.clone(), |number| format!("{first} ({number})"))
+}
+
+/// `first`, or else what `numbered` makes of 2, 3 and so on, whichever comes
+/// first that none of `taken` is. Names compare without spaces at either end
+/// and ignoring the capitals of ASCII letters, as
+/// [`AppFile::check`](appytappy_config::app_file::AppFile::check) tells them
+/// apart.
+fn first_free(taken: &[&str], first: String, numbered: impl Fn(usize) -> String) -> String {
     // One more number is tried than there are names, so one is free.
-    let last = names.len().saturating_add(2);
-    (2..=last)
-        .map(|number| format!("{first} ({number})"))
-        .find(|candidate| !taken(candidate))
+    let numbers = (2..=taken.len().saturating_add(2)).map(numbered);
+    iter::once(first.clone())
+        .chain(numbers)
+        .find(|candidate| {
+            !taken
+                .iter()
+                .any(|other| other.trim().eq_ignore_ascii_case(candidate))
+        })
         .unwrap_or(first)
 }
 

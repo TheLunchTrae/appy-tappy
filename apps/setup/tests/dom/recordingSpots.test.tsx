@@ -1,10 +1,8 @@
-import { afterEach, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { cleanup, render } from '@testing-library/react';
 
 import type { RecordingView } from '../../src/lib/bindings.ts';
 import { RecordingSpots } from '../../src/components/Recording.tsx';
-
-afterEach(cleanup);
 
 const at = { width: 640, height: 480 };
 const view: RecordingView = {

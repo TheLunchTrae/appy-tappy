@@ -8,7 +8,6 @@ import {
   fitLabel,
   matchSummary,
   sentence,
-  required,
   startAppSetup,
   scoreText,
   withMustMatch,
@@ -18,7 +17,7 @@ const example = exactWindow({ title: 'Example App - Save 3', class: 'ExampleWind
 
 describe('a new match', () => {
   test('requires only the executable and has no fallback', () => {
-    expect(required(example)).toEqual(['executable']);
+    expect(example.mustMatch).toEqual({ title: false, class: false });
     expect(example.fallback).toBe('none');
     expect(example.title).toBe('Example App - Save 3');
   });
@@ -27,8 +26,8 @@ describe('a new match', () => {
 describe('must match', () => {
   test('ticks and unticks the title and class, and always keeps the executable', () => {
     const both = withMustMatch(example, 'class', true);
-    expect(required(both)).toEqual(['class', 'executable']);
-    expect(required(withMustMatch(both, 'class', false))).toEqual(['executable']);
+    expect(both.mustMatch).toEqual({ title: false, class: true });
+    expect(withMustMatch(both, 'class', false).mustMatch).toEqual({ title: false, class: false });
   });
 
   test('drops the fallback once only the executable is required', () => {

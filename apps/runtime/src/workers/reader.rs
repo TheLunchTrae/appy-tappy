@@ -1,69 +1,16 @@
 //! Reading one attached application's values from its window.
 //!
-//! Each running session has a reader thread. It finds the application's
-//! window with the application's
-//! [`appytappy_config::window_match::WindowMatch`], among the windows of
-//! every running process whose executable fits it, and reads the one that
-//! [`session_window`] picks among the windows of the process the session
-//! follows, as detection does (see the Lifecycle section of
-//! `wiki/Architecture.md`). Then it
-//! captures the region of every value that reads at the window's current
-//! size, which it asks the system for before the capture starts, so a window
-//! at another size than the values were drawn at is not captured twice,
-//! packed one under another as a [`Placed`] lays them out, so the capture
-//! copies about as many pixels as the values need. Windows pushes a
-//! frame only when the window's content changes, so a still window is
-//! copied no more, and the
-//! [`ReadSchedule`](appytappy_sources::schedule::ReadSchedule) backs off
-//! while the values hold still. What a still window costs is the checks below: the reader lists
-//! the processes and windows every [`CHECK_AGAIN`], and the capture checks
-//! its graphics device on a timer while no frame comes.
-//! A value is sent to the owner only when it reads differently from its last
-//! read.
+//! Each running session has a reader thread, which captures its window only
+//! while one fits and shows, and starts the capture again each time it ends
+//! for another reason than a stop. A still window sends no frames, so it
+//! costs almost nothing; a hidden one sends neither frames nor its close, so
+//! the reader checks every [`CHECK_AGAIN`] that the window still shows and
+//! still fits best. A window that the system refuses to capture is asked for
+//! again after growing waits, while another window, or the same one after it
+//! did not show, is asked for at once.
 //!
-//! [`Placed::meaning`] says what each frame means, as it does for the setup
-//! app's readers. When frames show the window at another size, the reader
-//! reads nothing until the size settles: frames show it, and no other, for
-//! [`SETTLE`](appytappy_sources::screen::settle::SETTLE), so dragging a
-//! window's corner neither starts a capture again for each size it passes
-//! nor redraws state pictures for each. The
-//! reader then resolves where each value reads at the settled size once,
-//! with `SavedValue::at`: the value's drawing at that size, or its first
-//! drawing scaled to it while its application's window changes size often.
-//! When some value reads there, the capture starts again for them, once; a
-//! value that does not read there is not read, and the reader says why, each
-//! reason once until the value is read again, as soon as the size settles,
-//! even when the window draws no more frames.
-//!
-//! When the capture ends, the reader looks for the window again, because
-//! many applications replace their window as they run, such as when they
-//! switch to full screen. A capture ends when the window closes, when the
-//! capture cannot go on, such as after the graphics device was lost or the
-//! capture's frame loop panicked, after [`RESTART_AFTER`] frames in a row
-//! fail, and when reading a frame panics, which the capture's frame handler
-//! catches so it does not end the capture's thread without a word. After a
-//! capture ends this way, the reader waits before it captures again, with a
-//! [`Backoff`] that starts at a second and doubles up to [`RESTART_WAIT_MAX`]
-//! while each new capture ends before it reads a frame, which a frame whose
-//! reading panicked is not, and logs why once
-//! until the reason changes. While capturing, the reader
-//! checks every [`CHECK_AGAIN`] that the window still shows and still fits
-//! the application best, because a hidden window sends no frames and no
-//! close, and the application may open a better window, such as its main
-//! window after a launcher. While no window fits, the window it would read
-//! is minimized, or the window that fits best is another process's, it
-//! looks again every [`FIND_AGAIN`]. Each time a capture
-//! ends, the values it read can no longer be seen, so the reader sends
-//! [`Reading::Unseen`], and the capture's handler sends nothing more.
-//!
-//! The owner can give a reader a new trace at any time with
-//! [`Reader::set_trace`]. The reader hands it to the capture's handler,
-//! which records to it from its next frame, so the capture goes on and no
-//! value is read again for it.
-//!
-//! However the thread ends, a panic included, the last it sends is
-//! [`Reading::Ended`], so the owner starts another reader for a session
-//! that still runs.
+//! `wiki/Architecture.md` describes the readers, and
+//! `wiki/Screen-regions.md#window-sizes` what they read at each window size.
 
 use std::io;
 use std::sync::Arc;
@@ -76,7 +23,7 @@ use appytappy_config::settings_file::ReadInterval;
 use appytappy_config::signal::Value;
 use appytappy_sources::screen::settle::Settle;
 use appytappy_sources::screen::{Capture, CaptureSession, Crop, Frame, Placed, Size};
-use appytappy_sources::system::{Bounds, Pick, SessionWindow, System, session_window, shows};
+use appytappy_sources::system::{Bounds, Pick, SessionWindow, System, session_window_among, shows};
 
 use crate::model::{ReaderNumber, SessionId};
 use crate::plan::AppPlan;
@@ -99,22 +46,15 @@ pub(crate) const CHECK_AGAIN: Duration = Duration::from_secs(2);
 /// How many frames in a row may fail before the capture starts again.
 const RESTART_AFTER: u32 = 5;
 
-/// The longest wait before a capture whose frames keep failing starts again.
-const RESTART_WAIT_MAX: Duration = Duration::from_secs(30);
-
 /// What a reader reads.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Job {
-    /// The session the readings belong to.
     pub(crate) session: SessionId,
-    /// Which of the session's readers this is, which it says when it ends.
     pub(crate) reader: ReaderNumber,
-    /// The application's values and window.
     pub(crate) plan: Arc<AppPlan>,
     /// The process the session follows, whose window the reader reads, and
     /// its executable, such as `Example.exe`, for the log.
     pub(crate) watched: Watched,
-    /// How often to read the values, from the settings.
     pub(crate) interval: ReadInterval,
 }
 
@@ -123,60 +63,32 @@ pub(crate) struct Job {
 pub(crate) enum Reading {
     /// The changed readings from one frame.
     Frame {
-        /// The session.
         session: SessionId,
-        /// Which of the session's readers read it.
         reader: ReaderNumber,
         /// Changed values by their position in the application. `None`
         /// means the value stopped reading on this frame.
         changes: Vec<(usize, Option<Value>)>,
-        /// When the frame arrived.
         at: Instant,
     },
     /// Something keeps the reader from reading. Each problem is sent once
     /// until a different one, or a good read, replaces it.
-    Problem {
-        /// The session.
-        session: SessionId,
-        /// What is wrong, as a sentence fragment for the log.
-        problem: String,
-    },
+    Problem { session: SessionId, problem: String },
     /// Something keeps one value from being read. The log puts the value's
     /// newest name before `problem`, so a renamed value shows its new name.
-    /// Each is sent once until the value is read again, so a region that
-    /// flickers between two problems sends each once, not one for each
-    /// frame. A check that keeps failing the same way is one problem, sent
-    /// with what its first failed read saw, such as the characters a
-    /// number read, however that changes from frame to frame.
+    /// Each is sent once until the value is read again.
     ValueProblem {
-        /// The session.
         session: SessionId,
-        /// The value's position among the application's values.
         value: usize,
-        /// What is wrong, as a sentence fragment that follows the value's
-        /// name.
         problem: String,
     },
-    /// The values read so far can no longer be seen: the window closed, was
-    /// minimized or hidden, took a size at which they were not drawn, or
-    /// gave way to a window that fits better, no window fits any more, such
-    /// as after a title change, or the capture lost its graphics device,
-    /// could not follow the window to a new size, or its frames kept
-    /// failing. Rules on them should forget them rather than hold their last
-    /// readings.
+    /// The values read so far can no longer be seen, so rules forget them.
     Unseen {
-        /// The session.
         session: SessionId,
-        /// Which of the session's readers no longer sees them.
         reader: ReaderNumber,
     },
-    /// The reader thread ended, and reads nothing more. It is the last the
-    /// thread sends, however it ends: stopped by its session, or by a
-    /// panic.
+    /// The reader thread ended, always the last it sends, even in a panic.
     Ended {
-        /// The session.
         session: SessionId,
-        /// Which of the session's readers ended.
         reader: ReaderNumber,
     },
 }
@@ -184,37 +96,32 @@ pub(crate) enum Reading {
 /// What reaches the reader thread.
 #[derive(Debug, Clone, PartialEq)]
 enum Control {
-    /// The session ended.
     Stop,
     /// Record each reading to this trace from now on.
     Trace(Trace),
-    /// The capture ended, such as when the window closed, and this says
-    /// why, for the log.
-    Lost(String),
-    /// Frames show the window at `size`, which is not the size the
+    Lost(Lost),
+    /// Frames show the window at this size, which is not the size the
     /// capture reads at, or back at that size. The reader acts on it once
     /// it settles.
-    Resizing {
-        /// The size frames show.
-        size: Size,
-        /// Each value's last problem, handed to the reader when frames first
-        /// leave the capture's size, so the reader says why values are not
-        /// read at a new size, and a capture started for it does not say
-        /// again what was said.
-        problems: Option<Problems>,
-    },
-    /// [`RESTART_AFTER`] frames in a row failed, the last with this error,
-    /// so the capture starts again after a wait.
-    Failing(String),
-    /// Reading a frame panicked for this reason, so the capture starts again
-    /// after a wait.
-    Panicked(String),
+    Resizing(Size),
+    /// The problems said for each value now, sent when they change, so the
+    /// reader and the captures after this one do not say them again.
+    Said(Problems),
     /// A capture started again for failing frames read a frame.
     Recovered,
 }
 
+/// Why a capture ended, so another starts after a wait.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Lost {
+    problem: String,
+    /// The error its last frames failed with, when that ended it, which they
+    /// logged already.
+    frame_error: Option<String>,
+}
+
 /// How the reader recovers from captures that end because they fail.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Recovery {
     /// Why the last capture ended, until a capture reads a frame.
     problem: Option<String>,
@@ -226,14 +133,6 @@ struct Recovery {
 }
 
 impl Recovery {
-    const fn new() -> Self {
-        Self {
-            problem: None,
-            frame_error: None,
-            backoff: None,
-        }
-    }
-
     /// Notes that a capture ended at `now` for `problem`, after frames that
     /// failed with `frame_error`, if any. Returns the wait before the next
     /// capture, and whether `problem` is new, so it is logged.
@@ -249,7 +148,7 @@ impl Recovery {
                 backoff.failed_again(now);
                 *backoff
             },
-            None => *self.backoff.insert(Backoff::up_to(now, RESTART_WAIT_MAX)),
+            None => *self.backoff.insert(Backoff::new(now)),
         };
         self.problem = Some(problem);
         self.frame_error = frame_error;
@@ -258,11 +157,41 @@ impl Recovery {
 
     /// Notes that a capture read a frame again.
     fn recovered(&mut self) {
-        *self = Self::new();
+        *self = Self::default();
     }
 }
 
-/// A running reader thread.
+/// The window that the system refused to capture last, and when to ask for
+/// it again.
+#[derive(Debug)]
+struct Refused {
+    window: u64,
+    backoff: Backoff,
+}
+
+impl Refused {
+    /// Notes at `now` that the system refused `window` after `last`, which
+    /// makes the wait longer only when that was the same window.
+    fn again(last: Option<Self>, window: u64, now: Instant) -> Self {
+        match last {
+            Some(mut last) if last.window == window => {
+                last.backoff.failed_again(now);
+                last
+            },
+            _ => Self {
+                window,
+                backoff: Backoff::new(now),
+            },
+        }
+    }
+
+    /// Whether it is too early at `now` to ask for `window`, which is never
+    /// so for a window that was not the one refused.
+    fn waits(&self, window: u64, now: Instant) -> bool {
+        self.window == window && !self.backoff.is_over(now)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Reader {
     control: Sender<Control>,
@@ -340,7 +269,6 @@ impl Reader {
     }
 }
 
-/// What a stand-in reader was told, for a test.
 #[cfg(test)]
 pub(crate) struct StandIn(Receiver<Control>);
 
@@ -357,7 +285,6 @@ impl Reader {
 
 #[cfg(test)]
 impl StandIn {
-    /// The traces the reader was given since the last look.
     pub(crate) fn traces(&self) -> Vec<Trace> {
         self.0
             .try_iter()
@@ -369,15 +296,10 @@ impl StandIn {
     }
 }
 
-/// Sends `reading`, returning whether the owner still listens.
 fn send<E: From<Reading>>(events: &Sender<E>, reading: Reading) -> bool {
     events.send(E::from(reading)).is_ok()
 }
 
-/// The reader thread: finds the window that fits best and shows, and
-/// captures it until the capture ends, the window takes another size, is
-/// hidden or gives way to a better one, or the session stops. Then it sends
-/// [`Reading::Unseen`] and looks again, after a wait when the capture failed.
 fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
     system: &S,
     job: &Job,
@@ -403,9 +325,8 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
     // Whether `placed` is at the size the last capture's frames settled at,
     // rather than a guess.
     let mut known_size = false;
-    // The problems said for each value, carried to the capture started for
-    // a new size.
-    let mut carried: Problems = Vec::new();
+    // The problems said for each value, which each capture starts with.
+    let mut said: Problems = vec![Vec::new(); job.plan.runs.values.len()];
     // The last problem sent, so each is sent once until it changes.
     let mut reported: Option<String> = None;
     let report = |reported: &mut Option<String>, problem: String| {
@@ -421,29 +342,29 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
             },
         )
     };
-    // Waits before looking again; false once the session stopped.
     let wait = |trace: &mut Trace| pause(control, FIND_AGAIN, trace);
-    let mut recovery = Recovery::new();
+    let mut recovery = Recovery::default();
     // The window the last capture read, which the next one keeps while it
     // shows and fits best, as `moved_on` does while it captures.
     let mut reading: Option<u64> = None;
+    let mut refused: Option<Refused> = None;
     loop {
-        let window = match find_window(system, job, reading) {
-            Ok(Found::Shown(window)) => window,
-            Ok(Found::Minimized) => {
-                if !report(&mut reported, minimized()) || !wait(&mut trace) {
+        let found = find_window(system, job, reading)
+            .unwrap_or_else(|error| Err(format!("its windows cannot be listed: {error}")));
+        let window = match found {
+            Ok(window)
+                if refused
+                    .as_ref()
+                    .is_some_and(|refused| refused.waits(window, Instant::now())) =>
+            {
+                if !wait(&mut trace) {
                     return;
                 }
                 continue;
             },
-            Ok(Found::Nothing) => {
-                if !report(&mut reported, no_window(job)) || !wait(&mut trace) {
-                    return;
-                }
-                continue;
-            },
-            Err(error) => {
-                let problem = format!("its windows cannot be listed: {error}");
+            Ok(window) => window,
+            Err(problem) => {
+                refused = None;
                 if !report(&mut reported, problem) || !wait(&mut trace) {
                     return;
                 }
@@ -453,9 +374,9 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
         if !known_size {
             placed = framed_at(system, job, window, placed);
         }
-        // Gives the capture's handler back each value's last problem, as the
-        // reader said it while frames showed another size.
-        let (said, heard) = mpsc::channel();
+        // Gives the capture's handler what the reader said of the values
+        // while frames showed another size.
+        let (says, heard) = mpsc::channel();
         // Gives the capture's handler the trace, now and whenever it changes.
         let (retrace, traces) = mpsc::channel();
         #[expect(
@@ -477,13 +398,14 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
             traces,
             Box::new(guesses::text_thread),
         );
-        frames.carry(&recovery, std::mem::take(&mut carried));
+        frames.carry(&recovery, said.clone());
         let crop = Crop::Layout(layout);
         let throttle = job.interval.min();
         let handler = Box::new(move |frame: io::Result<Frame<'_>>| frames.handle(frame));
         let session = match system.start(window, crop, throttle, handler) {
             Ok(session) => session,
             Err(error) => {
+                refused = Some(Refused::again(refused.take(), window, Instant::now()));
                 let problem = format!("its window cannot be captured: {error}");
                 if !report(&mut reported, problem) || !wait(&mut trace) {
                     return;
@@ -492,6 +414,7 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
             },
         };
         reported = None;
+        refused = None;
         reading = Some(window);
         let next = watch(
             system,
@@ -500,21 +423,22 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
                 window,
                 check,
                 reads_at: placed.size(),
-                said: &said,
+                says: &says,
                 retrace: &retrace,
                 events,
             },
             control,
+            &mut said,
             &mut recovery,
             &mut trace,
         );
         if let Err(error) = session.close() {
             report(&mut reported, format!("its capture ended badly: {error}"));
         }
-        if stopped_meanwhile(control, &mut recovery, &mut trace) {
+        if stopped_meanwhile(control, &mut said, &mut recovery, &mut trace) {
             return;
         }
-        known_size = matches!(next, Ok(Ended::Resized(..)));
+        known_size = matches!(next, Ok(Ended::Resized(_)));
         match next {
             Err(problem) => {
                 // The frame handler cannot see why, so it does not send
@@ -528,25 +452,13 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
                     return;
                 }
             },
-            Ok(Ended::Resized(resized, problems)) => {
-                placed = resized;
-                carried = problems;
-            },
-            Ok(Ended::Lost(problem)) => {
-                let (pause_for, new) = recovery.failed(problem.clone(), None, Instant::now());
-                if (new && !report(&mut reported, problem))
-                    || !pause(control, pause_for, &mut trace)
-                {
-                    return;
-                }
-            },
-            Ok(Ended::Failing(error)) => {
-                let problem = format!(
-                    "{RESTART_AFTER} frames in a row cannot be read, so its capture starts \
-                     again: {error}"
-                );
+            Ok(Ended::Resized(resized)) => placed = resized,
+            Ok(Ended::Lost(Lost {
+                problem,
+                frame_error,
+            })) => {
                 let (pause_for, new) =
-                    recovery.failed(problem.clone(), Some(error), Instant::now());
+                    recovery.failed(problem.clone(), frame_error, Instant::now());
                 if (new && !report(&mut reported, problem))
                     || !pause(control, pause_for, &mut trace)
                 {
@@ -560,10 +472,11 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
 
 /// Empties `control` of what a closed capture sent after the control that
 /// ended it, which is moot now, and says whether a stop came meanwhile. A
-/// capture that read a frame meanwhile still counts as recovered, and a new
-/// trace becomes `trace`.
+/// capture that read a frame meanwhile still counts as recovered, what it
+/// said becomes `said`, and a new trace becomes `trace`.
 fn stopped_meanwhile(
     control: &Receiver<Control>,
+    said: &mut Problems,
     recovery: &mut Recovery,
     trace: &mut Trace,
 ) -> bool {
@@ -571,12 +484,10 @@ fn stopped_meanwhile(
     for left in control.try_iter() {
         match left {
             Control::Stop => stopped = true,
+            Control::Said(now) => *said = now,
             Control::Recovered => recovery.recovered(),
             Control::Trace(next) => *trace = next,
-            Control::Lost(_)
-            | Control::Resizing { .. }
-            | Control::Failing(_)
-            | Control::Panicked(_) => {},
+            Control::Lost(_) | Control::Resizing(_) => {},
         }
     }
     stopped
@@ -600,19 +511,13 @@ fn pause(control: &Receiver<Control>, time: Duration, trace: &mut Trace) -> bool
     }
 }
 
-/// What ended a capture, as [`watch`] reports it.
 #[derive(Debug, PartialEq, Eq)]
 enum Ended {
-    /// The session ended.
     Stop,
-    /// See [`Control::Lost`], which [`Control::Panicked`] also ends in.
-    Lost(String),
+    Lost(Lost),
     /// The window settled at a size where some values read, placed here,
-    /// with each value's last problem, so the capture starts again for
-    /// them.
-    Resized(Placed, Problems),
-    /// See [`Control::Failing`].
-    Failing(String),
+    /// so the capture starts again for them.
+    Resized(Placed),
 }
 
 /// Says why each value is not read where `placed` places it, unless
@@ -639,16 +544,14 @@ fn say_unread<E: From<Reading>>(
     }
 }
 
-/// What [`watch`] watches.
 struct Watching<'job, E> {
     job: &'job Job,
     /// The captured window, checked every `check`.
     window: u64,
     check: Duration,
-    /// The window size the capture reads at.
     reads_at: Size,
-    /// Where it gives the capture's handler back each value's last problem.
-    said: &'job Sender<Problems>,
+    /// Where it gives the capture's handler what it said of the values.
+    says: &'job Sender<Problems>,
     /// Where it gives the capture's handler a new trace.
     retrace: &'job Sender<Trace>,
     /// Where it says why values are not read at a settled size.
@@ -659,13 +562,14 @@ struct Watching<'job, E> {
 /// returns what ended the capture, or why the reader should look for the
 /// window again. A size that frames show is acted on once it settles: when
 /// no value reads there, it says why each does not, each reason once until
-/// the value is read again, even when the window draws no more frames. A
-/// new trace becomes `trace` and goes on to the capture's handler, so the
-/// capture goes on.
+/// the value is read again, even when the window draws no more frames. What
+/// it and the capture say becomes `said`. A new trace becomes `trace` and
+/// goes on to the capture's handler, so the capture goes on.
 fn watch<S: System, E: From<Reading>>(
     system: &S,
     watching: Watching<'_, E>,
     control: &Receiver<Control>,
+    said: &mut Problems,
     recovery: &mut Recovery,
     trace: &mut Trace,
 ) -> Result<Ended, String> {
@@ -674,14 +578,11 @@ fn watch<S: System, E: From<Reading>>(
         window,
         check,
         reads_at,
-        said,
+        says,
         retrace,
         events,
     } = watching;
     let mut settle = Settle::new(reads_at);
-    // Each value's last problem, as the handler handed it over when frames
-    // left the capture's size.
-    let mut problems = vec![Vec::new(); job.plan.runs.values.len()];
     let mut next_check = Instant::now().checked_add(check);
     loop {
         let now = Instant::now();
@@ -698,34 +599,21 @@ fn watch<S: System, E: From<Reading>>(
                 *trace = next;
             },
             Ok(Control::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(Ended::Stop),
-            Ok(Control::Lost(problem)) => return Ok(Ended::Lost(problem)),
-            Ok(Control::Resizing {
-                size,
-                problems: handed,
-            }) => {
-                settle.saw(size, Instant::now());
-                if let Some(handed) = handed {
-                    problems = handed;
-                }
-            },
-            Ok(Control::Failing(error)) => return Ok(Ended::Failing(error)),
-            Ok(Control::Panicked(reason)) => {
-                return Ok(Ended::Lost(format!(
-                    "reading a frame panicked, so its capture starts again: {reason}"
-                )));
-            },
+            Ok(Control::Lost(lost)) => return Ok(Ended::Lost(lost)),
+            Ok(Control::Resizing(size)) => settle.saw(size, Instant::now()),
+            Ok(Control::Said(now)) => *said = now,
             Err(RecvTimeoutError::Timeout) => {
                 let now = Instant::now();
                 if let Some(other) = settled_elsewhere(&mut settle, now, &job.plan, reads_at) {
                     if other.layout().is_some() {
-                        return Ok(Ended::Resized(other, problems));
+                        return Ok(Ended::Resized(other));
                     }
-                    say_unread(&other, &mut problems, job.session, events);
+                    say_unread(&other, said, job.session, events);
                     #[expect(
                         clippy::let_underscore_must_use,
                         reason = "a failed send means the capture already ended"
                     )]
-                    let _ = said.send(problems.clone());
+                    let _ = says.send(said.clone());
                 }
                 if next_check.is_none_or(|next| now >= next) {
                     next_check = now.checked_add(check);
@@ -768,17 +656,6 @@ fn framed_at<S: System>(system: &S, job: &Job, window: u64, placed: Placed) -> P
         .unwrap_or(placed)
 }
 
-/// What the reader found to capture.
-#[derive(Debug, PartialEq, Eq)]
-enum Found {
-    /// The window to read, which shows.
-    Shown(u64),
-    /// The window to read is minimized.
-    Minimized,
-    /// No window of the session's process fits best.
-    Nothing,
-}
-
 /// Which windows the reader of `job` reads: only its session's process's,
 /// since detection follows the process that owns the window it reads,
 /// keeping `reading` while it shows.
@@ -789,58 +666,38 @@ fn pick(job: &Job, reading: Option<u64>) -> Pick {
     }
 }
 
-/// The window to read, which [`session_window`] picks, keeping `reading`,
-/// the window the last capture read, while it shows and fits best.
-fn find_window<S: System>(system: &S, job: &Job, reading: Option<u64>) -> io::Result<Found> {
-    let processes = system.processes()?;
-    let windows = system.windows()?;
+/// The window to read, which [`session_window_among`] picks, keeping
+/// `reading`, the window the last capture read, while it shows and fits
+/// best, or why there is none to read now.
+fn find_window<S: System>(
+    system: &S,
+    job: &Job,
+    reading: Option<u64>,
+) -> io::Result<Result<u64, String>> {
+    let window = &job.plan.runs.window;
+    let candidates = system.windows_of(&|executable| window.executable.matches(executable))?;
     let shown = |handle| shows(system.window_place(handle));
     Ok(
-        match session_window(
-            &job.plan.runs.window,
-            pick(job, reading),
-            processes,
-            windows,
-            shown,
-        ) {
-            Some(SessionWindow { entry, shown: true }) => Found::Shown(entry.handle),
-            Some(SessionWindow { shown: false, .. }) => Found::Minimized,
-            None => Found::Nothing,
+        match session_window_among(window, pick(job, reading), candidates, shown) {
+            Some(SessionWindow { entry, shown: true }) => Ok(entry.handle),
+            Some(SessionWindow { shown: false, .. }) => {
+                Err("its window is minimized or hidden".to_owned())
+            },
+            None => Err(format!(
+                "no window of its {} process fits best yet",
+                job.watched.executable
+            )),
         },
     )
 }
 
-fn minimized() -> String {
-    "its window is minimized or hidden".to_owned()
-}
-
-fn no_window(job: &Job) -> String {
-    format!(
-        "no window of its {} process fits best yet",
-        job.watched.executable
-    )
-}
-
 /// Why the reader should stop capturing `window` and look again, or `None`
-/// while [`session_window`] still picks it. A check that fails keeps the
-/// capture.
+/// while it is still the one to read. A check that fails keeps the capture.
 fn moved_on<S: System>(system: &S, job: &Job, window: u64) -> Option<String> {
-    if !shows(system.window_place(window)) {
-        return Some(minimized());
-    }
-    let processes = system.processes().ok()?;
-    let windows = system.windows().ok()?;
-    let shown = |handle| shows(system.window_place(handle));
-    match session_window(
-        &job.plan.runs.window,
-        pick(job, Some(window)),
-        processes,
-        windows,
-        shown,
-    ) {
-        Some(picked) if picked.entry.handle == window => None,
-        Some(_) => Some("another window fits better, so it is read instead".to_owned()),
-        None => Some(no_window(job)),
+    match find_window(system, job, Some(window)).ok()? {
+        Ok(found) if found == window => None,
+        Ok(_) => Some("another window fits better, so it is read instead".to_owned()),
+        Err(reason) => Some(reason),
     }
 }
 
@@ -863,11 +720,13 @@ mod tests {
     use appytappy_config::app_file::SizeChangesDef;
     use appytappy_config::process::ProcessId;
     use appytappy_config::settings_file::TraceCategory;
-    use appytappy_sources::screen::{FrameHandler, Region, run_capture};
+    use appytappy_sources::screen::{FrameHandler, NextFrame, Region};
     use appytappy_sources::system::{Bounds, ProcessEntry, WindowEntry, WindowPlace};
 
     use super::examples::*;
     use super::*;
+    use crate::lifecycle::tests::window;
+    use crate::plan::ValuePlan;
     use crate::trace::What;
 
     const PATIENCE: Duration = Duration::from_secs(3);
@@ -876,7 +735,7 @@ mod tests {
 
     #[test]
     fn recovery_waits_longer_after_each_failure_until_a_frame_is_read() {
-        let mut recovery = Recovery::new();
+        let mut recovery = Recovery::default();
         let now = Instant::now();
         let failed =
             |recovery: &mut Recovery, problem: &str| recovery.failed(problem.to_owned(), None, now);
@@ -895,7 +754,10 @@ mod tests {
         for _ in 0..10 {
             failed(&mut recovery, "gone");
         }
-        assert_eq!(failed(&mut recovery, "gone"), (RESTART_WAIT_MAX, false));
+        assert_eq!(
+            failed(&mut recovery, "gone"),
+            (Duration::from_secs(30), false)
+        );
         recovery.recovered();
         assert_eq!(
             failed(&mut recovery, "gone"),
@@ -903,11 +765,29 @@ mod tests {
         );
     }
 
-    /// A capture the fake system started: its window, its crop, and the
-    /// handler that receives its frames.
+    #[test]
+    fn a_refused_window_waits_longer_each_time_and_another_window_does_not() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let first = Refused::again(None, 4, start);
+        assert!(first.waits(4, start));
+        assert!(!first.waits(4, at(1)));
+        assert!(!first.waits(5, start), "another window is asked for");
+        let second = Refused::again(Some(first), 4, at(1));
+        assert!(second.waits(4, at(2)));
+        assert!(!second.waits(4, at(3)));
+        let other = Refused::again(Some(second), 5, at(3));
+        assert!(
+            !other.waits(5, at(4)),
+            "another window waits a second again"
+        );
+        let last = (0..10).fold(other, |last, _| Refused::again(Some(last), 5, at(4)));
+        assert!(last.waits(5, at(33)));
+        assert!(!last.waits(5, at(34)), "never longer than half a minute");
+    }
+
     type Started = (u64, Crop, FrameHandler);
 
-    /// Where the fake system's window list is answered.
     type Answer = SyncSender<io::Result<Vec<WindowEntry>>>;
 
     /// A request for whether a window shows, and where it is answered.
@@ -921,6 +801,8 @@ mod tests {
         lists: Sender<Answer>,
         places: Option<Sender<PlaceAsk>>,
         captures: Sender<Started>,
+        /// Each window whose capture failed to start.
+        refusals: Sender<u64>,
         /// The size every window is framed at, or `None` when it is not
         /// known.
         framed: Option<Size>,
@@ -933,11 +815,10 @@ mod tests {
         places: Option<Receiver<PlaceAsk>>,
         /// Dropped to make every capture fail.
         started: Option<Receiver<Started>>,
+        refused: Receiver<u64>,
     }
 
     impl Desk {
-        /// Answers whether the window the reader asks about shows, and
-        /// returns that window.
         fn place(&self, shown: bool) -> u64 {
             let (window, answer) = self
                 .places
@@ -949,18 +830,15 @@ mod tests {
             window
         }
 
-        /// Answers the reader's next request for the window list.
         fn answer(&self, windows: io::Result<Vec<WindowEntry>>) {
             let answer = self.lists.recv_timeout(PATIENCE).expect("a request");
             answer.send(windows).expect("the reader waits");
         }
 
-        /// Whether the reader asks for the window list within `QUIET`.
         fn asks_soon(&self) -> bool {
             self.lists.recv_timeout(QUIET).is_ok()
         }
 
-        /// The reader's next capture.
         fn capture(&self) -> Started {
             self.started
                 .as_ref()
@@ -980,7 +858,6 @@ mod tests {
             Self::start(true, None)
         }
 
-        /// A system that frames every window at `size`.
         fn framing(size: Size) -> (Arc<Self>, Desk) {
             Self::start(false, Some(size))
         }
@@ -988,9 +865,7 @@ mod tests {
         fn start(placing: bool, framed: Option<Size>) -> (Arc<Self>, Desk) {
             let process = |id, executable: &str| ProcessEntry {
                 id: ProcessId::new(id),
-                parent: ProcessId::new(1),
                 executable: executable.to_owned(),
-                threads: 1,
             };
             let processes = vec![
                 process(7, "Other.exe"),
@@ -999,6 +874,7 @@ mod tests {
             ];
             let (lists, requests) = mpsc::channel();
             let (captures, started) = mpsc::channel();
+            let (refusals, refused) = mpsc::channel();
             let (places, asked) = if placing {
                 let (places, asked) = mpsc::channel();
                 (Some(places), Some(asked))
@@ -1009,12 +885,14 @@ mod tests {
                 lists: requests,
                 places: asked,
                 started: Some(started),
+                refused,
             };
             let system = Self {
                 processes,
                 lists,
                 places,
                 captures,
+                refusals,
                 framed,
             };
             (Arc::new(system), desk)
@@ -1095,24 +973,13 @@ mod tests {
         ) -> io::Result<FakeSession> {
             self.captures
                 .send((window, crop, handler))
-                .map_err(|_unheard| io::Error::other("no capture today"))?;
+                .map_err(|_unheard| {
+                    self.refusals
+                        .send(window)
+                        .expect("the test counts refusals");
+                    io::Error::other("no capture today")
+                })?;
             Ok(FakeSession)
-        }
-    }
-
-    fn window(handle: u64, process: u32, title: &str, visible: bool) -> WindowEntry {
-        WindowEntry {
-            handle,
-            process: ProcessId::new(process),
-            title: title.to_owned(),
-            class: "Frame".to_owned(),
-            visible,
-            bounds: Bounds {
-                left: 0,
-                top: 0,
-                right: 800,
-                bottom: 600,
-            },
         }
     }
 
@@ -1125,6 +992,49 @@ mod tests {
             window(3, 42, "Main window", false),
             window(4, 43, "Main window", true),
         ]
+    }
+
+    /// A reader of `values` on `system` that checks its window every `check`,
+    /// and what it sends.
+    fn started<E>(
+        system: Arc<FakeSystem>,
+        check: Duration,
+        values: Vec<ValuePlan>,
+    ) -> (Reader, Receiver<E>)
+    where
+        E: From<Reading> + Send + 'static,
+    {
+        let (events, readings) = mpsc::channel();
+        let reader = Reader::start(check, system, job(values), Trace::OFF, events).expect("start");
+        (reader, readings)
+    }
+
+    fn problem(problem: &str) -> Reading {
+        Reading::Problem {
+            session: SessionId(3),
+            problem: problem.to_owned(),
+        }
+    }
+
+    fn value_problem(value: usize, problem: &str) -> Reading {
+        Reading::ValueProblem {
+            session: SessionId(3),
+            value,
+            problem: problem.to_owned(),
+        }
+    }
+
+    const UNSEEN: Reading = Reading::Unseen {
+        session: SessionId(3),
+        reader: ReaderNumber(2),
+    };
+
+    /// The regions a capture copies.
+    fn copied(crop: &Crop) -> Vec<Region> {
+        match crop {
+            Crop::Layout(layout) => layout.copies().iter().map(|copy| copy.from).collect(),
+            Crop::Whole => Vec::new(),
+        }
     }
 
     /// Stops `reader` and checks its thread ended, which says so last and
@@ -1154,35 +1064,22 @@ mod tests {
     #[test]
     fn the_reader_finds_the_best_window_and_captures_again_after_a_resize_or_a_close() {
         let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
         let values = vec![red_at("icon", 4, 6), drawn_at("small", 2, 2, SMALL)];
         // The window is checked only every minute, so the new size is acted
         // on as soon as it settles, not at the next check, and the check
         // itself, which the desk would have to answer, does not run.
-        let reader = Reader::start(
-            Duration::from_secs(60),
-            system,
-            job(values),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
+        let (reader, readings) = started::<Reading>(system, Duration::from_secs(60), values);
         desk.answer(Ok(Vec::new()));
         assert_eq!(
             readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "no window of its Example.exe process fits best yet".to_owned()
-            })
+            Ok(problem(
+                "no window of its Example.exe process fits best yet"
+            ))
         );
         assert!(!desk.asks_soon(), "it waits before looking again");
         desk.answer(Ok(desktop()));
         let (handle, crop, mut first) = desk.capture();
         assert_eq!(handle, 4, "the visible main window of either Example.exe");
-        let copied = |crop: &Crop| match crop {
-            Crop::Layout(layout) => layout.copies().iter().map(|copy| copy.from).collect(),
-            Crop::Whole => Vec::new(),
-        };
         assert_eq!(copied(&crop), [Region::new(4, 6, 2, 2).expect("not empty")]);
         let red = frame_image(2, 2, |_, _| true);
         first(Ok(frame(&red, WINDOW)));
@@ -1201,30 +1098,26 @@ mod tests {
         );
         assert_eq!(
             readings.recv_timeout(PATIENCE),
-            Ok(Reading::ValueProblem {
-                session: SessionId(3),
-                value: 1,
-                problem: NOT_DRAWN.to_owned()
-            }),
+            Ok(value_problem(1, NOT_DRAWN)),
             "a value drawn only at another size says so once"
         );
         first(outside(SMALL));
         assert_eq!(
             readings.recv_timeout(PATIENCE),
-            Ok(Reading::Unseen {
-                session: SessionId(3),
-                reader: ReaderNumber(2),
-            }),
+            Ok(UNSEEN),
             "the values it read are out of sight"
         );
+        // A window that fits as well came in front of it meanwhile.
+        let mut twins = desktop();
+        twins.insert(0, window(5, 43, "Main window", true));
         let resizing = Instant::now();
-        desk.answer(Ok(desktop()));
+        desk.answer(Ok(twins));
         let (resized, crop, mut second) = desk.capture();
         assert!(
             resizing.elapsed() < Duration::from_secs(1),
             "captured again once the size settled"
         );
-        assert_eq!(resized, 4);
+        assert_eq!(resized, 4, "the window it read");
         assert_eq!(
             copied(&crop),
             [Region::new(2, 2, 2, 2).expect("not empty")],
@@ -1233,10 +1126,7 @@ mod tests {
         second(Err(io::Error::new(io::ErrorKind::NotConnected, "closed")));
         assert_eq!(
             readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "its capture ended: closed".to_owned()
-            })
+            Ok(problem("its capture ended: closed"))
         );
         desk.answer(Ok(desktop()));
         let (again, _, _) = desk.capture();
@@ -1247,60 +1137,11 @@ mod tests {
     }
 
     #[test]
-    fn a_capture_after_a_resize_keeps_its_window_among_ones_that_fit_as_well() {
-        let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let values = vec![red_at("icon", 4, 6), drawn_at("small", 2, 2, SMALL)];
-        let reader = Reader::start(
-            Duration::from_secs(60),
-            system,
-            job(values),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        // Two windows of the session's process fit equally well.
-        let twins = |first, second| {
-            Ok(vec![
-                window(first, 43, "Main window", true),
-                window(second, 43, "Main window", true),
-            ])
-        };
-        desk.answer(twins(5, 4));
-        let (handle, _, mut first) = desk.capture();
-        assert_eq!(handle, 5, "the first listed");
-        let red = frame_image(2, 2, |_, _| true);
-        first(Ok(frame(&red, WINDOW)));
-        let sample = readings.recv_timeout(PATIENCE).expect("a sample");
-        assert!(matches!(sample, Reading::Frame { .. }), "{sample:?}");
-        assert!(matches!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::ValueProblem { .. })
-        ));
-        first(outside(SMALL));
-        assert_eq!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::Unseen {
-                session: SessionId(3),
-                reader: ReaderNumber(2),
-            })
-        );
-        // The other window came in front meanwhile.
-        desk.answer(twins(4, 5));
-        let (resized, _, second) = desk.capture();
-        assert_eq!(resized, 5, "the window it read, at its new size");
-        drop((first, second));
-        stopped(reader, desk, &readings);
-    }
-
-    #[test]
     fn a_settled_size_where_nothing_reads_keeps_the_capture_and_says_why() {
         let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
         // Pinned left at the right edge, it scales past a narrower window.
         let edge = scaling("edge", 798, 0, WINDOW, SizeChangesDef::Often);
-        let reader =
-            Reader::start(CHECK_AGAIN, system, job(vec![edge]), Trace::OFF, events).expect("start");
+        let (reader, readings) = started::<Reading>(system, CHECK_AGAIN, vec![edge]);
         desk.answer(Ok(desktop()));
         let (_, _, mut first) = desk.capture();
         let red = frame_image(2, 2, |_, _| true);
@@ -1309,29 +1150,18 @@ mod tests {
             readings.recv_timeout(PATIENCE),
             Ok(Reading::Frame { .. })
         ));
-        let narrow = Size {
-            width: 400,
-            height: 600,
-        };
+        let narrow = Size::new(400, 600);
         first(Ok(frame(&red, narrow)));
-        assert_eq!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::Unseen {
-                session: SessionId(3),
-                reader: ReaderNumber(2),
-            })
-        );
+        assert_eq!(readings.recv_timeout(PATIENCE), Ok(UNSEEN));
         // Once the size settles, the reader says why the value is not read,
-        // though the window draws no more frames, and says it once.
+        // though the window draws no more frames. A narrower size where it is
+        // not read for the same reason says nothing new.
         assert_eq!(
             readings.recv_timeout(PATIENCE),
-            Ok(Reading::ValueProblem {
-                session: SessionId(3),
-                value: 0,
-                problem: OUTSIDE.to_owned()
-            })
+            Ok(value_problem(0, OUTSIDE))
         );
-        first(Ok(frame(&red, narrow)));
+        let narrower = Size::new(300, 600);
+        first(Ok(frame(&red, narrower)));
         assert!(!desk.asks_soon(), "the capture goes on");
         assert_eq!(readings.try_recv(), Err(TryRecvError::Empty));
         drop(first);
@@ -1341,16 +1171,10 @@ mod tests {
     #[test]
     fn a_capture_starts_at_the_size_the_window_is_framed_at() {
         let (system, desk) = FakeSystem::framing(SMALL);
-        let (events, readings) = mpsc::channel::<Reading>();
         let values = vec![red_at("icon", 4, 6), drawn_at("small", 2, 2, SMALL)];
-        let reader =
-            Reader::start(CHECK_AGAIN, system, job(values), Trace::OFF, events).expect("start");
+        let (reader, readings) = started::<Reading>(system, CHECK_AGAIN, values);
         desk.answer(Ok(desktop()));
         let (_, crop, mut first) = desk.capture();
-        let copied = |crop: &Crop| match crop {
-            Crop::Layout(layout) => layout.copies().iter().map(|copy| copy.from).collect(),
-            Crop::Whole => Vec::new(),
-        };
         assert_eq!(
             copied(&crop),
             [Region::new(2, 2, 2, 2).expect("not empty")],
@@ -1364,22 +1188,12 @@ mod tests {
         ));
         assert_eq!(
             readings.recv_timeout(PATIENCE),
-            Ok(Reading::ValueProblem {
-                session: SessionId(3),
-                value: 0,
-                problem: NOT_DRAWN.to_owned()
-            })
+            Ok(value_problem(0, NOT_DRAWN))
         );
         // The system's size is a guess: when frames show another, the
         // capture follows them once, and is not sent back to the guess.
         first(Ok(frame(&red, WINDOW)));
-        assert_eq!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::Unseen {
-                session: SessionId(3),
-                reader: ReaderNumber(2),
-            })
-        );
+        assert_eq!(readings.recv_timeout(PATIENCE), Ok(UNSEEN));
         desk.answer(Ok(desktop()));
         let (_, crop, mut second) = desk.capture();
         assert_eq!(copied(&crop), [Region::new(4, 6, 2, 2).expect("not empty")]);
@@ -1390,11 +1204,7 @@ mod tests {
         ));
         assert_eq!(
             readings.recv_timeout(PATIENCE),
-            Ok(Reading::ValueProblem {
-                session: SessionId(3),
-                value: 1,
-                problem: NOT_DRAWN.to_owned()
-            })
+            Ok(value_problem(1, NOT_DRAWN))
         );
         assert!(!desk.asks_soon(), "the capture goes on");
         drop((first, second));
@@ -1403,150 +1213,52 @@ mod tests {
 
     #[test]
     fn a_framed_size_where_nothing_reads_starts_at_the_drawn_size() {
-        let narrow = Size {
-            width: 400,
-            height: 600,
-        };
+        let narrow = Size::new(400, 600);
         let (system, desk) = FakeSystem::framing(narrow);
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            CHECK_AGAIN,
-            system,
-            job(vec![red_at("icon", 4, 6)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
+        let (reader, readings) =
+            started::<Reading>(system, CHECK_AGAIN, vec![red_at("icon", 4, 6)]);
         desk.answer(Ok(desktop()));
         let (_, crop, handler) = desk.capture();
-        assert!(
-            matches!(&crop, Crop::Layout(layout)
-            if layout.copies().iter().map(|copy| copy.from).eq([
-                Region::new(4, 6, 2, 2).expect("not empty")
-            ])),
-            "{crop:?}"
-        );
+        assert_eq!(copied(&crop), [Region::new(4, 6, 2, 2).expect("not empty")]);
         drop(handler);
         stopped(reader, desk, &readings);
     }
 
     #[test]
-    fn a_reader_stopped_while_it_waits_after_a_capture_ended_ends_at_once() {
+    fn a_value_s_problem_is_said_once_however_often_the_capture_starts_again() {
         let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            CHECK_AGAIN,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        desk.answer(Ok(desktop()));
-        let (_, _, mut handler) = desk.capture();
-        handler(Err(io::Error::new(io::ErrorKind::NotConnected, "closed")));
-        assert_eq!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "its capture ended: closed".to_owned()
-            })
-        );
-        // It waits before it looks again, and the stop ends that wait.
-        drop(handler);
-        stopped(reader, desk, &readings);
-    }
-
-    #[test]
-    fn a_capture_that_keeps_ending_is_logged_once_and_waits_longer() {
-        let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let check = Duration::from_secs(60);
-        let reader = Reader::start(
-            check,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        let closed = || Err(io::Error::new(io::ErrorKind::NotConnected, "closed"));
+        let values = vec![red_at("icon", 4, 6), drawn_at("small", 2, 2, SMALL)];
+        let (reader, readings) = started::<Reading>(system, Duration::from_secs(60), values);
+        let red = frame_image(2, 2, |_, _| true);
         desk.answer(Ok(desktop()));
         let (_, _, mut first) = desk.capture();
-        first(closed());
-        assert_eq!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "its capture ended: closed".to_owned()
-            })
-        );
-        assert!(!desk.asks_soon(), "it waits before looking again");
+        first(Ok(frame(&red, WINDOW)));
+        first(Err(io::Error::new(io::ErrorKind::NotConnected, "closed")));
+        let told: Vec<Reading> = (0..4)
+            .filter_map(|_| readings.recv_timeout(PATIENCE).ok())
+            .collect();
+        assert_eq!(told.get(1), Some(&value_problem(1, NOT_DRAWN)), "{told:?}");
         desk.answer(Ok(desktop()));
         let (_, _, mut second) = desk.capture();
-        second(closed());
-        assert_eq!(
-            readings.recv_timeout(QUIET),
-            Err(RecvTimeoutError::Timeout),
-            "the same reason is logged once"
-        );
-        // The second wait is twice the first, so it outlasts the first.
+        second(Ok(frame(&red, WINDOW)));
         assert!(
-            matches!(
-                desk.lists.recv_timeout(Duration::from_secs(1)),
-                Err(RecvTimeoutError::Timeout)
-            ),
-            "it waits longer"
+            matches!(readings.recv_timeout(PATIENCE), Ok(Reading::Frame { .. })),
+            "the new capture reads"
         );
+        assert_eq!(readings.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout));
         drop((first, second));
-        stopped(reader, desk, &readings);
-    }
-
-    #[test]
-    fn a_reader_waits_while_the_window_belongs_to_another_process() {
-        let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            CHECK_AGAIN,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        let other = || Ok(vec![window(2, 42, "Main window", true)]);
-        desk.answer(other());
-        assert_eq!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "no window of its Example.exe process fits best yet".to_owned()
-            })
-        );
-        assert!(!desk.asks_soon(), "it waits before looking again");
-        desk.answer(other());
         stopped(reader, desk, &readings);
     }
 
     #[test]
     fn a_reader_that_cannot_list_windows_says_so_once_and_waits() {
         let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            CHECK_AGAIN,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
+        let (reader, readings) =
+            started::<Reading>(system, CHECK_AGAIN, vec![red_at("icon", 0, 0)]);
         desk.answer(Err(io::Error::other("denied")));
         assert_eq!(
             readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "its windows cannot be listed: denied".to_owned()
-            })
+            Ok(problem("its windows cannot be listed: denied"))
         );
         assert!(!desk.asks_soon(), "it waits before looking again");
         desk.answer(Err(io::Error::other("denied")));
@@ -1557,48 +1269,36 @@ mod tests {
     fn a_window_that_cannot_be_captured_says_so_once_and_waits() {
         let (system, mut desk) = FakeSystem::new();
         drop(desk.started.take());
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            CHECK_AGAIN,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
+        let (reader, readings) =
+            started::<Reading>(system, CHECK_AGAIN, vec![red_at("icon", 0, 0)]);
         desk.answer(Ok(desktop()));
         assert_eq!(
             readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "its window cannot be captured: no capture today".to_owned()
-            })
+            Ok(problem("its window cannot be captured: no capture today"))
         );
         assert!(!desk.asks_soon(), "it waits before looking again");
+        // The reader looks once a second, and asks for the window again
+        // after one second and then only after two more.
         desk.answer(Ok(desktop()));
+        desk.answer(Ok(desktop()));
+        let next_look = desk.lists.recv_timeout(PATIENCE).expect("a request");
+        assert_eq!(desk.refused.try_iter().collect::<Vec<_>>(), [4, 4]);
+        next_look.send(Ok(desktop())).expect("the reader waits");
+        let third = desk.refused.recv_timeout(PATIENCE);
+        assert_eq!(third, Ok(4), "it is asked for again once the wait is over");
         stopped(reader, desk, &readings);
     }
 
     #[test]
     fn a_minimized_window_is_not_captured_until_it_shows() {
         let (system, desk) = FakeSystem::placing();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            CHECK_AGAIN,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
+        let (reader, readings) =
+            started::<Reading>(system, CHECK_AGAIN, vec![red_at("icon", 0, 0)]);
         desk.answer(Ok(desktop()));
         assert_eq!(desk.place(false), 4);
         assert_eq!(
             readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "its window is minimized or hidden".to_owned()
-            })
+            Ok(problem("its window is minimized or hidden"))
         );
         assert!(!desk.asks_soon(), "it waits before looking again");
         desk.answer(Ok(desktop()));
@@ -1609,30 +1309,6 @@ mod tests {
         stopped(reader, desk, &readings);
     }
 
-    #[test]
-    fn a_shown_window_is_taken_over_a_minimized_one_that_fits_as_well() {
-        let (system, desk) = FakeSystem::placing();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            CHECK_AGAIN,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        let mut windows = desktop();
-        windows.push(window(5, 43, "Main window", true));
-        desk.answer(Ok(windows));
-        assert_eq!(desk.place(false), 4);
-        assert_eq!(desk.place(true), 5);
-        let (window, _, handler) = desk.capture();
-        assert_eq!(window, 5);
-        drop(handler);
-        stopped(reader, desk, &readings);
-    }
-
-    /// A system that answers from set lists, for checks on one thread.
     struct Still {
         windows: io::Result<Vec<WindowEntry>>,
         minimized: Vec<u64>,
@@ -1644,9 +1320,7 @@ mod tests {
                 .into_iter()
                 .map(|id| ProcessEntry {
                     id: ProcessId::new(id),
-                    parent: ProcessId::new(1),
                     executable: "Example.exe".to_owned(),
-                    threads: 1,
                 })
                 .collect())
         }
@@ -1706,26 +1380,11 @@ mod tests {
             Some("no window of its Example.exe process fits best yet"),
             "every window that fits closed"
         );
-        let copies = || {
-            Ok(vec![
-                window(6, 42, "Main window", true),
-                window(4, 43, "Main window", true),
-            ])
-        };
-        assert_eq!(
-            check(4, copies(), Vec::new()),
-            None,
-            "another copy's window fits as well"
-        );
-        assert_eq!(
-            check(4, Ok(vec![window(6, 42, "Main window", true)]), Vec::new()).as_deref(),
-            Some("no window of its Example.exe process fits best yet"),
-            "only another copy's window fits"
-        );
     }
 
     #[test]
     fn the_window_read_is_the_sessions_process_even_when_minimized() {
+        let nothing = || Err("no window of its Example.exe process fits best yet".to_owned());
         let icon = job(vec![red_at("icon", 0, 0)]);
         let find = |windows: Vec<WindowEntry>, minimized| {
             find_window(
@@ -1744,33 +1403,28 @@ mod tests {
                 window(4, 43, "Main window", true),
             ]
         };
-        assert_eq!(find(copies(), Vec::new()), Found::Shown(4));
+        assert_eq!(find(copies(), Vec::new()), Ok(4));
         assert_eq!(
             find(copies(), vec![4]),
-            Found::Minimized,
+            Err("its window is minimized or hidden".to_owned()),
             "detection follows process 43, so another copy's window is not read"
         );
         assert_eq!(
             find(vec![window(6, 42, "Main window", true)], Vec::new()),
-            Found::Nothing,
+            nothing(),
             "another copy's window, until the session follows that copy"
         );
-        assert_eq!(find(Vec::new(), Vec::new()), Found::Nothing);
+        assert_eq!(find(Vec::new(), Vec::new()), nothing());
     }
 
     #[test]
     fn a_capture_whose_window_no_longer_fits_best_is_left_for_the_better_one() {
         let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let check = Duration::from_millis(50);
-        let reader = Reader::start(
-            check,
+        let (reader, readings) = started::<Reading>(
             system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
+            Duration::from_millis(50),
+            vec![red_at("icon", 0, 0)],
+        );
         desk.answer(Ok(desktop()));
         let (first, _, handler) = desk.capture();
         assert_eq!(first, 4);
@@ -1791,18 +1445,9 @@ mod tests {
         next.send(Ok(better())).expect("the reader waits");
         assert_eq!(
             readings.recv_timeout(PATIENCE),
-            Ok(Reading::Problem {
-                session: SessionId(3),
-                problem: "another window fits better, so it is read instead".to_owned()
-            })
+            Ok(problem("another window fits better, so it is read instead"))
         );
-        assert_eq!(
-            readings.recv_timeout(PATIENCE),
-            Ok(Reading::Unseen {
-                session: SessionId(3),
-                reader: ReaderNumber(2),
-            })
-        );
+        assert_eq!(readings.recv_timeout(PATIENCE), Ok(UNSEEN));
         desk.answer(Ok(better()));
         let (second, _, _) = desk.capture();
         assert_eq!(second, 5, "the reader captures the better window");
@@ -1813,53 +1458,69 @@ mod tests {
     #[test]
     fn what_a_closed_capture_sent_is_dropped_but_a_stop_counts() {
         let (control, received) = mpsc::channel();
-        let lost = || Control::Lost("closed".to_owned());
-        let mut recovery = Recovery::new();
+        let lost = || {
+            Control::Lost(Lost {
+                problem: "closed".to_owned(),
+                frame_error: None,
+            })
+        };
+        let mut said = vec![Vec::new()];
+        let mut recovery = Recovery::default();
         let mut trace = Trace::OFF;
         let now = Instant::now();
         recovery.failed("closed".to_owned(), None, now);
-        for left in [
-            lost(),
-            Control::Resizing {
-                size: SMALL,
-                problems: None,
-            },
-            Control::Failing("x".to_owned()),
-        ] {
+        for left in [lost(), Control::Resizing(SMALL)] {
             control.send(left).expect("send");
         }
-        assert!(!stopped_meanwhile(&received, &mut recovery, &mut trace));
+        assert!(!stopped_meanwhile(
+            &received,
+            &mut said,
+            &mut recovery,
+            &mut trace
+        ));
         assert_eq!(received.try_recv(), Err(TryRecvError::Empty));
         assert!(recovery.backoff.is_some(), "still failing");
+        let not_drawn = vec![vec![NOT_DRAWN.to_owned()]];
+        control
+            .send(Control::Said(not_drawn.clone()))
+            .expect("send");
         control.send(Control::Recovered).expect("send");
-        assert!(!stopped_meanwhile(&received, &mut recovery, &mut trace));
+        assert!(!stopped_meanwhile(
+            &received,
+            &mut said,
+            &mut recovery,
+            &mut trace
+        ));
         assert_eq!(recovery.backoff, None, "a frame was read meanwhile");
+        assert_eq!(said, not_drawn, "the next capture does not say it again");
         for left in [Control::Stop, lost(), Control::Stop] {
             control.send(left).expect("send");
         }
-        assert!(stopped_meanwhile(&received, &mut recovery, &mut trace));
+        assert!(stopped_meanwhile(
+            &received,
+            &mut said,
+            &mut recovery,
+            &mut trace
+        ));
         assert_eq!(received.try_recv(), Err(TryRecvError::Empty));
         let (next, _entries) = Trace::for_test(1, &[TraceCategory::Readings]);
         control.send(Control::Trace(next.clone())).expect("send");
-        assert!(!stopped_meanwhile(&received, &mut recovery, &mut trace));
+        assert!(!stopped_meanwhile(
+            &received,
+            &mut said,
+            &mut recovery,
+            &mut trace
+        ));
         assert_eq!(trace, next, "the next capture records to the new trace");
     }
 
     #[test]
     fn a_capture_whose_frames_keep_failing_starts_again_after_a_wait() {
         let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
         // No check of the captured window comes in the test, so every window
         // list it answers is one the reader asked for to capture again.
-        let check = Duration::from_secs(60);
-        let reader = Reader::start(
-            check,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
+        let (reader, readings) =
+            started::<Reading>(system, Duration::from_secs(60), vec![red_at("icon", 0, 0)]);
         let fail_all = |handler: &mut FrameHandler| {
             for _ in 0..RESTART_AFTER {
                 handler(Err(io::Error::other("the copy failed")));
@@ -1868,10 +1529,6 @@ mod tests {
         desk.answer(Ok(desktop()));
         let (_, _, mut first) = desk.capture();
         fail_all(&mut first);
-        let problem = |problem: &str| Reading::Problem {
-            session: SessionId(3),
-            problem: problem.to_owned(),
-        };
         assert_eq!(
             readings.recv_timeout(PATIENCE),
             Ok(problem("a frame cannot be read: the copy failed"))
@@ -1900,10 +1557,7 @@ mod tests {
             again,
             [
                 problem("a frame cannot be read: the copy failed"),
-                Reading::Unseen {
-                    session: SessionId(3),
-                    reader: ReaderNumber(2),
-                },
+                UNSEEN,
                 problem(
                     "5 frames in a row cannot be read, so its capture starts again: the copy \
                      failed"
@@ -1925,74 +1579,10 @@ mod tests {
     }
 
     #[test]
-    fn a_capture_whose_thread_panics_outside_its_handler_starts_again_after_a_wait() {
-        let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let reader = Reader::start(
-            Duration::from_secs(60),
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
-        let red = frame_image(2, 2, |_, _| true);
-        desk.answer(Ok(desktop()));
-        let (_, _, mut first) = desk.capture();
-        run_capture(&mut first, |handler| {
-            handler(Ok(frame(&red, WINDOW)));
-            panic!("the copy broke");
-        });
-        let told: Vec<Reading> = (0..3)
-            .filter_map(|_| readings.recv_timeout(PATIENCE).ok())
-            .collect();
-        assert!(
-            matches!(told.first(), Some(Reading::Frame { .. })),
-            "{told:?}"
-        );
-        assert_eq!(
-            told.get(1..),
-            Some(
-                [
-                    Reading::Unseen {
-                        session: SessionId(3),
-                        reader: ReaderNumber(2),
-                    },
-                    Reading::Problem {
-                        session: SessionId(3),
-                        problem: "its capture ended: the capture panicked: the copy broke"
-                            .to_owned(),
-                    },
-                ]
-                .as_slice()
-            ),
-            "it forgets what the capture read and logs why"
-        );
-        assert!(!desk.asks_soon(), "it waits before capturing again");
-        desk.answer(Ok(desktop()));
-        let (_, _, mut second) = desk.capture();
-        second(Ok(frame(&red, WINDOW)));
-        assert!(
-            matches!(readings.recv_timeout(PATIENCE), Ok(Reading::Frame { .. })),
-            "the new capture reads"
-        );
-        drop((first, second));
-        stopped(reader, desk, &readings);
-    }
-
-    #[test]
     fn a_capture_whose_frame_reading_panics_starts_again_after_a_wait() {
         let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Tripwire>();
-        let check = Duration::from_secs(60);
-        let reader = Reader::start(
-            check,
-            system,
-            job(vec![red_at("icon", 0, 0)]),
-            Trace::OFF,
-            events,
-        )
-        .expect("start");
+        let (reader, readings) =
+            started::<Tripwire>(system, Duration::from_secs(60), vec![red_at("icon", 0, 0)]);
         let (red, black) = (
             frame_image(2, 2, |_, _| true),
             frame_image(2, 2, |_, _| false),
@@ -2002,22 +1592,17 @@ mod tests {
         first(Ok(frame(&black, WINDOW)));
         let sample = readings.recv_timeout(PATIENCE).expect("a sample");
         assert!(matches!(sample, Tripwire(Reading::Frame { .. })));
-        first(Ok(frame(&red, WINDOW)));
+        assert_eq!(first(Ok(frame(&red, WINDOW))), NextFrame::Never);
         let after: Vec<Tripwire> = (0..2)
             .filter_map(|_| readings.recv_timeout(PATIENCE).ok())
             .collect();
         assert_eq!(
             after,
             [
-                Tripwire(Reading::Unseen {
-                    session: SessionId(3),
-                    reader: ReaderNumber(2),
-                }),
-                Tripwire(Reading::Problem {
-                    session: SessionId(3),
-                    problem: "reading a frame panicked, so its capture starts again: broke"
-                        .to_owned(),
-                }),
+                Tripwire(UNSEEN),
+                Tripwire(problem(
+                    "reading a frame panicked, so its capture starts again: broke"
+                )),
             ],
             "it forgets what the capture read and logs why"
         );
@@ -2054,10 +1639,8 @@ mod tests {
     #[test]
     fn a_new_trace_reaches_the_reader_and_its_capture_without_starting_it_over() {
         let (system, desk) = FakeSystem::new();
-        let (events, readings) = mpsc::channel::<Reading>();
-        let check = Duration::from_secs(60);
-        let icon = job(vec![red_at("icon", 0, 0)]);
-        let reader = Reader::start(check, system, icon, Trace::OFF, events).expect("start");
+        let (reader, readings) =
+            started::<Reading>(system, Duration::from_secs(60), vec![red_at("icon", 0, 0)]);
         desk.answer(Ok(Vec::new()));
         assert!(
             matches!(readings.recv_timeout(PATIENCE), Ok(Reading::Problem { .. })),

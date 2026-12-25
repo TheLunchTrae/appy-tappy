@@ -22,6 +22,7 @@ import {
   syncOverlays,
 } from './lib/api.ts';
 import { Dialog } from './components/Dialog.tsx';
+import { Problem } from './components/Problem.tsx';
 import { UpdateNotice } from './components/UpdateNotice.tsx';
 import { ApplicationEditor } from './pages/ApplicationEditor.tsx';
 import { ApplicationsPage } from './pages/ApplicationsPage.tsx';
@@ -32,8 +33,6 @@ import { DebugPage } from './pages/DebugPage.tsx';
 import {
   type Ended,
   type Flow,
-  type KeepEvent,
-  type Keeping,
   type Made,
   type Opener,
   afterFlow,
@@ -41,7 +40,7 @@ import {
   applicationFor,
   heldInAll,
   holdsAutomation,
-  keepStep,
+  keepDrafts,
   discardQuestion,
   leaveQuestion,
   resumedFlow,
@@ -49,16 +48,14 @@ import {
   valueFor,
   waiting,
 } from './lib/flow.ts';
-import { supersedes } from './lib/reads.ts';
-import { runtimeAfter } from './lib/runtime.ts';
 import { useCaptureHeld } from './lib/capture.ts';
 import { background, useRepeat } from './lib/repeat.ts';
 import { ReferencesPage } from './pages/ReferencesPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { ValuesPage } from './pages/ValuesPage.tsx';
-import { SettingsContext, type SettingsHandle, type SettingsUpdate, sameSettings } from './lib/settings.ts';
-import { type Held, onClose, onLeave } from './lib/unsaved.ts';
-import { type DraftSaver, type Resumed, draftsOf } from './lib/drafts.ts';
+import { SettingsContext, type SettingsHandle, type SettingsUpdate } from './lib/settings.ts';
+import { type Held, onClose, sameContent } from './lib/unsaved.ts';
+import { type DraftSaver, type Resumed, draftProblem, draftsOf } from './lib/drafts.ts';
 
 type Page = 'automations' | 'applications' | 'values' | 'references' | 'settings' | 'debug';
 
@@ -82,7 +79,6 @@ const PAGES: readonly { readonly id: Page; readonly name: string }[] = [
   { id: 'debug', name: 'Debug' },
 ];
 
-/** The page that lists what each kind of flow saves. */
 const LISTED_ON: Readonly<Record<Flow['kind'], Page>> = {
   automation: 'automations',
   application: 'applications',
@@ -104,7 +100,6 @@ export function App() {
   // What the open flow would lose, as it reports it, and what leaving it would lose with the flows that wait under it.
   const [reported, setReported] = useState<Held>('nothing');
   const held = heldInAll(flow, reported);
-  // What a press asked to leave the flow for, while the question asks whether to.
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   // The flow open now, for a save that finishes after the user moved on.
   const openFlow = useRef(flow);
@@ -116,14 +111,12 @@ export function App() {
   const [listed, setListed] = useState(0);
   const [automations, setAutomations] = useState<readonly AutomationSummary[] | null>(null);
   const [drafts, setDrafts] = useState<readonly DraftSummary[] | null>(null);
-  // Whether the background part runs, or null while that is not known, from the same reads as the lists.
   const [runtime, setRuntime] = useState<boolean | null>(null);
   // How the open flow saves its draft, which the leave question offers, and why its last try failed.
   const draftSaver = useRef<DraftSaver | null>(null);
   const [canDraft, setCanDraft] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
   // Whether leaving is saving the drafts, which the question's answers and everything in the open flow wait for.
-  const keep = useRef<Keeping<Leaving>>({ kind: 'idle' });
   const [keeping, setKeeping] = useState(false);
   const reportDraft = useCallback((save: DraftSaver | null): void => {
     draftSaver.current = save;
@@ -131,6 +124,7 @@ export function App() {
   }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [automationError, setAutomationError] = useState<string | null>(null);
+  const [draftsError, setDraftsError] = useState<string | null>(null);
   const [settings, setSettings] = useState<SettingsFile>(DEFAULT_SETTINGS);
   const [settingsProblem, setSettingsProblem] = useState<string | null>(null);
   // The saved settings as the last save left them, and the changes still to run, one after another, after the load.
@@ -163,7 +157,7 @@ export function App() {
             return next.problem;
           }
           // A second ask for the same change, such as Enter and then leaving the field, saves nothing.
-          if (!sameSettings(next, savedSettings.current)) {
+          if (!sameContent(next, savedSettings.current)) {
             await saveSettings(next);
             savedSettings.current = next;
             setSettings(next);
@@ -192,7 +186,7 @@ export function App() {
       runtimeRuns(),
     ]);
     // Reads overlap, so an answer that arrives after a newer one would put older lists back.
-    if (!supersedes(read, reads.current.applied)) {
+    if (read <= reads.current.applied) {
       return;
     }
     reads.current.applied = read;
@@ -209,14 +203,13 @@ export function App() {
     } else {
       setAutomationError(errorText(automationsRead.reason));
     }
-    // Drafts that cannot be listed this time keep the last list, so their rows do not flicker away; none before
-    // the first list shows as none, since the saved items are what matters.
     if (draftsRead.status === 'fulfilled') {
       setDrafts(draftsRead.value);
+      setDraftsError(null);
     } else {
-      setDrafts((last) => last ?? []);
+      setDraftsError(`Your drafts cannot be listed: ${errorText(draftsRead.reason)}`);
     }
-    setRuntime(runtimeAfter(runtimeRead));
+    setRuntime(runtimeRead.status === 'fulfilled' ? runtimeRead.value : null);
   }, []);
   // The picture-in-picture panels that are on open with the app.
   useEffect(() => {
@@ -248,24 +241,23 @@ export function App() {
     debug: null,
   };
 
-  const open = (next: Flow | null, after: 'page' | 'flow' = 'page'): void => {
+  const stay = (): void => {
     setLeaving(null);
     setLeaveError(null);
+  };
+  const open = (next: Flow | null, after: 'page' | 'flow' = 'page'): void => {
+    stay();
     setFlow(next);
     setContinued(after === 'flow');
   };
   const goTo = (target: Page): void => {
-    setLeaving(null);
-    setLeaveError(null);
-    setFlow(null);
-    setContinued(false);
+    open(null);
     setPage(target);
   };
   let question = null;
   if (flow !== null) {
     question = leaving === 'discard' ? discardQuestion(flow, canDraft) : leaveQuestion(flow, reported, canDraft);
   }
-  // Opens the flow that finishes `resumed`, on the saved item it changes when that is still there.
   const finish = (resumed: Resumed): void => {
     const next = resumedFlow(resumed, apps ?? [], automations ?? []);
     if (next !== null) {
@@ -280,19 +272,17 @@ export function App() {
   };
   // A tab leaves an open flow only once the user agrees to lose its work, and never while it saves.
   const pressTab = (target: Page): void => {
-    switch (onLeave(held)) {
-      case 'leave':
+    switch (held) {
+      case 'nothing':
         goTo(target);
         break;
-      case 'ask':
+      case 'unsaved':
         setLeaving(target);
         break;
-      case 'wait':
+      case 'saving':
         break;
     }
   };
-  // Shows what follows the flow `ended` once it saved `made`, with 'drafted' saved or deleted its draft, or with
-  // 'canceled' was canceled. What it saved is read into the lists at once, for the page or the flow that shows next.
   const end = (ended: Flow, made: Made | null | 'drafted' | 'canceled'): void => {
     const how: Ended =
       made === 'canceled' || made === 'drafted' ? { kind: made } : { kind: 'saved', made, read: reads.current.started };
@@ -314,8 +304,6 @@ export function App() {
       background(refresh());
     }
   };
-  // Does what leaving was for, once the user agreed or nothing was held: opens the page, ends the open flow alone,
-  // or closes the window.
   const leaveFor = (target: Leaving): void => {
     const open = openFlow.current;
     if (target === 'discard') {
@@ -329,62 +317,36 @@ export function App() {
       goTo(target);
     }
   };
-  // Leaving with Save as draft saves a draft of each flow that holds work, one after the other (`keepStep`). The
-  // state lives in a ref beside the flag the window renders from, since the saves' answers arrive in callbacks of
-  // an earlier render.
-  const send = (event: KeepEvent<Leaving>): void => {
-    const { state, effects } = keepStep(keep.current, event, openFlow.current, apps ?? []);
-    keep.current = state;
-    setKeeping(state.kind !== 'idle');
-    for (const effect of effects) {
-      switch (effect.kind) {
-        case 'saveHere': {
-          const save =
-            draftSaver.current ?? (async () => Promise.resolve({ failed: 'It cannot be saved as a draft.' }));
-          background(
-            save().then((result) => {
-              send({ kind: 'here', flow: effect.flow, result });
-            }),
-          );
-          break;
-        }
-        case 'saveUnder':
-          saveDraft(effect.id, effect.def, false).then(
-            () => {
-              send({ kind: 'under', flow: effect.flow, failed: null });
-            },
-            (error: unknown) => {
-              send({ kind: 'under', flow: effect.flow, failed: errorText(error) });
-            },
-          );
-          break;
-        case 'adopt':
-          // The answers that follow are for this flow, so it is the open one at once.
-          openFlow.current = effect.flow;
-          setFlow(effect.flow);
-          break;
-        case 'fail':
-          setLeaveError(effect.text);
-          background(refresh());
-          break;
-        case 'leave':
-          leaveFor(effect.target);
-          background(refresh());
-          break;
-      }
+  // Leaving with Save as draft saves a draft of each flow that holds work, one after the other.
+  const keepAndLeave = async (left: Flow, target: Leaving): Promise<void> => {
+    setKeeping(true);
+    const failed = await keepDrafts(left, apps ?? [], {
+      here: reported === 'unsaved' ? draftSaver.current : null,
+      under: async (id, def) => saveDraft(id, def, false),
+      adopt: (knows) => {
+        openFlow.current = knows;
+        setFlow(knows);
+      },
+    });
+    setKeeping(false);
+    if (failed === null) {
+      leaveFor(target);
+    } else {
+      setLeaveError(failed);
     }
+    background(refresh());
   };
   // **Discard** or **Cancel** in the flow `ending` ends it once the user agrees to lose its own work, and never while
   // it saves. A flow that waits under it shows again as it was left, so only the open flow's work counts.
   const cancel = (ending: Flow): void => {
-    switch (onLeave(reported)) {
-      case 'leave':
+    switch (reported) {
+      case 'nothing':
         end(ending, 'canceled');
         break;
-      case 'ask':
+      case 'unsaved':
         setLeaving('discard');
         break;
-      case 'wait':
+      case 'saving':
         break;
     }
   };
@@ -419,11 +381,11 @@ export function App() {
   useEffect(() => {
     const stop = getCurrentWindow().onCloseRequested((event) => {
       const now = onClose(closing.current.held, closing.current.keeping);
-      if (now === 'leave') {
+      if (now === 'nothing') {
         return;
       }
       event.preventDefault();
-      if (now === 'ask') {
+      if (now === 'unsaved') {
         setLeaving('close');
       } else {
         setCloseWaits(true);
@@ -442,22 +404,22 @@ export function App() {
       return;
     }
     const now = onClose(held, keeping);
-    if (now === 'wait') {
+    if (now === 'saving') {
       return;
     }
     setCloseWaits(false);
-    if (now === 'leave') {
+    if (now === 'nothing') {
       background(getCurrentWindow().destroy());
     } else {
       setLeaving('close');
     }
   }, [closeWaits, held, keeping]);
-  // The saved applications that have a draft of changes, which the picker opens in place of the saved one.
+  // The saved applications whose draft of changes can be finished, which the picker opens in place of the saved one.
   const draftedApps = new Set(
-    draftsOf(drafts, 'application').flatMap(({ def }) => (def.changes === null ? [] : [def.changes])),
+    draftsOf(drafts, 'application').flatMap(({ def }) =>
+      def.changes === null || draftProblem(def, []) !== null ? [] : [def.changes],
+    ),
   );
-  // What lets the flow `opener` open the application flow from its picker, and show again when that ends as its
-  // picker stood.
   const pickerFor = (opener: Opener) => ({
     onAddApplication: (): void => {
       open(applicationFor(opener, null, null, drafts), 'flow');
@@ -566,7 +528,7 @@ export function App() {
             apps={apps}
             drafts={drafts}
             automations={automations}
-            loadError={loadError}
+            loadError={loadError ?? draftsError}
             onChanged={refresh}
             onNew={() => {
               open({ kind: 'value', changing: null, app: null, opener: null, resumed: null });
@@ -585,6 +547,7 @@ export function App() {
             drafts={drafts}
             automations={automations}
             loadError={automationError ?? loadError}
+            draftsError={draftsError}
             runtime={runtime}
             onChanged={refresh}
             onNew={() => {
@@ -609,7 +572,7 @@ export function App() {
           <ApplicationsPage
             apps={apps}
             drafts={drafts}
-            loadError={loadError}
+            loadError={loadError ?? draftsError}
             onChanged={refresh}
             onAdd={() => {
               open({ kind: 'application', existing: null, opener: null, resumed: null });
@@ -626,7 +589,7 @@ export function App() {
           <ReferencesPage
             apps={apps}
             drafts={drafts}
-            loadError={loadError}
+            loadError={loadError ?? draftsError}
             onChanged={refresh}
             onNew={() => {
               open({ kind: 'reference', existing: null, app: null, resumed: null, forValue: null });
@@ -641,9 +604,7 @@ export function App() {
       case 'settings':
         return <SettingsPage problem={settingsProblem} onImported={refresh} />;
       case 'debug':
-        // Turning debug details off on the Settings page hides the tab, so this shows only after a change made
-        // elsewhere, such as in the file.
-        return settings.showDebug ? <DebugPage /> : <SettingsPage problem={settingsProblem} onImported={refresh} />;
+        return <DebugPage />;
     }
   })();
 
@@ -671,33 +632,13 @@ export function App() {
           })}
           <UpdateNotice busy={held !== 'nothing'} />
         </nav>
-        {leaving === null || question === null ? null : (
-          <Dialog
-            titleId="leave-title"
-            describedBy="leave-what"
-            busy={held === 'saving' || keeping}
-            onClose={() => {
-              setLeaving(null);
-              setLeaveError(null);
-            }}
-          >
+        {leaving === null || flow === null || question === null ? null : (
+          <Dialog titleId="leave-title" describedBy="leave-what" busy={held === 'saving' || keeping} onClose={stay}>
             <h2 id="leave-title">{question.title}</h2>
             <p id="leave-what">{question.text}</p>
-            {leaveError === null ? null : (
-              <p className="warn" role="alert">
-                {leaveError}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="btn"
-                disabled={held === 'saving' || keeping}
-                onClick={() => {
-                  setLeaving(null);
-                  setLeaveError(null);
-                }}
-              >
+            <Problem text={leaveError} />
+            <div className="actions">
+              <button type="button" className="btn" disabled={held === 'saving' || keeping} onClick={stay}>
                 Stay
               </button>
               {question.drafts ? (
@@ -710,7 +651,7 @@ export function App() {
                     if (leaving === 'discard') {
                       draftAndDiscard();
                     } else {
-                      send({ kind: 'asked', target: leaving, here: reported === 'unsaved' && canDraft });
+                      background(keepAndLeave(flow, leaving));
                     }
                   }}
                 >

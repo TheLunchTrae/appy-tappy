@@ -1,12 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import {
-  type ReferenceSave,
-  SAVE_AFTER_REVIEW,
-  SAVE_AFTER_UNLEARNED,
-  checkBackLabel,
-  referenceSave,
-} from '../src/lib/teaching.ts';
+import { type ReferenceSave, SAVE_AFTER_REVIEW, SAVE_AFTER_UNLEARNED, referenceSave } from '../src/lib/teaching.ts';
 
 const READY: ReferenceSave = {
   named: true,
@@ -45,10 +39,4 @@ test("saving waits while the reference keeps a saved picture it can't learn, and
     can: false,
     waits: SAVE_AFTER_REVIEW,
   });
-});
-
-test("the character check's Back label follows the reviewed recording", () => {
-  // Opened from a recording's review, the check goes back to it; otherwise to the screenshot.
-  expect(checkBackLabel(true)).toBe('Back to review');
-  expect(checkBackLabel(false)).toBe('Back to the screenshot');
 });

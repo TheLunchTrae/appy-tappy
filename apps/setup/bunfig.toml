@@ -5,4 +5,4 @@ minimumReleaseAge = 259200
 
 [test]
 # Install the DOM before Testing Library binds its document queries.
-preload = ["./tests/dom/environment.ts"]
+preload = ["./tests/dom/environment.ts", "./tests/dom/cleanup.ts"]

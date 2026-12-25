@@ -6,20 +6,20 @@ A rule says when AppyTappy acts on an application and which
 `crates/config/src/signal.rs`), and the evaluator lives in `appytappy-engine`.
 Each enabled automation in the setup app's automations file that passes the
 setup app's and the runtime's checks becomes one rule.
-[Saved files](Setup-app.md#saved-files) describes the file, which holds one
-comparison per automation and no all or any groups.
+[Saved files](Setup-app.md#saved-files) describes the file.
 
-A rule has a condition, the actions to run in order, a cooldown, and an undo:
-the steps to run in order when it is released, which can be none.
+A rule has a condition, which is one comparison, the actions to run in order,
+a cooldown, and an undo: the steps to run in order when it is released, which
+can be none.
 
 ## Signals and conditions
 
 `crates/config/src/signal.rs` defines signal values, and `Condition` in
-`crates/config/src/rule.rs` defines comparisons, groups, and unknown
-conditions. A signal with no value is unknown, and a rule can fire only when
-its condition is known to hold. A check that stops reading makes its value
-unknown until it reads again, and the runtime forgets all of an application's
-values when it loses sight of its window.
+`crates/config/src/rule.rs` defines comparisons and unknown conditions. A
+signal with no value is unknown, and a rule can fire only when its condition is
+known to hold. A check that stops reading makes its value unknown until it
+reads again, and the runtime forgets all of an application's values when it
+loses sight of its window.
 
 ## Firing
 

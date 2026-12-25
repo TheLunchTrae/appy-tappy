@@ -47,7 +47,7 @@ jobs:
           set -eu
           cargo build --profile dist --locked -p appytappy-runtime
           cp target/dist/appytappy-runtime.exe after.exe
-          git worktree add ../base origin/main
+          git worktree add ../base 9f5b514d642a9cafb4acee6863f6c169029d6c68
           (cd ../base && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --profile dist --locked -p appytappy-runtime)
           cp target/dist/appytappy-runtime.exe before.exe
           sha256sum before.exe after.exe

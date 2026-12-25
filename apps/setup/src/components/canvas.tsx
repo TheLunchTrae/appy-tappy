@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { preview } from '../lib/api.ts';
 import type { Picture } from '../lib/pixels.ts';
@@ -28,6 +28,13 @@ export function PictureCanvas({ picture, label }: { readonly picture: Picture; r
   return <canvas ref={canvas} role="img" aria-label={label} />;
 }
 
+/** A small picture in a row or a tile, or an empty box until its pixels arrive. */
+export function Crop({ picture, label }: { readonly picture: Picture | undefined; readonly label: string }) {
+  return (
+    <span className="crop">{picture === undefined ? null : <PictureCanvas picture={picture} label={label} />}</span>
+  );
+}
+
 /** How long the live view waits after drawing a frame before asking for the next. */
 const LIVE_PAUSE_MS = 50;
 
@@ -43,7 +50,7 @@ interface LiveProps {
 /** The picked window's newest frame, redrawn as frames arrive. */
 export function LiveCanvas({ maxWidth, paused = false, onFrame, onError }: LiveProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const next = useCallback(async (): Promise<void> => {
+  const next = async (): Promise<void> => {
     try {
       const frame = await preview(maxWidth);
       if (frame !== null) {
@@ -53,7 +60,7 @@ export function LiveCanvas({ maxWidth, paused = false, onFrame, onError }: LiveP
     } catch (error: unknown) {
       onError(error);
     }
-  }, [maxWidth, onError, onFrame]);
+  };
   useRepeat(next, LIVE_PAUSE_MS, !paused);
   return <canvas ref={canvas} role="img" aria-label="The live window" />;
 }

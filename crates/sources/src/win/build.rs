@@ -1,5 +1,5 @@
-//! Reading which build of an executable a process runs, without opening the
-//! process.
+//! Reading which executable a process runs and which build of it, without
+//! opening the process.
 //!
 //! The kernel names each process's executable in its process list, which
 //! `NtQuerySystemInformation` reads by process ID with no handle to the
@@ -18,7 +18,8 @@ use appytappy_config::process::ProcessId;
 use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS};
 use windows::Win32::Foundation::{
     ERROR_RESOURCE_DATA_NOT_FOUND, ERROR_RESOURCE_LANG_NOT_FOUND, ERROR_RESOURCE_NAME_NOT_FOUND,
-    ERROR_RESOURCE_TYPE_NOT_FOUND, HANDLE, STATUS_INFO_LENGTH_MISMATCH, UNICODE_STRING,
+    ERROR_RESOURCE_TYPE_NOT_FOUND, HANDLE, STATUS_INFO_LENGTH_MISMATCH, STATUS_INVALID_CID,
+    UNICODE_STRING,
 };
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, QueryDosDeviceW, VS_FIXEDFILEINFO, VerQueryValueW,
@@ -42,14 +43,42 @@ struct ProcessIdInformation {
 /// real version.
 const FIXED_SIGNATURE: u32 = 0xFEEF_04BD;
 
-/// The build of `process`'s executable.
 pub(super) fn executable_build(process: ProcessId) -> io::Result<BuildDef> {
     let path = executable_path(process)?;
     build::read(&path, file_version(&path)?)
 }
 
+/// The file name of `process`'s executable, or `None` when no such process
+/// runs.
+pub(super) fn executable_name(process: ProcessId) -> io::Result<Option<String>> {
+    // `NtQuerySystemInformation`'s STATUS_INVALID_CID, as the HRESULT that
+    // `windows` turns it into.
+    let no_such_process = Some(STATUS_INVALID_CID.to_hresult().0);
+    match device_path(process) {
+        Ok(path) => path
+            .rsplit('\\')
+            .next()
+            .filter(|name| !name.is_empty())
+            .map(|name| Some(name.to_owned()))
+            .ok_or_else(|| io::Error::other("the process has no executable path")),
+        Err(error) if error.raw_os_error() == no_such_process => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// The path of `process`'s executable.
 fn executable_path(process: ProcessId) -> io::Result<PathBuf> {
+    let device_path = device_path(process)?;
+    build::drive_path(&device_path, &drives()).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("no drive holds {device_path}"),
+        )
+    })
+}
+
+/// The path of `process`'s executable as the kernel names it.
+fn device_path(process: ProcessId) -> io::Result<String> {
     let mut units = vec![0_u16; 260];
     loop {
         let mut information = ProcessIdInformation {
@@ -84,13 +113,9 @@ fn executable_path(process: ProcessId) -> io::Result<PathBuf> {
         }
         status.ok()?;
         let length = usize::from(information.image.Length) / 2;
-        let device_path = String::from_utf16_lossy(units.get(..length).unwrap_or_default());
-        return build::drive_path(&device_path, &drives()).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("no drive holds {device_path}"),
-            )
-        });
+        return Ok(String::from_utf16_lossy(
+            units.get(..length).unwrap_or_default(),
+        ));
     }
 }
 
@@ -106,16 +131,7 @@ fn drives() -> Vec<(String, String)> {
             let written =
                 unsafe { QueryDosDeviceW(&HSTRING::from(drive.as_str()), Some(&mut target)) };
             // The target is a list of names; the first is the device.
-            (written > 0).then(|| {
-                let end = target
-                    .iter()
-                    .position(|&unit| unit == 0)
-                    .unwrap_or(target.len());
-                (
-                    drive,
-                    String::from_utf16_lossy(target.get(..end).unwrap_or_default()),
-                )
-            })
+            (written > 0).then(|| (drive, super::utf16_to_string(&target)))
         })
         .collect()
 }

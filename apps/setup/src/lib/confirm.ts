@@ -12,19 +12,9 @@
 // and once more for each place that joins afterward: one that first shows, or whose text the reader sends, while the
 // check is open gets the answers that stand for its shapes. Text the user typed is theirs. Where it disagrees with
 // an answer it is left as it is, and the shape counts as not answered again, so its step asks once more.
-//
-// A place whose text has another number of characters than the place has shapes gives its shapes no characters. It
-// joins no step. Once every one of its shapes has an answer from the other places, its text is written from the
-// answers. One that is still left shows at the end, to type or leave out, and what the user types there answers for
-// its shapes.
-//
-// A check that opens after an earlier one goes on from it instead of starting over. The earlier answers stand, and
-// the places that show since get them as they join, so a search made after a check asks only about what it found
-// that no answer covers. A shape whose earlier answer still holds joins no step, and a character all of whose
-// shapes are answered that way has no step. The user asks for those steps with Check all again.
 
 import type { ShownCharacter } from './bindings.ts';
-import { labelCharacters } from './reference.ts';
+import { labelCharacters, named } from './reference.ts';
 
 /** One place a reference would learn characters from. */
 export interface Place {
@@ -169,12 +159,6 @@ function joinKey(place: Place): string {
   return [placeKey(place), ...place.characters.map((shown) => shown.shape)].join(' ');
 }
 
-/** The character `place`'s text gives each of its shapes, or null unless it has one character for each. */
-function named(place: Place): readonly string[] | null {
-  const characters = labelCharacters(place.text);
-  return characters.length > 0 && characters.length === place.characters.length ? characters : null;
-}
-
 /** Whether `place` shows a shape the user said is no character, so the reference cannot learn it. */
 function setAside(place: Place, answers: Answers): boolean {
   return place.characters.some((character) => answers.get(character.shape) === null);
@@ -210,7 +194,7 @@ function ticked(place: Place, left: ReadonlySet<string>): boolean {
 export function steps(places: readonly Place[], given: Given, needs: readonly string[]): readonly Step[] {
   const uses = new Map<string, { spots: Spot[]; votes: Map<string, number> }>();
   places.forEach((place, at) => {
-    const characters = named(place);
+    const characters = named(place.text, place.characters.length);
     if (characters === null || !asked(place, given.left)) {
       return;
     }
@@ -255,14 +239,13 @@ export function unfitted(places: readonly Place[], given: Given): readonly numbe
     asked(place, given.left) &&
     !place.reading &&
     !blank(place) &&
-    named(place) === null &&
+    named(place.text, place.characters.length) === null &&
     !setAside(place, given.answers)
       ? [at]
       : [],
   );
 }
 
-/** How many places the check asks about are still being read, so their characters are not asked about yet. */
 export function beingRead(places: readonly Place[]): number {
   return places.filter((place) => place.asks && place.reading).length;
 }
@@ -315,11 +298,7 @@ export function withEdit(text: string, from: string, to: string): string {
  * shows a touched shape changes, and in its text only the characters of touched shapes, so a text the user typed by
  * hand is never rewritten by an answer about something else.
  *
- * A place whose text names its shapes gets the answer for each touched shape. One whose text does not gets its whole
- * text from the answers once every one of its shapes has one. A place the check asks about is left out when one of
- * its shapes is no character, and kept once every one has an answer, since the user has then checked all of it. A
- * tick the user changes by hand afterward stays, and the tick of a place the check does not ask about never changes.
- * A box has no tick, so it only gets its text.
+ * A place is kept once every one of its shapes has an answer, since the user has then checked all of it.
  */
 function changes(places: readonly Place[], given: Given, touched: ReadonlySet<string>): readonly Change[] {
   return places.flatMap((place): Change[] => {
@@ -329,7 +308,7 @@ function changes(places: readonly Place[], given: Given, touched: ReadonlySet<st
     const aside = setAside(place, given.answers);
     const whole = aside ? null : answeredText(place, given.answers);
     let { text } = place;
-    if (named(place) !== null) {
+    if (named(place.text, place.characters.length) !== null) {
       // Spaces the text had stay where they were.
       text = rewritten(
         place.text,
@@ -392,7 +371,6 @@ function readKeys(places: readonly Place[]): ReadonlySet<string> {
   return new Set(places.flatMap((place) => (place.reading ? [] : [joinKey(place)])));
 }
 
-/** `places` with `edits` made: each edited place has the edit's text and keep. */
 function edited(places: readonly Place[], edits: readonly Change[]): readonly Place[] {
   return places.map((place) => {
     const edit = edits.find((change) => change.source === place.source && change.index === place.index);
@@ -401,12 +379,9 @@ function edited(places: readonly Place[], edits: readonly Change[]): readonly Pl
 }
 
 /**
- * `guide` after the places of `places` that are new to it join, and the edits that follow: a place that first shows
- * while the check is open, or whose text the reader sends then, gets every answer that stands for its shapes, as
- * the turn that gave the answer would have written it. Its text takes the answered characters, it is left out for a
- * shape that is no character, and it is kept once every one of its shapes has an answer. Text the user typed stays
- * as it is, so such a place is only left out. A place joins once, so what the user changes afterward stays; one that
- * is gone or being read again joins anew. The same `guide` comes back when nothing joined or left.
+ * `guide` after the places of `places` that are new to it join, and the edits that follow: each gets every answer
+ * that stands for its shapes, as the turn that gave the answer would have written it. A place joins once, so what
+ * the user changes afterward stays. The same `guide` comes back when nothing joined or left.
  */
 export function join(
   guide: Guide,
@@ -445,10 +420,7 @@ export function join(
 
 /**
  * A check of `places` for a reference that needs the characters `needs`, which goes on from `earlier`, and the
- * edits that follow. The earlier answers stand, and the places an earlier check left out for a shape that is no
- * character can be kept again by taking that answer back. A place that was not part of an earlier check joins
- * this one as {@link join} says, so it gets those answers. The check starts at the first stop that still asks
- * something, and the shapes the earlier answers cover join no step.
+ * edits that follow, as {@link join} says. It starts at the first stop that still asks something.
  */
 export function openGuide(
   places: readonly Place[],
@@ -498,17 +470,6 @@ export function listed(cursor: Cursor, places: readonly Place[]): readonly numbe
 
 /**
  * `guide` after the user's `turn` on `places`, and the edits of the places that follow from it.
- *
- * Confirm answers each shape of the step at the cursor that is not answered with the step's character, and goes to
- * the next stop. On the stop for text that fits no step, it takes what the user typed for each listed place as the
- * answer for the shapes of it that had none, and goes to the end. Retype
- * answers one shape with another character and stays at the step while it has shapes left; otherwise it goes to the
- * stop that took its place. Set aside answers that a shape is no character and leaves out the kept places that show
- * it; restore takes that back and keeps those places again. Both stay at the step. Skip and back move without
- * answering, and neither moves past the ends. An answer given here is this check's, so its shape stays in its step
- * though an earlier check answered for it. Again makes every earlier answer one to ask about and goes to the first
- * stop. A place that shows afterward gets these answers when it joins, as
- * {@link join} says.
  */
 export function turn(
   guide: Guide,
@@ -548,7 +509,7 @@ export function turn(
   } else if (event.kind === 'confirm' && cursor.at === 'unfitted') {
     for (const index of listed(cursor, places)) {
       const place = places[index];
-      const characters = place === undefined ? null : named(place);
+      const characters = place === undefined ? null : named(place.text, place.characters.length);
       place?.characters.forEach((shown, position) => {
         const character = characters?.[position];
         if (character !== undefined && !answers.has(shown.shape)) {
@@ -634,7 +595,7 @@ export function progress(
 export function unconfirmed(places: readonly Place[], answers: Answers): readonly string[] {
   const said = new Map<string, string | null>();
   for (const place of places) {
-    const characters = place.typed ? named(place) : null;
+    const characters = place.typed ? named(place.text, place.characters.length) : null;
     place.characters.forEach((shown, at) => {
       const character = characters?.[at];
       if (character !== undefined && !said.has(shown.shape)) {
@@ -650,7 +611,7 @@ export function unconfirmed(places: readonly Place[], answers: Answers): readonl
     if (place.typed || place.reading || blank(place)) {
       continue;
     }
-    const characters = named(place);
+    const characters = named(place.text, place.characters.length);
     if (characters === null) {
       for (const character of labelCharacters(place.text)) {
         found.add(character);

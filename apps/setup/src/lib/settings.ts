@@ -37,7 +37,6 @@ export function traceRecords(trace: TraceDef, now: number): boolean {
   return trace.on && (trace.until === null || trace.until > now);
 }
 
-/** `trace` with `category` recorded or not, the categories kept in the page's order. */
 export function withCategory(trace: TraceDef, category: TraceCategory, on: boolean): TraceDef {
   const record = TRACE_CATEGORIES.filter((each) => (each === category ? on : trace.record.includes(each)));
   return { ...trace, record };
@@ -57,7 +56,6 @@ export function withWait(
     : { interval: next };
 }
 
-/** A change to the settings: the new settings, made from the current ones, or what to fix. */
 export type SettingsUpdate = (current: SettingsFile) => SettingsFile | { readonly problem: string };
 
 /** The settings every page reads, and how a page changes them: it saves, then the new settings show. */
@@ -77,18 +75,6 @@ export const SettingsContext = createContext<SettingsHandle>({
   change: () => Promise.reject(new Error('The settings have not loaded.')),
 });
 
-/** Whether two traces' settings are the same. */
-function sameTrace(one: TraceDef, other: TraceDef): boolean {
-  return (
-    one.on === other.on &&
-    one.until === other.until &&
-    one.fileLimitMb === other.fileLimitMb &&
-    one.keepFiles === other.keepFiles &&
-    one.record.length === other.record.length &&
-    one.record.every((category) => other.record.includes(category))
-  );
-}
-
 /** `until` as the user reads it: the time, with the day when it is not today. */
 export function endText(until: number): string {
   const end = new Date(until);
@@ -96,19 +82,6 @@ export function endText(until: number): string {
   return today
     ? end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     : end.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-/** Whether two settings are the same, so saving one over the other changes nothing. */
-export function sameSettings(one: SettingsFile, other: SettingsFile): boolean {
-  return (
-    one.format === other.format &&
-    one.readInterval.fastestMs === other.readInterval.fastestMs &&
-    one.readInterval.slowestMs === other.readInterval.slowestMs &&
-    one.screenshotShortcut === other.screenshotShortcut &&
-    sameTrace(one.trace, other.trace) &&
-    one.rememberEnabled === other.rememberEnabled &&
-    one.showDebug === other.showDebug
-  );
 }
 
 export function useSettings(): SettingsHandle {
