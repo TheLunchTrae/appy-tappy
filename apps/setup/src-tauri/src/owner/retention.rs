@@ -14,7 +14,8 @@ use crate::stores::Stores;
 use appytappy_config::app_file::RegionDef;
 
 use super::test_support::{
-    Harness, add_example_app, characters_in, harness_with, scratch_store, spec, text_frame,
+    Harness, add_example_app, characters_in, harness_with, larger_image, scratch_store, spec,
+    text_frame,
 };
 use super::{ClickPictureView, Owner};
 use super::{FixSpec, ReferenceSaveSpec};
@@ -24,11 +25,6 @@ const LARGER: Size = Size {
     width: 8,
     height: 4,
 };
-
-/// An 8 by 4 frame, all red.
-fn larger_image() -> Image {
-    Image::new(LARGER, [0, 0, 255, 0].repeat(32)).expect("matching length")
-}
 
 /// A gray frame of [`text_frame`]'s size with one red stroke, 1 wide and 4
 /// tall at x 1: a narrower character than [`text_frame`]'s first.

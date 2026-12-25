@@ -5,7 +5,7 @@ use std::io;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use appytappy_config::app_file::{BuildDef, SizeChangesDef, WindowDef};
+use appytappy_config::app_file::{AppFile, BuildDef, FixDef, SizeChangesDef, SizeDef, WindowDef};
 use appytappy_config::click::{ClickButton, ClickDelivery, Spot};
 use appytappy_config::process::ProcessId;
 use appytappy_config::window_match::WindowMatch;
@@ -347,71 +347,83 @@ pub(super) fn found_text(search: u64, index: usize, text: Text) -> Message<FakeH
     }
 }
 
+/// A `width` by `height` gray frame whose pixels are red where `red` says so.
+fn red_where(width: u32, height: u32, red: impl Fn(u32, u32) -> bool) -> Image {
+    let pixels = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .flat_map(|(x, y)| {
+            if red(x, y) {
+                [0, 0, 255, 0]
+            } else {
+                [40, 40, 40, 0]
+            }
+        })
+        .collect();
+    Image::new(Size { width, height }, pixels).expect("matching length")
+}
+
 /// A 76 by 34 frame with three marks of red on a gray background, each
 /// 32 tall: a 32 wide block at x 1, the same block less the pixel of its
 /// top right corner at x 35, and a 4 wide bar at x 69.
 pub(super) fn near_twins() -> Image {
-    let red = [0, 0, 255, 0];
-    let gray = [40, 40, 40, 0];
-    let pixels = (0..34_u32)
-        .flat_map(|y| {
-            (0..76_u32).flat_map(move |x| {
-                let tall = (1..33).contains(&y);
-                let block = tall && (1..33).contains(&x);
-                let corner = x == 66 && y == 1;
-                let twin = tall && (35..67).contains(&x) && !corner;
-                let bar = tall && (69..73).contains(&x);
-                if block || twin || bar { red } else { gray }
-            })
-        })
-        .collect();
-    Image::new(
-        Size {
-            width: 76,
-            height: 34,
-        },
-        pixels,
-    )
-    .expect("matching length")
+    red_where(76, 34, |x, y| {
+        let mark = (1..33).contains(&x) || (35..67).contains(&x) || (69..73).contains(&x);
+        mark && (1..33).contains(&y) && (x, y) != (66, 1)
+    })
 }
 
 /// An 8 by 6 gray frame with two red strokes, each 2 wide and 4 tall with
 /// gray all around it: two characters of one shape, the first in the
 /// frame's left half and the second in its right.
 pub(super) fn text_frame() -> Image {
-    let red = [0, 0, 255, 0];
-    let gray = [40, 40, 40, 0];
-    let pixels = (0..6_u32)
-        .flat_map(|y| {
-            (0..8_u32).flat_map(move |x| {
-                let stroke = (1..5).contains(&y) && matches!(x, 1 | 2 | 5 | 6);
-                if stroke { red } else { gray }
-            })
-        })
-        .collect();
-    Image::new(
-        Size {
-            width: 8,
-            height: 6,
-        },
-        pixels,
-    )
-    .expect("matching length")
+    red_where(8, 6, |x, y| {
+        (1..5).contains(&y) && matches!(x, 1 | 2 | 5 | 6)
+    })
+}
+
+pub(super) fn region(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
+    RegionDef {
+        x,
+        y,
+        width,
+        height,
+    }
 }
 
 /// A 4 by 2 frame: its left half red and its right half gray.
 pub(super) fn frame_image() -> Image {
-    let red = [0, 0, 255, 0];
-    let gray = [40, 40, 40, 0];
-    let row = [red, red, gray, gray].concat();
-    Image::new(
-        Size {
-            width: 4,
-            height: 2,
-        },
-        [row.clone(), row].concat(),
-    )
-    .expect("matching length")
+    red_where(4, 2, |x, _| x < 2)
+}
+
+pub(super) const LARGER: SizeDef = SizeDef {
+    width: 8,
+    height: 4,
+};
+
+/// A frame of `size`, all red.
+pub(super) fn red_image(size: SizeDef) -> Image {
+    let (width, height) = (size.width, size.height);
+    let pixels = usize::try_from(width.checked_mul(height).expect("small")).expect("fits");
+    Image::new(Size { width, height }, [0, 0, 255, 0].repeat(pixels)).expect("matching length")
+}
+
+/// An 8 by 4 frame, twice the size of [`frame_image`], all red.
+pub(super) fn larger_image() -> Image {
+    red_image(LARGER)
+}
+
+pub(super) fn saved_file(harness: &Harness) -> AppFile {
+    harness
+        .owner
+        .stores()
+        .expect("stores")
+        .app("example")
+        .expect("saved")
+        .file
+}
+
+pub(super) fn fixes_of(harness: &Harness) -> Vec<FixDef> {
+    saved_file(harness).values.swap_remove(0).screen.fixes
 }
 
 impl Harness {
@@ -619,6 +631,26 @@ pub(super) fn example_app(size_changes: SizeChangesDef) -> AppSpec {
 pub(super) fn add_example_app(harness: &mut Harness) {
     let saved = harness.ask(|owner| owner.save_app(None, example_app(SizeChangesDef::Often)));
     assert_eq!(saved, Ok("example".to_owned()));
+}
+
+/// Saves `Other App`, with no values, as the application `other`.
+pub(super) fn add_other_app(harness: &mut Harness) {
+    let saved = harness.ask(|owner| {
+        owner.save_app(
+            None,
+            AppSpec {
+                name: "Other App".to_owned(),
+                window: WindowDef::exact(appytappy_config::window_match::WindowFacts {
+                    title: "Other App",
+                    class: "OtherWindow",
+                    executable: "Other.exe",
+                }),
+                size_changes: SizeChangesDef::Often,
+                anti_cheat: None,
+            },
+        )
+    });
+    assert_eq!(saved, Ok("other".to_owned()));
 }
 
 pub(super) const STATE: &str = r#"{"kind":"state","region":{"x":0,"y":0,"width":2,"height":2},

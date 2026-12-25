@@ -88,16 +88,6 @@ impl<S: CaptureSession> Watching<S> {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn assert_frame_consumed(&self) {
-        if let WatchCapture::Running(stream) = &self.capture {
-            assert!(
-                stream.session.frames.try_recv().is_err(),
-                "the previous watch frame is still queued"
-            );
-        }
-    }
-
     /// The ticket of the capture, while it runs.
     pub(super) const fn ticket(&self) -> Option<Ticket> {
         match &self.capture {
@@ -449,7 +439,7 @@ mod tests {
     use crate::debug::workings::WorkingsView;
     use crate::owner::test_support::{
         BAR, FakeHost, Harness, STATE, WINDOW, add_example_app, capturing, example_build,
-        frame_image, harness_with, scratch_store, spec, with_saved_bar,
+        frame_image, harness_with, larger_image, scratch_store, spec, with_saved_bar,
     };
 
     use super::*;
@@ -473,6 +463,12 @@ mod tests {
             owner.watched_reading(watch, when.map(Box::new).as_deref())
         }
     }
+
+    /// The size of [`larger_image`].
+    const LARGE: Size = Size {
+        width: 8,
+        height: 4,
+    };
 
     /// The condition that `value` of `example` is at least `target`.
     fn at_least(value: &str, target: f64) -> WhenDef {
@@ -682,12 +678,8 @@ mod tests {
         assert_eq!(harness.closed.try_recv(), Ok(7), "the pick's capture");
         // Twice the height, the bar doubles, and the capture starts again
         // for its region there.
-        let large = Size {
-            width: 8,
-            height: 4,
-        };
-        let red = Image::new(large, [0, 0, 255, 0].repeat(32)).expect("matching length");
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        let red = larger_image();
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         assert!(harness.closed.try_recv().is_err(), "not settled yet");
         // A drag passes another size, which starts the wait again; the
         // editor's poll places the value once it settled, with no frame.
@@ -697,7 +689,7 @@ mod tests {
             height: 3,
         };
         harness.deliver_at(&mut handler, Ok((between, &red)), WATCH_INTERVAL);
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         harness.wait(SETTLE / 2);
         assert_eq!(harness.ask(watched(watch, None)), Ok(Live::Waiting));
         assert!(harness.closed.try_recv().is_err(), "the wait started again");
@@ -715,8 +707,7 @@ mod tests {
         harness.deliver_stale(&mut handler);
         assert!(harness.handlers.try_recv().is_err(), "no capture starts");
         let mut handler = started.handler;
-        let region = Image::new(large, [0, 0, 255, 0].repeat(32)).expect("matching length");
-        harness.deliver_at(&mut handler, Ok((large, &region)), WATCH_INTERVAL);
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         assert_eq!(
             harness.ask(watched(watch, None)),
             Ok(Live::Read {
@@ -730,9 +721,9 @@ mod tests {
         file.size_changes = appytappy_config::app_file::SizeChangesDef::Rarely;
         stores.apps.save("example", &file, &[]).expect("saves");
         let (watch, mut handler) = watch_bar(&mut harness);
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         harness.wait(SETTLE);
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         assert!(
             harness.handlers.try_recv().is_err(),
             "nothing to copy there"
@@ -756,12 +747,8 @@ mod tests {
         assert_eq!(harness.closed.try_recv(), Ok(7), "the pick's capture");
         // The window settles at a size where the bar's region is another,
         // and the capture for that region cannot start.
-        let large = Size {
-            width: 8,
-            height: 4,
-        };
-        let red = Image::new(large, [0, 0, 255, 0].repeat(32)).expect("matching length");
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        let red = larger_image();
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         harness.wait(SETTLE);
         harness.owner.host.refuse = true;
         assert_eq!(
@@ -782,12 +769,8 @@ mod tests {
         assert_eq!(harness.closed.try_recv(), Ok(7), "the pick's capture");
         // The window takes a size where the bar's region is another, and
         // its capture stops before that size settles.
-        let large = Size {
-            width: 8,
-            height: 4,
-        };
-        let red = Image::new(large, [0, 0, 255, 0].repeat(32)).expect("matching length");
-        harness.deliver_at(&mut handler, Ok((large, &red)), WATCH_INTERVAL);
+        let red = larger_image();
+        harness.deliver_at(&mut handler, Ok((LARGE, &red)), WATCH_INTERVAL);
         harness.deliver_at(
             &mut handler,
             Err(io::Error::other("the window closed")),

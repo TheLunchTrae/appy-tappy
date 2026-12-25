@@ -387,7 +387,7 @@ mod tests {
 
     use crate::owner::messages::{Event, Message};
     use crate::owner::test_support::{
-        FakeHost, Harness, characters_in, example_app, harness, recognized, teaching,
+        FakeHost, Harness, characters_in, example_app, harness, recognized, region, teaching,
         with_example_app,
     };
     use crate::pixels;
@@ -427,12 +427,7 @@ mod tests {
         x: u32,
         more: bool,
     ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<u64, String> {
-        let region: RegionDef = serde_json::from_str(&format!(
-            r#"{{"x":{},"y":1,"width":{},"height":2}}"#,
-            x.saturating_add(1),
-            4_u32.saturating_sub(x)
-        ))
-        .expect("valid JSON");
+        let region = region(x.saturating_add(1), 1, 4_u32.saturating_sub(x), 2);
         move |owner: &mut Owner<FakeHost>| owner.start_recording(characters_in(region), more)
     }
 
@@ -453,10 +448,7 @@ mod tests {
 
     #[test]
     fn a_recording_keeps_each_reading_once_and_has_it_read_as_text() {
-        let (mut harness, root) = with_example_app("rec-keeps-once");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, mut handler, root) = capturing("rec-keeps-once");
         assert_eq!(harness.recording(), None);
         harness.ask(start_recording(false)).expect("records");
         for frame in [
@@ -520,10 +512,7 @@ mod tests {
 
     #[test]
     fn a_stop_names_its_recording_and_leaves_one_that_took_its_place() {
-        let (mut harness, root) = with_example_app("rec-stop-names-its-own");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, _handler, root) = capturing("rec-stop-names-its-own");
         let records = |harness: &mut Harness| harness.recording().map(|view| view.recording);
         let readings = harness.ask(start_recording(false)).expect("records");
         assert_eq!(harness.recording().expect("a recording").id, readings);
@@ -537,10 +526,8 @@ mod tests {
 
         // A recording of looks takes its place, and the stop the readings'
         // screen sends as it goes leaves the looks alone.
-        let region: RegionDef =
-            serde_json::from_str(r#"{"x":1,"y":1,"width":4,"height":2}"#).expect("valid JSON");
         let looks = harness
-            .ask(move |owner| owner.start_look_recording(region, 0, 0))
+            .ask(|owner| owner.start_look_recording(region(1, 1, 4, 2), 0, 0))
             .expect("records");
         assert_ne!(looks, readings);
         let looking = |harness: &mut Harness| {
@@ -587,10 +574,7 @@ mod tests {
 
     #[test]
     fn a_reading_s_pixels_are_answered_only_for_its_own_recording() {
-        let (mut harness, root) = with_example_app("rec-pixels-of-its-own");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, mut handler, root) = capturing("rec-pixels-of-its-own");
         harness.ask(start_recording(false)).expect("records");
         harness.deliver(&mut handler, Ok(&red_columns(2)));
         let old = harness.recording().expect("a recording").id;
@@ -691,12 +675,7 @@ mod tests {
         x: u32,
         more: bool,
     ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<u64, String> {
-        let region: RegionDef = serde_json::from_str(&format!(
-            r#"{{"x":{},"y":1,"width":{},"height":2}}"#,
-            x.saturating_add(1),
-            4_u32.saturating_sub(x)
-        ))
-        .expect("valid JSON");
+        let region = region(x.saturating_add(1), 1, 4_u32.saturating_sub(x), 2);
         move |owner: &mut Owner<FakeHost>| {
             owner.start_recording(
                 RecordSpec {
@@ -710,10 +689,7 @@ mod tests {
 
     #[test]
     fn a_whole_window_is_recorded_for_text_as_tall_as_the_region_s_on_its_screenshot() {
-        let (mut harness, root) = with_example_app("rec-window-sample");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, mut handler, root) = capturing("rec-window-sample");
         // Columns 2 and 3 of the screenshot are gray.
         assert_eq!(
             harness.ask(start_window_recording(2, false)),
@@ -768,10 +744,7 @@ mod tests {
 
     #[test]
     fn a_whole_window_recording_that_goes_on_while_a_look_is_out_looks_at_the_frame_shown() {
-        let (mut harness, root) = with_example_app("rec-window-more-while-out");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, _handler, root) = capturing("rec-window-more-while-out");
         harness
             .ask(start_window_recording(0, false))
             .expect("records");
@@ -801,10 +774,7 @@ mod tests {
 
     #[test]
     fn a_whole_window_recording_looks_over_the_frame_a_still_window_skipped_once_a_look_is_due() {
-        let (mut harness, root) = with_example_app("rec-window-skipped");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, mut handler, root) = capturing("rec-window-skipped");
         harness
             .ask(start_window_recording(0, false))
             .expect("records");
@@ -879,22 +849,16 @@ mod tests {
         examples: &[(usize, u32, u32)],
         more: bool,
     ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<u64, String> {
-        let region = |x: u32, y: u32, height: u32| -> RegionDef {
-            serde_json::from_str(&format!(
-                r#"{{"x":{x},"y":{y},"width":4,"height":{height}}}"#
-            ))
-            .expect("valid JSON")
-        };
         let spec = RecordSpec {
             scope,
             examples: examples
                 .iter()
                 .map(|&(screenshot, x, y)| ExampleSpec {
-                    region: region(x, y, 18),
+                    region: region(x, y, 4, 18),
                     screenshot,
                 })
                 .collect(),
-            ..characters_in(region(0, 0, 6))
+            ..characters_in(region(0, 0, 4, 6))
         };
         move |owner: &mut Owner<FakeHost>| owner.start_recording(spec, more)
     }
@@ -950,20 +914,15 @@ mod tests {
         Image::new(Size { width, height: 4 }, pixels).expect("matching length")
     }
 
-    /// Records the two right columns of the middle of screenshot 0.
-    fn start_recording_right() -> impl FnOnce(&mut Owner<FakeHost>) -> Result<u64, String> {
-        let region: RegionDef =
-            serde_json::from_str(r#"{"x":3,"y":1,"width":2,"height":2}"#).expect("valid JSON");
-        move |owner: &mut Owner<FakeHost>| owner.start_recording(characters_in(region), false)
-    }
-
     #[test]
     fn a_recording_follows_the_window_to_another_size_as_its_application_s_window_changes_size() {
         let (mut harness, mut handler, root) = capturing("rec-follows");
         // Twice as wide as it was and as tall: red by its right edge alone.
         let wide = red_at(12, &[10]);
         let mut kept = |harness: &mut Harness| {
-            harness.ask(start_recording_right()).expect("records");
+            harness
+                .ask(start_recording_from(2, false))
+                .expect("records");
             harness.deliver(&mut handler, Ok(&wide));
             harness.wait(SETTLE);
             harness.deliver(&mut handler, Ok(&wide));
@@ -999,7 +958,9 @@ mod tests {
         let (mut harness, mut handler, root) = capturing("rec-settles-unasked");
         let wide = red_at(12, &[10]);
         // One frame at the new size, and no more: nothing on it changes.
-        harness.ask(start_recording_right()).expect("records");
+        harness
+            .ask(start_recording_from(2, false))
+            .expect("records");
         harness.deliver(&mut handler, Ok(&wide));
         let view = harness.recording().expect("a recording");
         assert_eq!((view.at.width, view.readings.len()), (6, 0), "not yet");
@@ -1016,11 +977,9 @@ mod tests {
     #[test]
     fn a_recording_needs_its_application_saved() {
         let (mut harness, _handler, root) = capturing("rec-no-app");
-        let region: RegionDef =
-            serde_json::from_str(r#"{"x":1,"y":1,"width":4,"height":2}"#).expect("valid JSON");
         let spec = RecordSpec {
             app: "other".to_owned(),
-            ..characters_in(region)
+            ..characters_in(region(1, 1, 4, 2))
         };
         assert!(
             harness
@@ -1033,10 +992,7 @@ mod tests {
 
     #[test]
     fn a_whole_window_recording_stops_with_a_reason_when_the_look_thread_is_gone() {
-        let (mut harness, root) = with_example_app("rec-look-thread-gone");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, _handler, root) = capturing("rec-look-thread-gone");
         // The look thread ended, so nothing takes the frames, starting
         // with the frame shown when it starts.
         drop(std::mem::replace(&mut harness.looks, mpsc::channel().1));
@@ -1062,10 +1018,7 @@ mod tests {
 
     #[test]
     fn recording_goes_on_after_a_stop_and_starts_over_for_another_place() {
-        let (mut harness, root) = with_example_app("rec-goes-on");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, mut handler, root) = capturing("rec-goes-on");
         assert_eq!(
             harness.ask(start_recording(true)),
             Err(
@@ -1149,10 +1102,7 @@ mod tests {
 
     #[test]
     fn a_capture_failure_stops_the_recording_and_says_why() {
-        let (mut harness, root) = with_example_app("rec-capture-failure");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, mut handler, root) = capturing("rec-capture-failure");
         harness.ask(start_recording(false)).expect("records");
         harness.deliver(&mut handler, Ok(&red_columns(2)));
         harness.deliver(&mut handler, Err(io::Error::other("a frame was lost")));
@@ -1173,10 +1123,7 @@ mod tests {
 
     #[test]
     fn a_passing_failure_leaves_a_stopped_recording_as_it_was() {
-        let (mut harness, root) = with_example_app("rec-stopped-then-closed");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, mut handler, root) = capturing("rec-stopped-then-closed");
         harness.ask(start_recording(false)).expect("records");
         harness.deliver(&mut handler, Ok(&red_columns(2)));
         harness.stop_recording();
@@ -1191,10 +1138,7 @@ mod tests {
 
     #[test]
     fn a_reading_the_text_reader_cannot_take_says_to_type_it() {
-        let (mut harness, root) = with_example_app("rec-reader-gone");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, mut handler, root) = capturing("rec-reader-gone");
         let (closed, _) = mpsc::channel();
         harness.owner.ocr = closed;
         harness.ask(start_recording(false)).expect("records");

@@ -687,10 +687,16 @@ mod tests {
     }
 
     fn saved(harness: &mut Harness, app: &str) -> SavedApp {
-        let app = app.to_owned();
         harness
-            .ask(move |owner| owner.stores()?.app(&app))
+            .ask(|owner| owner.stores()?.app(app))
             .expect("saved")
+    }
+
+    /// The IDs of the saved applications.
+    fn app_ids(harness: &Harness) -> Vec<String> {
+        let apps = &harness.owner.stores().expect("stores").apps;
+        let saved = apps.load().expect("lists").into_iter();
+        saved.map(|app| app.id).collect()
     }
 
     fn as_new(name: &str, anti_cheat: AntiCheatClass) -> AppImport {
@@ -850,20 +856,8 @@ mod tests {
                     .to_owned()
             )
         );
-        let ids: Vec<String> = harness
-            .ask(|owner| {
-                owner
-                    .stores()?
-                    .apps
-                    .load()
-                    .map_err(|error| error.to_string())
-            })
-            .expect("lists")
-            .into_iter()
-            .map(|app| app.id)
-            .collect();
         assert_eq!(
-            ids,
+            app_ids(&harness),
             ["example", "example-2"],
             "a refused import saves nothing"
         );
@@ -1042,20 +1036,6 @@ mod tests {
         for number in 4..=19 {
             std::fs::write(apps.join(format!("example-{number}")), "").expect("writes");
         }
-        let listed = |harness: &mut Harness| -> Vec<String> {
-            harness
-                .ask(|owner| {
-                    owner
-                        .stores()?
-                        .apps
-                        .load()
-                        .map_err(|error| error.to_string())
-                })
-                .expect("lists")
-                .into_iter()
-                .map(|app| app.id)
-                .collect()
-        };
         assert!(
             harness
                 .ask(import(&bytes, both("First", "Second")))
@@ -1063,7 +1043,7 @@ mod tests {
                 .ends_with("(the 16 names it tries for the folder of Example.exe are taken)."),
         );
         assert_eq!(
-            listed(&mut harness),
+            app_ids(&harness),
             ["example", "example-2"],
             "nothing is saved"
         );
@@ -1101,19 +1081,11 @@ mod tests {
                 .expect_err("the picture cannot be written")
                 .starts_with("AppyTappy cannot import friend's.zip: it could not be saved ("),
         );
-        let ids: Vec<String> = harness
-            .ask(|owner| {
-                owner
-                    .stores()?
-                    .apps
-                    .load()
-                    .map_err(|error| error.to_string())
-            })
-            .expect("lists")
-            .into_iter()
-            .map(|app| app.id)
-            .collect();
-        assert_eq!(ids, ["example", "example-2"], "the new one is removed");
+        assert_eq!(
+            app_ids(&harness),
+            ["example", "example-2"],
+            "the new one is removed"
+        );
         assert_eq!(
             saved(&mut harness, "example").file,
             before.file,
@@ -1310,15 +1282,8 @@ mod tests {
             file: "friend.zip".to_owned(),
         };
         file.references[1].origin = imported.clone();
-        harness
-            .ask(|owner| {
-                owner
-                    .stores()?
-                    .apps
-                    .save("example", &file, &[])
-                    .map_err(|error| error.to_string())
-            })
-            .expect("saves");
+        let stores = harness.owner.stores().expect("stores");
+        stores.apps.save("example", &file, &[]).expect("saves");
         save(&mut harness, reference("Other", Some("other"), "", READING));
         assert_eq!(
             origins(&mut harness),
@@ -1513,18 +1478,14 @@ mod tests {
         .expect("fits")
         .encode_png()
         .expect("encodes");
-        let picture = {
-            let button = button.clone();
-            harness
-                .ask(move |owner| {
-                    owner
-                        .stores()?
-                        .automations
-                        .add_picture(&button)
-                        .map_err(|error| error.to_string())
-                })
+        let add_picture = |harness: &Harness| {
+            let stores = harness.owner.stores().expect("stores");
+            stores
+                .automations
+                .add_picture(&button)
                 .expect("saves the picture")
         };
+        let picture = add_picture(&harness);
         let press = watching(
             "Press",
             "example",
@@ -1552,18 +1513,7 @@ mod tests {
         }
         // Saved last, since a save removes the click pictures no saved
         // automation names.
-        let broken = {
-            let button = button.clone();
-            harness
-                .ask(move |owner| {
-                    owner
-                        .stores()?
-                        .automations
-                        .add_picture(&button)
-                        .map_err(|error| error.to_string())
-                })
-                .expect("saves the picture")
-        };
+        let broken = add_picture(&harness);
         let gone = watching(
             "Gone",
             "example",
@@ -1663,17 +1613,8 @@ mod tests {
         expected.when.app.clone_from(&new);
         expected.actions[1] = click(&new, Some(&image));
         assert_eq!(added, expected);
-        let saved_picture = {
-            harness
-                .ask(move |owner| {
-                    owner
-                        .stores()?
-                        .automations
-                        .picture(&image)
-                        .map_err(|error| error.to_string())
-                })
-                .expect("saved")
-        };
+        let stores = harness.owner.stores().expect("stores");
+        let saved_picture = stores.automations.picture(&image).expect("saved");
         assert_eq!(saved_picture, button);
         assert!(
             harness
@@ -1710,21 +1651,7 @@ mod tests {
             .ask(|owner| Ok::<_, String>(owner.stores()?.locations.automations()))
             .expect("the file");
         std::fs::write(&file, "{").expect("breaks the file");
-        let apps = |harness: &mut Harness| {
-            harness
-                .ask(|owner| {
-                    owner
-                        .stores()?
-                        .apps
-                        .load()
-                        .map_err(|error| error.to_string())
-                })
-                .expect("lists")
-                .into_iter()
-                .map(|app| app.id)
-                .collect::<Vec<_>>()
-        };
-        let listed = apps(&mut harness);
+        let listed = app_ids(&harness);
         assert!(
             harness
                 .ask(import(
@@ -1734,7 +1661,7 @@ mod tests {
                 .expect_err("refused")
                 .starts_with("AppyTappy cannot import friend's.zip: it could not be saved (")
         );
-        assert_eq!(apps(&mut harness), listed);
+        assert_eq!(app_ids(&harness), listed);
         let mine = saved(&mut harness, "example");
         assert!(
             harness

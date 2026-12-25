@@ -599,47 +599,6 @@ mod tests {
     }
 
     #[test]
-    fn names_are_told_apart_by_what_they_say_not_by_the_ids_they_make() {
-        let (stores, root) = scratch_store("reference-names");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        let mut save = |name: &str| {
-            harness.ask(|owner| owner.save_reference(&reference("example", name, None)))
-        };
-        let long = "Digits of the currently selected party member, slot";
-        // Names in a script without ASCII letters, and names that differ
-        // only past the ID's length, make one ID, which a number keeps apart.
-        let saved = ["Цифры", "Буквы", &format!("{long} 1"), &format!("{long} 2")]
-            .map(|name| save(name).map(|saved| saved.reference));
-        assert_eq!(
-            saved,
-            [
-                Ok("reference".to_owned()),
-                Ok("reference_2".to_owned()),
-                Ok("digits_of_the_currently_selected_party_m".to_owned()),
-                Ok("digits_of_the_currently_selected_par_2".to_owned()),
-            ]
-        );
-        assert_eq!(
-            save(&format!(" {} 2 ", long.to_uppercase())),
-            Err(format!(
-                "Example App already has a reference named \"{long} 2\". Pick another name."
-            ))
-        );
-        assert_eq!(
-            save(" Буквы "),
-            Err(
-                "Example App already has a reference named \"Буквы\". Pick another name."
-                    .to_owned()
-            )
-        );
-        std::fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
     fn a_saved_reference_s_settings_save_without_a_window_and_keep_its_samples() {
         let (stores, root) = scratch_store("references-settings");
         let mut harness = harness_with(false, Ok(stores));

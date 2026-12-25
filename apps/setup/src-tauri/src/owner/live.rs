@@ -305,7 +305,7 @@ mod tests {
     use crate::debug::workings::WorkingsView;
     use crate::owner::ReferenceSaveSpec;
     use crate::owner::test_support::{
-        BAR, Harness, add_example_app, capturing, capturing_text, characters, frame_image, harness,
+        BAR, Harness, capturing, capturing_text, characters, example_app, frame_image, harness,
         harness_with, near_twins, scratch_store, teaching, text_frame, trial,
     };
     use crate::reading::Reading;
@@ -551,14 +551,8 @@ mod tests {
     ) {
         let (stores, root) = scratch_store(name);
         let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
         harness
-            .ask(|owner| {
-                owner.update_app("example", crate::owner::Changed::Values, |_owner, found| {
-                    found.file.size_changes = size_changes;
-                    Ok(crate::owner::Edit::Save((), Vec::new()))
-                })
-            })
+            .ask(|owner| owner.save_app(None, example_app(size_changes)))
             .expect("saves");
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&showing("379%", 1)));
@@ -760,12 +754,10 @@ mod tests {
         // Its text still shows inside the region as drawn, which is not
         // read all the same.
         harness.wait(SETTLE / 2);
-        let unread = "Can't read at 25 × 12, the window's size now: it is read only at the window \
-                      sizes it was drawn at.";
-        assert_eq!(harness.ask(Owner::reading), Err(unread.to_owned()));
+        assert_eq!(harness.ask(Owner::reading), Err(A_COLUMN_WIDER.to_owned()));
         assert_eq!(
             harness.ask(|owner| owner.explain_reading()),
-            Err(unread.to_owned())
+            Err(A_COLUMN_WIDER.to_owned())
         );
         // The value stays placed at the size it reads at, so a frame that
         // shows it again is read at once, as the runtime reads it, and a
@@ -773,7 +765,7 @@ mod tests {
         harness.deliver(&mut handler, Ok(&showing("37%", 1)));
         assert_eq!(harness.ask(Owner::reading), Ok(Some(Reading::Number(37.0))));
         harness.deliver(&mut handler, Ok(&wider));
-        assert_eq!(harness.ask(Owner::reading), Err(unread.to_owned()));
+        assert_eq!(harness.ask(Owner::reading), Err(A_COLUMN_WIDER.to_owned()));
         // A third size, not settled, says nothing of the second.
         harness.deliver(&mut handler, Ok(&showing("37%", 2)));
         assert_eq!(harness.ask(Owner::reading), Ok(None));

@@ -62,7 +62,7 @@ mod tests {
 
     use crate::owner::PREVIEW_INTERVAL;
     use crate::owner::test_support::{
-        FakeHost, Harness, capturing, characters_in, frame_image, harness,
+        FakeHost, Harness, capturing, characters_in, frame_image, harness, region,
     };
     use crate::pixels;
 
@@ -89,9 +89,7 @@ mod tests {
     /// Records the looks of the whole 4 by 2 frame, drawn on screenshot 0,
     /// where shades at most 10 apart are one look.
     fn start_looks(owner: &mut Owner<FakeHost>) -> Result<u64, String> {
-        let region: RegionDef =
-            serde_json::from_str(r#"{"x":0,"y":0,"width":4,"height":2}"#).expect("valid JSON");
-        owner.start_look_recording(region, 10, 0)
+        owner.start_look_recording(region(0, 0, 4, 2), 10, 0)
     }
 
     impl Harness {
@@ -302,10 +300,8 @@ mod tests {
         assert_eq!(harness.ask(|owner| owner.screenshot_pixels(1, 4)), None);
 
         // A recording of readings holds no look, so it refuses nothing.
-        let whole: RegionDef =
-            serde_json::from_str(r#"{"x":0,"y":0,"width":4,"height":2}"#).expect("valid JSON");
         harness
-            .ask(|owner| owner.start_recording(characters_in(whole), false))
+            .ask(|owner| owner.start_recording(characters_in(region(0, 0, 4, 2)), false))
             .expect("records readings");
         assert_eq!(harness.ask(|owner| owner.remove_screenshots(&[7])), Ok(()));
         std::fs::remove_dir_all(root).expect("clean up");
@@ -344,12 +340,7 @@ mod tests {
     fn a_closed_window_ends_the_recording_and_no_other_starts() {
         let (mut harness, mut handler) = Harness::with_screenshot();
         assert_eq!(
-            harness.ask(|owner| {
-                let region: RegionDef =
-                    serde_json::from_str(r#"{"x":0,"y":0,"width":4,"height":2}"#)
-                        .expect("valid JSON");
-                owner.start_look_recording(region, 10, 1)
-            }),
+            harness.ask(|owner| owner.start_look_recording(region(0, 0, 4, 2), 10, 1)),
             Err("Take a screenshot first.".to_owned()),
             "the region is drawn on a screenshot"
         );

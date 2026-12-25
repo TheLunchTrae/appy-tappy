@@ -130,7 +130,10 @@ impl<S> Capture<S> {
                 picked.capture.session.frames.try_recv().is_err(),
                 "the previous preview frame is still queued"
             ),
-            Self::Watching(watching) => watching.assert_frame_consumed(),
+            Self::Watching(watching) => assert!(
+                watching.next_frame().is_none(),
+                "the previous watch frame is still queued"
+            ),
             Self::Idle => {},
         }
     }

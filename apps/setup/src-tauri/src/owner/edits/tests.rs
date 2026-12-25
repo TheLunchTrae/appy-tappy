@@ -2,35 +2,21 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use appytappy_config::app_file::{
-    AppFile, ColorDef, FixDef, OriginDef, PinDef, RegionDef, SizeChangesDef, StateDef, WindowDef,
+    ColorDef, OriginDef, PinDef, RegionDef, SizeChangesDef, StateDef,
 };
 use appytappy_config::automation_file::AutomationDef;
-use appytappy_config::window_match::WindowFacts;
 use appytappy_sources::screen::check::Check;
 use appytappy_sources::screen::saved::Readers;
 use appytappy_sources::screen::{FrameHandler, Image, Size};
 
-use crate::applications::AppSpec;
 use crate::owner::test_support::{
-    BAR, Harness, add_example_app, frame_image, harness_with, scratch_store, spec, text_frame,
-    with_saved_bar,
+    BAR, Harness, LARGER, capturing, capturing_text, example_app, fixes_of, frame_image,
+    larger_image, red_image, saved_file, spec, with_saved_bar,
 };
 use crate::owner::{FixSpec, ReferenceSaveSpec};
 use crate::reading::Reading;
 
 use super::*;
-
-/// A frame of `size`, all red.
-fn red_image(size: SizeDef) -> Image {
-    let (width, height) = (size.width, size.height);
-    let pixels = usize::try_from(width.checked_mul(height).expect("small")).expect("fits");
-    Image::new(Size { width, height }, [0, 0, 255, 0].repeat(pixels)).expect("matching length")
-}
-
-/// An 8 by 4 frame, twice the size of [`frame_image`], all red.
-fn larger_image() -> Image {
-    red_image(LARGER)
-}
 
 /// A frame of [`frame_image`]'s size, all gray.
 fn gray_image() -> Image {
@@ -43,11 +29,6 @@ fn gray_image() -> Image {
     )
     .expect("matching length")
 }
-
-const LARGER: SizeDef = SizeDef {
-    width: 8,
-    height: 4,
-};
 
 const WIDER: SizeDef = SizeDef {
     width: 12,
@@ -65,15 +46,9 @@ const TWO_STATES: &str = r#"{"kind":"state","region":{"x":0,"y":0,"width":2,"hei
 /// then screenshot 1, all gray at that size, and screenshot 2 of the window
 /// at 8 by 4, which is the newest frame.
 fn with_saved_states(name: &str) -> (Harness, FrameHandler, PathBuf) {
-    let (stores, root) = scratch_store(name);
-    let mut harness = harness_with(false, Ok(stores));
-    add_example_app(&mut harness);
-    let mut handler = harness.pick();
-    for (index, image) in [frame_image(), gray_image(), larger_image()]
-        .iter()
-        .enumerate()
-    {
-        harness.deliver(&mut handler, Ok(image));
+    let (mut harness, mut handler, root) = capturing(name);
+    for (index, image) in (1..).zip([gray_image(), larger_image()]) {
+        harness.deliver(&mut handler, Ok(&image));
         assert_eq!(harness.ask(Owner::screenshot), Ok(index));
     }
     harness
@@ -128,16 +103,6 @@ const KEPT_BAR: &str = r#"{"kind":"kept","check":{"kind":"barFill",
 const KEPT_GREEN_BAR: &str = r#"{"kind":"kept","check":{"kind":"barFill",
     "filled":{"red":0,"green":255,"blue":0},"empty":{"red":40,"green":40,"blue":40}}}"#;
 
-fn saved_file(harness: &Harness) -> AppFile {
-    harness
-        .owner
-        .stores()
-        .expect("stores")
-        .app("example")
-        .expect("saved")
-        .file
-}
-
 /// Every file in the application's folder, by name, with its bytes.
 fn folder_files(harness: &Harness) -> BTreeMap<String, Vec<u8>> {
     let folder = harness
@@ -187,21 +152,7 @@ fn save_automation(harness: &mut Harness, automation: AutomationDef) {
 /// Saves `Example App` again, with its window changing size as `changes`.
 fn set_size_changes(harness: &mut Harness, changes: SizeChangesDef) {
     harness
-        .ask(|owner| {
-            owner.save_app(
-                Some("example"),
-                AppSpec {
-                    name: "Example App".to_owned(),
-                    window: WindowDef::exact(WindowFacts {
-                        title: "Example App",
-                        class: "ExampleWindow",
-                        executable: "Example.exe",
-                    }),
-                    size_changes: changes,
-                    anti_cheat: None,
-                },
-            )
-        })
+        .ask(|owner| owner.save_app(Some("example"), example_app(changes)))
         .expect("saves");
 }
 
@@ -511,10 +462,6 @@ fn larger_fix() -> FixSpec {
     }
 }
 
-fn fixes_of(harness: &Harness) -> Vec<FixDef> {
-    saved_file(harness).values.swap_remove(0).screen.fixes
-}
-
 #[test]
 fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
     let (mut harness, _handler, root) = with_saved_states("edit-fixes");
@@ -741,24 +688,13 @@ fn checks_at(harness: &Harness, sizes: &[SizeDef]) -> Vec<Check> {
 
 #[test]
 fn a_number_s_fixes_keep_the_reference_they_read_with_when_the_value_s_changes() {
-    let (stores, root) = scratch_store("edit-number-fixes");
-    let mut harness = harness_with(false, Ok(stores));
-    add_example_app(&mut harness);
-    let mut handler = harness.pick();
+    let (mut harness, mut handler, root) = capturing_text("edit-number-fixes");
     let widest = SizeDef {
         width: 16,
         height: 8,
     };
-    for (index, image) in [
-        text_frame(),
-        red_image(LARGER),
-        red_image(WIDER),
-        red_image(widest),
-    ]
-    .iter()
-    .enumerate()
-    {
-        harness.deliver(&mut handler, Ok(image));
+    for (index, size) in (1..).zip([LARGER, WIDER, widest]) {
+        harness.deliver(&mut handler, Ok(&red_image(size)));
         assert_eq!(harness.ask(Owner::screenshot), Ok(index));
     }
     // Three references that read the first stroke of screenshot 0
@@ -854,14 +790,9 @@ fn a_number_s_fixes_keep_the_reference_they_read_with_when_the_value_s_changes()
 #[test]
 fn a_list_of_characters_past_the_most_is_refused_only_where_it_is_set_or_changed() {
     const TOO_MANY: &str = "A value needs at most 128 characters. Remove some.";
-    let (stores, root) = scratch_store("edit-number-characters");
-    let mut harness = harness_with(false, Ok(stores));
-    add_example_app(&mut harness);
-    let mut handler = harness.pick();
-    for (index, image) in [text_frame(), red_image(LARGER)].iter().enumerate() {
-        harness.deliver(&mut handler, Ok(image));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(index));
-    }
+    let (mut harness, mut handler, root) = capturing_text("edit-number-characters");
+    harness.deliver(&mut handler, Ok(&larger_image()));
+    assert_eq!(harness.ask(Owner::screenshot), Ok(1));
     // The first stroke of screenshot 0 taught as a 1.
     let reference = ReferenceSaveSpec {
         app: "example".to_owned(),

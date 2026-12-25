@@ -257,14 +257,14 @@ pub(super) fn checked_now(build: BuildDef) -> CheckedDef {
 #[cfg(test)]
 mod tests {
 
-    use appytappy_config::app_file::{SizeChangesDef, SizeDef, WindowDef};
+    use appytappy_config::app_file::{SizeChangesDef, SizeDef};
     use appytappy_config::automation_file::AutomationDef;
     use appytappy_sources::screen::{Image, Size};
 
     use crate::owner::SavedValue;
     use crate::owner::test_support::{
-        BAR, FakeHost, Harness, STATE, add_example_app, example_build, frame_image, harness_with,
-        scratch_store, spec, with_saved_bar,
+        BAR, FakeHost, Harness, STATE, add_example_app, add_other_app, example_app, example_build,
+        frame_image, harness_with, scratch_store, spec, with_example_app, with_saved_bar,
     };
     use crate::window_list::WindowFit;
 
@@ -272,9 +272,7 @@ mod tests {
 
     #[test]
     fn the_applications_and_the_open_windows_come_from_one_listing() {
-        let (stores, root) = scratch_store("app-windows");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
+        let (mut harness, root) = with_example_app("app-windows");
         let fit = |handle, best| WindowFit {
             handle,
             fallback: false,
@@ -527,22 +525,7 @@ mod tests {
                     .to_owned()
             )
         );
-        let other = harness.ask(|owner| {
-            owner.save_app(
-                None,
-                crate::applications::AppSpec {
-                    name: "Other App".to_owned(),
-                    window: WindowDef::exact(appytappy_config::window_match::WindowFacts {
-                        title: "Other App",
-                        class: "OtherWindow",
-                        executable: "Other.exe",
-                    }),
-                    size_changes: SizeChangesDef::Often,
-                    anti_cheat: None,
-                },
-            )
-        });
-        assert_eq!(other, Ok("other".to_owned()));
+        add_other_app(&mut harness);
         assert_eq!(
             mark(&mut harness, "other"),
             Err("Start Other App first, so AppyTappy Setup can tell which build runs.".to_owned())
@@ -582,21 +565,9 @@ mod tests {
         assert_eq!(checked(&mut harness), Some(updated.clone()));
 
         let rename = |harness: &mut Harness, executable: &str| {
-            harness.ask(|owner| {
-                owner.save_app(
-                    Some("example"),
-                    crate::applications::AppSpec {
-                        name: "Example App".to_owned(),
-                        window: WindowDef::exact(appytappy_config::window_match::WindowFacts {
-                            title: "Example App",
-                            class: "ExampleWindow",
-                            executable,
-                        }),
-                        size_changes: SizeChangesDef::Often,
-                        anti_cheat: None,
-                    },
-                )
-            })
+            let mut renamed = example_app(SizeChangesDef::Often);
+            executable.clone_into(&mut renamed.window.executable);
+            harness.ask(|owner| owner.save_app(Some("example"), renamed))
         };
         assert_eq!(
             rename(&mut harness, "EXAMPLE.exe"),

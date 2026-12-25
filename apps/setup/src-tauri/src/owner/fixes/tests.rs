@@ -1,42 +1,20 @@
 use std::path::{Path, PathBuf};
 
-use appytappy_config::app_file::{AppFile, RegionDef};
+use appytappy_config::app_file::RegionDef;
 use appytappy_sources::screen::{FrameHandler, Image, Size};
 
 use crate::owner::test_support::{
-    FakeHost, Harness, STATE, add_example_app, frame_image, harness_with, scratch_store, spec,
+    FakeHost, Harness, LARGER, STATE, capturing, fixes_of, larger_image, saved_file, spec,
     with_saved_bar,
 };
 
 use super::*;
 
-/// An 8 by 4 frame, twice the size of [`frame_image`], all red.
-fn larger_image() -> Image {
-    Image::new(
-        Size {
-            width: 8,
-            height: 4,
-        },
-        [0, 0, 255, 0].repeat(32),
-    )
-    .expect("matching length")
-}
-
-const LARGER: SizeDef = SizeDef {
-    width: 8,
-    height: 4,
-};
-
 /// A harness with the state value `Icon visible` saved for `Example App`
 /// on a 4 by 2 screenshot, a second screenshot of the window at 8 by 4,
 /// and the stores' folder.
 fn with_saved_state(name: &str) -> (Harness, FrameHandler, PathBuf) {
-    let (stores, root) = scratch_store(name);
-    let mut harness = harness_with(false, Ok(stores));
-    add_example_app(&mut harness);
-    let mut handler = harness.pick();
-    harness.deliver(&mut handler, Ok(&frame_image()));
-    assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+    let (mut harness, mut handler, root) = capturing(name);
     harness
         .ask(|owner| owner.save(&spec("example", "Icon visible", STATE)))
         .expect("saves");
@@ -67,16 +45,6 @@ fn state_fix(name: &str) -> FixSpec {
     )
 }
 
-fn saved_file(harness: &Harness) -> AppFile {
-    harness
-        .owner
-        .stores()
-        .expect("stores")
-        .app("example")
-        .expect("saved")
-        .file
-}
-
 fn folder(harness: &Harness) -> PathBuf {
     harness
         .owner
@@ -84,16 +52,6 @@ fn folder(harness: &Harness) -> PathBuf {
         .expect("stores")
         .apps
         .folder("example")
-}
-
-fn fixes_of(harness: &Harness) -> Vec<FixDef> {
-    saved_file(harness)
-        .values
-        .into_iter()
-        .next()
-        .expect("a value")
-        .screen
-        .fixes
 }
 
 fn exists(folder: &Path, picture: &str) -> bool {

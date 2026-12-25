@@ -311,7 +311,7 @@ impl<H: Host> Owner<H> {
 mod tests {
     use appytappy_sources::screen::{FrameHandler, Size};
 
-    use crate::owner::test_support::{FakeHost, Harness, found_text, harness};
+    use crate::owner::test_support::{FakeHost, Harness, found_text, harness, region};
 
     use super::*;
 
@@ -338,13 +338,6 @@ mod tests {
             pixels,
         )
         .expect("matching length")
-    }
-
-    fn region(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        serde_json::from_str(&format!(
-            r#"{{"x":{x},"y":{y},"width":{width},"height":{height}}}"#
-        ))
-        .expect("valid JSON")
     }
 
     /// The numbers of the first and second searches of a [`searchable`]

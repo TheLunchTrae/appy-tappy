@@ -114,9 +114,7 @@ mod tests {
     use super::{Image, LEFT_OUT};
     use crate::drafts::{DraftDef, DraftKind, DraftShot};
     use crate::owner::Owner;
-    use crate::owner::test_support::{
-        BAR, capturing, frame_image, harness_with, scratch_store, spec,
-    };
+    use crate::owner::test_support::{BAR, capturing, frame_image, spec};
     use crate::pixels;
 
     fn value_draft() -> DraftDef {
@@ -133,11 +131,7 @@ mod tests {
 
     #[test]
     fn a_draft_keeps_the_screenshots_and_gives_them_back_in_order() {
-        let (stores, root) = scratch_store("owner-drafts");
-        let mut harness = harness_with(false, Ok(stores));
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, _handler, root) = capturing("owner-drafts");
         assert_eq!(harness.ask(Owner::screenshot), Ok(1));
         assert_eq!(harness.ask(Owner::screenshot), Ok(2));
         // A removed screenshot leaves its index empty, in the draft too.
@@ -255,11 +249,7 @@ mod tests {
 
     #[test]
     fn a_screenshot_too_large_to_keep_is_left_out_and_the_draft_says_so() {
-        let (stores, root) = scratch_store("owner-drafts-large");
-        let mut harness = harness_with(false, Ok(stores));
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        let (mut harness, mut handler, root) = capturing("owner-drafts-large");
         // One pixel wider than AppyTappy reads.
         let wide = Size {
             width: 8193,
@@ -295,12 +285,8 @@ mod tests {
 
     #[test]
     fn a_broken_screenshot_is_refused_and_keeps_the_session_s() {
-        let (stores, root) = scratch_store("owner-drafts-broken");
+        let (mut harness, _handler, root) = capturing("owner-drafts-broken");
         let folder = root.join("AppyTappy").join("drafts");
-        let mut harness = harness_with(false, Ok(stores));
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
         let id = harness
             .ask(|owner| owner.save_draft(None, &value_draft(), true))
             .expect("saves");
