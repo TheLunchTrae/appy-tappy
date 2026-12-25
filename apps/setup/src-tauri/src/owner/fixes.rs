@@ -52,11 +52,6 @@ impl<H: Host> Owner<H> {
     /// replacing any fix it had at that size, and answers where it was
     /// saved, or what to fix. The pictures of the fix it replaced go.
     pub(crate) fn save_fix(&mut self, spec: &FixSpec) -> Result<SavedValue, String> {
-        // Without the stores, nothing else the user could fix matters.
-        self.stores()?;
-        if self.capture.screenshots().get(spec.screenshot).is_none() {
-            return Err("Take a screenshot first.".to_owned());
-        }
         let size = check_spec::drawn_size(&spec.check, self.capture.screenshots(), spec.screenshot)
             .map_err(|error| error.to_string())?;
         self.update_app(&spec.app, Changed::Values, |owner, found| {

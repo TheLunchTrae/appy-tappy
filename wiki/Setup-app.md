@@ -235,9 +235,7 @@ This page covers what the user guide leaves out.
   check's kind changes or a state check's states no longer line up with the
   fixes' pictures: each state has to keep its picture or its name, in the same
   place. A fix that stays keeps the reference it reads with, so a fix still
-  names a reference only when it differs from the value's. A value saved
-  without a `pin` keeps none while the edit names the side guessed from its
-  region, so an edit that changes nothing writes nothing. Two values of an
+  names a reference only when it differs from the value's. Two values of an
   application cannot share a name: `AppFile::check` refuses a file in which
   two values, or two references, have names that match with spaces at either
   end trimmed and ASCII letters' case ignored, as automations and applications
@@ -359,9 +357,8 @@ a `.` are shapes alike.
   shapes, so no frame is kept to count it. These are counts of what the
   recording saw. They are not a match score and say nothing of whether a label
   is right, so the UI shows them as counts and never as a percentage.
-- **Bounds.** Recording runs until the user stops it. The shapes it holds and
-  the readings it counts are bounded, the shapes by the glyphs a reference
-  learns. A frame that does not fit is not counted and makes the recording
+- **Bounds.** Recording runs until the user stops it. The shapes it holds are
+  bounded by the glyphs a reference learns. A frame that does not fit is not counted and makes the recording
   full: it keeps and counts no more, and its view says why in words. What the
   kept readings hold is not bounded by a number: a kept reading holds its crop
   at four bytes a pixel, so it grows with the region the user draws, to
@@ -1274,9 +1271,10 @@ only while `showDebug` is true, so with it off they cost nothing:
   editor asks for it with debug details off too, since the window list's labels
   come from it. The details add the score.
 
-Every command passes its own name to `ask` or `try_ask`, which a test in
-`bindings.rs` checks against the command table. `debug_bundle` passes its name
-to `record_command` once the bundle is packed instead. The work then records
+Every command passes its own name to `ask` or `try_ask`: the `commands!` macro
+does it for each of its rows, and a test in `bindings.rs` checks the commands
+written out. `debug_bundle` passes its name to `record_command` once the bundle
+is packed instead. The work then records
 how long the command took from being sent, and why it failed, in `SetupLog`,
 which the owner thread holds and opens only while `showDebug` is true. Loading
 or saving the settings opens or closes it.

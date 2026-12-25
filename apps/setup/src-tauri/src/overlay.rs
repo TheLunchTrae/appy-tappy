@@ -15,6 +15,7 @@
 
 pub(crate) mod window;
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::sync::Arc;
@@ -192,32 +193,28 @@ impl<S: CaptureSession> Overlays<S> {
         app: &str,
         file: impl FnOnce() -> Result<SavedApp, String>,
     ) -> Result<OverlayView, String> {
-        if !self.open.contains_key(app) {
-            if let Some((message, wait)) = self.failed.get_mut(app) {
-                if *wait > 0 {
-                    *wait = wait.saturating_sub(1);
-                    return Err(message.clone());
+        let overlay = match self.open.entry(app.to_owned()) {
+            Entry::Occupied(open) => open.into_mut(),
+            Entry::Vacant(closed) => {
+                if let Some((message, wait)) = self.failed.get_mut(app) {
+                    if *wait > 0 {
+                        *wait = wait.saturating_sub(1);
+                        return Err(message.clone());
+                    }
+                    self.failed.remove(app);
                 }
-                self.failed.remove(app);
-            }
-            let purpose = self.purpose;
-            let opened =
-                file().and_then(|saved| open(&saved.file, purpose, |name| saved.picture(name)));
-            match opened {
-                Ok(overlay) => {
-                    self.open.insert(app.to_owned(), overlay);
-                },
-                Err(message) => {
-                    self.failed
-                        .insert(app.to_owned(), (message.clone(), RETRY_POLLS));
-                    return Err(message);
-                },
-            }
-        }
-        let overlay = self
-            .open
-            .get_mut(app)
-            .ok_or_else(|| "The panel closed.".to_owned())?;
+                let opened = file()
+                    .and_then(|saved| open(&saved.file, self.purpose, |name| saved.picture(name)));
+                match opened {
+                    Ok(overlay) => closed.insert(overlay),
+                    Err(message) => {
+                        self.failed
+                            .insert(app.to_owned(), (message.clone(), RETRY_POLLS));
+                        return Err(message);
+                    },
+                }
+            },
+        };
         settled(overlay, host.now());
         if overlay.capture.is_none() {
             if overlay.wait == 0 {

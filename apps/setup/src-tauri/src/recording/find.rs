@@ -190,15 +190,11 @@ impl Bounds {
     }
 }
 
-/// Where the pixel at (`x`, `y`) is among the pixels of `ink`'s screenshot,
-/// row by row, or `None` outside it.
+/// Where the pixel at (`x`, `y`), one inside `ink`'s screenshot, is among
+/// its pixels, row by row.
 fn index(ink: &Ink, x: u32, y: u32) -> Option<usize> {
-    let size = ink.size();
-    if x >= size.width || y >= size.height {
-        return None;
-    }
     let index = u64::from(y)
-        .saturating_mul(u64::from(size.width))
+        .saturating_mul(u64::from(ink.size().width))
         .saturating_add(u64::from(x));
     usize::try_from(index).ok()
 }
@@ -243,21 +239,19 @@ fn fill(ink: &Ink, x: u32, y: u32, seen: &mut [bool]) -> Option<Bounds> {
     };
     // Each pixel is marked as it is pushed, so it comes off the stack at
     // most once and the screenshot's size bounds the fill.
-    for _ in 0..seen.len() {
-        let Some((px, py)) = stack.pop() else {
-            break;
-        };
+    while let Some((px, py)) = stack.pop() {
         bounds = bounds.join(Bounds {
             left: px,
             top: py,
             right: px.saturating_add(1),
             bottom: py.saturating_add(1),
         });
-        for (nx, ny) in neighbors(px, py) {
+        for (nx, ny) in around(px, py) {
             if ink.at(nx, ny)
-                && let Some(flag) = index(ink, nx, ny).and_then(|next| seen.get_mut(next))
-                && !std::mem::replace(flag, true)
+                && let Some(flag @ &mut false) =
+                    index(ink, nx, ny).and_then(|next| seen.get_mut(next))
             {
+                *flag = true;
                 stack.push((nx, ny));
             }
         }
@@ -265,15 +259,14 @@ fn fill(ink: &Ink, x: u32, y: u32, seen: &mut [bool]) -> Option<Bounds> {
     Some(bounds)
 }
 
-/// The eight pixels around (`x`, `y`) that do not fall off the top or left
-/// edge; no pixel past the right or the bottom is ink.
-fn neighbors(x: u32, y: u32) -> impl Iterator<Item = (u32, u32)> {
+/// The pixel at (`x`, `y`) and the eight around it that do not fall off the
+/// top or left edge; no pixel past the right or the bottom is ink.
+fn around(x: u32, y: u32) -> impl Iterator<Item = (u32, u32)> {
     let columns = [x.checked_sub(1), Some(x), x.checked_add(1)];
     let rows = [y.checked_sub(1), Some(y), y.checked_add(1)];
     rows.into_iter()
         .flatten()
         .flat_map(move |ny| columns.into_iter().flatten().map(move |nx| (nx, ny)))
-        .filter(move |&(nx, ny)| (nx, ny) != (x, y))
 }
 
 /// A run of text: blobs side by side on one line.
@@ -1184,16 +1177,6 @@ mod tests {
         assert!(!bounds.centered_in(region(5, 7, 1, 1)));
         assert!(!bounds.centered_in(region(4, 0, 1, 2)), "only its column");
         assert!(!bounds.centered_in(region(0, 5, 2, 1)), "only its row");
-    }
-
-    #[test]
-    fn no_pixel_past_the_screenshot_s_edges_has_a_place_in_it() {
-        // (3, 0) of a 3 by 2 screenshot would be (0, 1) if the row wrapped.
-        let ink = RED.ink(&screenshot(3, 2, &[(0, 1, 1, 1)]));
-        assert_eq!(index(&ink, 0, 1), Some(3));
-        assert_eq!(index(&ink, 2, 1), Some(5));
-        assert_eq!(index(&ink, 3, 0), None);
-        assert_eq!(index(&ink, 0, 2), None);
     }
 
     #[test]

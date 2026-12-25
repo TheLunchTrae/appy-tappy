@@ -55,9 +55,6 @@ impl<H: Host> Owner<H> {
         if name.is_empty() {
             return Err("Name the value first.".to_owned());
         }
-        if self.capture.screenshots().get(spec.screenshot).is_none() {
-            return Err("Take a screenshot first.".to_owned());
-        }
         // The value keeps the window size its region was drawn at, which
         // any screenshot it cuts at the region must have too.
         let size = check_spec::drawn_size(&spec.check, self.capture.screenshots(), spec.screenshot)

@@ -343,7 +343,7 @@ mod tests {
             harness
                 .owner
                 .start_look_recording(region(0, 0, 4, 2), 10, 1),
-            Err("Take a screenshot first.".to_owned()),
+            Err("That screenshot is gone. Take a new one and try again.".to_owned()),
             "the region is drawn on a screenshot"
         );
         assert_eq!(harness.looks(), None);
