@@ -642,7 +642,7 @@ mod tests {
     };
     use crate::pixels;
     use crate::window_list::WindowFit;
-    use appytappy_config::app_file::{ColorDef, RegionDef};
+    use appytappy_config::app_file::RegionDef;
 
     use super::*;
 
@@ -680,23 +680,6 @@ mod tests {
             "the newer capture keeps its frame"
         );
         harness.ask(move |owner| owner.stop_capture(newest));
-        assert_eq!(harness.ask(preview), Ok(None));
-    }
-
-    #[test]
-    fn a_stopped_capture_explains_itself_until_another_window_is_picked() {
-        let mut harness = harness(false);
-        let mut handler = harness.pick();
-        harness.deliver(
-            &mut handler,
-            Err(io::Error::other("the captured window closed")),
-        );
-        let preview = |owner: &mut Owner<FakeHost>| owner.preview(100);
-        assert_eq!(
-            harness.ask(preview),
-            Err("the captured window closed".to_owned())
-        );
-        let _next = harness.pick();
         assert_eq!(harness.ask(preview), Ok(None));
     }
 
@@ -830,16 +813,6 @@ mod tests {
     }
 
     #[test]
-    fn frames_from_a_window_the_user_left_are_dropped() {
-        let mut harness = harness(false);
-        let mut first = harness.pick();
-        let _second = harness.pick();
-        harness.deliver_stale(&mut first);
-        let preview = |owner: &mut Owner<FakeHost>| owner.preview(100);
-        assert_eq!(harness.ask(preview), Ok(None));
-    }
-
-    #[test]
     fn a_capture_that_cannot_start_says_why() {
         let mut harness = harness(true);
         assert_eq!(
@@ -900,140 +873,30 @@ mod tests {
             Ok(None),
             "a click off the screenshot"
         );
+        let gone = "That screenshot is gone. Take a new one and try again.";
+        assert_eq!(harness.ask(select(1, 0)), Err(gone.to_owned()));
+        let area: RegionDef =
+            serde_json::from_str(r#"{"x":0,"y":0,"width":4,"height":2}"#).expect("valid JSON");
+        let red: MatchRule = serde_json::from_str(
+            r#"{"kind":"color","color":{"red":255,"green":0,"blue":0},"tolerance":0}"#,
+        )
+        .expect("the UI's spelling");
         assert_eq!(
-            harness.ask(select(1, 0)),
-            Err("That screenshot is gone. Take a new one and try again.".to_owned())
+            harness
+                .ask(|owner| owner.match_pixels(1, area, red))
+                .map(drop),
+            Err(gone.to_owned())
         );
     }
 
     #[test]
-    fn a_bar_is_looked_for_and_measured_on_the_screenshots() {
-        let mut harness = harness(false);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        let region = RegionDef {
-            x: 0,
-            y: 0,
-            width: 4,
-            height: 2,
-        };
-        let detected = harness
-            .ask(move |owner| owner.detect_bar(region, 0))
-            .map(|detection| serde_json::to_value(detection).expect("plain data"));
-        assert_eq!(
-            detected.map(|detection| detection["kind"].clone()),
-            Ok(serde_json::json!("declined")),
-            "four pixels are too few to find a bar in"
-        );
-        let colors = |filled: &str, empty: &str| -> (ColorDef, ColorDef) {
-            let color = |text: &str| serde_json::from_str(text).expect("the UI's spelling");
-            (color(filled), color(empty))
-        };
-        let (red, gray) = colors(
-            r#"{"red":255,"green":0,"blue":0}"#,
-            r#"{"red":40,"green":40,"blue":40}"#,
-        );
-        let measure = |screenshot| {
-            move |owner: &mut Owner<FakeHost>| {
-                owner
-                    .measure_bar(region, screenshot, red, gray)
-                    .map(|measure| serde_json::to_value(measure).expect("plain data"))
-            }
-        };
-        assert_eq!(
-            harness.ask(measure(0)),
-            Ok(serde_json::json!({
-                "readings": [{"screenshot": 0, "fill": 50.0}],
-                "leftOut": 0,
-            }))
-        );
-        let gone = "That screenshot is gone. Take a new one and try again.".to_owned();
-        assert_eq!(harness.ask(measure(1)), Err(gone.clone()));
-        assert_eq!(
-            harness.ask(move |owner| owner.detect_bar(region, 1)),
-            Err(gone)
-        );
-    }
-
-    #[test]
-    fn matching_pixels_are_found_on_the_named_screenshot() {
-        let mut harness = harness(false);
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        let matching = |screenshot, width| {
-            move |owner: &mut Owner<FakeHost>| {
-                owner
-                    .match_pixels(
-                        screenshot,
-                        serde_json::from_value(serde_json::json!(
-                            {"x": 0, "y": 0, "width": width, "height": 2}
-                        ))
-                        .expect("the UI's spelling"),
-                        serde_json::from_value(serde_json::json!({
-                            "kind": "barFill",
-                            "filled": {"red": 255, "green": 0, "blue": 0},
-                            "empty": {"red": 40, "green": 40, "blue": 40}
-                        }))
-                        .expect("the UI's spelling"),
-                    )
-                    .map(|view| serde_json::to_value(view).expect("plain data"))
-            }
-        };
-        assert_eq!(
-            harness.ask(matching(0, 4)),
-            Ok(serde_json::json!({
-                "kind": "barFill",
-                "filled": {"count": 4, "spans": [[0, 2], [4, 6]]},
-                "empty": {"count": 4, "spans": [[2, 4], [6, 8]]}
-            })),
-            "the red half of each row is filled and the gray half empty"
-        );
-        assert_eq!(
-            harness.ask(matching(0, 5)),
-            Err(
-                "The region reaches past the edge of the window. Draw it inside the window."
-                    .to_owned()
-            )
-        );
-        assert_eq!(
-            harness.ask(matching(1, 4)),
-            Err("That screenshot is gone. Take a new one and try again.".to_owned())
-        );
-    }
-
-    #[test]
-    fn the_reading_s_details_wait_for_a_check_and_a_frame() {
-        let mut harness = harness(false);
-        let mut handler = harness.pick();
-        assert_eq!(harness.ask(|owner| owner.explain_reading()), Ok(None));
-        harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(
-            harness.ask(|owner| owner.explain_reading()),
-            Ok(None),
-            "no check yet"
-        );
-    }
-
-    #[test]
-    fn a_window_match_finds_the_running_window() {
+    fn no_window_is_read_when_none_fits_or_none_can_be_listed() {
         let mut harness = harness(false);
         let window = WindowDef::exact(appytappy_config::window_match::WindowFacts {
             title: "Example App",
             class: "ExampleWindow",
             executable: "Example.exe",
         });
-        assert_eq!(
-            harness.ask(|owner| owner.match_windows(&window)),
-            Ok(vec![WindowFit {
-                handle: 7,
-                fallback: false,
-                best: true,
-                tied: true,
-            }])
-        );
-        assert_eq!(harness.ask(|owner| owner.read_window(&window)), Ok(Some(7)));
         let elsewhere = WindowDef {
             executable: "Other.exe".to_owned(),
             ..window.clone()

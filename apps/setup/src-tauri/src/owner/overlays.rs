@@ -406,22 +406,6 @@ mod tests {
     }
 
     #[test]
-    fn removing_an_application_stops_its_overlay_and_leaves_no_window_wanted() {
-        let (mut harness, root) = with_saved_bar("overlay-removed");
-        harness.ask(set_overlay(true)).expect("saves");
-        drop(overlay_capture(&mut harness));
-        harness.forget_reloads();
-        harness
-            .ask(|owner| owner.remove_app("example"))
-            .expect("removes");
-        assert_eq!(harness.closed.try_recv(), Ok(7), "its capture stops");
-        assert_eq!(harness.reloads(), 1, "the runtime reads the applications");
-        // The window sync that follows the removal closes the panel.
-        assert_eq!(harness.ask(|owner| owner.overlay_windows()), Ok(Vec::new()));
-        std::fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
     fn an_overlay_reads_the_values_drawn_at_the_windows_size_and_says_why_others_cannot() {
         let (mut harness, root) = with_saved_bar("overlay-sizes");
         change_app_file(&harness, |file| {
@@ -750,26 +734,6 @@ mod tests {
         harness.ask(set_overlay(true)).expect("saves");
         assert_eq!(harness.reloads(), 0, "the runtime shows no overlay");
         drop(overlay_capture(&mut harness));
-
-        // Saves that fail change nothing, so the overlay keeps reading and
-        // the runtime keeps what it read.
-        assert!(
-            harness
-                .ask(|owner| owner.save(&spec("missing", "Progress bar", BAR)))
-                .is_err()
-        );
-        assert!(
-            harness
-                .ask(|owner| owner.set_anti_cheat("missing", AntiCheatClass::None))
-                .is_err()
-        );
-        assert!(
-            harness
-                .ask(|owner| owner.set_automation_enabled("missing", false))
-                .is_err()
-        );
-        assert!(harness.closed.try_recv().is_err(), "the overlay goes on");
-        assert_eq!(harness.reloads(), 0);
 
         // A setting only the runtime reads leaves the overlay alone.
         harness

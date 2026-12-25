@@ -417,13 +417,17 @@ mod tests {
     }
 
     #[test]
-    fn a_search_leaves_out_the_finds_passed_over() {
-        let (mut harness, _handler) = searchable();
-        let found = harness
-            .ask(|owner| owner.find_like(0, region(0, 0, 4, 5), &[], &[region(7, 0, 4, 5)]))
-            .expect("found");
-        let regions: Vec<RegionDef> = found.finds.iter().map(|find| find.region).collect();
-        assert_eq!(regions, [region(0, 6, 4, 5)]);
+    fn a_search_leaves_out_the_finds_added_or_passed_over_and_counts_the_passed() {
+        let other = region(7, 0, 4, 5);
+        for (added, passed, count) in [(&[other][..], &[][..], 0), (&[], &[other], 1)] {
+            let (mut harness, _handler) = searchable();
+            let found = harness
+                .ask(|owner| owner.find_like(0, region(0, 0, 4, 5), added, passed))
+                .expect("found");
+            let regions: Vec<RegionDef> = found.finds.iter().map(|find| find.region).collect();
+            assert_eq!(regions, [region(0, 6, 4, 5)]);
+            assert_eq!(found.passed, count);
+        }
     }
 
     #[test]
@@ -489,20 +493,6 @@ mod tests {
             None,
             "an earlier search's"
         );
-    }
-
-    #[test]
-    fn a_search_leaves_out_the_finds_added_already() {
-        let (mut harness, _handler) = searchable();
-        let found = harness
-            .ask(move |owner: &mut Owner<FakeHost>| {
-                owner.find_like(0, region(0, 0, 4, 5), &[region(7, 0, 4, 5)], &[])
-            })
-            .expect("found");
-        let regions: Vec<RegionDef> = found.finds.iter().map(|find| find.region).collect();
-        assert_eq!(regions, [region(0, 6, 4, 5)]);
-        let indexes: Vec<usize> = harness.jobs.try_iter().map(|job| job.index).collect();
-        assert_eq!(indexes, [0]);
     }
 
     #[test]

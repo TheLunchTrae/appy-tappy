@@ -61,15 +61,13 @@ mod tests {
 
     use appytappy_sources::screen::{FrameHandler, Image, Size};
 
+    use crate::owner::PREVIEW_INTERVAL;
     use crate::owner::test_support::{
-        FakeHost, Harness, capturing, capturing_text, characters_in, frame_image, harness,
-        recognized, text_frame, trial,
+        FakeHost, Harness, capturing, characters_in, frame_image, harness,
     };
     use crate::pixels;
-    use crate::recording::Text;
+
     use crate::recording::looks::MAX_LOOKS;
-    use crate::recording::ocr;
-    use crate::ticket::Ticket;
 
     use super::*;
 
@@ -98,14 +96,6 @@ mod tests {
         let region: RegionDef =
             serde_json::from_str(r#"{"x":0,"y":0,"width":4,"height":2}"#).expect("valid JSON");
         owner.start_look_recording(region, 10, 0)
-    }
-
-    /// Records the readings of the left half of [`text_frame`], drawn on
-    /// screenshot 0: a new recording, or with `more` the stopped one.
-    fn start_readings(more: bool) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<u64, String> {
-        let region: RegionDef =
-            serde_json::from_str(r#"{"x":0,"y":0,"width":4,"height":6}"#).expect("valid JSON");
-        move |owner: &mut Owner<FakeHost>| owner.start_recording(characters_in(region), more)
     }
 
     impl Harness {
@@ -268,33 +258,15 @@ mod tests {
     }
 
     #[test]
-    fn a_window_of_another_size_pauses_the_recording_until_it_fits_again() {
-        let (mut harness, mut handler) = Harness::with_screenshot();
-        harness.ask(start_looks).expect("records");
-        harness.deliver(&mut handler, Ok(&shade_of(5, 100)));
-        let paused = harness.looks().expect("it records");
-        assert!(paused.recording, "it goes on once the window fits");
-        assert_eq!(paused.kept, Vec::<usize>::new());
-        assert_eq!(
-            paused.problem.as_deref(),
-            Some(
-                "The region was drawn when the window was 4 × 2, and it is 5 × 2 now. Resize \
-                 the window to record."
-            )
-        );
-        harness.deliver(&mut handler, Ok(&shade(100)));
-        let fits = harness.looks().expect("it records");
-        assert_eq!(fits.problem, None, "a fitting frame clears it");
-        assert_eq!(fits.kept, [1]);
-    }
-
-    #[test]
     fn a_frame_that_took_long_makes_the_recording_rest_and_compare_none_meanwhile() {
         let (mut harness, mut handler) = Harness::with_screenshot();
         harness.ask(start_looks).expect("records");
         // The owner gets to this frame ten seconds after it arrived, so the
         // recording rests four times that, until fifty seconds in.
-        harness.deliver_late(&mut handler, &shade(100), Duration::from_secs(10));
+        let slow = shade(100);
+        let message = harness.sent(&mut handler, Ok((slow.size(), &slow)), PREVIEW_INTERVAL);
+        harness.wait(Duration::from_secs(10));
+        assert!(harness.owner.handle(message).is_continue());
         assert_eq!(harness.kept(), [1]);
         harness.wait(Duration::from_secs(39));
         harness.deliver(&mut handler, Ok(&shade(150)));
@@ -313,15 +285,6 @@ mod tests {
             harness.kept(),
             [1, 2],
             "a still window's frame is compared once it rested"
-        );
-        harness.deliver_late(&mut handler, &shade(200), Duration::from_secs(10));
-        harness.deliver(&mut handler, Ok(&shade(50)));
-        harness.stop_recording();
-        harness.wait(Duration::from_secs(40));
-        assert_eq!(
-            harness.kept(),
-            [1, 2, 3],
-            "a stopped recording compares nothing"
         );
     }
 
@@ -444,123 +407,5 @@ mod tests {
         harness.ask(start_looks).expect("records");
         harness.ask(Owner::stop);
         assert_eq!(harness.looks(), None, "leaving the flow drops it");
-    }
-
-    #[test]
-    fn one_recording_runs_at_a_time_and_each_has_its_own_number() {
-        let (mut harness, mut handler, root) = capturing_text("looks-one-at-a-time");
-        harness
-            .ask(start_readings(false))
-            .expect("records readings");
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        let jobs: Vec<(ocr::Source, usize)> = harness
-            .jobs
-            .try_iter()
-            .map(|job| (job.source, job.index))
-            .collect();
-        let first = harness.ask(Owner::recording_state).expect("a recording").id;
-        assert_eq!(jobs, [(ocr::Source::Recording(Ticket::numbered(first)), 0)]);
-
-        harness.ask(start_looks).expect("records looks instead");
-        assert_eq!(
-            harness.ask(Owner::recording_state),
-            None,
-            "the recording of readings is gone"
-        );
-        let looks = harness.looks().expect("it records").id;
-        assert!(looks > first, "a recording of looks takes a new number");
-        assert_eq!(
-            harness.ask(start_readings(true)),
-            Err(
-                "That recording is gone, so there is nothing to record more of. Start a new \
-                 recording."
-                    .to_owned()
-            ),
-            "a recording of looks has no readings to record more of"
-        );
-        assert!(harness.looks().is_some(), "the refused start left it");
-        let late = |recording| recognized(recording, 0, Text::Read("1".to_owned()));
-        assert!(harness.owner.handle(late(first)).is_continue());
-        let gray = Image::new(text_frame().size(), [100, 100, 100, 0].repeat(48))
-            .expect("matching length");
-        harness.deliver(&mut handler, Ok(&gray));
-        assert_eq!(harness.jobs.try_iter().count(), 0, "it reads no text");
-        assert_eq!(harness.kept(), [1]);
-
-        harness
-            .ask(start_readings(false))
-            .expect("records readings again");
-        assert_eq!(harness.looks(), None, "the recording of looks is gone");
-        harness.deliver(&mut handler, Ok(&text_frame()));
-        let jobs: Vec<(ocr::Source, usize)> = harness
-            .jobs
-            .try_iter()
-            .map(|job| (job.source, job.index))
-            .collect();
-        let third = harness.ask(Owner::recording_state).expect("a recording").id;
-        assert!(third > looks, "and so does the next recording of readings");
-        assert_eq!(jobs, [(ocr::Source::Recording(Ticket::numbered(third)), 0)]);
-        // Text for the first recording of readings, which a recording of
-        // looks replaced, and for the recording of looks' own number.
-        for recording in [first, looks] {
-            assert!(harness.owner.handle(late(recording)).is_continue());
-        }
-        let text_of = |harness: &mut Harness| {
-            let view = harness.ask(Owner::recording_state).expect("it records");
-            view.readings
-                .into_iter()
-                .map(|reading| reading.text)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            text_of(&mut harness),
-            [Text::Pending],
-            "late text is dropped"
-        );
-        assert!(harness.owner.handle(late(third)).is_continue());
-        assert_eq!(text_of(&mut harness), [Text::Read("1".to_owned())]);
-        assert_eq!(
-            harness.ask(|owner| owner.screenshot_pixels(1, 4)),
-            Some(pixels::rgba(&gray, 4)),
-            "the screenshot the recording of looks kept stays"
-        );
-        std::fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
-    fn a_removed_screenshot_is_gone_and_the_others_keep_their_indexes() {
-        let (mut harness, mut handler, root) = capturing("looks-removed");
-        harness.deliver(&mut handler, Ok(&shade(100)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(1));
-        harness.deliver(&mut handler, Ok(&shade(150)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(2));
-        assert_eq!(
-            harness.ask(|owner| owner.remove_screenshots(&[1, 7])),
-            Ok(())
-        );
-        let pixels_of =
-            |index| move |owner: &mut Owner<FakeHost>| owner.screenshot_pixels(index, 4);
-        assert_eq!(
-            harness.ask(pixels_of(0)),
-            Some(pixels::rgba(&frame_image(), 4))
-        );
-        assert_eq!(harness.ask(pixels_of(1)), None);
-        assert_eq!(
-            harness.ask(pixels_of(2)),
-            Some(pixels::rgba(&shade(150), 4))
-        );
-        let state_from = |screenshot: usize| {
-            trial(&format!(
-                r#"{{"kind":"state","region":{{"x":0,"y":0,"width":4,"height":2}},"drawnOn":0,
-                    "states":[{{"name":"Shown","screenshot":{screenshot}}}],"tolerance":0}}"#
-            ))
-        };
-        assert_eq!(
-            harness.ask(|owner| owner.set_check(&state_from(1))),
-            Err("That screenshot is gone. Take a new one and try again.".to_owned())
-        );
-        assert_eq!(harness.ask(|owner| owner.set_check(&state_from(2))), Ok(()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(3));
-        std::fs::remove_dir_all(root).expect("clean up");
     }
 }

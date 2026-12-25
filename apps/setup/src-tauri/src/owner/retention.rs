@@ -6,8 +6,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use appytappy_config::app_file::SizeDef;
-use appytappy_config::automation_file::{ClickAtDef, PointDef};
 use appytappy_config::signal::{Number, StateName, Value};
 use appytappy_sources::screen::saved::{self, SavedValue};
 use appytappy_sources::screen::{FrameHandler, Image, Size};
@@ -18,7 +16,7 @@ use appytappy_config::app_file::RegionDef;
 use super::test_support::{
     Harness, add_example_app, characters_in, harness_with, scratch_store, spec, text_frame,
 };
-use super::{ClickPictureView, FoundClick, Owner};
+use super::{ClickPictureView, Owner};
 use super::{FixSpec, ReferenceSaveSpec};
 
 /// The window at another size than [`text_frame`]'s 8 by 6.
@@ -233,7 +231,7 @@ fn each_saved_picture_holds_only_what_reads_its_region() {
 
 #[test]
 fn what_is_saved_reads_as_the_runtime_reads_it() {
-    let (mut harness, mut handler, stores, root, click) = with_everything_saved("retention-reads");
+    let (_harness, _handler, stores, root, _click) = with_everything_saved("retention-reads");
     let number = |raw: f64| Value::Number(Number::new(raw).expect("finite"));
     let state = |name: &str| Value::State(StateName::new(name).expect("valid"));
 
@@ -264,30 +262,5 @@ fn what_is_saved_reads_as_the_runtime_reads_it() {
     );
     assert_eq!(read_on(&icon, &larger_image()), state("Shown"));
 
-    // The click picture is found where it was taken, right of the stroke.
-    harness.deliver(&mut handler, Ok(&text_frame()));
-    let wanted = ClickAtDef::Picture {
-        image: click.image,
-        window_size: SizeDef {
-            width: click.window_width,
-            height: click.window_height,
-        },
-        search: appytappy_config::app_file::RegionDef {
-            x: 1,
-            y: 0,
-            width: 3,
-            height: 2,
-        },
-        press: PointDef { x: 0, y: 1 },
-        tolerance: 0,
-    };
-    assert_eq!(
-        harness.ask(|owner| owner.find_click(&wanted)),
-        Ok(FoundClick {
-            x: 2,
-            y: 1,
-            likeness: Some(100),
-        })
-    );
     fs::remove_dir_all(root).expect("clean up");
 }

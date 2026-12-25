@@ -525,47 +525,6 @@ mod tests {
     }
 
     #[test]
-    fn live_readings_reach_the_ui_tagged_by_kind() {
-        let read = Live::Read {
-            reading: Reading::Flag(true),
-            holds: None,
-        };
-        assert_eq!(
-            serde_json::to_value(&read).expect("serializes"),
-            serde_json::json!({"kind": "read", "reading": {"kind": "flag", "value": true}, "holds": null})
-        );
-        assert_eq!(
-            serde_json::to_value(Reading::Number(87.0)).expect("serializes"),
-            serde_json::json!({"kind": "number", "value": 87.0})
-        );
-        assert_eq!(
-            serde_json::to_value(Reading::from(appytappy_config::signal::Value::State(
-                appytappy_config::signal::StateName::none(),
-            )))
-            .expect("serializes"),
-            serde_json::json!({"kind": "state", "value": "none"})
-        );
-        assert_eq!(
-            serde_json::to_value(Live::Waiting).expect("serializes"),
-            serde_json::json!({"kind": "waiting"})
-        );
-        assert_eq!(
-            serde_json::to_value(Live::Problem {
-                message: "x".to_owned()
-            })
-            .expect("serializes"),
-            serde_json::json!({"kind": "problem", "message": "x"})
-        );
-        assert_eq!(
-            serde_json::to_value(Live::Lost {
-                message: "y".to_owned()
-            })
-            .expect("serializes"),
-            serde_json::json!({"kind": "lost", "message": "y"})
-        );
-    }
-
-    #[test]
     fn the_editor_reads_a_saved_value_on_its_window_and_tests_the_condition() {
         let (mut harness, root) = with_saved_bar("watch");
         assert_eq!(

@@ -345,6 +345,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
+    use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::automation_file::{FORMAT as AUTOMATIONS_FORMAT, UndoDef};
 
     use super::test_support::{automations_file, clicking, draft, png, stores};
@@ -399,9 +400,21 @@ mod tests {
     }
 
     #[test]
-    fn saving_keeps_one_spelling_for_the_undo_s_actions_too() {
+    fn saving_keeps_one_spelling_for_the_actions_and_the_undo_s_actions() {
         let (stores, folder) = stores("spelling");
+        // Keys are pressed only for an application whose anti-cheat is none.
+        let mut app = stores.app("example").expect("saved").file;
+        app.anti_cheat = AntiCheatClass::None;
+        stores.apps.save("example", &app, &[]).expect("saves");
         let mut typed = draft("Mute");
+        typed.actions.extend([
+            ActionDef::Keys {
+                keys: " shift + ctrl + m ".to_owned(),
+            },
+            ActionDef::Sound {
+                file: r" C:\Ding.wav ".to_owned(),
+            },
+        ]);
         typed.undo = vec![
             UndoDef::PutBack,
             UndoDef::Action(ActionDef::Volume {
@@ -414,6 +427,17 @@ mod tests {
         ];
         assert_eq!(save(&stores, None, typed), Ok("mute".to_owned()));
         let listed = list(&stores).expect("lists");
+        assert_eq!(
+            listed[0].automation.actions[1..],
+            [
+                ActionDef::Keys {
+                    keys: "Ctrl+Shift+M".to_owned()
+                },
+                ActionDef::Sound {
+                    file: r"C:\Ding.wav".to_owned()
+                },
+            ]
+        );
         assert_eq!(
             listed[0].automation.undo[1..],
             [

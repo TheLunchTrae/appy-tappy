@@ -1152,21 +1152,16 @@ mod tests {
     }
 
     #[test]
-    fn a_trace_s_own_rows_count_as_lifecycle_rows() {
-        for event in [
-            "start", "part", "dropped", "snapshot", "reading", "stopped", "reloaded",
+    fn rows_the_metrics_leave_out_keep_their_category() {
+        for (event, expected) in [
+            ("received", TraceCategory::Changes),
+            ("fired", TraceCategory::Rules),
+            ("released", TraceCategory::Rules),
+            ("queued", TraceCategory::Actions),
+            ("undoing", TraceCategory::Actions),
+            ("undone", TraceCategory::Actions),
         ] {
-            assert_eq!(category(event), TraceCategory::Lifecycle, "{event}");
-        }
-        assert_eq!(category("read"), TraceCategory::Readings);
-        for event in ["changed", "received"] {
-            assert_eq!(category(event), TraceCategory::Changes, "{event}");
-        }
-        for event in ["handled", "fired", "held", "released"] {
-            assert_eq!(category(event), TraceCategory::Rules, "{event}");
-        }
-        for event in ["queued", "started", "done", "undoing", "undone"] {
-            assert_eq!(category(event), TraceCategory::Actions, "{event}");
+            assert_eq!(category(event), expected, "{event}");
         }
     }
 

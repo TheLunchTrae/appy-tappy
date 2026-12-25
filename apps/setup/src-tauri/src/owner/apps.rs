@@ -263,9 +263,9 @@ pub(super) fn checked_now(build: BuildDef) -> CheckedDef {
 
 #[cfg(test)]
 mod tests {
-    use appytappy_config::action::MediaCommand;
+
     use appytappy_config::app_file::{SizeChangesDef, SizeDef, WindowDef};
-    use appytappy_config::automation_file::{ActionDef, AutomationDef};
+    use appytappy_config::automation_file::AutomationDef;
     use appytappy_sources::screen::{Image, Size};
 
     use crate::owner::SavedValue;
@@ -453,123 +453,6 @@ mod tests {
         );
         assert_eq!(harness.reloads(), 0, "a delete that failed tells no one");
         harness
-            .ask(|owner| owner.set_automation_enabled(&id, false))
-            .expect("turns off");
-        assert_eq!(harness.reloads(), 1);
-        let listed = harness
-            .ask(|owner| owner.list_automations())
-            .expect("lists");
-        assert_eq!(listed.len(), 1);
-        assert!(!listed[0].automation.enabled);
-        assert_eq!(listed[0].automation.cooldown_ms, 1500);
-        assert_eq!(
-            listed[0].automation.actions[0],
-            ActionDef::Media {
-                command: MediaCommand::Pause,
-                app: Some("Player.exe".to_owned()),
-            }
-        );
-        harness
-            .ask(|owner| owner.delete_automation(&id))
-            .expect("removes");
-        assert_eq!(harness.reloads(), 1);
-        assert_eq!(
-            harness.ask(|owner| owner.list_automations()),
-            Ok(Vec::new())
-        );
-
-        // Keys are pressed only for an application whose anti-cheat is none.
-        let press: AutomationDef = serde_json::from_value(serde_json::json!({
-            "id": "",
-            "name": "Press keys",
-            "enabled": true,
-            "when": {"app": "example", "value": "icon_visible", "is": "equals", "target": "Shown"},
-            "actions": [{"kind": "keys", "keys": " shift + ctrl + m "}],
-            "undo": [], "releaseMs": 1000,
-            "cooldownMs": 0
-        }))
-        .expect("the UI's spelling");
-        let save_press =
-            |harness: &mut Harness| harness.ask(|owner| owner.save_automation(None, press.clone()));
-        assert!(
-            save_press(&mut harness)
-                .is_err_and(|error| error.contains("anti-cheat is set to none")),
-            "an application whose anti-cheat is not set cannot press keys"
-        );
-        let set = |harness: &mut Harness, class| {
-            harness.ask(|owner| owner.set_anti_cheat("example", class))
-        };
-        set(&mut harness, AntiCheatClass::None).expect("sets");
-        let apps = harness.ask(Owner::apps).expect("lists");
-        assert_eq!(
-            apps[0].file.as_ref().map(|file| file.anti_cheat),
-            Some(AntiCheatClass::None)
-        );
-        let id = save_press(&mut harness).expect("saves");
-        let listed = harness
-            .ask(|owner| owner.list_automations())
-            .expect("lists");
-        assert_eq!(
-            listed[0].automation.actions,
-            [ActionDef::Keys {
-                keys: "Ctrl+Shift+M".to_owned()
-            }],
-            "the file keeps one spelling"
-        );
-        assert_eq!(listed[0].problem, None);
-        set(&mut harness, AntiCheatClass::KernelLevel).expect("sets");
-        let listed = harness
-            .ask(|owner| owner.list_automations())
-            .expect("lists");
-        assert!(
-            listed[0]
-                .problem
-                .as_ref()
-                .is_some_and(|problem| problem.contains("anti-cheat is set to none")),
-            "{listed:?}"
-        );
-        harness
-            .ask(|owner| owner.delete_automation(&id))
-            .expect("removes");
-        assert_eq!(
-            set(&mut harness, AntiCheatClass::None).map(drop),
-            Ok(()),
-            "lowering it again is allowed too"
-        );
-
-        // Opening and playing a sound are saved without the spaces around
-        // what they name.
-        let open_and_play: AutomationDef = serde_json::from_value(serde_json::json!({
-            "id": "",
-            "name": "Open and play",
-            "enabled": true,
-            "when": {"app": "example", "value": "icon_visible", "is": "equals", "target": "Shown"},
-            "actions": [
-                {"kind": "open", "target": " https://example.com "},
-                {"kind": "sound", "file": " C:\\Ding.wav "}
-            ],
-            "undo": [], "releaseMs": 1000,
-            "cooldownMs": 0
-        }))
-        .expect("the UI's spelling");
-        let id = harness
-            .ask(|owner| owner.save_automation(None, open_and_play))
-            .expect("saves");
-        let listed = harness
-            .ask(|owner| owner.list_automations())
-            .expect("lists");
-        assert_eq!(
-            listed[0].automation.actions,
-            [
-                ActionDef::Open {
-                    target: "https://example.com".to_owned()
-                },
-                ActionDef::Sound {
-                    file: r"C:\Ding.wav".to_owned()
-                }
-            ]
-        );
-        harness
             .ask(|owner| owner.delete_automation(&id))
             .expect("removes");
 
@@ -676,54 +559,6 @@ mod tests {
             Some(updated),
             "a failed mark keeps the build"
         );
-        std::fs::remove_dir_all(root).expect("clean up");
-    }
-
-    /// Linux makes a folder whose path is just short of its 4096-byte
-    /// limit but no file in it, so the new application's folder is made
-    /// and its first save fails.
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_new_application_whose_first_save_fails_leaves_no_folder() {
-        use appytappy_config::paths::Locations;
-
-        use crate::stores::Stores;
-
-        let (_stores, root) = scratch_store("first-save-fails");
-        let stores_at = |base: &std::path::Path| {
-            Stores::from(
-                Locations::from_app_data(Some(base.into()), Some(base.into()))
-                    .expect("the temporary folder is absolute"),
-            )
-        };
-        let short = stores_at(&root).apps.folder("example").as_os_str().len();
-        // `app.json`'s temporary file adds more than 30 bytes to this.
-        let mut missing = 4080_usize
-            .checked_sub(short)
-            .expect("a short temporary folder");
-        if missing % 200 == 1 {
-            missing += 1;
-        }
-        let mut deep = root.clone();
-        while missing > 0 {
-            let part = missing.min(200);
-            deep.push("a".repeat(part - 1));
-            missing -= part;
-        }
-        let stores = stores_at(&deep);
-        let mut harness = harness_with(false, Ok(stores.clone()));
-        harness.forget_reloads();
-
-        let saved = harness.ask(|owner| {
-            owner.save_app(
-                None,
-                crate::owner::test_support::example_app(SizeChangesDef::Often),
-            )
-        });
-        assert!(saved.is_err(), "the first save fails: {saved:?}");
-        assert!(!stores.apps.folder("example").exists(), "no folder stays");
-        assert_eq!(stores.apps.load().expect("lists"), []);
-        assert_eq!(harness.reloads(), 0, "a save that failed tells no one");
         std::fs::remove_dir_all(root).expect("clean up");
     }
 

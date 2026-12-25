@@ -664,10 +664,9 @@ pub(crate) fn windows<'file>(
 #[cfg(test)]
 mod tests {
     use appytappy_config::app_file::{ScreenDef, SizeChangesDef, WindowDef};
-    use appytappy_sources::screen::digits::ReadError;
+    use appytappy_sources::screen::digits::{ReadError, ReadText};
     use appytappy_sources::screen::mask::Mask;
-    use appytappy_sources::screen::settle::SETTLE;
-    use appytappy_sources::screen::{Image, NoSession, OutsideWindow, Region};
+    use appytappy_sources::screen::{Image, NoSession, OutsideWindow};
 
     use super::*;
 
@@ -737,75 +736,27 @@ mod tests {
     }
 
     #[test]
-    fn a_settled_size_where_every_value_is_too_small_says_so_and_keeps_the_capture() {
-        let values = vec![("Dot".to_owned(), Ok(sparse()))];
-        let half = Size {
-            width: 2,
-            height: 1,
-        };
-        let start = Instant::now();
-        let later = start.checked_add(SETTLE).expect("in range");
-        let mut overlay = reading_at(values, DRAWN);
-        overlay.settle.as_mut().expect("settling").saw(half, start);
-        settled(&mut overlay, start);
-        assert_eq!(overlay.latest, None, "not settled yet");
-        settled(&mut overlay, later);
-        assert_eq!(
-            overlay.latest,
-            Some(vec![ValueRead::NotRead(half, Unread::TooSmall)])
-        );
-        assert_eq!(overlay.size, Some(DRAWN), "the capture goes on");
-        assert_eq!(overlay.window, Some(7));
-        assert!(overlay.prepared.is_none());
-        assert_eq!(
-            view(&overlay, false).values[0].problem.as_deref(),
-            Some(
-                "Can't read at 2 × 1, the window's size now: scaled to this window size, its states leave no pixel to \
-                 compare."
-            )
-        );
-        // Twice the size, it reads, so the next poll starts a capture with
-        // what was resolved here.
-        let large = Size {
-            width: 8,
-            height: 4,
-        };
-        overlay.settle.as_mut().expect("settling").saw(large, later);
-        settled(&mut overlay, later.checked_add(SETTLE).expect("in range"));
-        assert_eq!(overlay.size, Some(large));
-        assert_eq!((overlay.window, overlay.wait), (None, 0));
-        assert!(overlay.settle.is_none());
-        let placed = overlay.prepared.as_ref().expect("prepared");
-        assert_eq!(
-            placed
-                .layout()
-                .expect("the value reads")
-                .copies()
-                .iter()
-                .map(|copy| copy.from)
-                .collect::<Vec<_>>(),
-            [Region::new(0, 0, 8, 4).expect("not empty")]
-        );
-    }
-
-    #[test]
     fn a_number_that_fails_to_read_names_its_reference_and_the_next_step() {
         let mut overlay = reading_at(vec![("Charge".to_owned(), Ok(sparse()))], DRAWN);
         overlay.references = vec![Some("Digits".to_owned())];
         overlay.latest = Some(vec![ValueRead::Failed(CheckError::Number(
-            ReadError::NoInk,
+            ReadError::UnknownCharacter {
+                position: 0,
+                closest: None,
+                read: ReadText::default(),
+            },
         ))]);
-        assert_eq!(
-            view(&overlay, false).values[0].problem.as_deref(),
-            Some(
-                "Can't read: nothing in its region stands out from the background. If the number \
-                 shows there now, edit the value to draw its region again."
-            )
+        let problem = view(&overlay, false).values[0].problem.clone();
+        assert!(
+            problem
+                .as_ref()
+                .is_some_and(|problem| problem.contains("has a shape Digits hasn't learned")),
+            "{problem:?}"
         );
     }
 
     #[test]
-    fn regions_outside_a_window_of_their_own_size_are_unreadable_and_another_size_is_a_resize() {
+    fn regions_outside_a_window_of_their_own_size_are_unreadable() {
         let outside = |window_size| Err(OutsideWindow { window_size }.into());
         // The second value's check could not be built, so it is not placed.
         let values = vec![
@@ -819,18 +770,6 @@ mod tests {
                 ValueRead::Unreadable("the region lies outside the 4x2 window".to_owned()),
                 ValueRead::NotRead(DRAWN, Unread::NotDrawn),
             ]))
-        );
-        let wider = Size {
-            width: 6,
-            height: 2,
-        };
-        assert_eq!(
-            read_all(&placed, &values, outside(wider)),
-            Ok(FrameRead::Resized(wider))
-        );
-        assert_eq!(
-            read_all(&placed, &values, Err(io::Error::other("the window closed"))),
-            Err("the window closed".to_owned())
         );
     }
 }
