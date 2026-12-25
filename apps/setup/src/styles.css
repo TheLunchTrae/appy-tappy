@@ -3007,6 +3007,7 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 .draft-missing {
   display: block;
   margin-top: 2px;
+  font-weight: 400;
 }
 
 /* What an unfinished item still needs, beside its save buttons. */

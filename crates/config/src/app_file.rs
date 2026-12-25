@@ -226,13 +226,14 @@ impl WindowDef {
         Self::from(&WindowMatch::exact(window))
     }
 
-    /// The matcher this describes.
+    /// The matcher this describes. Spaces around the executable are left
+    /// out, as [`Self::check`] leaves them out.
     #[must_use]
     pub fn to_match(&self) -> WindowMatch {
         WindowMatch {
             title: Pattern::new(&self.title),
             class: Pattern::new(&self.class),
-            executable: Pattern::new(&self.executable),
+            executable: Pattern::new(self.executable.trim()),
             must_match: self.must_match,
             fallback: self.fallback == FallbackDef::Executable,
         }
@@ -1650,6 +1651,13 @@ mod tests {
                 assert_eq!(WindowDef::from(&matcher), def);
             }
         }
+    }
+
+    #[test]
+    fn an_executable_saved_with_spaces_around_it_still_matches() {
+        let mut def = dash().window;
+        def.executable = format!(" {} ", def.executable);
+        assert!(def.to_match().executable.matches(&dash().window.executable));
     }
 
     #[test]
