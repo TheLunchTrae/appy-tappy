@@ -538,6 +538,10 @@ export function AutomationEditor({
   const busy = saving || drafting.saving;
   const holds = held(busy, start, draft);
   useReportHeld(onHeld, holds);
+  // Why a save failed gives way to whether the draft then saves or is deleted.
+  useEffect(() => {
+    setSaveError(null);
+  }, [drafting.saving]);
   const [executables, setExecutables] = useState<readonly string[]>([]);
   // The click whose target is being set up, by its list and its key, or null while the editor shows.
   const [targeting, setTargeting] = useState<{ readonly list: 'actions' | 'undo'; readonly key: number } | null>(null);

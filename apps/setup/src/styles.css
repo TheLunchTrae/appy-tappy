@@ -2714,6 +2714,7 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 .draft-missing {
   display: block;
   margin-top: 2px;
+  font-weight: 400;
 }
 
 .missing-list {

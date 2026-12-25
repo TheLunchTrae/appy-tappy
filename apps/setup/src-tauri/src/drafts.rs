@@ -766,6 +766,10 @@ mod tests {
         fs::write(&store.folder, b"not a folder").expect("writes");
         assert!(store.list().is_err());
         assert!(
+            store.pictures().is_err(),
+            "a click picture a draft may name does not count as unused"
+        );
+        assert!(
             store
                 .save(None, &draft(DraftKind::Value, None), &[])
                 .is_err()
