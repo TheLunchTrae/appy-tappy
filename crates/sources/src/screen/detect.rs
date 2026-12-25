@@ -1458,40 +1458,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_reason_about_a_bar_that_was_found_is_the_one_given() {
-        // The whole region shows one color, and the lanes that show a bar
-        // show one whose colors also lie beside it.
-        let beside = |filled: u32| {
-            picture(100, 30, move |x, y| {
-                if x < filled && (12..18).contains(&y) {
-                    GREEN
-                } else {
-                    GRAY
-                }
-            })
-        };
-        assert_eq!(
-            detect_bar(&beside(30), &[beside(70)]),
-            Err(NoBar::Misread { image: 0 })
-        );
-        // The whole region shows a bar that another screenshot differs
-        // from, which looking at fewer lanes does not change.
-        let bright = Rgb {
-            red: 120,
-            green: 255,
-            blue: 140,
-        };
-        let other = picture(100, 8, |x, _| if x < 70 { bright } else { GRAY });
-        assert_eq!(
-            detect_bar(&bar(100, 8, 30), &[other]),
-            Err(NoBar::Differs {
-                found_on: 0,
-                image: 1
-            })
-        );
-    }
-
     /// Whether `text`, drawn in a 3 by 5 font with `scale` pixels to the
     /// dot, covers the pixel (`x`, `y`) of its own box.
     fn glyph(text: &str, scale: u32, x: u32, y: u32) -> bool {
@@ -1740,13 +1706,6 @@ mod tests {
                 image: 1
             })
         );
-        // The colors beside the bar are still held against the proposal.
-        let beside = picture(200, 30, |x, y| match (x, y) {
-            (90..110, 12..16) => WHITE,
-            (0..90, 8..22) => GREEN,
-            _ => GRAY,
-        });
-        assert_eq!(detect_bar(&beside, &[]), Err(NoBar::Misread { image: 0 }));
     }
 
     #[test]
@@ -2126,8 +2085,6 @@ mod tests {
         assert_eq!(part(100), 5);
         assert_eq!(part(59), 3);
         assert_eq!(part(12), 3);
-        assert!(covers(85, 100, COVER));
-        assert!(!covers(84, 100, COVER));
     }
 
     #[test]

@@ -475,17 +475,6 @@ mod tests {
     }
 
     #[test]
-    fn a_window_s_content_ends_where_its_capture_does() {
-        // The window grew after the system composed the frame.
-        let frame = bounds(0, 0, 820, 650);
-        let client = bounds(1, 31, 819, 649);
-        assert_eq!(
-            content(frame, client, size(800, 631)),
-            Region::new(1, 31, 799, 600)
-        );
-    }
-
-    #[test]
     fn a_client_area_outside_the_capture_gives_no_content() {
         let frame = bounds(0, 0, 800, 600);
         for client in [

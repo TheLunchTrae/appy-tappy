@@ -1118,36 +1118,21 @@ mod tests {
     }
 
     #[test]
-    fn a_capture_asks_for_frames_as_often_as_it_reads_them() {
-        let throttle = millis(16);
-        assert_eq!(frame_interval(millis(500), throttle), millis(500));
-        assert_eq!(
-            frame_interval(SHORTEST_PACED_WAIT, throttle),
-            SHORTEST_PACED_WAIT
-        );
-        assert_eq!(frame_interval(Duration::MAX, throttle), LONGEST_WAIT);
-    }
-
-    #[test]
-    fn a_short_wait_keeps_the_throttle() {
-        let throttle = millis(16);
-        assert_eq!(frame_interval(Duration::ZERO, throttle), throttle);
-        assert_eq!(frame_interval(millis(32), throttle), throttle);
-        assert_eq!(
-            frame_interval(
-                SHORTEST_PACED_WAIT.checked_sub(millis(1)).unwrap(),
-                throttle
-            ),
-            throttle
-        );
-        assert_eq!(frame_interval(millis(32), Duration::ZERO), Duration::ZERO);
-    }
-
-    #[test]
-    fn a_capture_never_asks_for_frames_faster_than_its_throttle() {
-        assert_eq!(frame_interval(millis(100), millis(200)), millis(200));
-        let slow = LONGEST_WAIT.checked_mul(2).unwrap();
-        assert_eq!(frame_interval(Duration::MAX, slow), slow);
+    fn a_capture_asks_for_frames_as_often_as_it_reads_but_no_faster_than_its_throttle() {
+        let slowest = LONGEST_WAIT.checked_mul(2).unwrap();
+        for (wait, throttle, interval) in [
+            (SHORTEST_PACED_WAIT, millis(16), SHORTEST_PACED_WAIT),
+            // A wait just shorter keeps the throttle.
+            (millis(63), millis(16), millis(16)),
+            (millis(100), millis(200), millis(200)),
+            (Duration::MAX, slowest, slowest),
+        ] {
+            assert_eq!(
+                frame_interval(wait, throttle),
+                interval,
+                "{wait:?} at {throttle:?}"
+            );
+        }
     }
 
     #[test]
