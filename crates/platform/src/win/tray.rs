@@ -734,7 +734,8 @@ mod tests {
     use std::time::Duration;
 
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetMenuItemCount, GetMenuItemID, GetMenuState, GetSubMenu, MF_BYPOSITION, SendMessageW,
+        GetMenuItemCount, GetMenuItemID, GetMenuState, GetSubMenu, GetWindowThreadProcessId,
+        MF_BYPOSITION, PostThreadMessageW, SendMessageW, WM_QUIT,
     };
 
     use super::*;
@@ -839,6 +840,28 @@ mod tests {
         tray.stop().expect("stop");
         assert_eq!(answered.recv_timeout(Duration::from_secs(5)), Ok(0));
         windows.join().expect("no panic");
+    }
+
+    #[test]
+    fn a_loop_that_another_program_ended_says_so_and_can_still_be_stopped() {
+        let (events, received) = mpsc::channel::<TrayEvent>();
+        let tray = Tray::start(events, sample_menu()).expect("start");
+        let window = HWND(ptr::without_provenance_mut(tray.window));
+        #[expect(unsafe_code, reason = "Win32 calls")]
+        // SAFETY: the calls take the tray's window handle, its thread's ID, and
+        // integers, and the process ID is not asked for.
+        let posted = unsafe {
+            let thread = GetWindowThreadProcessId(window, None);
+            PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0))
+        };
+        posted.expect("post");
+        let reason = "another program ended its message loop";
+        assert_eq!(
+            received.recv_timeout(Duration::from_secs(5)),
+            Ok(TrayEvent::Ended(reason.to_owned()))
+        );
+        let stopped = tray.stop().expect_err("the loop did not end by a stop");
+        assert_eq!(stopped.to_string(), reason);
     }
 
     #[test]
