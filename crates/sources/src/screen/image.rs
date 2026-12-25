@@ -498,6 +498,9 @@ impl Image {
         let mut encoder = png::Encoder::new(&mut file, self.size.width, self.size.height);
         encoder.set_color(color);
         encoder.set_depth(png::BitDepth::Eight);
+        // The user waits while the setup app encodes whole screenshots, and
+        // the default is over 20 times slower on a busy one.
+        encoder.set_compression(png::Compression::Fast);
         let mut writer = encoder.write_header().map_err(ImageError::Encode)?;
         writer.write_image_data(data).map_err(ImageError::Encode)?;
         writer.finish().map_err(ImageError::Encode)?;
