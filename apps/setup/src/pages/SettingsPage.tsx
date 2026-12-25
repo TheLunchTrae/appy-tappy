@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { LIMITS, type ReadIntervalDef } from '../lib/bindings.ts';
+import { LIMITS, type ReadIntervalDef, type StartsWithWindows } from '../lib/bindings.ts';
 import { errorText, setStartsWithWindows, startsWithWindows } from '../lib/api.ts';
 import { READING_HINT, SHORTCUT_HINT } from '../lib/hints.ts';
 import { background } from '../lib/repeat.ts';
@@ -9,6 +9,7 @@ import { ExportShared } from '../components/ExportShared.tsx';
 import { Hint } from '../components/Hint.tsx';
 import { ImportShared } from '../components/ImportShared.tsx';
 import { NumberSetting } from '../components/NumberSetting.tsx';
+import { Problem } from '../components/Problem.tsx';
 import { RuntimeTrace } from '../components/RuntimeTrace.tsx';
 import { useSettings, withWait } from '../lib/settings.ts';
 import { useShortcutChoice } from '../lib/useShortcutChoice.ts';
@@ -16,23 +17,22 @@ import { useShortcutChoice } from '../lib/useShortcutChoice.ts';
 interface Props {
   /** Why the saved settings cannot be read, when the page shows the defaults. */
   readonly problem: string | null;
-  /** Called once a shared file was imported, to list what it added. */
   readonly onImported: () => Promise<void>;
 }
 
 /** Whether the runtime starts at sign-in, as Windows says, with the switch that changes it. */
 function StartWithWindows() {
-  const [on, setOn] = useState<boolean | null>(null);
+  const [starts, setStarts] = useState<StartsWithWindows | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Asking Windows again after a failed read is what a press does while the state is unknown.
+  // Asking Windows again is what a press does after a failed read, and while only Windows can change the answer.
   const [asks, setAsks] = useState(0);
   useEffect(
     () =>
       ask(
         startsWithWindows,
-        (starts) => {
-          setOn(starts);
+        (state) => {
+          setStarts(state);
           setError(null);
         },
         (failure) => {
@@ -45,16 +45,15 @@ function StartWithWindows() {
     if (busy) {
       return;
     }
-    if (on === null) {
-      if (error !== null) {
+    if (starts === null || starts === 'turnedOffInWindows') {
+      if (starts !== null || error !== null) {
         setAsks((count) => count + 1);
       }
       return;
     }
     setBusy(true);
     try {
-      await setStartsWithWindows(!on);
-      setOn(!on);
+      setStarts(await setStartsWithWindows(starts === 'off'));
       setError(null);
     } catch (failure: unknown) {
       setError(errorText(failure));
@@ -67,6 +66,11 @@ function StartWithWindows() {
       <div className="what">
         <span id="start-with-windows">Start AppyTappy when I sign in to Windows</span>
         <span className="note">Runs automations in the background from sign-in.</span>
+        {starts === 'turnedOffInWindows' ? (
+          <span className="warn" role="status">
+            Windows has turned startup off for AppyTappy. To turn it on, open Windows Settings, then Apps, then Startup.
+          </span>
+        ) : null}
         {error === null ? null : (
           <span className="warn" role="alert">
             {error}
@@ -78,9 +82,9 @@ function StartWithWindows() {
         role="switch"
         className="switch"
         aria-labelledby="start-with-windows"
-        aria-checked={on === true}
+        aria-checked={starts === 'on'}
         aria-busy={busy}
-        aria-disabled={busy || (on === null && error === null)}
+        aria-disabled={busy || (starts === null && error === null)}
         onClick={() => {
           background(toggle());
         }}
@@ -89,31 +93,30 @@ function StartWithWindows() {
   );
 }
 
-/** Whether the runtime starts with automations as the tray's Enabled item last left them, or always on. */
-function RememberEnabled() {
+interface SwitchProps {
+  /** The setting the switch turns on and off. */
+  readonly which: 'rememberEnabled' | 'showDebug';
+  readonly id: string;
+  readonly label: string;
+  readonly hint: string;
+  readonly note: string;
+}
+
+function SwitchSetting({ which, id, label, hint, note }: SwitchProps) {
   const { settings, change } = useSettings();
   const [error, setError] = useState<string | null>(null);
-  const turn = (on: boolean): void => {
-    change((current) => ({ ...current, rememberEnabled: on })).then(
-      (problem) => {
-        setError(problem);
-      },
-      (failure: unknown) => {
-        setError(errorText(failure));
-      },
-    );
-  };
+  const on = settings[which];
   return (
     <div className="set-row">
       <div className="what">
         <span className="set-name">
-          <span id="remember-enabled">Remember whether automations are on</span>
-          <Hint topic="Remember whether automations are on" id="remember-enabled-hint">
-            When on, AppyTappy starts with automations on or off as you last set them from the tray.
+          <span id={id}>{label}</span>
+          <Hint topic={label} id={`${id}-hint`}>
+            {hint}
           </Hint>
         </span>
-        <span className="note" id="remember-enabled-note">
-          When off, automations are on each time AppyTappy starts.
+        <span className="note" id={`${id}-note`}>
+          {note}
         </span>
         {error === null ? null : (
           <span className="warn" role="alert">
@@ -125,66 +128,19 @@ function RememberEnabled() {
         type="button"
         role="switch"
         className="switch"
-        aria-labelledby="remember-enabled"
-        aria-describedby="remember-enabled-note remember-enabled-hint"
-        aria-checked={settings.rememberEnabled}
+        aria-labelledby={id}
+        aria-describedby={`${id}-note ${id}-hint`}
+        aria-checked={on}
         onClick={() => {
-          turn(!settings.rememberEnabled);
+          change((current) => ({ ...current, [which]: !on })).then(setError, (failure: unknown) => {
+            setError(errorText(failure));
+          });
         }}
       />
     </div>
   );
 }
 
-/** Whether the setup app shows its debug details: the Debug page, and `setup.log`. */
-function ShowDebug() {
-  const { settings, change } = useSettings();
-  const [error, setError] = useState<string | null>(null);
-  const turn = (on: boolean): void => {
-    change((current) => ({ ...current, showDebug: on })).then(
-      (problem) => {
-        setError(problem);
-      },
-      (failure: unknown) => {
-        setError(errorText(failure));
-      },
-    );
-  };
-  return (
-    <div className="set-row">
-      <div className="what">
-        <span className="set-name">
-          <span id="show-debug">Show debug details</span>
-          <Hint topic="Show debug details" id="show-debug-hint">
-            While on, AppyTappy Setup also writes its own log, setup.log, beside the runtime&apos;s log.
-          </Hint>
-        </span>
-        <span className="note" id="show-debug-note">
-          Adds a Debug page with the runtime&apos;s state, the newest trace, both logs and a debug bundle to share, and
-          shows the working behind live readings, capture outlines and window match scores.
-        </span>
-        {error === null ? null : (
-          <span className="warn" role="alert">
-            {error}
-          </span>
-        )}
-      </div>
-      <button
-        type="button"
-        role="switch"
-        className="switch"
-        aria-labelledby="show-debug"
-        aria-describedby="show-debug-note show-debug-hint"
-        aria-checked={settings.showDebug}
-        onClick={() => {
-          turn(!settings.showDebug);
-        }}
-      />
-    </div>
-  );
-}
-
-/** The screenshot shortcut, and a button that records a new one from the next key press. */
 function ScreenshotShortcut() {
   const { label, choosing, saveError, toggle, cancel, onKeyDown } = useShortcutChoice();
   return (
@@ -226,7 +182,6 @@ interface WaitProps {
   readonly note: string;
 }
 
-/** One of the read interval's waits. */
 function Wait({ which, label, note }: WaitProps) {
   const { settings } = useSettings();
   return (
@@ -251,7 +206,6 @@ interface ShareProps {
   readonly onImported: () => Promise<void>;
 }
 
-/** Exporting every application in one file to share, and importing a shared file. */
 function Share({ onImported }: ShareProps) {
   const [exporting, setExporting] = useState(false);
   return (
@@ -303,16 +257,18 @@ export function SettingsPage({ problem, onImported }: Props) {
         <h1>Settings</h1>
         <span className="lead">Changes apply right away.</span>
       </div>
-      {problem === null ? null : (
-        <p className="warn" role="alert">
-          {problem}
-        </p>
-      )}
+      <Problem text={problem} />
       <div className="settings">
         <section className="card" aria-labelledby="settings-general">
           <h2 id="settings-general">General</h2>
           <StartWithWindows />
-          <RememberEnabled />
+          <SwitchSetting
+            which="rememberEnabled"
+            id="remember-enabled"
+            label="Remember whether automations are on"
+            hint="When on, AppyTappy starts with automations on or off as you last set them from the tray."
+            note="When off, automations are on each time AppyTappy starts."
+          />
           <ScreenshotShortcut />
         </section>
         <Share onImported={onImported} />
@@ -334,7 +290,13 @@ export function SettingsPage({ problem, onImported }: Props) {
         </section>
         <section className="card" aria-labelledby="settings-debug">
           <h2 id="settings-debug">Debug</h2>
-          <ShowDebug />
+          <SwitchSetting
+            which="showDebug"
+            id="show-debug"
+            label="Show debug details"
+            hint="While on, AppyTappy Setup also writes its own log, setup.log, beside the runtime's log."
+            note="Adds a Debug page with the runtime's state, the newest trace, both logs and a debug bundle to share, and shows the working behind live readings, capture outlines and window match scores."
+          />
         </section>
         <RuntimeTrace />
       </div>

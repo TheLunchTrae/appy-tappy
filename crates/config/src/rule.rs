@@ -13,9 +13,6 @@ use serde::{Deserialize, Serialize};
 use crate::action::Action;
 use crate::signal::{SignalName, Value};
 
-/// How deep conditions may nest; a single comparison has depth 1.
-const MAX_CONDITION_DEPTH: usize = 8;
-
 /// How a comparison relates a signal's value to the rule's value, spelled
 /// in the file as the variant in camel case, such as `atMost`. It has
 /// nothing to check, so the file reads it as it is.
@@ -48,89 +45,28 @@ impl Comparison {
     }
 }
 
-/// A test of an app's current signal values.
+/// A comparison of one of an app's signals with a value.
 ///
-/// A comparison on a signal that has no value yet, or whose value has a
-/// different type than the comparison's value, does not hold. A signal with
-/// no value is also unknown: [`Condition::truth`] tells the two apart.
+/// It does not hold while the signal has no value yet, or one of a different
+/// type than the comparison's value. A signal with no value is also unknown:
+/// [`Condition::truth`] tells the two apart.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Condition(Test);
-
-#[derive(Debug, Clone, PartialEq)]
-enum Test {
-    Compare {
-        signal: SignalName,
-        comparison: Comparison,
-        value: Value,
-    },
-    All(Box<[Condition]>),
-    Any(Box<[Condition]>),
+pub struct Condition {
+    signal: SignalName,
+    comparison: Comparison,
+    value: Value,
 }
 
 impl Condition {
-    /// Compares `signal` with `value`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`RuleError::Unordered`] when an ordered comparison, such as
-    /// [`Comparison::Above`], meets a flag or a state.
-    pub fn compare(
-        signal: SignalName,
-        comparison: Comparison,
-        value: Value,
-    ) -> Result<Self, RuleError> {
-        if comparison.is_ordered() && !matches!(value, Value::Number(_)) {
-            return Err(RuleError::Unordered(signal));
-        }
-        Ok(Self(Test::Compare {
+    /// Compares `signal` with `value`. `None` when an ordered comparison,
+    /// such as [`Comparison::Above`], meets a flag or a state.
+    #[must_use]
+    pub fn compare(signal: SignalName, comparison: Comparison, value: Value) -> Option<Self> {
+        (!comparison.is_ordered() || matches!(value, Value::Number(_))).then_some(Self {
             signal,
             comparison,
             value,
-        }))
-    }
-
-    /// Holds when every condition in `conditions` holds.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`RuleError::EmptyGroup`] for an empty list and
-    /// [`RuleError::TooDeep`] when nesting passes the limit.
-    pub fn all(conditions: Vec<Self>) -> Result<Self, RuleError> {
-        Self::group(conditions).map(|group| Self(Test::All(group)))
-    }
-
-    /// Holds when at least one condition in `conditions` holds.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`RuleError::EmptyGroup`] for an empty list and
-    /// [`RuleError::TooDeep`] when nesting passes the limit.
-    pub fn any(conditions: Vec<Self>) -> Result<Self, RuleError> {
-        Self::group(conditions).map(|group| Self(Test::Any(group)))
-    }
-
-    fn group(conditions: Vec<Self>) -> Result<Box<[Self]>, RuleError> {
-        let deepest = conditions
-            .iter()
-            .map(Self::depth)
-            .max()
-            .ok_or(RuleError::EmptyGroup)?;
-        if deepest >= MAX_CONDITION_DEPTH {
-            return Err(RuleError::TooDeep);
-        }
-        Ok(conditions.into_boxed_slice())
-    }
-
-    fn depth(&self) -> usize {
-        match &self.0 {
-            Test::Compare { .. } => 1,
-            Test::All(conditions) | Test::Any(conditions) => conditions
-                .iter()
-                .map(Self::depth)
-                .max()
-                .unwrap_or_default()
-                .saturating_add(1),
-        }
+        })
     }
 
     /// Whether the condition holds for the current `values`.
@@ -139,42 +75,14 @@ impl Condition {
         self.truth(values) == Some(true)
     }
 
-    /// Whether the condition holds, does not, or cannot be told because a
-    /// signal it needs has no value (`None`). An all group is false once
-    /// one of its conditions is, and an any group is true once one of its
-    /// conditions is, whatever the unknown ones would say.
+    /// Whether the condition holds, does not, or cannot be told because its
+    /// signal has no value (`None`).
     #[must_use]
     pub fn truth(&self, values: &BTreeMap<SignalName, Value>) -> Option<bool> {
-        match &self.0 {
-            Test::Compare {
-                signal,
-                comparison,
-                value,
-            } => values
-                .get(signal)
-                .map(|current| compares(current, *comparison, value)),
-            Test::All(conditions) => decide(conditions, values, false),
-            Test::Any(conditions) => decide(conditions, values, true),
-        }
+        values
+            .get(&self.signal)
+            .map(|current| compares(current, self.comparison, &self.value))
     }
-}
-
-/// A group's truth: `settles` as soon as one condition has it, otherwise
-/// unknown if any condition is unknown, otherwise the opposite of `settles`.
-fn decide(
-    conditions: &[Condition],
-    values: &BTreeMap<SignalName, Value>,
-    settles: bool,
-) -> Option<bool> {
-    let mut unknown = false;
-    for condition in conditions {
-        match condition.truth(values) {
-            Some(truth) if truth == settles => return Some(settles),
-            Some(_) => {},
-            None => unknown = true,
-        }
-    }
-    (!unknown).then_some(!settles)
 }
 
 fn compares(current: &Value, comparison: Comparison, expected: &Value) -> bool {
@@ -246,7 +154,6 @@ impl Rule {
     ///
     /// # Errors
     ///
-    /// - [`RuleError::NoActions`] when `actions` is empty.
     /// - [`RuleError::Release`] when `release` is shorter than
     ///   [`MIN_RELEASE`] or longer than [`MAX_RELEASE`].
     /// - [`RuleError::NothingToPutBack`] when `undo` puts back and no action
@@ -259,9 +166,6 @@ impl Rule {
         release: Duration,
         undo: Box<[UndoStep]>,
     ) -> Result<Self, RuleError> {
-        if actions.is_empty() {
-            return Err(RuleError::NoActions);
-        }
         if !(MIN_RELEASE..=MAX_RELEASE).contains(&release) {
             return Err(RuleError::Release);
         }
@@ -325,18 +229,9 @@ impl Rule {
     }
 }
 
-/// A rule or condition broke an invariant.
+/// Why a rule cannot be made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuleError {
-    /// An ordered comparison, such as "above", named a flag or state value
-    /// for this signal, which has no order.
-    Unordered(SignalName),
-    /// An "all" or "any" group had no conditions.
-    EmptyGroup,
-    /// Conditions nested more deeply than the limit.
-    TooDeep,
-    /// The rule had no actions.
-    NoActions,
     /// The rule's undo puts back, but none of its actions can be put back.
     NothingToPutBack,
     /// The time the condition must stay false before the rule is released
@@ -347,23 +242,13 @@ pub enum RuleError {
 impl fmt::Display for RuleError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unordered(signal) => write!(
-                formatter,
-                "a comparison on {signal} orders a yes-or-no value or a state; use equals or not \
-                 equals"
-            ),
-            Self::EmptyGroup => formatter.write_str("an all or any group needs a condition"),
-            Self::TooDeep => write!(
-                formatter,
-                "conditions nest more than {MAX_CONDITION_DEPTH} levels deep"
-            ),
-            Self::NoActions => formatter.write_str("a rule needs an action"),
             Self::NothingToPutBack => formatter.write_str(
-                "none of this rule's actions can be put back, so its undo cannot put them back",
+                "none of its actions can be put back, because only pausing, playing, and \
+                 setting a volume can be; take putting back out of its undo or add one of those",
             ),
             Self::Release => write!(
                 formatter,
-                "the condition must stay false for {} to {} seconds before the rule is released",
+                "the wait after it stops being true must be from {} to {} seconds",
                 MIN_RELEASE.as_secs_f64(),
                 MAX_RELEASE.as_secs_f64()
             ),
@@ -438,12 +323,7 @@ mod tests {
         assert!(!icon_visible.holds(&values(&[("icon_visible", Value::Flag(false))])));
         assert_eq!(
             Condition::compare(name("icon_visible"), Comparison::Above, Value::Flag(false)),
-            Err(RuleError::Unordered(name("icon_visible")))
-        );
-        assert!(
-            RuleError::Unordered(name("icon_visible"))
-                .to_string()
-                .contains("icon_visible")
+            None
         );
     }
 
@@ -490,113 +370,28 @@ mod tests {
         ] {
             assert_eq!(
                 Condition::compare(name("status"), ordered, state("Paused")),
-                Err(RuleError::Unordered(name("status")))
+                None
             );
         }
     }
 
     #[test]
-    fn missing_and_mistyped_values_do_not_hold() {
+    fn a_missing_value_is_unknown_and_a_mistyped_one_does_not_hold() {
         let condition = progress(Comparison::NotEquals, 90.0);
-        assert!(!condition.holds(&BTreeMap::new()));
-        assert!(!condition.holds(&values(&[("progress", Value::Flag(true))])));
-        assert!(!condition.holds(&values(&[("other", number(1.0))])));
-    }
-
-    #[test]
-    fn a_missing_value_is_unknown_unless_a_group_is_settled_without_it() {
-        let low = progress(Comparison::Below, 10.0);
-        let shown = Condition::compare(
-            SignalName::new("icon").expect("valid"),
-            Comparison::Equals,
-            Value::Flag(true),
-        )
-        .expect("valid");
-        let all = Condition::all(vec![low.clone(), shown.clone()]).expect("valid");
-        let any = Condition::any(vec![low.clone(), shown]).expect("valid");
-        let at = |current| values(&[("progress", number(current))]);
-        assert_eq!(low.truth(&BTreeMap::new()), None);
-        assert_eq!(
-            low.truth(&values(&[("progress", Value::Flag(true))])),
-            Some(false),
-            "a value of the other type is known not to hold"
-        );
-        assert_eq!(
-            [5.0, 50.0].map(|current| all.truth(&at(current))),
-            [None, Some(false)]
-        );
-        assert_eq!(
-            [5.0, 50.0].map(|current| any.truth(&at(current))),
-            [Some(true), None]
-        );
-        let mut both = at(50.0);
-        both.insert(SignalName::new("icon").expect("valid"), Value::Flag(false));
-        assert_eq!(
-            (all.truth(&both), any.truth(&both)),
-            (Some(false), Some(false))
-        );
-        assert!(!any.holds(&at(50.0)), "unknown does not hold");
-    }
-
-    #[test]
-    fn groups_combine_conditions() {
-        let low = progress(Comparison::Below, 10.0);
-        let high = progress(Comparison::Above, 90.0);
-        let all = Condition::all(vec![low.clone(), high.clone()]).expect("valid");
-        let any = Condition::any(vec![low, high]).expect("valid");
-        let at = |current| values(&[("progress", number(current))]);
-        assert_eq!(
-            [5.0, 50.0, 95.0].map(|current| any.holds(&at(current))),
-            [true, false, true]
-        );
-        assert_eq!(
-            [5.0, 50.0, 95.0].map(|current| all.holds(&at(current))),
-            [false; 3]
-        );
-        let both = Condition::all(vec![
-            progress(Comparison::Above, 10.0),
-            progress(Comparison::Below, 90.0),
-        ])
-        .expect("valid");
-        assert_eq!(
-            [5.0, 50.0, 95.0].map(|current| both.holds(&at(current))),
-            [false, true, false]
-        );
-    }
-
-    #[test]
-    fn groups_need_conditions_and_limited_depth() {
-        assert_eq!(Condition::all(Vec::new()), Err(RuleError::EmptyGroup));
-        assert_eq!(Condition::any(Vec::new()), Err(RuleError::EmptyGroup));
-        let mut condition = progress(Comparison::Above, 1.0);
-        for _ in 1..MAX_CONDITION_DEPTH {
-            condition = Condition::any(vec![condition]).expect("within the limit");
+        for (known, truth) in [
+            (values(&[]), None),
+            (values(&[("other", number(1.0))]), None),
+            (values(&[("progress", Value::Flag(true))]), Some(false)),
+        ] {
+            assert_eq!(condition.truth(&known), truth, "{known:?}");
+            assert!(!condition.holds(&known), "{known:?}");
         }
-        assert_eq!(condition.depth(), MAX_CONDITION_DEPTH);
-        assert_eq!(
-            Condition::all(vec![condition.clone()]),
-            Err(RuleError::TooDeep)
-        );
-        assert_eq!(
-            Condition::any(vec![progress(Comparison::Above, 1.0), condition]),
-            Err(RuleError::TooDeep)
-        );
     }
 
     #[test]
-    fn a_rule_needs_actions_and_something_to_put_back() {
+    fn a_rule_that_puts_back_needs_something_to_put_back() {
         let condition = || progress(Comparison::AtLeast, 90.0);
         let put_back = || Box::new([UndoStep::PutBack]);
-        assert_eq!(
-            Rule::new(
-                condition(),
-                Box::new([]),
-                Duration::ZERO,
-                DEFAULT_RELEASE,
-                Box::new([])
-            ),
-            Err(RuleError::NoActions)
-        );
         for command in [MediaCommand::Next, MediaCommand::Previous] {
             assert_eq!(
                 Rule::new(
@@ -635,8 +430,6 @@ mod tests {
         .expect("valid");
         assert_eq!(rule.actions(), actions.as_slice());
         assert!(rule.puts_back());
-        assert!(RuleError::NoActions.to_string().contains("needs an action"));
-        assert!(RuleError::NothingToPutBack.to_string().contains("put back"));
     }
 
     #[test]

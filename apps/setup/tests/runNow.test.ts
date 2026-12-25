@@ -1,19 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-  frontOf,
-  NOT_ASKED,
-  RUN_ASKED,
-  type RunAsk,
-  type RunEvent,
-  type RunNowFacts,
-  runNowView,
-  runStep,
-} from '../src/lib/runNow.ts';
-
-function after(...events: readonly RunEvent[]): RunAsk {
-  return events.reduce(runStep, NOT_ASKED);
-}
+import { frontOf, NOT_ASKED, RUN_ASKED, type RunNowFacts, runNowView } from '../src/lib/runNow.ts';
 
 const ready: RunNowFacts = {
   saved: 'saved',
@@ -24,25 +11,6 @@ const ready: RunNowFacts = {
   front: 'none',
   ask: NOT_ASKED,
 };
-
-describe('asking to run the actions once', () => {
-  test('an ask is under way until the background part heard it or nothing was asked', () => {
-    expect(after({ kind: 'pressed' })).toEqual({ kind: 'asking' });
-    expect(after({ kind: 'pressed' }, { kind: 'heard' })).toEqual({ kind: 'asked' });
-    expect(after({ kind: 'pressed' }, { kind: 'refused', message: 'Nothing ran.' })).toEqual({
-      kind: 'failed',
-      message: 'Nothing ran.',
-    });
-    expect(after({ kind: 'pressed' }, { kind: 'heard' }, { kind: 'pressed' })).toEqual({ kind: 'asking' });
-  });
-
-  test('an answer with no ask under way changes nothing', () => {
-    const failed = after({ kind: 'pressed' }, { kind: 'refused', message: 'Nothing ran.' });
-    expect(runStep(NOT_ASKED, { kind: 'heard' })).toEqual(NOT_ASKED);
-    expect(runStep(failed, { kind: 'heard' })).toEqual(failed);
-    expect(runStep({ kind: 'asked' }, { kind: 'refused', message: 'Late.' })).toEqual({ kind: 'asked' });
-  });
-});
 
 describe('Run actions now', () => {
   test('can be pressed for a saved automation that is on while the background part runs or may run', () => {

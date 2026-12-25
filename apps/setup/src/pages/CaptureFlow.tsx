@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { AppSummary } from '../lib/bindings.ts';
 import { errorText, restoreDraftScreenshots } from '../lib/api.ts';
@@ -11,10 +11,10 @@ import { WindowAbsent } from '../components/capture/WindowAbsent.tsx';
 import { MatchEdit } from '../components/MatchEdit.tsx';
 import { Picker } from '../components/Picker.tsx';
 import { Trail } from '../components/Trail.tsx';
-import type { Made, RefFlow, ValueFlow } from '../lib/flow.ts';
+import { type Made, type RefFlow, type ValueFlow, changeName } from '../lib/flow.ts';
 import type { Held } from '../lib/unsaved.ts';
 import { useWindowSearch } from '../lib/useWindowSearch.ts';
-import { type Restoring, restoreStep, windowLanding } from '../lib/windowSearch.ts';
+import { type Restoring, windowLanding } from '../lib/windowSearch.ts';
 import type { ReportDraft, Resumed } from '../lib/drafts.ts';
 
 interface Props {
@@ -23,14 +23,12 @@ interface Props {
    * the one a new value or reference starts with, such as one just added for it, and its draft the one it finishes.
    */
   readonly flow: ValueFlow | RefFlow;
-  /** The way to this flow, for its breadcrumb. */
   readonly trail: readonly string[];
   /** Whether the flow shows because another flow opened it or ended, so the focus has to land somewhere. */
   readonly continued: boolean;
   readonly onCancel: () => void;
   /** Hears where the value was saved, or the reference's application. */
   readonly onSaved: (made: Made) => void;
-  /** Closes the flow once its draft is saved or deleted. */
   readonly onDrafted: () => void;
   /**
    * Closes a new value's flow once it is kept as the draft `value`, and opens `reference`, the draft of a reference
@@ -39,13 +37,9 @@ interface Props {
   readonly onMakeReference: ((reference: Resumed, value: Resumed) => void) | null;
   /** Leaves to add an application, and comes back with it chosen, or to choose again when that is canceled. */
   readonly onAddApplication: () => void;
-  /** Leaves to change how `app` is found, and comes back to it. */
   readonly onEditApplication: (app: AppSummary) => void;
-  /** The saved applications that have a draft of changes. */
   readonly draftedApps: ReadonlySet<string>;
-  /** Hears what leaving the flow would lose. */
   readonly onHeld: (held: Held) => void;
-  /** Hears how to save the flow's draft. */
   readonly onDraft: ReportDraft;
 }
 
@@ -61,19 +55,14 @@ function subject(flow: ValueFlow | RefFlow): { readonly mode: CaptureMode; reado
     : { mode: { kind: changing.how, value: changing.value }, lockedApp: changing.app };
 }
 
-/** What a capture screen that finishes no draft starts with. */
 const NOTHING_RESTORED: Restoring = { kind: 'restored', screenshots: null };
 
-/** The heading of `flow`'s page. */
 function flowHeading(flow: ValueFlow | RefFlow): string {
   if (flow.kind === 'reference') {
     return flow.existing === null ? 'New reference' : `Edit ${flow.existing.reference.name}`;
   }
-  const { changing } = flow;
-  if (changing === null) {
-    return 'New value';
-  }
-  return changing.how === 'fix' ? `Fix ${changing.value.name} at this size` : `Edit ${changing.value.name}`;
+  const name = changeName(flow.changing);
+  return flow.changing?.how === 'fix' ? `${name} at this size` : name;
 }
 
 /**
@@ -99,19 +88,17 @@ function SearchedCapture({
   const draft = flow.resumed;
   // The flow holds the window's capture, which would otherwise keep copying frames nobody looks at. A window that
   // closed and opened again is picked in place of the capture that ended, so the editor keeps its screenshots.
-  const { pickAgain, stop } = useCapture();
-  const { absence, found, antiCheat, fallback, windowFailed, refresh, choose, restart, several } = useWindowSearch(
-    app,
-    pickAgain,
-  );
+  const { pick, stop } = useCapture();
+  const { absence, found, antiCheat, fallback, refresh, choose, restart, several } = useWindowSearch(app, pick);
   // Each start over is a new editor, as each pick of a window is.
   const [startedOver, setStartedOver] = useState(0);
   // A draft's screenshots come back once its window is first captured; anything else starts without any.
-  const [restoring, tellRestoring] = useReducer(restoreStep, draft === null ? NOTHING_RESTORED : { kind: 'waiting' });
+  const [restoring, setRestoring] = useState<Restoring>(draft === null ? NOTHING_RESTORED : { kind: 'waiting' });
   const captured = absence === null;
   useEffect(() => {
     if (captured) {
-      tellRestoring({ kind: 'captured' });
+      // A capture that runs again, such as after the window closed and opened again, keeps them and asks nothing more.
+      setRestoring((now) => (now.kind === 'waiting' ? { kind: 'asking' } : now));
     }
   }, [captured]);
   const asking = restoring.kind === 'asking' && draft !== null ? draft.id : null;
@@ -122,10 +109,10 @@ function SearchedCapture({
         : ask(
             async () => restoreDraftScreenshots(asking),
             (screenshots) => {
-              tellRestoring({ kind: 'answered', screenshots });
+              setRestoring({ kind: 'restored', screenshots });
             },
             (error) => {
-              tellRestoring({ kind: 'refused', error: errorText(error) });
+              setRestoring({ kind: 'failed', error: errorText(error) });
             },
           ),
     [asking],
@@ -184,7 +171,7 @@ function SearchedCapture({
                 type="button"
                 className="btn"
                 onClick={() => {
-                  tellRestoring({ kind: 'retried' });
+                  setRestoring({ kind: 'asking' });
                 }}
               >
                 Try again
@@ -207,6 +194,7 @@ function SearchedCapture({
     <Capture
       key={startedOver}
       choice={{ app, name: found?.name ?? 'the application' }}
+      file={found?.summary.file ?? null}
       absent={absence === null || panel === null ? null : { reason: absence.reason, panel }}
       windowNotes={
         <>
@@ -219,7 +207,6 @@ function SearchedCapture({
           )}
         </>
       }
-      onWindowFailed={windowFailed}
       landing={{ owed: continued, target: windowLanding(absence) }}
       mode={mode}
       resumed={draft}
@@ -232,7 +219,7 @@ function SearchedCapture({
               stop();
               restart();
               // The new window starts over, without what the draft kept.
-              tellRestoring({ kind: 'changed' });
+              setRestoring(NOTHING_RESTORED);
               setStartedOver((count) => count + 1);
             }
           : null

@@ -34,9 +34,10 @@
 
 use std::ops::{BitOr, Range};
 
+use super::super::check::distance;
 use super::super::{Image, Rgb, Size};
 use super::ink::{Ink, index};
-use super::shade;
+use super::shade::{self, Darker};
 
 /// The most colors an image is split into.
 const MAX_COLORS: usize = 12;
@@ -77,6 +78,13 @@ const MEETS: u32 = 2;
 /// How many pixels that touch one another the smallest piece of a color
 /// has that can be a character: a point two pixels wide.
 const SPECK: usize = 4;
+
+/// The darkest color.
+const BLACK: Rgb = Rgb {
+    red: 0,
+    green: 0,
+    blue: 0,
+};
 
 /// One layer of an image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,15 +136,12 @@ impl Palette {
         // The red, green, and blue of each counted color's pixels, summed.
         let mut sums = vec![[0_u32; 3]; COUNTED];
         for (&pixel, &counted) in pixels.iter().zip(&counted) {
-            if let Some(sums) = sums.get_mut(usize::from(counted)) {
+            let counted = usize::from(counted);
+            if let (Some(count), Some(sums)) = (counts.get_mut(counted), sums.get_mut(counted)) {
+                *count = count.saturating_add(1);
                 for (sum, channel) in sums.iter_mut().zip([pixel.red, pixel.green, pixel.blue]) {
                     *sum = sum.saturating_add(u32::from(channel));
                 }
-            }
-        }
-        for &color in &counted {
-            if let Some(count) = counts.get_mut(usize::from(color)) {
-                *count = count.saturating_add(1);
             }
         }
         // The mean color of the pixels counted as `counted`: a flat color
@@ -175,22 +180,17 @@ impl Palette {
             .zip(&around)
             .max_by_key(|&(color, &count)| (count, std::cmp::Reverse(color)))
             .map(|(color, _)| color);
-        // The most common colors, each with whether it may be a blend.
+        // The most common colors, each with whether it may be a blend, and
+        // the place among them of each counted color the image has.
         let mut found: Vec<(Rgb, bool)> = Vec::new();
-        for &(_, counted) in &common {
-            let color = mean(counted);
-            if found.len() < MAX_COLORS.saturating_mul(2)
-                && !found.iter().any(|&(one, _)| same(one, color))
-            {
-                found.push((color, Some(counted) != behind));
-            }
-        }
-        // The place in `found` of each counted color the image has, and of
-        // each pixel.
         let mut spots = vec![NO_LAYER; COUNTED];
         for &(_, counted) in &common {
             let color = mean(counted);
-            let place = found.iter().position(|&(one, _)| same(one, color));
+            let mut place = found.iter().position(|&(one, _)| same(one, color));
+            if place.is_none() && found.len() < MAX_COLORS.saturating_mul(2) {
+                place = Some(found.len());
+                found.push((color, Some(counted) != behind));
+            }
             if let (Some(place), Some(slot)) = (place, spots.get_mut(counted)) {
                 *slot = u8::try_from(place).unwrap_or(NO_LAYER);
             }
@@ -200,11 +200,6 @@ impl Palette {
             .map(|&counted| spots.get(usize::from(counted)).copied().unwrap_or(NO_LAYER))
             .collect();
         Self { found, placed }
-    }
-
-    /// The blends among the colors, in rows `width` long.
-    fn blends(&self, width: usize) -> Blends {
-        blends(&self.found, &self.placed, width)
     }
 }
 
@@ -224,7 +219,7 @@ impl Layers {
             .map(|&pixel| Rgb::of_pixel(pixel))
             .collect();
         let mut palette = Palette::of(&pixels, size);
-        let mut blends = palette.blends(width);
+        let mut blends = blends_among(&palette, width);
         let colors: Vec<Rgb> = palette.found.iter().map(|&(color, _)| color).collect();
         // The color each pixel is all of, where it is no blend.
         let own: Vec<Option<u8>> = palette
@@ -243,7 +238,7 @@ impl Layers {
         if let Some(lit) = shade::lit(&pixels, size, &colors, &own) {
             pixels = lit;
             palette = Palette::of(&pixels, size);
-            blends = palette.blends(width);
+            blends = blends_among(&palette, width);
         }
         let Palette { found, placed } = palette;
         let Blends { gone, mixed } = blends;
@@ -279,8 +274,6 @@ impl Layers {
             };
             nearest_of(true).or_else(|| nearest_of(false))
         };
-        // Each pixel's color where it is all of one, and [`NO_LAYER`]
-        // where it is a blend.
         let solid: Vec<u8> = placed
             .iter()
             .zip(&mixed)
@@ -304,7 +297,7 @@ impl Layers {
                         .filter(move |&(other, _)| other != place)
                 };
                 !others().any(|(one, &first)| {
-                    others().any(|(other, &second)| one < other && within(color, first, second))
+                    others().any(|(other, &second)| one < other && blend(color, first, second, 0))
                 })
             })
             .map(|(place, _)| bit(place))
@@ -395,7 +388,6 @@ impl Layers {
         all
     }
 
-    /// The ink of `layer`.
     pub(super) fn ink(&self, layer: Layer) -> Ink {
         let background = self.background;
         let inked = match layer {
@@ -489,7 +481,7 @@ impl Layers {
                     .and_then(|&place| self.colors.get(usize::from(place)));
                 return nearest.map_or_else(
                     || {
-                        let met = around().max_by_key(|&met| squared(met, background));
+                        let met = around().max_by_key(|&met| distance(met, background));
                         let kept = met.map_or(u8::MAX, |met| part(pixel, background, met));
                         u8::MAX.saturating_sub(kept)
                     },
@@ -520,7 +512,6 @@ impl Layers {
         layer == Layer::Color(self.background)
     }
 
-    /// The background's color.
     pub(super) fn background(&self) -> Option<Rgb> {
         self.colors.get(usize::from(self.background)).copied()
     }
@@ -529,16 +520,72 @@ impl Layers {
     /// colors close in: what else the image shows that could be a
     /// character, such as text in another color. A color that reaches the
     /// image's edge is the scene behind the text, and none of its pixels
-    /// there count.
+    /// there count, but for those that show one of the image's colors under
+    /// a shade ([`Darker::shows`]): text so dark that it is the background's
+    /// color to a reader.
     pub(super) fn others(&self, own: Layer) -> Ink {
-        let inked = self
+        let mut inked: Vec<bool> = self
             .color
             .iter()
             .zip(&self.open)
             .map(|(&color, &open)| !open && Layer::Color(color) != own)
             .collect();
+        let width = index(self.size.width).max(1);
+        let foreground = self
+            .colors
+            .iter()
+            .copied()
+            .filter(|&color| Some(color) != self.background());
+        for (column, behind) in self.columns_under_shade(own) {
+            let inked = inked.iter_mut().skip(column).step_by(width);
+            let pixels = down(&self.pixels, width, column);
+            let places = down(&self.color, width, column).zip(down(&self.open, width, column));
+            for (inked, (&pixel, (&color, &open))) in inked.zip(pixels.zip(places)) {
+                if open && color == self.background {
+                    *inked = behind.shows(foreground.clone(), pixel);
+                }
+            }
+        }
         Ink::new(inked, self.size)
     }
+
+    /// The columns that show darker at their top and at their bottom than
+    /// most of the columns with ink of `own` do, each with what lies behind
+    /// it.
+    fn columns_under_shade(&self, own: Layer) -> Vec<(usize, Darker)> {
+        let width = index(self.size.width).max(1);
+        let last = self.pixels.len().saturating_sub(width);
+        let behind = || {
+            let bottom = self.pixels.iter().skip(last);
+            let ends = self.pixels.iter().zip(bottom).take(width);
+            ends.map(|(&top, &bottom)| [top, bottom])
+        };
+        let mut with_text = vec![false; width];
+        for row in self.inked.chunks(width) {
+            for (with_text, &layer) in with_text.iter_mut().zip(row) {
+                *with_text |= Layer::Color(layer) == own;
+            }
+        }
+        let mut lit: Vec<[Rgb; 2]> = behind()
+            .zip(with_text)
+            .filter(|&(_, with_text)| with_text)
+            .map(|(ends, _)| ends)
+            .collect();
+        let lit = lit.as_flattened_mut();
+        lit.sort_unstable_by_key(|&color| apart(color, BLACK));
+        let Some(&lit) = lit.get(lit.len().div_euclid(2)) else {
+            return Vec::new();
+        };
+        (0..)
+            .zip(behind())
+            .filter_map(|(column, ends)| Some((column, Darker::than(lit, ends)?)))
+            .collect()
+    }
+}
+
+/// The values in `column` of `all`, which holds rows `width` long.
+fn down<T>(all: &[T], width: usize, column: usize) -> impl Iterator<Item = &T> {
+    all.iter().skip(column).step_by(width)
 }
 
 /// The bit that stands for the color at `place` among those found.
@@ -591,23 +638,17 @@ struct Blends {
     mixed: Vec<bool>,
 }
 
-/// Which of the colors `found` in an image, each with whether it may be a
-/// blend, are the blend along an edge and no color of their own, and
-/// which pixels of the rest are blends. `placed` holds each pixel's
-/// color, in rows `width` long.
+/// Which of the colors found in an image are the blend along an edge and
+/// no color of their own, and which pixels of the rest are blends, in rows
+/// `width` long.
 ///
 /// A color between two others may be the blend along their edge,
 /// whichever of the three is the most common: an outline less than two
 /// pixels wide has fewer pixels of its own color than of its blends. A
-/// blend lies where its two colors meet, so its pixels have both close
-/// by, or blends nearer each. Thin text of a color that happens to lie
-/// between the background's and that of other text does not, but the
-/// edge of that other text passes through its color. So a color's pixels
-/// are judged in the pieces they lie in ([`mixed`]), and the color is
-/// gone only when it has blends and nothing else but specks, which are
+/// color whose other pixels are only specks is gone too, since those are
 /// blends that lie apart from one of their two colors. The least common
 /// color is judged first, and a color that is gone is no end of another.
-fn blends(found: &[(Rgb, bool)], placed: &[u8], width: usize) -> Blends {
+fn blends_among(Palette { found, placed }: &Palette, width: usize) -> Blends {
     let mut blends = Blends {
         gone: vec![false; found.len()],
         mixed: vec![false; placed.len()],
@@ -636,12 +677,6 @@ fn blends(found: &[(Rgb, bool)], placed: &[u8], width: usize) -> Blends {
 /// two of the others that are not `gone` themselves, by where each is in
 /// `placed`, and what the rest of the color's pixels are. A color that
 /// lies between no two of the others has no blends.
-///
-/// A piece of the color, the pixels that touch one another, is a blend
-/// when it is thin, with few pixels that have the color on every side,
-/// and a quarter of its pixels have both colors close by. A stroke of
-/// text in the color is no blend, and neither is a point with only the
-/// background around it.
 fn mixed(
     found: &[(Rgb, bool)],
     gone: &[bool],
@@ -767,7 +802,6 @@ fn counted(color: Rgb) -> u16 {
         .saturating_add(kept(color.blue))
 }
 
-/// Red, green, and blue of `color` less those of `from`.
 fn less(color: Rgb, from: Rgb) -> [i32; 3] {
     [
         i32::from(color.red).saturating_sub(i32::from(from.red)),
@@ -776,18 +810,11 @@ fn less(color: Rgb, from: Rgb) -> [i32; 3] {
     ]
 }
 
-/// The sum over red, green, and blue of the products of `a` and `b`.
 fn dot(a: [i32; 3], b: [i32; 3]) -> i32 {
     a.into_iter()
         .zip(b)
         .map(|(a, b)| a.saturating_mul(b))
         .fold(0, i32::saturating_add)
-}
-
-/// How far apart two colors are, squared.
-fn squared(one: Rgb, other: Rgb) -> i32 {
-    let apart = less(one, other);
-    dot(apart, apart)
 }
 
 /// How much of `pixel` is `own`, from 0 to 255, when it is a blend of
@@ -830,7 +857,7 @@ where
         .and_then(|met| unmixed(pixel, own, met, background))
         .unwrap_or_else(|| {
             around()
-                .max_by_key(|&met| squared(met, own))
+                .max_by_key(|&met| distance(met, own))
                 .map_or(u8::MAX, |met| part(pixel, own, met))
         })
 }
@@ -867,13 +894,6 @@ fn unmixed(pixel: Rgb, own: Rgb, met: Rgb, background: Rgb) -> Option<u8> {
 /// [`BLEND_SLACK`] past.
 fn between(color: Rgb, one: Rgb, other: Rgb) -> bool {
     blend(color, one, other, BLEND_SLACK)
-}
-
-/// Whether `color` lies within `one` and `other`, as the color of a whole
-/// edge does and the lightest or darkest of three colors does not:
-/// [`blend`] with nothing past.
-fn within(color: Rgb, one: Rgb, other: Rgb) -> bool {
-    blend(color, one, other, 0)
 }
 
 /// Whether `color` is a blend of `one` and `other`: it lies about as far
@@ -939,20 +959,10 @@ fn outermost(size: Size) -> impl Iterator<Item = usize> {
 /// Whether each pixel of an image of `size` reaches its outermost pixels
 /// through pixels of its own `color`: up, down, left, or right.
 fn open(size: Size, color: &[u8]) -> Vec<bool> {
-    let mut open = vec![false; color.len()];
-    let mut reached: Vec<usize> = Vec::new();
-    for at in outermost(size) {
-        if let Some(open) = open.get_mut(at)
-            && !*open
-        {
-            *open = true;
-            reached.push(at);
-        }
-    }
-    spread(index(size.width).max(1), &mut open, reached, |from, to| {
+    let width = index(size.width).max(1);
+    reached(width, color.len(), outermost(size), |from, to| {
         color.get(from) == color.get(to)
-    });
-    open
+    })
 }
 
 /// Which pixels of the `background` color are closed in by what reaches
@@ -963,36 +973,25 @@ fn open(size: Size, color: &[u8]) -> Vec<bool> {
 /// long.
 fn closed_in(width: usize, color: &[u8], open: &[bool], background: u8) -> Vec<bool> {
     let other = |at: usize| color.get(at).is_some_and(|&color| color != background);
-    let mut outside = vec![false; color.len()];
-    let mut reached: Vec<usize> = Vec::new();
-    for (at, _) in open.iter().enumerate().filter(|&(_, &open)| open) {
-        visit(width, at, |next| {
-            if other(next)
-                && let Some(slot) = outside.get_mut(next)
-                && !*slot
-            {
-                *slot = true;
-                reached.push(next);
-            }
-        });
-    }
-    spread(width, &mut outside, reached, |_, to| other(to));
-    let mut closed = vec![false; color.len()];
-    let mut reached: Vec<usize> = Vec::new();
-    for (at, _) in outside.iter().enumerate().filter(|&(_, &outside)| outside) {
-        visit(width, at, |next| {
-            if !other(next)
-                && open.get(next) == Some(&false)
-                && let Some(slot) = closed.get_mut(next)
-                && !*slot
-            {
-                *slot = true;
-                reached.push(next);
-            }
-        });
-    }
-    spread(width, &mut closed, reached, |_, to| !other(to));
-    closed
+    let beside_open = (0..color.len()).filter(|&at| other(at) && touches(width, open, at));
+    let outside = reached(width, color.len(), beside_open, |_, to| other(to));
+    let beside_outside = (0..)
+        .zip(open)
+        .filter(|&(at, &open)| !open && !other(at) && touches(width, &outside, at))
+        .map(|(at, _)| at);
+    reached(width, color.len(), beside_outside, |_, to| !other(to))
+}
+
+/// Whether the pixel at `at`, or one above, below, left, or right of it, is
+/// one of `held`, which holds whether each pixel is, in rows `width` long.
+fn touches(width: usize, held: &[bool], at: usize) -> bool {
+    let mut touches = false;
+    visit(width, at, |near| {
+        if held.get(near) == Some(&true) {
+            touches = true;
+        }
+    });
+    touches
 }
 
 /// Calls `visit` with `at` and with the places above, below, left, and
@@ -1013,38 +1012,51 @@ fn visit(width: usize, at: usize, mut visit: impl FnMut(usize)) {
     visit(at.saturating_add(width));
 }
 
-/// Marks in `held` every pixel that the `reached` ones reach, step by step
-/// to a neighbor that `passes(from, to)`. The `reached` ones are held
-/// already.
+/// Which of an image's `pixels` pixels those of `from` reach, step by step
+/// to a neighbor that `passes(from, to)`. A step visits the pixel it is
+/// taken from too, so each of `from` that passes to itself is reached.
 ///
-/// Only a pixel not held yet is reached again, so the loop ends. A pattern
+/// Only a pixel not reached yet is stepped from, so the loop ends. A pattern
 /// says so rather than a test of the slot, which mutation testing could
-/// invert into a loop that never ends and grows `reached` until the
-/// machine runs out of memory.
-fn spread(
+/// invert into a loop that never ends and grows `next` until the machine
+/// runs out of memory.
+fn reached(
     width: usize,
-    held: &mut [bool],
-    mut reached: Vec<usize>,
+    pixels: usize,
+    from: impl Iterator<Item = usize>,
     passes: impl Fn(usize, usize) -> bool,
-) {
-    while let Some(at) = reached.pop() {
-        visit(width, at, |next| {
-            if let Some(slot @ &mut false) = held.get_mut(next)
-                && passes(at, next)
+) -> Vec<bool> {
+    let mut reached = vec![false; pixels];
+    let mut next: Vec<usize> = from.collect();
+    while let Some(at) = next.pop() {
+        visit(width, at, |to| {
+            if let Some(slot @ &mut false) = reached.get_mut(to)
+                && passes(at, to)
             {
                 *slot = true;
-                reached.push(next);
+                next.push(to);
             }
         });
     }
+    reached
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const fn rgb(red: u8, green: u8, blue: u8) -> Rgb {
-        Rgb { red, green, blue }
+    #[test]
+    fn a_picture_of_many_colors_keeps_the_most_common_ones() {
+        let colors = MAX_COLORS * 2 + 1;
+        let pixels: Vec<Rgb> = (0..colors)
+            .flat_map(|color| {
+                let level = |step: usize| u8::try_from(color / step % 4 * 80).unwrap();
+                std::iter::repeat_n(Rgb::new(level(1), level(4), level(16)), colors - color)
+            })
+            .collect();
+        let palette = Palette::of(&pixels, Size::new(u32::try_from(pixels.len()).unwrap(), 1));
+        assert_eq!(palette.found.len(), MAX_COLORS * 2);
+        assert_eq!(palette.placed.last(), Some(&NO_LAYER));
     }
 
     #[test]
@@ -1060,30 +1072,104 @@ mod tests {
     }
 
     #[test]
+    fn only_what_reaches_the_open_background_closes_in_pixels_of_its_color() {
+        // The background as `.` and `x`, another color as `#`: the `x` are
+        // the pixels closed in.
+        let closes_in = |rows: &[&str]| {
+            let width = rows[0].len();
+            let drawn: Vec<char> = rows.iter().flat_map(|row| row.chars()).collect();
+            let color: Vec<u8> = drawn.iter().map(|&pixel| u8::from(pixel == '#')).collect();
+            let size = Size::new(
+                u32::try_from(width).unwrap(),
+                u32::try_from(rows.len()).unwrap(),
+            );
+            let closed = closed_in(width, &color, &open(size, &color), 0);
+            let wanted: Vec<bool> = drawn.iter().map(|&pixel| pixel == 'x').collect();
+            assert_eq!(closed, wanted, "{rows:?}");
+        };
+        // A `0` in the background's color with an outline: the outline in
+        // its hole touches the `0` alone, and closes in nothing.
+        closes_in(&[
+            ".........",
+            ".#######.",
+            ".#xxxxx#.",
+            ".#x###x#.",
+            ".#x#.#x#.",
+            ".#x###x#.",
+            ".#xxxxx#.",
+            ".#######.",
+            ".........",
+        ]);
+        // An outline along the image's edge, and one with a gap.
+        closes_in(&["####", "#xx#", "####"]);
+        closes_in(&["#.##", "#..#", "####"]);
+        // One pixel, which reaches no other.
+        closes_in(&["###", "#x#", "###"]);
+    }
+
+    #[test]
+    fn a_character_beside_the_text_counts_whole_over_darker_ground_too() {
+        // Red text, and a white `0` on the right, where the ground is half
+        // as light. The ground inside the `0` shows no color under a shade,
+        // and counts because the `0` closes it in.
+        let size = Size::new(20, 9);
+        let bgra = (0..size.height)
+            .flat_map(|y| (0..size.width).map(move |x| (x, y)))
+            .flat_map(|(x, y)| match (x, y) {
+                (2..6, 2..7) => [0, 0, 220, 255],
+                (14..16, 4) => [20, 20, 20, 255],
+                (12..18, 2..7) => [255; 4],
+                (10.., _) => [20, 20, 20, 255],
+                _ => [40, 40, 40, 255],
+            })
+            .collect();
+        let layers = Layers::new(&Image::new(size, bgra).unwrap());
+        let red = layers.all().into_iter().find(|&layer| {
+            let color = layers.color(layer);
+            color.is_some_and(|color| color.near(Rgb::new(220, 0, 0), PURE))
+        });
+        let others = layers.others(red.unwrap());
+        for y in 0..size.height {
+            for x in 0..size.width {
+                let zero = (12..18).contains(&x) && (2..7).contains(&y);
+                assert_eq!(others.at(x, y), zero, "{x}, {y}");
+            }
+        }
+    }
+
+    #[test]
     fn two_colors_that_differ_by_just_enough_in_a_channel_tell_how_far_a_blend_lies() {
         // Red differs by `TELLING` between the two, so a color as far past
         // one of them as a blend may lie is a blend, though it is further
         // from the other than colors that share a channel may be.
-        let (one, other) = (rgb(0, 0, 0), rgb(TELLING, 0, 0));
-        assert!(between(rgb(60, 0, 0), one, other));
-        assert!(!between(rgb(61, 0, 0), one, other));
+        let (one, other) = (Rgb::new(0, 0, 0), Rgb::new(TELLING, 0, 0));
+        assert!(between(Rgb::new(60, 0, 0), one, other));
+        assert!(!between(Rgb::new(61, 0, 0), one, other));
     }
 
     #[test]
     fn three_colors_just_far_enough_apart_are_told_apart() {
         // The layer's color and the one it meets are each `TELLING` from
         // the background, in different channels.
-        let (own, met, background) = (rgb(TELLING, 0, 0), rgb(0, TELLING, 0), rgb(0, 0, 0));
+        let (own, met, background) = (
+            Rgb::new(TELLING, 0, 0),
+            Rgb::new(0, TELLING, 0),
+            Rgb::new(0, 0, 0),
+        );
         assert_eq!(unmixed(own, own, met, background), Some(u8::MAX));
         assert_eq!(unmixed(met, own, met, background), Some(0));
         // A color nearer the background than that, at 47, says nothing.
-        assert_eq!(unmixed(own, rgb(47, 0, 0), met, background), None);
-        assert_eq!(unmixed(own, own, rgb(0, 47, 0), background), None);
+        assert_eq!(unmixed(own, Rgb::new(47, 0, 0), met, background), None);
+        assert_eq!(unmixed(own, own, Rgb::new(0, 47, 0), background), None);
     }
 
     #[test]
     fn a_piece_of_a_color_between_two_others_is_a_blend_when_thin_with_both_close_by() {
-        let (black, gray, white) = (rgb(0, 0, 0), rgb(128, 128, 128), rgb(255, 255, 255));
+        let (black, gray, white) = (
+            Rgb::new(0, 0, 0),
+            Rgb::new(128, 128, 128),
+            Rgb::new(255, 255, 255),
+        );
         let found = [(black, false), (gray, true), (white, true)];
         // The gray pixels of `rows` that are blends, in order, and what
         // is left of the gray.
@@ -1120,11 +1206,11 @@ mod tests {
 
     #[test]
     fn a_blend_of_two_colors_just_far_enough_apart_is_shared_between_them() {
-        let (own, met) = (rgb(TELLING, 0, 0), rgb(0, 0, 0));
+        let (own, met) = (Rgb::new(TELLING, 0, 0), Rgb::new(0, 0, 0));
         assert_eq!(part(own, own, met), u8::MAX);
         assert_eq!(part(met, own, met), 0);
         // Colors nearer than that, at 47, are one, and the pixel is all
         // the layer's.
-        assert_eq!(part(met, rgb(47, 0, 0), met), u8::MAX);
+        assert_eq!(part(met, Rgb::new(47, 0, 0), met), u8::MAX);
     }
 }

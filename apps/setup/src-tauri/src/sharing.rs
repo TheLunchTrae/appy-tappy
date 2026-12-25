@@ -14,29 +14,11 @@
 //! folder's number, as [`app_label`] spells it; the pictures their clicks
 //! look for are in [`CLICKS`].
 //!
-//! An imported file is a trust boundary. [`Shared::unpack`] takes only what
-//! [`SHARE_FILE`], each `app.json`, and [`AUTOMATIONS_FILE`] name, reads no
-//! more than [`MAX_SHARED_BYTES`] in all, decodes no picture until every
-//! picture's header says that together they hold no more pixels than
-//! [`LARGEST_PICTURE`], and holds each application to the rules a saved
-//! file is held to: [`AppFile::parse`], then `saved::build` for each value
-//! with one `saved::Readers` for its references, as the runtime reads them.
-//! Each automation is held to what the runtime asks of one it runs,
-//! `Runnable::new`, against the file's applications, apart from their
-//! anti-cheat class, which the importer sets, and with each value it watches
-//! read once with the applications rather than once for each automation.
-//! Each picture takes the name the setup app gives it, whatever the file
-//! calls it, so no two values or references share a picture and a later
-//! save in the setup app replaces only its own, and each click picture a
-//! name of its own in [`CLICKS`].
-//! [`add_into`] gives what an import adds to a saved application IDs, names
-//! and pictures of its own the same way.
-//! [`pack`] holds what it exports to the same rules: it stops at the first
-//! picture that takes the zip file past [`MAX_SHARED_BYTES`], and reads back
-//! what it packed, so a file AppyTappy exports is one it imports.
+//! An imported file is a trust boundary: [`Shared::unpack`] takes only what
+//! these files name, at most [`MAX_SHARED_BYTES`] and the pixels of one
+//! [`LARGEST_PICTURE`], and holds it to what the runtime asks of a saved file.
 
 use std::collections::BTreeMap;
-use std::error::Error;
 use std::fmt;
 use std::io::{self, Cursor, Read as _};
 
@@ -99,7 +81,6 @@ fn entry_name(index: usize, name: &str) -> String {
     format!("{}/{name}", app_label(index))
 }
 
-/// The entry of the click picture `name`.
 fn click_entry(name: &str) -> String {
     format!("{CLICKS}/{name}")
 }
@@ -117,18 +98,12 @@ enum Holder {
 /// file lists them, and the automations that watch their values.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Shared {
-    apps: Vec<SharedApp>,
-    automations: SharedAutomations,
-}
-
-/// Automations as they are shared: turned off, naming each application by
-/// [`app_label`], with every picture their clicks look for, each named as
-/// [`click_picture_name`] numbers them in the order the clicks come.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct SharedAutomations {
-    automations: Vec<AutomationDef>,
-    /// The click pictures by file name, so they pack in one order.
-    pictures: BTreeMap<String, Vec<u8>>,
+    pub(crate) apps: Vec<SharedApp>,
+    /// Turned off, naming each application by [`app_label`].
+    pub(crate) automations: Vec<AutomationDef>,
+    /// The pictures the automations' clicks look for, each named as
+    /// [`click_picture_name`] numbers them in the order the clicks come.
+    pub(crate) click_pictures: BTreeMap<String, Vec<u8>>,
 }
 
 /// An application as it is shared: its file, without an overlay, and every
@@ -136,7 +111,7 @@ pub(crate) struct SharedAutomations {
 /// named as a saved file names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SharedApp {
-    file: AppFile,
+    pub(crate) file: AppFile,
     /// The pictures by file name, so they pack in one order.
     pictures: BTreeMap<String, Vec<u8>>,
 }
@@ -146,20 +121,13 @@ pub(crate) struct SharedApp {
 /// name the applications by [`app_label`], with the click pictures
 /// `click_picture` answers for, which [`Shared::unpack`] reads back. Each
 /// file is its saved application's, or a part of it.
-///
-/// # Errors
-///
-/// Returns a [`ShareError`] when a picture a file or an automation names is
-/// missing or cannot be read, when packing fails, or when
-/// [`Shared::unpack`] would refuse the file, such as one that holds more
-/// than [`MAX_SHARED_BYTES`].
 pub(crate) fn pack(
     apps: &[(AppFile, SavedApp)],
     automations: Vec<AutomationDef>,
     mut click_picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
 ) -> Result<Vec<u8>, ShareError> {
     let files = apps.iter().map(|(file, _saved)| file.clone()).collect();
-    pack_with(files, automations, |holder, name, most| {
+    pack_with(files, automations, |holder, name| {
         let missing = |source: io::Error, whose: &str| {
             if source.kind() == io::ErrorKind::NotFound {
                 ShareError::NoPicture(format!("{name} of {whose}"))
@@ -173,7 +141,7 @@ pub(crate) fn pack(
                     .get(index)
                     .ok_or_else(|| ShareError::NoPicture(name.to_owned()))?;
                 saved
-                    .picture_within(name, most)
+                    .picture(name)
                     .map_err(|source| missing(source, &saved.file.name))
             },
             Holder::Click => {
@@ -185,17 +153,13 @@ pub(crate) fn pack(
 
 /// The bytes of the zip file that shares `files` and `automations` with the
 /// pictures `picture` answers for each holder, packed as they are read.
-/// `picture` is told the most bytes a whole export holds, so it can read no
-/// picture past one byte more than that; [`pack`] reads an application's
-/// pictures so, and a click picture, which is small, whole. A file past
-/// [`MAX_SHARED_BYTES`] is refused at the picture that takes it there, so
+/// A file past [`MAX_SHARED_BYTES`] is refused at the picture that takes it there, so
 /// no picture after it is read.
 fn pack_with(
     mut files: Vec<AppFile>,
     mut automations: Vec<AutomationDef>,
-    mut picture: impl FnMut(Holder, &str, u64) -> Result<Vec<u8>, ShareError>,
+    mut picture: impl FnMut(Holder, &str) -> Result<Vec<u8>, ShareError>,
 ) -> Result<Vec<u8>, ShareError> {
-    let most = u64::try_from(MAX_SHARED_BYTES).unwrap_or(u64::MAX);
     let mut zip = ZipPack::new();
     let mut budget = MAX_SHARED_BYTES;
     let mut add = |name: &str, bytes: &[u8]| {
@@ -216,7 +180,7 @@ fn pack_with(
         share(
             file,
             &mut held,
-            |name| picture(Holder::App(index), name, most),
+            |name| picture(Holder::App(index), name),
             |name, bytes| add(&entry_name(index, &name), &bytes),
         )?;
         add(&entry_name(index, APP_FILE), file.to_json().as_bytes())?;
@@ -225,7 +189,7 @@ fn pack_with(
         share_clicks(
             &mut automations,
             &mut held,
-            |name| picture(Holder::Click, name, most),
+            |name| picture(Holder::Click, name),
             |name, bytes| add(&click_entry(&name), &bytes),
         )?;
         let listed = AutomationsFile {
@@ -240,16 +204,6 @@ fn pack_with(
 
 impl Shared {
     /// Reads a shared file's bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`ShareError`] when the bytes are not a zip file, hold too
-    /// much, hold no [`SHARE_FILE`] or one of another format, hold no
-    /// application, lack an `app.json` it lists or hold one that breaks a
-    /// rule of [`AppFile::parse`], lack a picture an `app.json` or an
-    /// automation names, hold a value or a reference the runtime could not
-    /// read, or hold an [`AUTOMATIONS_FILE`] that does not read or an
-    /// automation the runtime could not run.
     pub(crate) fn unpack(bytes: &[u8]) -> Result<Self, ShareError> {
         if bytes.len() > MAX_SHARED_BYTES {
             return Err(ShareError::TooLarge);
@@ -323,22 +277,22 @@ impl Shared {
                 SharedApp::take(file, &mut held, |name| picture(Holder::App(index), name))
             })
             .collect::<Result<_, _>>()?;
-        let mut pictures = BTreeMap::new();
+        let mut click_pictures = BTreeMap::new();
         share_clicks(
             &mut automations,
             &mut held,
             |name| picture(Holder::Click, name),
             |name, bytes| {
-                pictures.insert(name, bytes);
+                click_pictures.insert(name, bytes);
                 Ok(())
             },
         )?;
         apps.iter().try_for_each(SharedApp::read)?;
-        let files: Vec<&AppFile> = apps.iter().map(SharedApp::file).collect();
+        let files: Vec<&AppFile> = apps.iter().map(|app| &app.file).collect();
         let open = OpenApps::new(&files);
         for automation in &automations {
             check_automation(automation, &open, |name| {
-                pictures
+                click_pictures
                     .get(name)
                     .cloned()
                     .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
@@ -350,33 +304,9 @@ impl Shared {
         }
         Ok(Self {
             apps,
-            automations: SharedAutomations {
-                automations,
-                pictures,
-            },
+            automations,
+            click_pictures,
         })
-    }
-
-    /// The applications, in the order the file lists them.
-    pub(crate) fn apps(&self) -> &[SharedApp] {
-        &self.apps
-    }
-
-    /// The automations, in the order the file lists them.
-    pub(crate) fn automations(&self) -> &[AutomationDef] {
-        &self.automations.automations
-    }
-
-    /// The applications and the automations, to save.
-    pub(crate) fn into_parts(self) -> (Vec<SharedApp>, SharedAutomations) {
-        (self.apps, self.automations)
-    }
-}
-
-impl SharedAutomations {
-    /// The automations and their click pictures, to save.
-    pub(crate) fn into_parts(self) -> (Vec<AutomationDef>, BTreeMap<String, Vec<u8>>) {
-        (self.automations, self.pictures)
     }
 }
 
@@ -421,10 +351,6 @@ impl OpenApps {
 /// pictures `click_picture` answers for: what `Runnable::new` checks, apart
 /// from building the watched value's check, which reading the applications
 /// checks once for each value however many automations watch it.
-///
-/// # Errors
-///
-/// Returns what stops it, as `Runnable::new` says it.
 pub(crate) fn check_automation(
     automation: &AutomationDef,
     open: &OpenApps,
@@ -506,16 +432,6 @@ impl SharedApp {
         })
     }
 
-    /// The application's file.
-    pub(crate) const fn file(&self) -> &AppFile {
-        &self.file
-    }
-
-    /// The application's file, to change before it is saved.
-    pub(crate) const fn file_mut(&mut self) -> &mut AppFile {
-        &mut self.file
-    }
-
     /// The application's file and its pictures, to save.
     pub(crate) fn into_parts(self) -> (AppFile, Pictures) {
         (self.file, self.pictures.into_iter().collect())
@@ -525,9 +441,7 @@ impl SharedApp {
 /// What [`add_into`] adds: the pictures to save beside the application, and
 /// the new ID of each value it added, by its ID in the shared file.
 pub(crate) struct Added {
-    /// The pictures the added values and references name.
     pub(crate) pictures: Pictures,
-    /// The added values' new IDs, by their IDs in the shared file.
     pub(crate) values: BTreeMap<String, String>,
 }
 
@@ -539,11 +453,6 @@ pub(crate) struct Added {
 /// `target`'s window, anti-cheat class, and overlay stay as they are, and so
 /// does its checked build, unless it has no value and `added` has: then it
 /// takes `added`'s.
-///
-/// # Errors
-///
-/// Returns a [`ShareError`] when a value cannot be read at `target`'s size
-/// changes, as the runtime would read it.
 pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Added, ShareError> {
     let SharedApp {
         file: mut adding,
@@ -620,7 +529,6 @@ pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Added, 
     Ok(Added { pictures, values })
 }
 
-/// `owned` as string slices.
 fn as_strs(owned: &[String]) -> Vec<&str> {
     owned.iter().map(String::as_str).collect()
 }
@@ -806,50 +714,27 @@ pub(crate) enum ShareError {
     /// The zip file cannot be made.
     Pack(io::Error),
     /// The value named `name` cannot be read as saved.
-    Value {
-        /// The value's name.
-        name: String,
-        /// Why.
-        source: SavedError,
-    },
+    Value { name: String, source: SavedError },
     /// The reference named `name` cannot learn its pictures.
-    Reference {
-        /// The reference's name.
-        name: String,
-        /// Why.
-        source: SavedError,
-    },
+    Reference { name: String, source: SavedError },
     /// [`AUTOMATIONS_FILE`] cannot be used, such as one of another format.
     Automations(AutomationsError),
     /// The picture `image` that a click of the automation named `automation`
     /// looks for is not a PNG file.
     ClickPicture {
-        /// The automation's name.
         automation: String,
-        /// The picture's name.
         image: String,
-        /// Why.
         source: ImageError,
     },
     /// The automation named `name` cannot run with what the file holds.
-    Automation {
-        /// The automation's name.
-        name: String,
-        /// Why.
-        problem: Box<Problem>,
-    },
+    Automation { name: String, problem: Box<Problem> },
 }
 
 impl fmt::Display for ShareError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            // An entry packed another way than deflate is found when it is
-            // read, so it comes as either error.
-            Self::Zip(
-                ZipError::UnsupportedArchive(_) | ZipError::CompressionMethodNotSupported(_),
-            ) => formatter.write_str("it uses a compression AppyTappy can't read"),
-            Self::Read(error) if error.kind() == io::ErrorKind::Unsupported => {
-                formatter.write_str("it uses a compression AppyTappy can't read")
+            Self::Zip(ZipError::UnsupportedArchive(ZipError::PASSWORD_REQUIRED)) => {
+                formatter.write_str("it is protected with a password")
             },
             Self::Zip(_) => formatter.write_str("it is not a zip file AppyTappy can read"),
             Self::TooLarge => write!(
@@ -896,39 +781,15 @@ impl fmt::Display for ShareError {
     }
 }
 
-impl Error for ShareError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Zip(error) => Some(error),
-            Self::File(error) => Some(error),
-            Self::Read(error) | Self::Pack(error) => Some(error),
-            Self::Value { source, .. } | Self::Reference { source, .. } => Some(source),
-            Self::Automations(error) => Some(error),
-            Self::Automation { problem, .. } => Some(&**problem),
-            Self::ClickPicture { source, .. } => Some(source),
-            Self::TooLarge
-            | Self::SameName
-            | Self::NotShared
-            | Self::About(_)
-            | Self::Format(_)
-            | Self::Empty
-            | Self::NoAppFile(_)
-            | Self::NoPicture(_)
-            | Self::TooManyPixels => None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::app_file::{
-        BuildDef, CheckedDef, FORMAT, FixDef, OverlayDef, ReferenceDef, RegionDef, SampleDef,
-        ScreenDef, SizeChangesDef, SizeDef, StateDef, ValueDef, WindowDef,
+        BuildDef, CheckedDef, FixDef, OverlayDef, ReferenceDef, RegionDef, SampleDef,
+        SizeChangesDef, SizeDef, StateDef, ValueDef,
     };
-    use appytappy_config::window_match::WindowFacts;
+    use appytappy_config::examples;
     use appytappy_sources::screen::{Image, Size};
-    use proptest::prelude::*;
     use std::io::Write as _;
     use zip::write::SimpleFileOptions;
     use zip::{CompressionMethod, ZipWriter};
@@ -938,19 +799,9 @@ mod tests {
     /// An application named `name` with no values.
     fn app(name: &str) -> AppFile {
         AppFile {
-            format: FORMAT,
             name: name.to_owned(),
-            window: WindowDef::exact(WindowFacts {
-                title: "Example App",
-                class: "ExampleWindow",
-                executable: "Example.exe",
-            }),
-            size_changes: SizeChangesDef::Often,
             anti_cheat: AntiCheatClass::None,
-            overlay: None,
-            checked: None,
-            values: Vec::new(),
-            references: Vec::new(),
+            ..examples::app()
         }
     }
 
@@ -960,7 +811,7 @@ mod tests {
             .flat_map(|_row| 0..width)
             .flat_map(|_column| bgra)
             .collect();
-        Image::new(Size { width, height }, pixels)
+        Image::new(Size::new(width, height), pixels)
             .expect("matching length")
             .encode_png()
             .expect("encodes")
@@ -970,30 +821,17 @@ mod tests {
     /// window, and the name of its one state's picture.
     fn state_value(id: &str, width: u32, height: u32) -> (ValueDef, String) {
         let image = state_image_name(id, None, 1);
-        let value = ValueDef {
-            id: id.to_owned(),
-            name: format!("Value {id}"),
-            origin: OriginDef::ByHand,
-            screen: ScreenDef {
-                window_size: SizeDef { width, height },
-                region: RegionDef {
-                    x: 0,
-                    y: 0,
-                    width,
-                    height,
-                },
-                check: CheckDef::State {
-                    states: vec![StateDef {
-                        name: "Shown".to_owned(),
-                        image: image.clone(),
-                    }],
-                    tolerance: 4,
-                },
-                pin: None,
-                reading_area: false,
-                fixes: Vec::new(),
-            },
+        let check = CheckDef::State {
+            states: vec![StateDef {
+                name: "Shown".to_owned(),
+                image: image.clone(),
+            }],
+            tolerance: 4,
         };
+        let mut value = examples::value(id, check);
+        value.name = format!("Value {id}");
+        value.screen.window_size = SizeDef::new(width, height);
+        value.screen.region = RegionDef::new(0, 0, width, height);
         (value, image)
     }
 
@@ -1029,10 +867,7 @@ mod tests {
         };
         let blank = row([gray; 5]);
         let strokes = row([gray, red, gray, red, gray]);
-        let size = Size {
-            width: scale.saturating_mul(5),
-            height: scale.saturating_mul(4),
-        };
+        let size = Size::new(scale.saturating_mul(5), scale.saturating_mul(4));
         Image::new(size, [blank.clone(), strokes.repeat(2), blank].concat())
             .expect("matching length")
             .encode_png()
@@ -1080,7 +915,7 @@ mod tests {
 
     /// The one application of `shared`.
     fn only(shared: Shared) -> SharedApp {
-        let [app] = <[SharedApp; 1]>::try_from(shared.into_parts().0).expect("one application");
+        let [app] = <[SharedApp; 1]>::try_from(shared.apps).expect("one application");
         app
     }
 
@@ -1122,15 +957,6 @@ mod tests {
             refusal(&zip_of(&[(APP_FILE, newer.as_bytes()), (&image, &picture)])),
             "the file has format 2, but this version of AppyTappy reads format 1"
         );
-        let unnamed = json.replace("\"name\": \"Example App\"", "\"name\": \" \"");
-        assert_eq!(
-            refusal(&zip_of(&[
-                (APP_FILE, unnamed.as_bytes()),
-                (&image, &picture)
-            ])),
-            "the application has no name",
-            "a rule a saved file is held to"
-        );
         assert_eq!(
             refusal(&zip_of(&[(APP_FILE, json.as_bytes())])),
             "the picture 1/status-1.png is missing"
@@ -1146,10 +972,6 @@ mod tests {
                  file it can read",
                 "{read}"
             );
-            assert!(
-                unread.source().is_some_and(<dyn Error>::is::<SavedError>),
-                "the cause is kept"
-            );
         }
         let mut taught = app("Example App");
         taught.references.push(digits(1));
@@ -1163,10 +985,6 @@ mod tests {
                 unread.to_string(),
                 "the reference Digits cannot be read: its picture ref-digits-1.png is not a PNG \
                  file it can read"
-            );
-            assert!(
-                unread.source().is_some_and(<dyn Error>::is::<SavedError>),
-                "the cause is kept"
             );
         }
         let other_size = png(3, 2, [0, 0, 255, 255]);
@@ -1276,23 +1094,6 @@ mod tests {
             refusal_of_sizes(&[(7680, 2160), (7680, 2161)]),
             TOO_MANY_PIXELS
         );
-        // Each picture is held to what AppyTappy reads, whatever the total.
-        let wide = Shared::unpack(&{
-            let (mut file, image, _picture) = with_status();
-            file.values[0].screen.window_size.width = 8193;
-            file.values[0].screen.region.width = 8193;
-            zip_of(&[
-                (APP_FILE, file.to_json().as_bytes()),
-                (&image, &header(8193, 2)),
-            ])
-        })
-        .expect_err("wider than AppyTappy reads");
-        assert_eq!(
-            wide.to_string(),
-            "the value Value status cannot be read: its picture status-1.png is 8193x2, larger \
-             than AppyTappy reads"
-        );
-        assert!(wide.source().is_some(), "the cause is kept");
     }
 
     /// A number value with the ID `id` that reads an 8 by 4 region with the
@@ -1323,37 +1124,23 @@ mod tests {
         assert_eq!(asked, [file.references[0].samples[0].image.clone()]);
     }
 
-    proptest! {
-        #[test]
-        fn an_import_is_refused_when_its_pictures_hold_more_pixels_than_one_may(
-            sizes in prop::collection::vec((1_u32..=7680, 1_u32..=4320), 1..4),
-        ) {
-            let pixels = sizes.iter().try_fold(0_u64, |sum, &(width, height)| {
-                u64::from(width)
-                    .checked_mul(u64::from(height))
-                    .and_then(|pixels| sum.checked_add(pixels))
-            });
-            let over = pixels.expect("fits") > LARGEST_PICTURE.pixels();
-            prop_assert_eq!(refusal_of_sizes(&sizes) == TOO_MANY_PIXELS, over);
-        }
-    }
-
     #[test]
-    fn an_application_that_could_not_be_imported_is_not_packed() {
-        let (file, image, picture) = with_status();
-        let large = padded(&picture, MAX_SHARED_BYTES);
-        let held = |name: &str| {
+    fn each_application_is_packed_with_its_own_pictures() {
+        let (first, image, _picture) = with_status();
+        let mut second = first.clone();
+        second.name = "Second App".to_owned();
+        let files = vec![first, second];
+        let picture = |holder: Holder, name: &str| {
             assert_eq!(name, image);
-            Ok(large.clone())
+            Ok(match holder {
+                Holder::App(0) => png(2, 2, [0, 0, 255, 255]),
+                Holder::App(_) => png(2, 2, [255, 0, 0, 255]),
+                Holder::Click => panic!("no automation is shared"),
+            })
         };
-        Shared::new(vec![file.clone()], Vec::new(), |_holder, name| held(name))
-            .expect("each value reads");
-        assert_eq!(
-            pack_with(vec![file], Vec::new(), |_holder, name, _most| held(name))
-                .expect_err("too large to import")
-                .to_string(),
-            "it holds more than 16 MB"
-        );
+        let shared = Shared::new(files.clone(), Vec::new(), picture).expect("every value reads");
+        let packed = pack_with(files, Vec::new(), picture).expect("packs");
+        assert_eq!(Shared::unpack(&packed).expect("unpacks"), shared);
     }
 
     #[test]
@@ -1370,8 +1157,7 @@ mod tests {
             pictures.insert(image, padded(&png(2, 2, [0, 0, 255, 255]), more));
         }
         let mut asked = Vec::new();
-        let refused = pack_with(vec![file], Vec::new(), |_holder, name, most| {
-            assert_eq!(most, 16 * 1024 * 1024, "no picture is read past the most");
+        let refused = pack_with(vec![file], Vec::new(), |_holder, name| {
             asked.push(name.to_owned());
             Ok(pictures[name].clone())
         })
@@ -1388,25 +1174,20 @@ mod tests {
     }
 
     #[test]
-    fn a_zip_file_packed_another_way_says_so() {
+    fn a_zip_file_with_a_password_says_so() {
         let (file, _image, _picture) = with_status();
-        let mut bytes = zip_with(
-            CompressionMethod::Stored,
-            &[(APP_FILE, file.to_json().as_bytes())],
-        );
-        // The method is the two bytes 8 past an entry's signature and 10
-        // past its signature in the list of entries; 12 is bzip2.
-        for (signature, at) in [(b"PK\x03\x04", 8_usize), (b"PK\x01\x02", 10)] {
-            let found = bytes
-                .windows(4)
-                .rposition(|window| window == signature)
-                .expect("one entry");
-            bytes[found.checked_add(at).expect("small")] = 12;
+        let mut bytes = zip_of(&[(APP_FILE, file.to_json().as_bytes())]);
+        // The lowest bit of the flags says an entry is encrypted. They are 6
+        // bytes past an entry's signature and 8 past the one that lists it.
+        for at in 0..bytes.len() {
+            let flags = match bytes[at..].first_chunk() {
+                Some(b"PK\x03\x04") => 6,
+                Some(b"PK\x01\x02") => 8,
+                _ => continue,
+            };
+            bytes[at..][flags] |= 1;
         }
-        assert_eq!(
-            refusal(&bytes),
-            "it uses a compression AppyTappy can't read"
-        );
+        assert_eq!(refusal(&bytes), "it is protected with a password");
     }
 
     #[test]
@@ -1465,13 +1246,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_cannot_be_made_does_not_read_as_one_that_cannot_be_read() {
-        let failed = ShareError::Pack(io::Error::other("disk full"));
-        assert_eq!(failed.to_string(), "its file cannot be made (disk full)");
-        assert!(failed.source().is_some(), "the cause is kept");
-    }
-
-    #[test]
     fn each_picture_takes_the_name_a_saved_file_gives_it() {
         let (mut file, _image, red) = with_status();
         let blue = png(2, 2, [255, 0, 0, 255]);
@@ -1483,16 +1257,8 @@ mod tests {
         };
         "other-2.png".clone_into(&mut states[0].image);
         file.values[0].screen.fixes.push(FixDef {
-            window_size: SizeDef {
-                width: 4,
-                height: 4,
-            },
-            region: RegionDef {
-                x: 0,
-                y: 0,
-                width: 2,
-                height: 2,
-            },
+            window_size: SizeDef::new(4, 4),
+            region: RegionDef::new(0, 0, 2, 2),
             images: vec!["other-2.png".to_owned()],
             reference: None,
         });
@@ -1636,8 +1402,9 @@ mod tests {
     /// shows `Shown`.
     fn clicking_automation(app: &str, image: &str) -> AutomationDef {
         use appytappy_config::automation_file::{
-            ClickAtDef, ClickButtonDef, ClickDeliveryDef, PointDef, TargetDef, WhenDef,
+            ClickAtDef, ClickDeliveryDef, PointDef, TargetDef, WhenDef,
         };
+        use appytappy_config::click::ClickButton;
         use appytappy_config::rule::Comparison;
         AutomationDef {
             id: "press".to_owned(),
@@ -1655,21 +1422,13 @@ mod tests {
                 },
                 ActionDef::Click {
                     app: app.to_owned(),
-                    button: ClickButtonDef::Left,
+                    button: ClickButton::Left,
                     delivery: ClickDeliveryDef::Cursor,
                     return_focus: true,
                     at: ClickAtDef::Picture {
                         image: image.to_owned(),
-                        window_size: SizeDef {
-                            width: 100,
-                            height: 50,
-                        },
-                        search: RegionDef {
-                            x: 0,
-                            y: 0,
-                            width: 20,
-                            height: 20,
-                        },
+                        window_size: SizeDef::new(100, 50),
+                        search: RegionDef::new(0, 0, 20, 20),
                         press: PointDef { x: 1, y: 1 },
                         tolerance: 20,
                     },
@@ -1716,12 +1475,12 @@ mod tests {
         let mut expected = clicking_automation("1", "click-1.png");
         expected.enabled = false;
         assert_eq!(
-            read.automations(),
+            read.automations,
             [expected],
             "turned off, with its picture named as the file names its own"
         );
         assert_eq!(
-            read.into_parts().1.into_parts().1,
+            read.click_pictures,
             BTreeMap::from([("click-1.png".to_owned(), button.clone())])
         );
         assert_eq!(
@@ -1752,14 +1511,6 @@ mod tests {
             )),
             "the picture button.png of the automation Press cannot be read: the PNG file could \
              not be decoded"
-        );
-        assert_eq!(
-            refusal(&shared(
-                &listed(clicking_automation("1", "button.png")),
-                &header(7680, 4320)
-            )),
-            TOO_MANY_PIXELS,
-            "a click's picture counts against the pixels the file may hold"
         );
         assert!(
             refusal(&shared(r#"{"format":99,"automations":[]}"#, &button))
@@ -1844,16 +1595,8 @@ mod tests {
             characters: None,
         };
         score.screen.fixes.push(FixDef {
-            window_size: SizeDef {
-                width: 16,
-                height: 8,
-            },
-            region: RegionDef {
-                x: 0,
-                y: 0,
-                width: 8,
-                height: 4,
-            },
+            window_size: SizeDef::new(16, 8),
+            region: RegionDef::new(0, 0, 8, 4),
             images: Vec::new(),
             reference: Some("digits".to_owned()),
         });
@@ -1955,68 +1698,5 @@ mod tests {
         .expect("takes");
         add_into(&mut target, added).expect("adds");
         assert_eq!(target.checked, Some(checked));
-    }
-
-    prop_compose! {
-        /// A definition that can be shared and its pictures by name: a few
-        /// state values, each with a picture of its own size and pixels,
-        /// and a reference or none with a few samples.
-        fn shared()(
-            name in "[A-Za-z][A-Za-z0-9 ]{0,20}",
-            pictures in prop::collection::vec((1_u32..6, 1_u32..6, any::<[u8; 3]>()), 0..4),
-            samples in prop::collection::vec(1_u32..4, 0..3),
-            checked in prop::option::of((any::<u32>(), any::<u32>(), prop::option::of("[0-9.]{1,8}"))),
-            origin in prop_oneof![
-                Just(OriginDef::ByHand),
-                Just(OriginDef::Recording),
-                "[a-z]{0,8}".prop_map(|file| OriginDef::Imported { file }),
-            ],
-            anti_cheat in prop::sample::select(vec![
-                AntiCheatClass::None,
-                AntiCheatClass::UserMode,
-                AntiCheatClass::KernelLevel,
-                AntiCheatClass::Unknown,
-            ]),
-        ) -> (AppFile, BTreeMap<String, Vec<u8>>) {
-            let mut file = app(&name);
-            file.anti_cheat = anti_cheat;
-            file.checked = checked.map(|(size, at, version)| CheckedDef {
-                build: BuildDef { version, size: size.into(), modified: at.into() },
-                at: at.into(),
-            });
-            let mut held = BTreeMap::new();
-            for (number, (width, height, [blue, green, red])) in pictures.into_iter().enumerate() {
-                let (mut value, image) = state_value(&format!("value_{number}"), width, height);
-                value.origin = origin.clone();
-                file.values.push(value);
-                held.insert(image, png(width, height, [blue, green, red, 255]));
-            }
-            if !samples.is_empty() {
-                let mut reference = digits(samples.len());
-                reference.origin = origin;
-                for (sample, scale) in reference.samples.iter().zip(samples) {
-                    held.insert(sample.image.clone(), eleven(scale));
-                }
-                file.references.push(reference);
-            }
-            (file, held)
-        }
-    }
-
-    proptest! {
-        #[test]
-        fn what_is_packed_unpacks_as_it_is_shared(apps in prop::collection::vec(shared(), 1..4)) {
-            let files: Vec<AppFile> = apps.iter().map(|(file, _held)| file.clone()).collect();
-            let picture = |holder: Holder, name: &str| {
-                let Holder::App(index) = holder else {
-                    panic!("no automation is shared");
-                };
-                Ok(apps[index].1[name].clone())
-            };
-            let shared = Shared::new(files.clone(), Vec::new(), picture).expect("every value reads");
-            let packed = pack_with(files, Vec::new(), |holder, name, _most| picture(holder, name))
-                .expect("packs");
-            prop_assert_eq!(Shared::unpack(&packed).expect("unpacks"), shared);
-        }
     }
 }

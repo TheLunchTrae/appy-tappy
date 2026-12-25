@@ -19,8 +19,9 @@ serde_json.workspace = true
 ts-rs = { workspace = true, optional = true }
 
 [features]
-# Derives `ts_rs::TS` on the types the setup app's page reads and sends.
 ts = ["dep:ts-rs"]
+# The example application and value that other crates' tests start from.
+examples = []
 
 [lints]
 workspace = true

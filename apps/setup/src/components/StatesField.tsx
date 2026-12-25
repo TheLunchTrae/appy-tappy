@@ -1,5 +1,3 @@
-// A state check's looks: each one's name, the screenshot it is taken from, and how much of it is compared.
-
 import { useId, useMemo } from 'react';
 
 import { LIMITS } from '../lib/bindings.ts';
@@ -17,8 +15,10 @@ import { type Picture, cropPicture } from '../lib/pixels.ts';
 import { useLiveRead } from '../lib/useLiveCheck.ts';
 import type { Rect } from '../lib/region.ts';
 import type { Masking } from '../lib/selection.ts';
+import { shotNumber } from '../lib/words.ts';
 import { PictureCanvas } from './canvas.tsx';
 import { ToleranceField } from './Fields.tsx';
+import { Toggle } from './Toggle.tsx';
 
 interface Props {
   readonly draft: Draft;
@@ -29,10 +29,7 @@ interface Props {
   readonly masks: ReadonlyMap<number, Masking>;
   /** What the live window reads, which says the state that shows there now. */
   readonly reads: LiveReads;
-  /** The screenshot's number as the strip shows it. */
-  readonly position: (index: number) => number;
   readonly onDraft: (update: (draft: Draft) => Draft) => void;
-  /** Shows the screenshot a state is taken from. */
   readonly onShow: (screenshot: number) => void;
   /** Whether this draws a fix, which compares with the tolerance of the value's first drawing, so it has none. */
   readonly fix: boolean;
@@ -50,7 +47,6 @@ function addBlocked(draft: Draft, selected: number | null): string | null {
 }
 
 interface NameProps {
-  /** What the input is called for a screen reader. */
   readonly label: string;
   readonly name: string;
   /** Why the name cannot be saved, shown under it, or null when it can. */
@@ -58,7 +54,6 @@ interface NameProps {
   readonly onName: (name: string) => void;
 }
 
-/** A state's name as the user types it, and why it cannot be saved when it cannot. */
 export function StateNameInput({ label, name, problem, onName }: NameProps) {
   const problemId = useId();
   return (
@@ -165,7 +160,7 @@ function StateCard(props: CardProps) {
   );
 }
 
-export function StatesField({ draft, full, selected, masks, reads, position, onDraft, onShow, fix }: Props) {
+export function StatesField({ draft, full, selected, masks, reads, onDraft, onShow, fix }: Props) {
   const { reading } = useLiveRead(reads);
   const blocked = addBlocked(draft, selected);
   const selecting = draft.states.some((state) => state.steps.length > 0);
@@ -192,7 +187,7 @@ export function StatesField({ draft, full, selected, masks, reads, position, onD
                 shown={state.screenshot === selected}
                 matches={reading?.kind === 'state' && reading.value === state.name.trim()}
                 problem={problems.get(index) ?? null}
-                number={position(state.screenshot)}
+                number={shotNumber(state.screenshot)}
                 onName={(name) => {
                   onDraft((current) => withStateAt(current, index, (old) => ({ ...old, name })));
                 }}
@@ -209,7 +204,7 @@ export function StatesField({ draft, full, selected, masks, reads, position, onD
             ))}
           </ul>
         )}
-        <div className="choices">
+        <div className="row">
           <button
             type="button"
             className="btn small"
@@ -226,20 +221,14 @@ export function StatesField({ draft, full, selected, masks, reads, position, onD
         </div>
       </div>
       <div className="field">
-        <label className="toggle-row">
-          <input
-            type="checkbox"
-            role="switch"
-            className="switch"
-            aria-checked={draft.ignoreBackground}
-            checked={draft.ignoreBackground}
-            onChange={(event) => {
-              const ignoreBackground = event.target.checked;
-              onDraft((current) => ({ ...current, ignoreBackground }));
-            }}
-          />
+        <Toggle
+          checked={draft.ignoreBackground}
+          onChange={(ignoreBackground) => {
+            onDraft((current) => ({ ...current, ignoreBackground }));
+          }}
+        >
           Ignore the background
-        </label>
+        </Toggle>
         <span className="note">
           {selecting
             ? 'Shaded pixels are skipped, so a state still matches when what is behind it changes.'

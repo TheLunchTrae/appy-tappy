@@ -1,17 +1,10 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { Channel } from '@tauri-apps/api/core';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { mockIPC } from '@tauri-apps/api/mocks';
 import type { ShortcutEvent } from '@tauri-apps/plugin-global-shortcut';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 import { useScreenshotShortcut } from '../../src/lib/useScreenshotShortcut.ts';
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 test('changing screens releases the old screenshot shortcut before registering it again', async () => {
   const registered = Promise.withResolvers<void>();

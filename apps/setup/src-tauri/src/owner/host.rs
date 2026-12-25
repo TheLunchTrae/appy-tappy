@@ -22,6 +22,8 @@ use tauri::{AppHandle, Runtime, Wry};
 use crate::overlay::{self, OverlayWindow};
 use crate::settings::RUNTIME_PROGRAM;
 
+use super::clicks::ClickSent;
+
 /// What the setup app calls itself where the runtime names the watched
 /// application, such as in why a click did not click.
 const SETUP_APP: &str = "AppyTappy Setup";
@@ -41,52 +43,37 @@ pub(crate) struct ClickNow<'click> {
     pub(crate) delivery: ClickDelivery,
 }
 
-/// The window a click sent on request went to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ClickedWindow {
-    /// The window's handle.
-    pub(crate) handle: u64,
-    /// Its title.
-    pub(crate) title: String,
-}
-
-/// What the setup app needs from the operating system: its windows and
-/// processes, a capture of one window, a click sent on request, a way to
-/// tell the runtime that a save changed what it reads or that a request to
-/// run an automation once waits, and the overlays' windows. It lives as
-/// long as the owner, which sends itself work that names it.
+/// What the setup app needs from the operating system. It lives as long as
+/// the owner, which sends itself work that names it.
 pub(crate) trait Host: 'static {
     /// A running capture.
     type Session: CaptureSession;
 
     /// Every top-level window.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn windows(&self) -> io::Result<Vec<WindowEntry>>;
 
     /// Every running process.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn processes(&self) -> io::Result<Vec<ProcessEntry>>;
 
     /// Where `window` is and whether it shows, or `None` once it closed.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>>;
+
+    /// Whether `window` is minimized. Windows stops sending a minimized
+    /// window's frames, so what its last frame showed is old.
+    fn is_minimized(&self, window: u64) -> bool {
+        self.window_place(window)
+            .ok()
+            .flatten()
+            .is_some_and(|place| !place.shown)
+    }
 
     /// The window among `processes` and `windows` that a new session would
     /// read for `window`, the one [`session_window`] picks.
     fn read_window(
         &self,
         window: &WindowMatch,
-        processes: Vec<ProcessEntry>,
-        windows: Vec<WindowEntry>,
+        processes: &[ProcessEntry],
+        windows: &[WindowEntry],
     ) -> Option<SessionWindow> {
         session_window(window, Pick::Any, processes, windows, |handle| {
             shows(self.window_place(handle))
@@ -94,18 +81,10 @@ pub(crate) trait Host: 'static {
     }
 
     /// The build of `process`'s executable, read without opening it.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn executable_build(&self, process: ProcessId) -> io::Result<BuildDef>;
 
     /// Starts capturing `crop` of `window`, calling `handler` with frames at
     /// most every `interval`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error when the capture cannot start.
     fn capture(
         &self,
         window: u64,
@@ -124,7 +103,7 @@ pub(crate) trait Host: 'static {
     /// # Errors
     ///
     /// Returns why the click was not placed or not sent, as a clause.
-    fn click(&self, click: ClickNow<'_>) -> Result<ClickedWindow, String>;
+    fn click(&self, click: ClickNow<'_>) -> Result<ClickSent, String>;
 
     /// The time now. The tests set it, to settle a window size without
     /// waiting.
@@ -139,28 +118,21 @@ pub(crate) trait Host: 'static {
     /// its file, with the signal that has it read the saved files again,
     /// and answers whether a runtime heard it: one that is not running
     /// hears nothing, so the request has to be taken away again.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn run_once(&self) -> io::Result<bool>;
 
     /// Whether the runtime is running, as the list of processes in this session
     /// tells by its program's name. The check opens neither the runtime nor
     /// its single-instance guard, so a runtime that starts meanwhile still
     /// takes the guard.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn runtime_runs(&self) -> io::Result<bool>;
 
-    /// Opens a window for each overlay in `wanted` that has none, and
-    /// closes the overlay windows nothing wants any more.
+    /// Opens a window for each overlay in `wanted` that has none, names the
+    /// others after their applications, and closes the overlay windows
+    /// nothing wants any more.
     ///
     /// # Errors
     ///
-    /// Returns why each window that could not open or close could not.
+    /// Returns why each window that failed did.
     fn sync_overlay_windows(&self, wanted: &[OverlayWindow]) -> Result<(), String>;
 }
 
@@ -168,9 +140,7 @@ pub(crate) trait Host: 'static {
 /// windows show the overlays.
 #[derive(Debug)]
 pub(crate) struct Desktop<S = HostSystem, R: Runtime = Wry> {
-    /// The operating system.
     pub(crate) system: S,
-    /// The running app.
     pub(crate) app: AppHandle<R>,
 }
 
@@ -203,7 +173,7 @@ impl<S: System + Capture + 'static, R: Runtime> Host for Desktop<S, R> {
         self.system.start(window, crop, interval, handler)
     }
 
-    fn click(&self, click: ClickNow<'_>) -> Result<ClickedWindow, String> {
+    fn click(&self, click: ClickNow<'_>) -> Result<ClickSent, String> {
         let found = place(&self.system, click.app, click.window, click.target)?;
         let placed = PlacedClick {
             window: found.window,
@@ -219,8 +189,8 @@ impl<S: System + Capture + 'static, R: Runtime> Host for Desktop<S, R> {
         };
         appytappy_actions::click(&mut HostInput::default(), &placed, &asking)
             .map_err(|error| error.to_string())?;
-        Ok(ClickedWindow {
-            handle: found.window,
+        Ok(ClickSent {
+            window: found.window,
             title: found.title,
         })
     }
@@ -282,11 +252,7 @@ mod tests {
                 .capture(7, Crop::Whole, PREVIEW_INTERVAL, handler)
                 .is_err()
         );
-        let window = WindowMatch::exact(appytappy_config::window_match::WindowFacts {
-            title: "Example App",
-            class: "ExampleWindow",
-            executable: "Example.exe",
-        });
+        let window = appytappy_config::examples::app().window.to_match();
         let spot =
             appytappy_config::click::Spot::new(appytappy_config::click::Corner::TopLeft, 1, 1)
                 .expect("valid");

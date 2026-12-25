@@ -1,13 +1,5 @@
 //! A click's picture, ready to look for in its area of the window, and where
 //! the click lands when the picture is found there.
-//!
-//! The runtime places a picture click with a [`ClickSearch`], and the setup
-//! app's preview of where a click lands and its check that a click's picture
-//! can be used make the same one, so all three agree with where the runtime
-//! clicks.
-
-use std::error::Error;
-use std::fmt;
 
 use appytappy_config::click::{ClickPicture, InvalidClick};
 
@@ -116,24 +108,6 @@ pub enum ClickPictureError {
     Misfit(InvalidClick),
 }
 
-impl fmt::Display for ClickPictureError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Read(_) => formatter.write_str("the click's picture cannot be read"),
-            Self::Misfit(misfit) => misfit.fmt(formatter),
-        }
-    }
-}
-
-impl Error for ClickPictureError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Read(source) => Some(source),
-            Self::Misfit(_) => None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use appytappy_config::app_file::RegionDef;
@@ -150,14 +124,7 @@ mod tests {
                 bgra.extend([gray, gray, gray, u8::MAX]);
             }
         }
-        Image::new(
-            Size {
-                width: 20,
-                height: 10,
-            },
-            bgra,
-        )
-        .unwrap()
+        Image::new(Size::new(20, 10), bgra).unwrap()
     }
 
     fn patch_gray(x: u32, y: u32) -> Option<u8> {
@@ -179,27 +146,13 @@ mod tests {
         ClickPicture::new("patch-1.png", (20, 10), search, press, 0).unwrap()
     }
 
-    fn area(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
     #[test]
     fn a_click_lands_on_its_press_where_its_picture_is_found_in_its_area() {
         // The patch is 3 across and 2 down in the area, and pressed 3
         // across and 1 down, so a swapped axis lands elsewhere.
-        let search = ClickSearch::new(&wanted(area(9, 4, 11, 6), (3, 1)), &patch_png()).unwrap();
-        assert_eq!(
-            search.taken(),
-            Size {
-                width: 20,
-                height: 10
-            }
-        );
+        let search =
+            ClickSearch::new(&wanted(RegionDef::new(9, 4, 11, 6), (3, 1)), &patch_png()).unwrap();
+        assert_eq!(search.taken(), Size::new(20, 10));
         assert_eq!(search.area(), Region::new(9, 4, 11, 6).unwrap());
         let searched = frame().crop(search.area()).unwrap();
         assert_eq!(
@@ -210,7 +163,8 @@ mod tests {
                 likeness: 100,
             })
         );
-        let elsewhere = ClickSearch::new(&wanted(area(0, 0, 10, 6), (0, 0)), &patch_png()).unwrap();
+        let elsewhere =
+            ClickSearch::new(&wanted(RegionDef::new(0, 0, 10, 6), (0, 0)), &patch_png()).unwrap();
         let searched = frame().crop(elsewhere.area()).unwrap();
         assert_eq!(elsewhere.locate(&searched), None);
     }
@@ -226,35 +180,26 @@ mod tests {
                 })
         };
         assert_eq!(
-            fits(area(0, 0, 4, 2), (3, 1)),
+            fits(RegionDef::new(0, 0, 4, 2), (3, 1)),
             Ok(()),
             "a picture as large as its area, pressed at its last pixel"
         );
         assert_eq!(
-            fits(area(0, 0, 3, 2), (0, 0)),
+            fits(RegionDef::new(0, 0, 3, 2), (0, 0)),
             Err(Some(InvalidClick::LargePicture))
         );
         assert_eq!(
-            fits(area(0, 0, 4, 1), (0, 0)),
+            fits(RegionDef::new(0, 0, 4, 1), (0, 0)),
             Err(Some(InvalidClick::LargePicture))
         );
         for press in [(4, 0), (0, 2)] {
             assert_eq!(
-                fits(area(0, 0, 10, 10), press),
+                fits(RegionDef::new(0, 0, 10, 10), press),
                 Err(Some(InvalidClick::PressOutside)),
                 "{press:?}"
             );
         }
-        let unread = ClickSearch::new(&wanted(area(0, 0, 4, 2), (0, 0)), b"not a png");
-        let Err(error) = unread else {
-            panic!("not a PNG file");
-        };
-        assert!(matches!(error, ClickPictureError::Read(_)));
-        assert!(error.source().is_some(), "the decoder's error is kept");
-        assert_eq!(error.to_string(), "the click's picture cannot be read");
-        assert_eq!(
-            ClickPictureError::Misfit(InvalidClick::PressOutside).to_string(),
-            InvalidClick::PressOutside.to_string()
-        );
+        let unread = ClickSearch::new(&wanted(RegionDef::new(0, 0, 4, 2), (0, 0)), b"not a png");
+        assert!(matches!(unread, Err(ClickPictureError::Read(_))));
     }
 }

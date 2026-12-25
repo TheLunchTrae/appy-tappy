@@ -1,11 +1,9 @@
-import { afterEach, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { useState } from 'react';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 
 import { EMPTY_DRAFT } from '../../src/lib/check.ts';
 import { useBoxes } from '../../src/lib/useBoxes.ts';
-
-afterEach(cleanup);
 
 test('a box drawn over the live window goes on the screenshot its press took, and is selected', () => {
   const { result } = renderHook(() => {

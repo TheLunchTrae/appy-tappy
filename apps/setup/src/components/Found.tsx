@@ -2,35 +2,22 @@ import { useEffect, useRef } from 'react';
 
 import { type FoundRow, addLabel, keptState, listed } from '../lib/found.ts';
 import { CHECK_CHARACTERS_HINT, FIND_LIKE_HINT, FOUND_HINT } from '../lib/hints.ts';
-import type { Picture } from '../lib/pixels.ts';
 import { background } from '../lib/repeat.ts';
 import type { Finder } from '../lib/useFound.ts';
 import type { Size } from '../lib/region.ts';
-import { PictureCanvas } from './canvas.tsx';
+import { plural } from '../lib/words.ts';
+import { Crop } from './canvas.tsx';
 import { Hint } from './Hint.tsx';
+import { Problem } from './Problem.tsx';
 
 interface PanelProps {
   readonly finder: Finder;
-  /** Why the search cannot start, or null when it can. */
   readonly findBlocked: string | null;
-  /** Starts the search, from the selected box. */
   readonly onFind: () => void;
   /** Opens the check of the finds' characters, or null while it is open. */
   readonly onCheck: (() => void) | null;
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
-/** A find's pixels, or an empty box until they arrive. */
-function Crop({ picture, label }: { readonly picture: Picture | undefined; readonly label: string }) {
-  return (
-    <span className="crop">{picture === undefined ? null : <PictureCanvas picture={picture} label={label} />}</span>
-  );
-}
-
-/** What a row's text field shows while it has no text. */
 function placeholder(row: FoundRow): string {
   return row.reading ? 'Reading…' : 'Type what it shows';
 }
@@ -43,17 +30,15 @@ function KeepAll({
   readonly rows: readonly FoundRow[];
   readonly onKeepAll: (keep: boolean) => void;
 }) {
-  const box = useRef<HTMLInputElement>(null);
   const state = keptState(rows);
-  useEffect(() => {
-    if (box.current !== null) {
-      box.current.indeterminate = state === 'some';
-    }
-  }, [state]);
   return (
     <label className="select-all">
       <input
-        ref={box}
+        ref={(box) => {
+          if (box !== null) {
+            box.indeterminate = state === 'some';
+          }
+        }}
         type="checkbox"
         checked={state === 'all'}
         onChange={() => {
@@ -119,11 +104,7 @@ export function FoundPanel({ finder, findBlocked, onFind, onCheck }: PanelProps)
             {findBlocked}
           </p>
         )}
-        {error === null ? null : (
-          <p className="warn" role="alert">
-            {error}
-          </p>
-        )}
+        <Problem text={error} />
       </div>
     );
   }
@@ -137,7 +118,7 @@ export function FoundPanel({ finder, findBlocked, onFind, onCheck }: PanelProps)
       : `${plural(view.more, 'more was', 'more were')} left out. Add the ones you want, then find again for the rest.`,
   ].filter((part) => part !== null);
   return (
-    <section className="autofill" aria-labelledby="found-title">
+    <section className="record autofill" aria-labelledby="found-title">
       <div className="row">
         <h3 id="found-title" ref={title} tabIndex={-1}>
           {rows.length === 0 ? 'Found nothing more like it' : `Found ${rows.length} more like it`}
@@ -257,11 +238,7 @@ export function FoundPanel({ finder, findBlocked, onFind, onCheck }: PanelProps)
           </button>
         </div>
       )}
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
       <div className="row">
         {rows.length === 0 ? null : (
           <button

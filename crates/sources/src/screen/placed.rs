@@ -45,24 +45,6 @@ impl<T> FrameMeaning<T> {
     }
 }
 
-impl<'buffer> FrameMeaning<Frame<'buffer>> {
-    /// What `frame` means, as a capture hands it to its handler, to a
-    /// capture that reads at `reads_at`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the frame's error when it says nothing about the window's
-    /// size, such as that the capture ended.
-    pub fn of_frame(reads_at: Size, frame: io::Result<Frame<'buffer>>) -> io::Result<Self> {
-        match frame {
-            Ok(frame) => Ok(Self::of(reads_at, frame.window_size, Some(frame))),
-            Err(error) => OutsideWindow::in_error(&error)
-                .map(|window_size| Self::of(reads_at, window_size, None))
-                .ok_or(error),
-        }
-    }
-}
-
 /// Several values placed at one window size.
 ///
 /// It holds where each reads or why it does not, and what a capture copies
@@ -120,7 +102,12 @@ impl Placed {
         &self,
         frame: io::Result<Frame<'buffer>>,
     ) -> io::Result<FrameMeaning<Frame<'buffer>>> {
-        FrameMeaning::of_frame(self.size, frame)
+        match frame {
+            Ok(frame) => Ok(FrameMeaning::of(self.size, frame.window_size, Some(frame))),
+            Err(error) => OutsideWindow::in_error(&error)
+                .map(|window_size| FrameMeaning::of(self.size, window_size, None))
+                .ok_or(error),
+        }
     }
 
     /// The pixels of the value at `position` in `image`, a readable frame's
@@ -163,14 +150,8 @@ mod tests {
     use super::super::saved::{SavedCheck, SavedValue};
     use super::*;
 
-    const WINDOW: Size = Size {
-        width: 16,
-        height: 12,
-    };
-    const SMALL: Size = Size {
-        width: 8,
-        height: 6,
-    };
+    const WINDOW: Size = Size::new(16, 12);
+    const SMALL: Size = Size::new(8, 6);
 
     fn frame(image: &Image, window_size: Size) -> Frame<'_> {
         Frame {
@@ -182,41 +163,17 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_is_read_only_at_the_size_its_capture_reads_at() {
-        // What the capture copied at another size is of regions placed for
-        // this one, so it is not read.
-        assert_eq!(
-            FrameMeaning::of(WINDOW, WINDOW, Some(7)),
-            FrameMeaning::Readable(7)
-        );
-        assert_eq!(
-            FrameMeaning::of(WINDOW, SMALL, Some(7)),
-            FrameMeaning::Resized(SMALL)
-        );
-        // A window too small for the regions is another size, not a region
-        // that cannot be read; one of the capture's own size is.
-        assert_eq!(
-            FrameMeaning::<u8>::of(WINDOW, SMALL, None),
-            FrameMeaning::Resized(SMALL)
-        );
-        assert_eq!(
-            FrameMeaning::<u8>::of(WINDOW, WINDOW, None),
-            FrameMeaning::Unreadable(OutsideWindow {
-                window_size: WINDOW
-            })
-        );
-    }
-
-    #[test]
     fn a_frame_error_about_the_windows_size_is_not_a_failed_capture() {
         let outside = |window_size| Err(io::Error::from(OutsideWindow { window_size }));
         let image = Image::new(SMALL, vec![0; 8 * 6 * 4]).unwrap();
         let shown = |frame| {
-            FrameMeaning::of_frame(WINDOW, frame).map(|shown| match shown {
-                FrameMeaning::Readable(frame) => FrameMeaning::Readable(frame.window_size),
-                FrameMeaning::Resized(size) => FrameMeaning::Resized(size),
-                FrameMeaning::Unreadable(outside) => FrameMeaning::Unreadable(outside),
-            })
+            Placed::new(WINDOW, [])
+                .meaning(frame)
+                .map(|shown| match shown {
+                    FrameMeaning::Readable(frame) => FrameMeaning::Readable(frame.window_size),
+                    FrameMeaning::Resized(size) => FrameMeaning::Resized(size),
+                    FrameMeaning::Unreadable(outside) => FrameMeaning::Unreadable(outside),
+                })
         };
         assert_eq!(
             shown(Ok(frame(&image, WINDOW))).unwrap(),
@@ -248,11 +205,7 @@ mod tests {
                     window_size: WINDOW,
                     region: region(x),
                     check: Check::Color(ColorMatch {
-                        color: Rgb {
-                            red: 255,
-                            green: 0,
-                            blue: 0,
-                        },
+                        color: Rgb::new(255, 0, 0),
                         tolerance: 0,
                     }),
                 },

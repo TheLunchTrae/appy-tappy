@@ -1,11 +1,11 @@
 // Finding a bar's colors for the user: the request and its answer, what the colors read, and the words that
 // say how far to trust them.
 
-import type { BarDetection, BarMeasure, BarReading } from './bindings.ts';
+import type { BarDetection, BarReading } from './bindings.ts';
 import type { Color } from './pixels.ts';
 import { type Rect, sameRect } from './region.ts';
+import { shotNumber } from './words.ts';
 
-/** A bar's two colors. */
 export interface BarColors {
   readonly filled: Color;
   readonly empty: Color;
@@ -30,7 +30,6 @@ export interface DetectKey {
 
 type Proposal = Extract<BarDetection, { readonly kind: 'proposed' }>;
 
-/** Where detecting the bar stands. */
 export type Detecting =
   | { readonly kind: 'idle' }
   | { readonly kind: 'detecting'; readonly key: DetectKey }
@@ -39,7 +38,6 @@ export type Detecting =
   /** No colors are proposed, or the request failed; `message` says what to do. */
   | { readonly kind: 'declined'; readonly key: DetectKey; readonly message: string };
 
-/** What moves a detection on. */
 export type DetectEvent =
   | { readonly kind: 'ask'; readonly key: DetectKey }
   /** The answer to the request made for `key`, with the colors the draft holds as it arrives. */
@@ -50,7 +48,6 @@ export type DetectEvent =
       readonly picked: PickedColors;
     }
   | { readonly kind: 'fail'; readonly key: DetectKey; readonly message: string }
-  /** The user takes the colors found. */
   | { readonly kind: 'use' }
   /** The user keeps the colors picked by hand. */
   | { readonly kind: 'keep' }
@@ -119,44 +116,28 @@ export function detectStep(
   }
 }
 
-/** `numbers` as words, such as `1`, `1 and 2`, or `1, 2, and 3`. */
-function listed(numbers: readonly number[]): string {
-  const last = numbers.at(-1);
-  if (last === undefined || numbers.length === 1) {
-    return numbers.join('');
-  }
-  const before = numbers.slice(0, -1).join(', ');
-  return numbers.length === 2 ? `${before} and ${last}` : `${before}, and ${last}`;
-}
+const NUMBER_LIST = new Intl.ListFormat('en', { type: 'conjunction' });
 
-/** What one fill cannot show, and what to do about it. */
 const ONE_FILL =
   'One fill cannot tell a bar from a picture in two colors: compare the readings below with what you see, or take a screenshot at another fill and detect again.';
-
-/** `count` things in words: `one` of them, or `many(count)`. */
-function counted(count: number, one: string, many: (count: number) => string): string {
-  return count === 1 ? one : many(count);
-}
 
 /** That `count` older screenshots were not looked at, or null when none were. */
 export function leftOutText(count: number): string | null {
   return count === 0
     ? null
-    : counted(
-        count,
-        'One older screenshot of this size was not looked at.',
-        (several) => `${several} older screenshots of this size were not looked at.`,
-      );
+    : count === 1
+      ? 'One older screenshot of this size was not looked at.'
+      : `${count} older screenshots of this size were not looked at.`;
 }
 
-/** How `proposal`'s colors were found, and how far to trust them. `position` gives a screenshot's number in the strip. */
-function foundText(proposal: Proposal, position: (index: number) => number): string {
-  const found = position(proposal.foundOn);
+/** How `proposal`'s colors were found, and how far to trust them. */
+function foundText(proposal: Proposal): string {
+  const found = shotNumber(proposal.foundOn);
   const looked = proposal.shownOn.length + proposal.without.length;
   const said: (string | null)[] = [];
   if (proposal.moves) {
     said.push(
-      `Screenshots ${listed(proposal.shownOn.map(position))} show the bar in these two colors, at different fills.`,
+      `Screenshots ${NUMBER_LIST.format(proposal.shownOn.map((index) => String(shotNumber(index))))} show the bar in these two colors, at different fills.`,
     );
   } else if (looked === 1) {
     said.push(`Found on screenshot ${found} alone. ${ONE_FILL}`);
@@ -164,13 +145,11 @@ function foundText(proposal: Proposal, position: (index: number) => number): str
     said.push(`Found on screenshot ${found}. No other screenshot shows both colors at another fill. ${ONE_FILL}`);
   }
   if (proposal.without.length > 0) {
-    const numbers = listed(proposal.without.map(position));
+    const numbers = NUMBER_LIST.format(proposal.without.map((index) => String(shotNumber(index))));
     said.push(
-      counted(
-        proposal.without.length,
-        `Screenshot ${numbers} shows neither color in the region.`,
-        () => `Screenshots ${numbers} show neither color in the region.`,
-      ),
+      proposal.without.length === 1
+        ? `Screenshot ${numbers} shows neither color in the region.`
+        : `Screenshots ${numbers} show neither color in the region.`,
     );
   }
   if (proposal.around) {
@@ -187,20 +166,17 @@ function foundText(proposal: Proposal, position: (index: number) => number): str
   return said.filter((sentence) => sentence !== null).join(' ');
 }
 
-/** Which color the detection takes as the filled one, and how to turn that around. */
 const FILLED_SIDE_NOTE =
   'The left color, or the bottom one of a tall region, counts as filled: swap the colors if the bar fills from the other end.';
 
-/** What detecting does, shown until it has something to say. */
 const DETECT_NOTE =
   'Finds a bar of two plain colors on the screenshots: one color from the left, or from the bottom of a tall region, and the other after it. Pick the colors by hand to correct them, or when it finds none.';
 
 /**
  * What shows under Detect the bar: how the colors were found while the draft's `picked` colors are those, or the
- * user is asked about them; why none were found; or what detecting does. `position` gives a screenshot's number in
- * the strip.
+ * user is asked about them; why none were found; or what detecting does.
  */
-export function detectingText(detecting: Detecting, picked: PickedColors, position: (index: number) => number): string {
+export function detectingText(detecting: Detecting, picked: PickedColors): string {
   switch (detecting.kind) {
     case 'idle':
       return DETECT_NOTE;
@@ -210,32 +186,15 @@ export function detectingText(detecting: Detecting, picked: PickedColors, positi
       return detecting.message;
     case 'found':
       return detecting.asking || holds(picked, detecting.proposal)
-        ? `${foundText(detecting.proposal, position)} ${FILLED_SIDE_NOTE}`
+        ? `${foundText(detecting.proposal)} ${FILLED_SIDE_NOTE}`
         : DETECT_NOTE;
   }
 }
 
-/** What `reading`'s screenshot reads, such as `Screenshot 2: 35`; `position` gives its number in the strip. */
-export function readingLine(reading: BarReading, position: (index: number) => number): string {
+/** What `reading`'s screenshot reads, such as `Screenshot 2: 35`. */
+export function readingLine(reading: BarReading): string {
   const { fill } = reading;
   // A whole number unless a tenth shows more, as a bar a few pixels long reads.
   const shown = fill === null ? 'neither color shows' : String(Math.round(fill * 10) / 10);
-  return `Screenshot ${position(reading.screenshot)}: ${shown}`;
-}
-
-/** What a measure answers for: the detection's inputs and the two colors. */
-export function measureKey(key: DetectKey, colors: BarColors): string {
-  return JSON.stringify([key.region, key.drawnOn, key.shots, colors.filled, colors.empty]);
-}
-
-/** A measure and what it was made for. */
-export interface Measured {
-  readonly key: string;
-  readonly measure: BarMeasure | null;
-  readonly error: string | null;
-}
-
-/** `made` when it was made for `key`, or else null: an answer for other colors, region, or screenshots never shows. */
-export function measuredFor(made: Measured | null, key: string | null): Measured | null {
-  return made?.key === key ? made : null;
+  return `Screenshot ${shotNumber(reading.screenshot)}: ${shown}`;
 }

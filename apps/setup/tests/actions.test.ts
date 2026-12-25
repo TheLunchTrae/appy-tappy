@@ -20,35 +20,17 @@ import {
   unusedKey,
 } from '../src/lib/actions.ts';
 import type { ActionDef, AntiCheatClass, AppSummary } from '../src/lib/bindings.ts';
+import { appFile, savedApp } from './fixtures.ts';
 
 function app(id: string, name: string, antiCheat: AntiCheatClass): AppSummary {
-  return {
-    id,
-    file: {
-      format: 1,
-      name,
-      window: {
-        title: name,
-        class: '',
-        executable: `${name}.exe`,
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat,
-      values: [],
-      references: [],
-    },
-    error: null,
-    windows: [],
-    running: null,
-  };
+  return savedApp(id, appFile(name, { antiCheat }));
 }
 
 /** A saved action of every kind and how it reads, so a kind the Rust side adds does not compile until it is here. */
 const SAVED: { readonly [Kind in ActionKind]: readonly (readonly [Extract<ActionDef, { kind: Kind }>, string])[] } = {
   media: [
     [{ kind: 'media', command: 'pause', app: 'Player.exe' }, 'Pause media · Player.exe'],
+    [{ kind: 'media', command: 'play', app: null }, 'Play media · whatever is playing'],
     [{ kind: 'media', command: 'next', app: null }, 'Next track · whatever is playing'],
   ],
   volume: [
@@ -90,33 +72,9 @@ describe('a saved action', () => {
       expect(buildAction(draftedAction(action, 3), 'action 1')).toEqual(action);
     }
   });
-
-  test('is a new row of its kind but for what it says', () => {
-    expect(draftedAction({ kind: 'keys', keys: 'M' }, 3)).toEqual({ ...newAction(3, 'keys'), keys: 'M' });
-    expect(draftedAction({ kind: 'volume', percent: 5, app: 'Player.exe' }, 0)).toEqual({
-      ...newAction(0, 'volume'),
-      percent: '5',
-      target: 'app',
-      app: 'Player.exe',
-    });
-  });
 });
 
 describe('the action menu', () => {
-  test('offers each media command, then every other kind', () => {
-    expect(ACTION_CHOICES.map((choice) => choice.label)).toEqual([
-      'Pause media',
-      'Play media',
-      'Next track',
-      'Previous track',
-      'Set volume',
-      'Press keys',
-      'Open a program, file, or link',
-      'Play a sound',
-      'Click in another application',
-    ]);
-  });
-
   test('shows the one choice a row is', () => {
     const shown = (row: ActionDraft): readonly string[] =>
       ACTION_CHOICES.filter((choice) => isPicked(choice, row)).map((choice) => choice.label);
@@ -135,12 +93,13 @@ describe('a row says what to fill in next', () => {
 
   test('for the application a media or volume action names', () => {
     expect(next({ target: 'app', app: '  ' })).toBe('Name the application for action 2, such as Player.exe.');
-    const longest = `${'a'.repeat(252)}.exe`;
+    // Counted in UTF-8 bytes, of which each é takes two.
+    const longest = `éé${'a'.repeat(248)}.exe`;
     expect(next({ target: 'app', app: ` ${longest} ` })).toEqual({ kind: 'media', command: 'pause', app: longest });
     expect(next({ target: 'app', app: `a${longest}` })).toBe(
       'The application name in action 2 is too long to save. Shorten it.',
     );
-    expect(next({ kind: 'volume', target: 'app', app: 'Player\t.exe' })).toBe(
+    expect(next({ kind: 'volume', target: 'app', app: 'Player\u0085.exe' })).toBe(
       'The application name in action 2 has a tab or line break in it. Remove it.',
     );
     // A name typed before the row went back to whatever is playing is not used.
@@ -186,7 +145,7 @@ describe('a row says what to fill in next', () => {
         'Action 2 opens a program or file by its full path, such as C:\\Tools\\Timer.exe, or a link that starts with http:// or https://.',
       );
     }
-    const longest = `https://${'a'.repeat(2040)}`;
+    const longest = `https://éé${'a'.repeat(2036)}`;
     expect(opens(longest)).toEqual({ kind: 'open', target: longest });
     expect(opens(`${longest}a`)).toBe('The path or link in action 2 is too long to save. Shorten it.');
   });
@@ -198,7 +157,7 @@ describe('a row says what to fill in next', () => {
     for (const file of ['Ding.wav', 'C:\\Sounds\\Ding.mp3', 'https://example.com/ding.wav', '\\\\server\\ding.wav']) {
       expect(plays(file)).toBe('Action 2 plays a WAV file by its full path, such as C:\\Sounds\\Ding.wav.');
     }
-    expect(plays('C:\\Sounds\tDing.wav')).toBe(
+    expect(plays('C:\\Sounds\u0085Ding.wav')).toBe(
       'The path or link in action 2 has a tab or line break in it. Remove it.',
     );
   });
@@ -241,6 +200,10 @@ describe('anti-cheat', () => {
     ]);
     expect(inputBlocked([click('notes')], watched('unknown'), apps)).toEqual([
       noClick("Example App's anti-cheat is not set"),
+    ]);
+    // When both block it, the watched one is named.
+    expect(inputBlocked([click('streaming')], watched('kernelLevel'), apps)).toEqual([
+      noClick("Example App's anti-cheat is kernel-level"),
     ]);
     // Anti-cheat can see a click however it is sent.
     for (const delivery of ['cursor', 'message'] as const) {

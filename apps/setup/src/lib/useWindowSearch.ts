@@ -1,18 +1,16 @@
 // The look for the window of the application a saved value or reference belongs to, and the capture it starts.
 
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer } from 'react';
 
 import { captureEnded, errorText } from './api.ts';
 import type { WindowChoice } from './bindings.ts';
 import { type PickerApp, known, pickerStep } from './picker.ts';
-import { background, backgroundLater } from './repeat.ts';
+import { useRepeat } from './repeat.ts';
 import { ask } from './request.ts';
 import { useAppWindows } from './useAppWindows.ts';
 import {
   type WindowAbsence,
-  ENDED_ASK_PAUSE_MS,
   NO_CAPTURE,
-  endedAsks,
   fallbackWarning,
   searchStep,
   waitsForOpen,
@@ -21,6 +19,9 @@ import {
 
 /** How long the look waits before it looks again while the application isn't open. */
 const OPEN_LOOK_PAUSE_MS = 2000;
+
+/** How long a capture that runs goes between asks whether its window closed. */
+const ENDED_PAUSE_MS = 1000;
 
 /**
  * Looks for the window of the saved application `app` when the flow opens, on `refresh`, and every two seconds
@@ -40,11 +41,6 @@ export function useWindowSearch(
   readonly antiCheat: readonly string[];
   /** What to say of a captured window that was taken only as the fallback, or null. */
   readonly fallback: string | null;
-  /**
-   * Hears a sign that the captured window may have closed: its live view failed, a screenshot was refused, or a
-   * recording stopped.
-   */
-  readonly windowFailed: () => void;
   readonly refresh: () => void;
   readonly choose: (window: WindowChoice) => void;
   /** Looks again from the start, once the flow stopped its capture. */
@@ -103,18 +99,17 @@ export function useWindowSearch(
     [severalFallback],
   );
   const running = capture.kind === 'running' ? capture.window.handle : null;
-  const [askEnded] = useState(() => endedAsks(captureEnded, ENDED_ASK_PAUSE_MS, Date.now, backgroundLater));
-  const windowFailed = useCallback((): void => {
-    if (running === null) {
-      return;
-    }
-    background(
-      askEnded(() => {
+  const askEnded = async (): Promise<void> => {
+    try {
+      if (running !== null && (await captureEnded())) {
         send({ kind: 'ended', window: running });
         lookAgain();
-      }),
-    );
-  }, [running, askEnded, lookAgain]);
+      }
+    } catch (error: unknown) {
+      console.error(error);
+    }
+  };
+  useRepeat(askEnded, ENDED_PAUSE_MS, running !== null);
   const restart = useCallback((): void => {
     send({ kind: 'stopped' });
     lookAgain();
@@ -124,7 +119,6 @@ export function useWindowSearch(
     found,
     antiCheat: seen?.antiCheat ?? [],
     fallback: fallbackWarning(capture, found?.name ?? 'The application'),
-    windowFailed,
     refresh,
     choose,
     restart,

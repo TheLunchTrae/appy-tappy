@@ -4,13 +4,10 @@ import { PictureCanvas } from './canvas.tsx';
 import { Hint } from './Hint.tsx';
 
 interface Props {
-  /** The saved pictures the reference can't learn. */
   readonly unlearned: Unlearned;
-  /** How many of its saved pictures the editor has left out. */
   readonly removed: number;
   /** Leaves the saved picture with this file name out. */
   readonly onRemove: (image: string) => void;
-  /** Takes every saved picture left out back in. */
   readonly onPutBack: () => void;
 }
 

@@ -1,6 +1,3 @@
-// What the capture screen adds while it edits a saved value: what an edit is, the states that keep their saved
-// pictures, and what saving the edit would do.
-
 import type { EditPreview, SizeDef, ValueDef } from '../lib/bindings.ts';
 import { type Draft, stateNameProblems } from '../lib/check.ts';
 import { droppedFixesText, keptStateNames, otherSizeText } from '../lib/edit.ts';
@@ -8,7 +5,9 @@ import { EDIT_HINT } from '../lib/hints.ts';
 import { sizeText } from '../lib/sizes.ts';
 import { ToleranceField } from './Fields.tsx';
 import { Hint } from './Hint.tsx';
+import { Problem } from './Problem.tsx';
 import { StateNameInput } from './StatesField.tsx';
+import { Toggle } from './Toggle.tsx';
 
 /**
  * Says that this edits the value itself, not one size's fix, and what a window of another size than the value was
@@ -85,7 +84,7 @@ export function SavedStates({ value, draft, retakeBlocked, onDraft, onRetake }: 
           To change a state&apos;s picture, or to add or remove a state, take the states again: each one from a
           screenshot at {sizeText(value.screen.windowSize)} that shows it.
         </span>
-        <div className="choices">
+        <div className="row">
           <button
             type="button"
             className="btn small"
@@ -122,7 +121,6 @@ interface OutcomeProps {
   readonly preview: EditPreview;
   /** Whether the user agreed to lose the fixes the edit removes. */
   readonly agreed: boolean;
-  /** Agrees, or not, to lose the fixes at these window sizes. */
   readonly onAgree: (dropped: readonly SizeDef[]) => void;
 }
 
@@ -132,28 +130,21 @@ export function EditOutcome({ preview, agreed, onAgree }: OutcomeProps) {
   const { refused, droppedFixes } = preview;
   return (
     <>
-      {refused === null ? null : (
-        <p className="warn" role="alert">
-          {refused}
-        </p>
-      )}
+      <Problem text={refused} />
       {droppedFixes.length === 0 ? null : (
         <div className="field">
           <p className="warn" id="dropped-fixes">
             {droppedFixesText(droppedFixes)}
           </p>
-          <label className="toggle">
-            <input
-              type="checkbox"
-              className="switch"
-              aria-describedby="dropped-fixes"
-              checked={agreed}
-              onChange={(event) => {
-                onAgree(event.target.checked ? droppedFixes : []);
-              }}
-            />
+          <Toggle
+            checked={agreed}
+            describedBy="dropped-fixes"
+            onChange={(agrees) => {
+              onAgree(agrees ? droppedFixes : []);
+            }}
+          >
             {droppedFixes.length === 1 ? 'Remove its fix' : 'Remove its fixes'}
-          </label>
+          </Toggle>
         </div>
       )}
     </>

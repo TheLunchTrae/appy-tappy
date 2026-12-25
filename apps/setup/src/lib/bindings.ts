@@ -48,7 +48,7 @@ app: string,
  */
 button: ClickButtonDef,
 /**
- * How it reaches the window: with the cursor when left out.
+ * How it reaches the window.
  */
 delivery: ClickDeliveryDef,
 /**
@@ -66,9 +66,7 @@ at: ClickAtDef, }>;
  * How an app protects itself from other programs.
  *
  * Only [`AntiCheatClass::None`] permits input-injection actions: see
- * [`allows_input`]. An application's file spells it as the variant in
- * camel case, such as `userMode`, and the policy reads it as it is, since
- * every class is one the policy handles.
+ * [`allows_input`].
  */
 export type AntiCheatClass = DeepReadonly<"none" | "userMode" | "kernelLevel" | "unknown">;
 
@@ -90,15 +88,7 @@ to: AntiCheatClass, }>;
 /**
  * A saved application an import can add to.
  */
-export type AppChoice = DeepReadonly<{
-/**
- * Its ID.
- */
-id: string,
-/**
- * Its name.
- */
-name: string, }>;
+export type AppChoice = DeepReadonly<{ id: string, name: string, }>;
 
 /**
  * One application's authoring file.
@@ -147,27 +137,9 @@ overlay?: OverlayDef,
 checked?: CheckedDef, }>;
 
 /**
- * A saved application with the open windows its match takes.
- */
-export type AppFits = DeepReadonly<{
-/**
- * The application.
- */
-app: AppSummary,
-/**
- * The open windows its match takes, the one a new session would read
- * first; none for a broken file.
- */
-fits: Array<WindowFit>, }>;
-
-/**
  * What an import does with one application of the file.
  */
-export type AppImport = DeepReadonly<{ "kind": "new",
-/**
- * The application's name.
- */
-name: string,
+export type AppImport = DeepReadonly<{ "kind": "new", name: string,
 /**
  * The anti-cheat class the user confirmed, which is saved whatever
  * the file holds.
@@ -178,19 +150,7 @@ antiCheat: AntiCheatClass, } | { "kind": "into",
  */
 app: string, }>;
 
-/**
- * An application's name, how to find its window, how often that window
- * changes size, and its anti-cheat class, as the editor sends them.
- */
-export type AppSpec = DeepReadonly<{
-/**
- * The name the user sees, such as `Example App`.
- */
-name: string,
-/**
- * How to recognize the application's window.
- */
-window: WindowDef,
+export type AppSpec = DeepReadonly<{ name: string, window: WindowDef,
 /**
  * How often its window changes size, which decides whether its values
  * scale to sizes they were not drawn at.
@@ -204,26 +164,16 @@ sizeChanges: SizeChangesDef,
  */
 antiCheat: AntiCheatPick | null, }>;
 
-/**
- * A saved application, as the Values page lists it.
- */
-export type AppSummary = DeepReadonly<{
-/**
- * The application's ID.
- */
-id: string,
+export type AppSummary = DeepReadonly<{ id: string,
 /**
  * The file, or `None` when it is broken.
  */
-file: AppFile | null,
+file: AppFile | null, error: string | null,
 /**
- * Why the file is broken.
+ * The open windows its match takes, the one a new session would read
+ * first; none for a broken file.
  */
-error: string | null,
-/**
- * The handles of the running windows that match, the best fit first.
- */
-windows: Array<number>,
+fits: Array<WindowFit>,
 /**
  * The build the best fit's executable runs, or `None` while no window
  * matches or its build cannot be read.
@@ -238,11 +188,7 @@ export type AppWindows = DeepReadonly<{
 /**
  * The open windows, which every application's fits are among.
  */
-open: WindowList,
-/**
- * Each saved application.
- */
-apps: Array<AppFits>, }>;
+open: WindowList, apps: Array<AppSummary>, }>;
 
 /**
  * One automation: a condition on a value, the actions to run in order when
@@ -284,9 +230,6 @@ cooldownMs: number,
  */
 releaseMs: number, }>;
 
-/**
- * One automation's numbers.
- */
 export type AutomationMetrics = DeepReadonly<{ app: string, name: string,
 /**
  * How many times its actions started.
@@ -305,14 +248,7 @@ failed: number,
  */
 frameToAction: Spread | null, }>;
 
-/**
- * A saved automation, as the Automations page lists it.
- */
-export type AutomationSummary = DeepReadonly<{
-/**
- * The automation.
- */
-automation: AutomationDef,
+export type AutomationSummary = DeepReadonly<{ automation: AutomationDef,
 /**
  * Why the runtime cannot run it as saved, such as a value that was
  * removed since.
@@ -510,20 +446,12 @@ export type Chart = DeepReadonly<{
  * How long each bar spans; bar `n` counts the times from `n` bars to
  * `n + 1`.
  */
-barNs: number,
-/**
- * How many times each bar counts.
- */
-counts: number[],
+barNs: number, counts: Array<number>,
 /**
  * How many times come after the last bar, as a few far slower times
  * would leave the rest too thin to read.
  */
-over: number,
-/**
- * How many times in all.
- */
-samples: number, }>;
+over: number, samples: number, }>;
 
 /**
  * How a value is read from its region.
@@ -583,7 +511,11 @@ tolerance: number, }>;
 /**
  * A value's check as the UI describes it.
  */
-export type CheckSpec = DeepReadonly<{ "kind": "number", region: RegionDef, reference: ReferenceRef,
+export type CheckSpec = DeepReadonly<{ "kind": "number", region: RegionDef,
+/**
+ * The reference's ID in the value's application.
+ */
+reference: string,
 /**
  * Whether digits after the decimal point are ignored.
  */
@@ -593,12 +525,7 @@ whole: boolean,
  * the reference knows. The save lists each once, in order, as
  * [`expected_characters`] does.
  */
-characters?: string, } | { "kind": "barFill", region: RegionDef, filled: ColorDef, empty: ColorDef, } | { "kind": "color", region: RegionDef, color: ColorDef, tolerance: number, } | { "kind": "state", region: RegionDef,
-/**
- * The screenshot the region was drawn on; every state's screenshot
- * must have its window size.
- */
-drawnOn: number, states: Array<StateSpec>, tolerance: number, }>;
+characters?: string, } | { "kind": "barFill", region: RegionDef, filled: ColorDef, empty: ColorDef, } | { "kind": "color", region: RegionDef, color: ColorDef, tolerance: number, } | { "kind": "state", region: RegionDef, states: Array<StateSpec>, tolerance: number, }>;
 
 /**
  * The build of an application that its values were checked against, and
@@ -657,14 +584,13 @@ press: PointDef,
 tolerance: number, }>;
 
 /**
- * [`ClickButton`] as the file spells it.
+ * Which mouse button a click presses, and how many times.
  */
 export type ClickButtonDef = DeepReadonly<"left" | "right" | "double">;
 
 /**
- * How a click reaches its window, as the file spells it: with the cursor
- * when the file names none. A cursor click's return of the focus is the
- * action's own field.
+ * How a click reaches its window, as the file spells it. A cursor click's
+ * return of the focus is the action's own field.
  */
 export type ClickDeliveryDef = DeepReadonly<"cursor" | "message">;
 
@@ -759,7 +685,7 @@ export type Combine = DeepReadonly<"replace" | "add" | "remove">;
 export type Comparison = DeepReadonly<"below" | "atMost" | "equals" | "notEquals" | "atLeast" | "above">;
 
 /**
- * [`Corner`] as the file spells it.
+ * A corner of a window, which a spot is measured from.
  */
 export type CornerDef = DeepReadonly<"topLeft" | "topRight" | "bottomLeft" | "bottomRight">;
 
@@ -794,11 +720,7 @@ app: string | null,
  * value a fix is of, or a reference. Null for a new one. A saved item
  * has one draft at most.
  */
-changes: string | null,
-/**
- * What the lists call it.
- */
-name: string,
+changes: string | null, name: string,
 /**
  * What is still to do before it can be saved, a sentence each.
  */
@@ -823,9 +745,6 @@ export type DraftKind = DeepReadonly<"automation" | "application" | "value" | "f
  */
 export type DraftShot = DeepReadonly<{ index: number, recorded: boolean, }>;
 
-/**
- * A saved draft, as the lists show it.
- */
 export type DraftSummary = DeepReadonly<{ id: string,
 /**
  * The draft, or null when its file cannot be read.
@@ -834,11 +753,7 @@ draft: DraftDef | null,
 /**
  * Why its file cannot be read, or null.
  */
-problem: string | null,
-/**
- * How many screenshots it keeps.
- */
-screenshots: number, }>;
+problem: string | null, }>;
 
 /**
  * Where an edited value is read and how.
@@ -915,15 +830,7 @@ drawing: EditDrawing, }>;
  * One more example of the text a recording of the whole window looks for:
  * a box the user drew around some of it.
  */
-export type ExampleSpec = DeepReadonly<{
-/**
- * The box.
- */
-region: RegionDef,
-/**
- * The screenshot it is drawn on.
- */
-screenshot: number, }>;
+export type ExampleSpec = DeepReadonly<{ region: RegionDef, screenshot: number, }>;
 
 /**
  * What the user exports.
@@ -1088,11 +995,7 @@ passed: number, }>;
 /**
  * How close a character is to one glyph.
  */
-export type GlyphView = DeepReadonly<{
-/**
- * The glyph's character.
- */
-character: string,
+export type GlyphView = DeepReadonly<{ character: string,
 /**
  * How far the character's shape is from the glyph's, from 0 for the
  * same shape to 1000.
@@ -1131,11 +1034,7 @@ region?: RegionDef, text: string, }>;
 /**
  * The pixels of one kind in the rectangle asked about.
  */
-export type Layer = DeepReadonly<{
-/**
- * How many pixels are of this kind.
- */
-count: number,
+export type Layer = DeepReadonly<{ count: number,
 /**
  * The runs of them in the rectangle, each as the index of its first
  * pixel and of the pixel after its last, row by row from the top, as a
@@ -1146,11 +1045,7 @@ spans: Array<[number, number]> | null, }>;
 /**
  * An automation an export leaves out.
  */
-export type LeftOut = DeepReadonly<{
-/**
- * Its name.
- */
-name: string,
+export type LeftOut = DeepReadonly<{ name: string,
 /**
  * Why, as a sentence.
  */
@@ -1160,28 +1055,13 @@ why: string, }>;
  * What a watched value reads on the newest frame, for the automation
  * editor.
  */
-export type Live = DeepReadonly<{ "kind": "waiting" } | { "kind": "read",
-/**
- * What it reads.
- */
-reading: Reading,
+export type Live = DeepReadonly<{ "kind": "waiting" } | { "kind": "read", reading: Reading,
 /**
  * Whether the condition the editor asked about holds for it, or
  * `None` when it asked about none.
  */
-holds: boolean | null, } | { "kind": "problem",
-/**
- * What is wrong, for the user.
- */
-message: string, } | { "kind": "lost",
-/**
- * What happened, for the user.
- */
-message: string, }>;
+holds: boolean | null, } | { "kind": "problem", message: string, } | { "kind": "lost", message: string, }>;
 
-/**
- * One of the two logs.
- */
 export type LogName = DeepReadonly<"runtime" | "setup">;
 
 /**
@@ -1219,29 +1099,15 @@ export type MatchRule = DeepReadonly<{ "kind": "barFill", filled: ColorDef, empt
 /**
  * What a rule takes of a rectangle of a screenshot.
  */
-export type MatchView = DeepReadonly<{ "kind": "barFill", filled: Layer, empty: Layer, } | { "kind": "color",
-/**
- * The pixels that are near the color on their own.
- */
-near: Layer,
-/**
- * The rectangle's average color.
- */
-average: ColorDef,
+export type MatchView = DeepReadonly<{ "kind": "barFill", filled: Layer, empty: Layer, } | { "kind": "color", near: Layer, average: ColorDef,
 /**
  * The largest difference between the average's red, green, and
  * blue and the color's, which the tolerance bounds.
  */
-distance: number,
-/**
- * Whether the check reads yes on this rectangle.
- */
-matches: boolean, }>;
+distance: number, matches: boolean, }>;
 
 /**
- * What a media action does, spelled in the file as the variant in camel
- * case, such as `play`. It has nothing to check, so the file reads it as
- * it is.
+ * What a media action does.
  */
 export type MediaCommand = DeepReadonly<"play" | "pause" | "next" | "previous">;
 
@@ -1275,18 +1141,7 @@ export type OriginDef = DeepReadonly<{ "kind": "byHand" } | { "kind": "recording
  */
 file: string, }>;
 
-/**
- * One saved value in a [`CaptureOutline`].
- */
-export type OutlinedValue = DeepReadonly<{
-/**
- * The value's ID.
- */
-id: string,
-/**
- * The value's name.
- */
-name: string,
+export type OutlinedValue = DeepReadonly<{ id: string, name: string,
 /**
  * Whether an enabled automation watches it, so the runtime copies it.
  */
@@ -1318,11 +1173,7 @@ panel?: PanelDef, }>;
  * An application's live readings, as its panel or the Values page shows
  * them.
  */
-export type OverlayView = DeepReadonly<{
-/**
- * The application's name.
- */
-name: string,
+export type OverlayView = DeepReadonly<{ name: string,
 /**
  * Why there are no readings, such as that the application is not
  * running, or `None` while there are.
@@ -1396,15 +1247,7 @@ slowestMs: number, }>;
 /**
  * How far a [`TraceView`] has read its file.
  */
-export type ReadProgress = DeepReadonly<{
-/**
- * The file's name.
- */
-file: string,
-/**
- * The file's size.
- */
-bytes: number,
+export type ReadProgress = DeepReadonly<{ file: string, bytes: number,
 /**
  * How much of it is read. Less than `bytes` while it is read.
  */
@@ -1423,23 +1266,6 @@ skipped: boolean, }>;
  * A value the check read, as the UI shows it.
  */
 export type Reading = DeepReadonly<{ "kind": "number", "value": number } | { "kind": "flag", "value": boolean } | { "kind": "state", "value": string }>;
-
-/**
- * A color's red, green, and blue.
- */
-export type ReadingColor = DeepReadonly<{
-/**
- * Red.
- */
-red: number,
-/**
- * Green.
- */
-green: number,
-/**
- * Blue.
- */
-blue: number, }>;
 
 /**
  * A live reading's debug details.
@@ -1463,18 +1289,6 @@ workings: WorkingsView | null,
 problem: string | null, }>;
 
 /**
- * What may keep a reference from reading as its samples do, for its
- * editor to warn about.
- */
-export type ReadingRisks = DeepReadonly<{
-/**
- * The pairs of characters whose learned shapes match each other, so
- * it may read one as the other: each pair once, in the order it
- * learned them.
- */
-lookalikes: Array<[string, string]>, }>;
-
-/**
  * What a recording of readings records, as the UI describes it.
  */
 export type RecordSpec = DeepReadonly<{
@@ -1483,11 +1297,7 @@ export type RecordSpec = DeepReadonly<{
  * often its window changes size says whether the recording follows
  * the window to another size.
  */
-app: string,
-/**
- * The region of the window to record.
- */
-region: RegionDef,
+app: string, region: RegionDef,
 /**
  * The screenshot the region was drawn on, whose window size the
  * recording keeps.
@@ -1512,33 +1322,18 @@ export type RecordedLabel = DeepReadonly<{
 /**
  * The reading's index in the recording.
  */
-reading: number,
-/**
- * What it shows.
- */
-text: string, }>;
+reading: number, text: string, }>;
 
-/**
- * One reading as the UI shows it.
- */
 export type RecordedReading = DeepReadonly<{
 /**
  * When it first showed, from the start of the recording.
  */
-firstMs: number,
-/**
- * How many frames showed exactly this reading.
- */
-seen: number,
+firstMs: number, seen: number,
 /**
  * The size of text a recording of the whole window took it for when
  * it first showed. `None` for a reading of the region itself.
  */
-size: RecordedSize | null,
-/**
- * What the text reader made of it.
- */
-text: RecordedText,
+size: RecordedSize | null, text: RecordedText,
 /**
  * Each of its characters' shapes, left to right, as an index into the
  * recording's shapes.
@@ -1571,18 +1366,17 @@ frames: number,
 readings: number, }>;
 
 /**
- * The size of text a reading was taken for, as the UI shows it.
+ * One size of text a look over a whole window takes.
  */
 export type RecordedSize = DeepReadonly<{
 /**
- * How tall its characters are in its picture, in pixels: about as
- * tall as the look searched for at the window's size then.
+ * How tall its characters are on the frame looked over, in pixels.
  */
 height: number,
 /**
- * The one of the recording's sizes it is: how tall the characters of
- * that example were on the screenshot it was drawn on. It differs
- * from `height` when the window had another size.
+ * How tall the characters of the example were that it is the size
+ * of, on the screenshot the user drew it on. It is `height` until the
+ * window changes size.
  */
 example: number, }>;
 
@@ -1599,32 +1393,16 @@ export type RecordingScope = DeepReadonly<"place" | "window">;
 /**
  * What a recording records: the region of a window of one size.
  */
-export type RecordingSettings = DeepReadonly<{
-/**
- * The region of the window.
- */
-region: RegionDef,
+export type RecordingSettings = DeepReadonly<{ region: RegionDef,
 /**
  * The window's size when the region was drawn.
  */
-windowSize: SizeDef,
-/**
- * Where it looks for characters.
- */
-scope: RecordingScope, }>;
+windowSize: SizeDef, scope: RecordingScope, }>;
 
 /**
  * A recording as the UI shows it.
  */
-export type RecordingView = DeepReadonly<{
-/**
- * Its number in the session.
- */
-id: number,
-/**
- * Whether it still records.
- */
-recording: boolean,
+export type RecordingView = DeepReadonly<{ id: number, recording: boolean,
 /**
  * How long it has recorded, or recorded in all once stopped.
  */
@@ -1730,24 +1508,12 @@ export type ReferenceRef = DeepReadonly<{
 /**
  * The application's ID.
  */
-app: string,
-/**
- * The reference's ID in the application's file.
- */
-id: string, }>;
+app: string, id: string, }>;
 
 /**
  * A reference to save, as the UI describes it.
  */
-export type ReferenceSaveSpec = DeepReadonly<{
-/**
- * The saved application to add the reference to.
- */
-app: string,
-/**
- * The reference's name, such as `Percent font`.
- */
-referenceName: string,
+export type ReferenceSaveSpec = DeepReadonly<{ app: string, referenceName: string,
 /**
  * The characters it is taught, which name the reference when it is
  * saved already.
@@ -1758,15 +1524,7 @@ characters: CharactersSpec, }>;
  * A saved reference's name to save, as the UI describes it. Its samples
  * stay as they are saved, but for those it leaves out.
  */
-export type ReferenceSettingsSpec = DeepReadonly<{
-/**
- * The saved reference.
- */
-reference: ReferenceRef,
-/**
- * The reference's name, the one it has or a new one.
- */
-referenceName: string,
+export type ReferenceSettingsSpec = DeepReadonly<{ reference: ReferenceRef, referenceName: string,
 /**
  * The picture file names of the saved samples it leaves out, which
  * saving it removes.
@@ -1858,19 +1616,7 @@ text: string, }>;
 /**
  * A value to save, as the UI describes it.
  */
-export type SaveSpec = DeepReadonly<{
-/**
- * The saved application to add the value to.
- */
-app: string,
-/**
- * The value's name, such as `Progress`.
- */
-valueName: string,
-/**
- * The check, with the session's screenshots it names.
- */
-check: CheckSpec,
+export type SaveSpec = DeepReadonly<{ app: string, valueName: string, check: CheckSpec,
 /**
  * The screenshot the region was drawn on, whose size the value keeps.
  */
@@ -1885,19 +1631,6 @@ pin: PinDef,
  * reads. Only a check that reads anywhere in its region may have one.
  */
 readingArea: boolean, }>;
-
-/**
- * Where a reference was saved.
- */
-export type SavedReference = DeepReadonly<{
-/**
- * The application's ID.
- */
-app: string,
-/**
- * The reference's ID.
- */
-reference: string, }>;
 
 /**
  * Where a value was saved.
@@ -1943,14 +1676,8 @@ pin?: PinDef,
 /**
  * Whether the user drew the region as a reading area: larger than what
  * it reads, to cover every place content that moves inside the window
- * can show. Left out of the file when it is not.
- *
- * Setup guidance only. The setup app shows the region as a reading
- * area when the value is listed or drawn again. Nothing that places
- * or reads the region looks at it, so the value reads the same with
- * and without it. Only a check that
- * [reads anywhere in its region](CheckDef::reads_anywhere) may have
- * one.
+ * can show. It only guides the setup app, and only a check that
+ * [reads anywhere in its region](CheckDef::reads_anywhere) has one.
  */
 readingArea?: boolean,
 /**
@@ -2063,11 +1790,7 @@ matches: Array<AppChoice>, }>;
 /**
  * A shared file as the import dialog shows it, before anything is saved.
  */
-export type SharedView = DeepReadonly<{
-/**
- * The file's applications, in its order.
- */
-apps: Array<SharedAppView>,
+export type SharedView = DeepReadonly<{ apps: Array<SharedAppView>,
 /**
  * The file's automations, turned off, each naming an application by its
  * place among `apps`, counted from 1.
@@ -2113,15 +1836,16 @@ height: number, }>;
 /**
  * A middle and a slow time, in nanoseconds.
  */
-export type Spread = DeepReadonly<{
-/**
- * The median.
- */
-medianNs: number,
+export type Spread = DeepReadonly<{ medianNs: number,
 /**
  * The 95th percentile: 1 in 20 took longer.
  */
 p95Ns: number, }>;
+
+/**
+ * Whether Windows starts the runtime when the user signs in.
+ */
+export type StartsWithWindows = DeepReadonly<"off" | "on" | "turnedOffInWindows">;
 
 /**
  * One look a state check knows, such as a corner showing `Paused`.
@@ -2159,11 +1883,7 @@ selection?: SelectionSpec, }>;
 /**
  * How far the region is from one state's picture.
  */
-export type StateView = DeepReadonly<{
-/**
- * The state's name.
- */
-name: string,
+export type StateView = DeepReadonly<{ name: string,
 /**
  * The summed difference of the compared channels.
  */
@@ -2229,26 +1949,14 @@ keepFiles: number, }>;
 /**
  * A trace file, as the Debug page lists it.
  */
-export type TraceFile = DeepReadonly<{
-/**
- * Its name.
- */
-name: string,
-/**
- * Its size.
- */
-bytes: number, }>;
+export type TraceFile = DeepReadonly<{ name: string, bytes: number, }>;
 
 /**
  * The metrics of one trace file over one range. Counts go by whole
  * seconds, so a range's counts can take in up to a second before it, while
  * its times and rows start where it does.
  */
-export type TraceMetrics = DeepReadonly<{
-/**
- * How much of the file is read.
- */
-progress: ReadProgress,
+export type TraceMetrics = DeepReadonly<{ progress: ReadProgress,
 /**
  * The categories the file holds rows of. A number of another category
  * was not recorded.
@@ -2274,15 +1982,7 @@ ruleHandling: Spread | null,
 /**
  * How long each automation's actions took to run.
  */
-actionRun: Spread | null,
-/**
- * How many values were read.
- */
-reads: number,
-/**
- * How many values changed.
- */
-changes: number,
+actionRun: Spread | null, reads: number, changes: number,
 /**
  * How many automations' actions started.
  */
@@ -2334,19 +2034,11 @@ cause: number | null, detail: string, }>;
 /**
  * The rows a [`RowFilter`] picks.
  */
-export type TraceRows = DeepReadonly<{
-/**
- * How much of the file is read.
- */
-progress: ReadProgress,
+export type TraceRows = DeepReadonly<{ progress: ReadProgress,
 /**
  * The newest rows it picks, at most [`SHOWN`], oldest first.
  */
-rows: Array<TraceRow>,
-/**
- * How many rows it picks.
- */
-matching: number,
+rows: Array<TraceRow>, matching: number,
 /**
  * How many rows are held to pick from, the newest [`ROWS`].
  */
@@ -2446,11 +2138,7 @@ export type UnlearnedSample = DeepReadonly<{
 /**
  * The sample's picture file name, which names it in `dropped`.
  */
-image: string,
-/**
- * The text the sample shows.
- */
-text: string,
+image: string, text: string,
 /**
  * Why the reference cannot learn it, as a sentence.
  */
@@ -2492,9 +2180,6 @@ origin: OriginDef,
  */
 screen: ScreenDef, }>;
 
-/**
- * One value's numbers.
- */
 export type ValueMetrics = DeepReadonly<{ app: string, name: string, reads: number, changes: number,
 /**
  * When it last changed, in the whole trace.
@@ -2508,19 +2193,7 @@ check: Spread | null, }>;
 /**
  * One value's line in the overlay.
  */
-export type ValueView = DeepReadonly<{
-/**
- * The value's ID.
- */
-id: string,
-/**
- * The value's name.
- */
-name: string,
-/**
- * Its reading, or `None` when there is none.
- */
-reading: Reading | null,
+export type ValueView = DeepReadonly<{ id: string, name: string, reading: Reading | null,
 /**
  * Why it has no reading, or `None` when it has one or no frame has
  * arrived yet.
@@ -2555,11 +2228,7 @@ export type WindowChoice = DeepReadonly<{
 /**
  * The window's handle, which the capture takes.
  */
-handle: number,
-/**
- * The window's title.
- */
-title: string,
+handle: number, title: string,
 /**
  * The window's class name, which a window match can use.
  */
@@ -2606,11 +2275,7 @@ fallback: FallbackDef, }>;
 /**
  * A running window that an application's window match takes.
  */
-export type WindowFit = DeepReadonly<{
-/**
- * The window's handle.
- */
-handle: number,
+export type WindowFit = DeepReadonly<{ handle: number,
 /**
  * Whether it is taken only because no window qualifies.
  */
@@ -2645,52 +2310,16 @@ antiCheat: Array<string>, }>;
  * How one open window compares with an application's window match, for
  * the debug details: which fields match, and whether the match takes it.
  */
-export type WindowScore = DeepReadonly<{
-/**
- * The window's handle.
- */
-handle: number,
-/**
- * Whether its title matches the title's pattern.
- */
-title: boolean,
-/**
- * Whether its class matches the class's pattern.
- */
-class: boolean,
-/**
- * Whether its executable matches the executable's pattern.
- */
-executable: boolean,
+export type WindowScore = DeepReadonly<{ handle: number, title: boolean, class: boolean, executable: boolean,
 /**
  * How the match takes it, or `None` when it does not.
  */
 fit: WindowFit | null, }>;
 
 /**
- * [`Workings`] as the page reads it.
+ * How a check came to its reading of one region.
  */
-export type WorkingsView = DeepReadonly<{ "kind": "number",
-/**
- * The characters.
- */
-characters: Array<CharacterView>, } | { "kind": "barFill",
-/**
- * The pixels nearer the filled color.
- */
-filled: number,
-/**
- * The pixels near either color.
- */
-counted: number, } | { "kind": "color",
-/**
- * The region's average color.
- */
-average: ReadingColor,
-/**
- * The color the check looks for.
- */
-color: ReadingColor,
+export type WorkingsView = DeepReadonly<{ "kind": "number", characters: Array<CharacterView>, } | { "kind": "barFill", filled: number, counted: number, } | { "kind": "color", average: ColorDef, color: ColorDef,
 /**
  * How far each of red, green, and blue may be.
  */
@@ -2711,7 +2340,6 @@ export const LIMITS = {
   "fastestReadMs": 1,
   "maxActionAppBytes": 256,
   "maxCooldownMs": 86400000,
-  "maxExpectedCharacters": 128,
   "maxReleaseMs": 3000,
   "maxSearchPixels": 160000,
   "maxSharedBytes": 16777216,
@@ -2869,1074 +2497,6 @@ export const TRACE_HEADER = "time_ns,thread,event,app,item,value,took_ns,cause,d
 
 /** How many of the newest times of each kind the Debug page's metrics keep. */
 export const TRACE_SAMPLES = 20000;
-
-/**
- * What the Rust side makes of sample paths, links, key presses, screenshot shortcuts, app names, labels and expected
- * characters: the text it keeps, or null when it refuses one; and where sample spots land in sample windows. The
- * page's own checks must read each the same.
- */
-export const PARSE_CASES = {
-  "appName": [
-    {
-      "read": "Player.exe",
-      "text": "Player.exe"
-    },
-    {
-      "read": " Player.exe ",
-      "text": " Player.exe "
-    },
-    {
-      "read": "\ufeffPlayer.exe",
-      "text": "\ufeffPlayer.exe"
-    },
-    {
-      "read": null,
-      "text": ""
-    },
-    {
-      "read": null,
-      "text": "Player\n.exe"
-    },
-    {
-      "read": null,
-      "text": "\u0007"
-    },
-    {
-      "read": null,
-      "text": "Player\u0085.exe"
-    },
-    {
-      "read": null,
-      "text": "\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    },
-    {
-      "read": "\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "text": "\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    }
-  ],
-  "expectedCharacters": [
-    {
-      "read": "578%.",
-      "text": "87.5%"
-    },
-    {
-      "read": "123",
-      "text": " 1 2\t3\n"
-    },
-    {
-      "read": "01%",
-      "text": "%10 0%"
-    },
-    {
-      "read": "Aa",
-      "text": "Aa"
-    },
-    {
-      "read": "",
-      "text": ""
-    },
-    {
-      "read": "",
-      "text": "   "
-    },
-    {
-      "read": "12",
-      "text": "1\u00852"
-    },
-    {
-      "read": "12\ufeff",
-      "text": "\ufeff12"
-    },
-    {
-      "read": "123",
-      "text": "1\u30002\u00a03"
-    },
-    {
-      "read": "x\u200b",
-      "text": "\u2028x\u2029\u200b"
-    },
-    {
-      "read": "e\u0301",
-      "text": "e\u0301"
-    },
-    {
-      "read": "9z\uff11\ud835\udfd9\ud83d\ude00",
-      "text": "\ud835\udfd9z\uff119\ud83d\ude00"
-    },
-    {
-      "read": "12",
-      "text": "1\u00072\u009f"
-    },
-    {
-      "read": "\u0100\u0101\u0102\u0103\u0104\u0105\u0106\u0107\u0108\u0109\u010a\u010b\u010c\u010d\u010e\u010f\u0110\u0111\u0112\u0113\u0114\u0115\u0116\u0117\u0118\u0119\u011a\u011b\u011c\u011d\u011e\u011f\u0120\u0121\u0122\u0123\u0124\u0125\u0126\u0127\u0128\u0129\u012a\u012b\u012c\u012d\u012e\u012f\u0130\u0131\u0132\u0133\u0134\u0135\u0136\u0137\u0138\u0139\u013a\u013b\u013c\u013d\u013e\u013f\u0140\u0141\u0142\u0143\u0144\u0145\u0146\u0147\u0148\u0149\u014a\u014b\u014c\u014d\u014e\u014f\u0150\u0151\u0152\u0153\u0154\u0155\u0156\u0157\u0158\u0159\u015a\u015b\u015c\u015d\u015e\u015f\u0160\u0161\u0162\u0163\u0164\u0165\u0166\u0167\u0168\u0169\u016a\u016b\u016c\u016d\u016e\u016f\u0170\u0171\u0172\u0173\u0174\u0175\u0176\u0177\u0178\u0179\u017a\u017b\u017c\u017d\u017e\u017f",
-      "text": "\u0100\u0101\u0102\u0103\u0104\u0105\u0106\u0107\u0108\u0109\u010a\u010b\u010c\u010d\u010e\u010f\u0110\u0111\u0112\u0113\u0114\u0115\u0116\u0117\u0118\u0119\u011a\u011b\u011c\u011d\u011e\u011f\u0120\u0121\u0122\u0123\u0124\u0125\u0126\u0127\u0128\u0129\u012a\u012b\u012c\u012d\u012e\u012f\u0130\u0131\u0132\u0133\u0134\u0135\u0136\u0137\u0138\u0139\u013a\u013b\u013c\u013d\u013e\u013f\u0140\u0141\u0142\u0143\u0144\u0145\u0146\u0147\u0148\u0149\u014a\u014b\u014c\u014d\u014e\u014f\u0150\u0151\u0152\u0153\u0154\u0155\u0156\u0157\u0158\u0159\u015a\u015b\u015c\u015d\u015e\u015f\u0160\u0161\u0162\u0163\u0164\u0165\u0166\u0167\u0168\u0169\u016a\u016b\u016c\u016d\u016e\u016f\u0170\u0171\u0172\u0173\u0174\u0175\u0176\u0177\u0178\u0179\u017a\u017b\u017c\u017d\u017e\u017f"
-    },
-    {
-      "read": null,
-      "text": "\u0100\u0101\u0102\u0103\u0104\u0105\u0106\u0107\u0108\u0109\u010a\u010b\u010c\u010d\u010e\u010f\u0110\u0111\u0112\u0113\u0114\u0115\u0116\u0117\u0118\u0119\u011a\u011b\u011c\u011d\u011e\u011f\u0120\u0121\u0122\u0123\u0124\u0125\u0126\u0127\u0128\u0129\u012a\u012b\u012c\u012d\u012e\u012f\u0130\u0131\u0132\u0133\u0134\u0135\u0136\u0137\u0138\u0139\u013a\u013b\u013c\u013d\u013e\u013f\u0140\u0141\u0142\u0143\u0144\u0145\u0146\u0147\u0148\u0149\u014a\u014b\u014c\u014d\u014e\u014f\u0150\u0151\u0152\u0153\u0154\u0155\u0156\u0157\u0158\u0159\u015a\u015b\u015c\u015d\u015e\u015f\u0160\u0161\u0162\u0163\u0164\u0165\u0166\u0167\u0168\u0169\u016a\u016b\u016c\u016d\u016e\u016f\u0170\u0171\u0172\u0173\u0174\u0175\u0176\u0177\u0178\u0179\u017a\u017b\u017c\u017d\u017e\u017f\u0180"
-    }
-  ],
-  "keys": [
-    {
-      "read": "Ctrl+Shift+M",
-      "text": "Ctrl+Shift+M"
-    },
-    {
-      "read": "Ctrl+Shift+M",
-      "text": "shift + ctrl + m"
-    },
-    {
-      "read": "Alt+Win+5",
-      "text": "Win+Alt+5"
-    },
-    {
-      "read": "Ctrl+Alt+Shift+Win+M",
-      "text": "Ctrl+Shift+Alt+Win+M"
-    },
-    {
-      "read": "F9",
-      "text": "F9"
-    },
-    {
-      "read": "F1",
-      "text": "f1"
-    },
-    {
-      "read": "F24",
-      "text": "F24"
-    },
-    {
-      "read": "Ctrl+PageDown",
-      "text": "ctrl+pagedown"
-    },
-    {
-      "read": "Space",
-      "text": "Space"
-    },
-    {
-      "read": "A",
-      "text": "a"
-    },
-    {
-      "read": "Ctrl+M",
-      "text": "Ctrl+\u00a0M\u3000"
-    },
-    {
-      "read": null,
-      "text": ""
-    },
-    {
-      "read": null,
-      "text": "Ctrl"
-    },
-    {
-      "read": null,
-      "text": "Ctrl+"
-    },
-    {
-      "read": null,
-      "text": "Ctrl+Ctrl+M"
-    },
-    {
-      "read": null,
-      "text": "M+Ctrl"
-    },
-    {
-      "read": null,
-      "text": "M+N"
-    },
-    {
-      "read": null,
-      "text": "F0"
-    },
-    {
-      "read": null,
-      "text": "F25"
-    },
-    {
-      "read": null,
-      "text": "F01"
-    },
-    {
-      "read": null,
-      "text": "F+1"
-    },
-    {
-      "read": null,
-      "text": "F256"
-    },
-    {
-      "read": null,
-      "text": "Ctrl+Shift+Alt+Win+Meta+M"
-    },
-    {
-      "read": null,
-      "text": "\u00c4"
-    },
-    {
-      "read": null,
-      "text": "PrintScreen"
-    },
-    {
-      "read": null,
-      "text": "Bac\u212aspace"
-    },
-    {
-      "read": null,
-      "text": "\u017fhift+M"
-    },
-    {
-      "read": null,
-      "text": "\ufeffF9"
-    },
-    {
-      "read": null,
-      "text": "M+"
-    },
-    {
-      "read": null,
-      "text": "+M"
-    },
-    {
-      "read": null,
-      "text": "Ctrl++M"
-    },
-    {
-      "read": "F",
-      "text": "F"
-    },
-    {
-      "read": null,
-      "text": "F9x"
-    },
-    {
-      "read": null,
-      "text": "F1+F2"
-    },
-    {
-      "read": "Up",
-      "text": "Up"
-    },
-    {
-      "read": null,
-      "text": "ArrowUp"
-    },
-    {
-      "read": null,
-      "text": "Control+M"
-    }
-  ],
-  "labelCharacters": [
-    {
-      "read": "87.5%",
-      "text": "87.5%"
-    },
-    {
-      "read": "123",
-      "text": " 1 2\t3\n"
-    },
-    {
-      "read": "%100%",
-      "text": "%10 0%"
-    },
-    {
-      "read": "Aa",
-      "text": "Aa"
-    },
-    {
-      "read": "",
-      "text": ""
-    },
-    {
-      "read": "",
-      "text": "   "
-    },
-    {
-      "read": "12",
-      "text": "1\u00852"
-    },
-    {
-      "read": "\ufeff12",
-      "text": "\ufeff12"
-    },
-    {
-      "read": "123",
-      "text": "1\u30002\u00a03"
-    },
-    {
-      "read": "x\u200b",
-      "text": "\u2028x\u2029\u200b"
-    },
-    {
-      "read": "e\u0301",
-      "text": "e\u0301"
-    },
-    {
-      "read": "\ud835\udfd9z\uff119\ud83d\ude00",
-      "text": "\ud835\udfd9z\uff119\ud83d\ude00"
-    },
-    {
-      "read": "1\u00072\u009f",
-      "text": "1\u00072\u009f"
-    },
-    {
-      "read": "\u0100\u0101\u0102\u0103\u0104\u0105\u0106\u0107\u0108\u0109\u010a\u010b\u010c\u010d\u010e\u010f\u0110\u0111\u0112\u0113\u0114\u0115\u0116\u0117\u0118\u0119\u011a\u011b\u011c\u011d\u011e\u011f\u0120\u0121\u0122\u0123\u0124\u0125\u0126\u0127\u0128\u0129\u012a\u012b\u012c\u012d\u012e\u012f\u0130\u0131\u0132\u0133\u0134\u0135\u0136\u0137\u0138\u0139\u013a\u013b\u013c\u013d\u013e\u013f\u0140\u0141\u0142\u0143\u0144\u0145\u0146\u0147\u0148\u0149\u014a\u014b\u014c\u014d\u014e\u014f\u0150\u0151\u0152\u0153\u0154\u0155\u0156\u0157\u0158\u0159\u015a\u015b\u015c\u015d\u015e\u015f\u0160\u0161\u0162\u0163\u0164\u0165\u0166\u0167\u0168\u0169\u016a\u016b\u016c\u016d\u016e\u016f\u0170\u0171\u0172\u0173\u0174\u0175\u0176\u0177\u0178\u0179\u017a\u017b\u017c\u017d\u017e\u017f",
-      "text": "\u0100\u0101\u0102\u0103\u0104\u0105\u0106\u0107\u0108\u0109\u010a\u010b\u010c\u010d\u010e\u010f\u0110\u0111\u0112\u0113\u0114\u0115\u0116\u0117\u0118\u0119\u011a\u011b\u011c\u011d\u011e\u011f\u0120\u0121\u0122\u0123\u0124\u0125\u0126\u0127\u0128\u0129\u012a\u012b\u012c\u012d\u012e\u012f\u0130\u0131\u0132\u0133\u0134\u0135\u0136\u0137\u0138\u0139\u013a\u013b\u013c\u013d\u013e\u013f\u0140\u0141\u0142\u0143\u0144\u0145\u0146\u0147\u0148\u0149\u014a\u014b\u014c\u014d\u014e\u014f\u0150\u0151\u0152\u0153\u0154\u0155\u0156\u0157\u0158\u0159\u015a\u015b\u015c\u015d\u015e\u015f\u0160\u0161\u0162\u0163\u0164\u0165\u0166\u0167\u0168\u0169\u016a\u016b\u016c\u016d\u016e\u016f\u0170\u0171\u0172\u0173\u0174\u0175\u0176\u0177\u0178\u0179\u017a\u017b\u017c\u017d\u017e\u017f"
-    },
-    {
-      "read": "\u0100\u0101\u0102\u0103\u0104\u0105\u0106\u0107\u0108\u0109\u010a\u010b\u010c\u010d\u010e\u010f\u0110\u0111\u0112\u0113\u0114\u0115\u0116\u0117\u0118\u0119\u011a\u011b\u011c\u011d\u011e\u011f\u0120\u0121\u0122\u0123\u0124\u0125\u0126\u0127\u0128\u0129\u012a\u012b\u012c\u012d\u012e\u012f\u0130\u0131\u0132\u0133\u0134\u0135\u0136\u0137\u0138\u0139\u013a\u013b\u013c\u013d\u013e\u013f\u0140\u0141\u0142\u0143\u0144\u0145\u0146\u0147\u0148\u0149\u014a\u014b\u014c\u014d\u014e\u014f\u0150\u0151\u0152\u0153\u0154\u0155\u0156\u0157\u0158\u0159\u015a\u015b\u015c\u015d\u015e\u015f\u0160\u0161\u0162\u0163\u0164\u0165\u0166\u0167\u0168\u0169\u016a\u016b\u016c\u016d\u016e\u016f\u0170\u0171\u0172\u0173\u0174\u0175\u0176\u0177\u0178\u0179\u017a\u017b\u017c\u017d\u017e\u017f\u0180",
-      "text": "\u0100\u0101\u0102\u0103\u0104\u0105\u0106\u0107\u0108\u0109\u010a\u010b\u010c\u010d\u010e\u010f\u0110\u0111\u0112\u0113\u0114\u0115\u0116\u0117\u0118\u0119\u011a\u011b\u011c\u011d\u011e\u011f\u0120\u0121\u0122\u0123\u0124\u0125\u0126\u0127\u0128\u0129\u012a\u012b\u012c\u012d\u012e\u012f\u0130\u0131\u0132\u0133\u0134\u0135\u0136\u0137\u0138\u0139\u013a\u013b\u013c\u013d\u013e\u013f\u0140\u0141\u0142\u0143\u0144\u0145\u0146\u0147\u0148\u0149\u014a\u014b\u014c\u014d\u014e\u014f\u0150\u0151\u0152\u0153\u0154\u0155\u0156\u0157\u0158\u0159\u015a\u015b\u015c\u015d\u015e\u015f\u0160\u0161\u0162\u0163\u0164\u0165\u0166\u0167\u0168\u0169\u016a\u016b\u016c\u016d\u016e\u016f\u0170\u0171\u0172\u0173\u0174\u0175\u0176\u0177\u0178\u0179\u017a\u017b\u017c\u017d\u017e\u017f\u0180"
-    }
-  ],
-  "openTarget": [
-    {
-      "read": "C:\\Tools\\Timer.exe",
-      "text": "C:\\Tools\\Timer.exe"
-    },
-    {
-      "read": "d:/notes/today.txt",
-      "text": "  d:/notes/today.txt "
-    },
-    {
-      "read": "C:\\Timer.exe",
-      "text": "\u00a0C:\\Timer.exe\u3000"
-    },
-    {
-      "read": "https://example.com/a?b=c",
-      "text": "https://example.com/a?b=c"
-    },
-    {
-      "read": "HTTP://example.com",
-      "text": "HTTP://example.com"
-    },
-    {
-      "read": "http://x",
-      "text": "http://x"
-    },
-    {
-      "read": "C:\\",
-      "text": "C:\\"
-    },
-    {
-      "read": "https://a\ufeffb",
-      "text": "https://a\ufeffb"
-    },
-    {
-      "read": null,
-      "text": ""
-    },
-    {
-      "read": null,
-      "text": "   "
-    },
-    {
-      "read": null,
-      "text": "\ufeffC:\\Timer.exe"
-    },
-    {
-      "read": null,
-      "text": "Timer.exe"
-    },
-    {
-      "read": null,
-      "text": "Tools\\Timer.exe"
-    },
-    {
-      "read": null,
-      "text": "C:Timer.exe"
-    },
-    {
-      "read": null,
-      "text": "1:/x"
-    },
-    {
-      "read": null,
-      "text": "\u212a:\\Timer.exe"
-    },
-    {
-      "read": null,
-      "text": "https://"
-    },
-    {
-      "read": null,
-      "text": "https://example.com/a b"
-    },
-    {
-      "read": null,
-      "text": "https://a\u3000b"
-    },
-    {
-      "read": null,
-      "text": "http\u017f://example.com"
-    },
-    {
-      "read": null,
-      "text": "ftp://example.com"
-    },
-    {
-      "read": null,
-      "text": "file:///C:/Tools/Timer.exe"
-    },
-    {
-      "read": null,
-      "text": "search-ms:query=x"
-    },
-    {
-      "read": null,
-      "text": "\\\\server\\share\\run.bat"
-    },
-    {
-      "read": null,
-      "text": "\\\\?\\UNC\\server\\share\\run.bat"
-    },
-    {
-      "read": null,
-      "text": "C:\\Tools\nTimer.exe"
-    },
-    {
-      "read": null,
-      "text": "C:\\Tools\u0085Timer.exe"
-    },
-    {
-      "read": "C:\\\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.exe",
-      "text": "C:\\\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.exe"
-    },
-    {
-      "read": null,
-      "text": "C:\\\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.exe"
-    },
-    {
-      "read": null,
-      "text": "https://\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    },
-    {
-      "read": "https://\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "text": "https://\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    }
-  ],
-  "screenshotShortcut": [
-    {
-      "read": "F9",
-      "text": "F9"
-    },
-    {
-      "read": "F1",
-      "text": "F1"
-    },
-    {
-      "read": "F24",
-      "text": "F24"
-    },
-    {
-      "read": "PrintScreen",
-      "text": "PrintScreen"
-    },
-    {
-      "read": "Pause",
-      "text": "Pause"
-    },
-    {
-      "read": "Control+Shift+S",
-      "text": "Control+Shift+S"
-    },
-    {
-      "read": "Control+Alt+Shift+Super+PrintScreen",
-      "text": "Control+Alt+Shift+Super+PrintScreen"
-    },
-    {
-      "read": "Alt+7",
-      "text": "Alt+7"
-    },
-    {
-      "read": "Super+Left",
-      "text": "Super+Left"
-    },
-    {
-      "read": "Control+Up",
-      "text": "Control+Up"
-    },
-    {
-      "read": "Shift+Down",
-      "text": "Shift+Down"
-    },
-    {
-      "read": "Alt+Right",
-      "text": "Alt+Right"
-    },
-    {
-      "read": "Control+Space",
-      "text": "Control+Space"
-    },
-    {
-      "read": "Control+Insert",
-      "text": "Control+Insert"
-    },
-    {
-      "read": "Control+Delete",
-      "text": "Control+Delete"
-    },
-    {
-      "read": "Control+Home",
-      "text": "Control+Home"
-    },
-    {
-      "read": "Control+End",
-      "text": "Control+End"
-    },
-    {
-      "read": "Control+PageUp",
-      "text": "Control+PageUp"
-    },
-    {
-      "read": "Shift+PageDown",
-      "text": "Shift+PageDown"
-    },
-    {
-      "read": "Control+F9",
-      "text": "Control+F9"
-    },
-    {
-      "read": "Super+Pause",
-      "text": "Super+Pause"
-    },
-    {
-      "read": null,
-      "text": ""
-    },
-    {
-      "read": null,
-      "text": " F9 "
-    },
-    {
-      "read": null,
-      "text": "F0"
-    },
-    {
-      "read": null,
-      "text": "F25"
-    },
-    {
-      "read": null,
-      "text": "F09"
-    },
-    {
-      "read": null,
-      "text": "S"
-    },
-    {
-      "read": null,
-      "text": "7"
-    },
-    {
-      "read": null,
-      "text": "Space"
-    },
-    {
-      "read": null,
-      "text": "Up"
-    },
-    {
-      "read": null,
-      "text": "Shift+Control+S"
-    },
-    {
-      "read": null,
-      "text": "Super+Alt+S"
-    },
-    {
-      "read": null,
-      "text": "Control+Control+S"
-    },
-    {
-      "read": null,
-      "text": "Control+"
-    },
-    {
-      "read": null,
-      "text": "Control"
-    },
-    {
-      "read": null,
-      "text": "Control+s"
-    },
-    {
-      "read": null,
-      "text": "Ctrl+S"
-    },
-    {
-      "read": null,
-      "text": "Win+S"
-    },
-    {
-      "read": null,
-      "text": "Control+Enter"
-    },
-    {
-      "read": null,
-      "text": "Control+Bogus"
-    },
-    {
-      "read": null,
-      "text": "Bogus"
-    }
-  ],
-  "soundFile": [
-    {
-      "read": "C:\\Sounds\\Ding.wav",
-      "text": "C:\\Sounds\\Ding.wav"
-    },
-    {
-      "read": "c:/sounds/ding.WAV",
-      "text": " c:/sounds/ding.WAV "
-    },
-    {
-      "read": "C:\\.wav",
-      "text": "C:\\.wav"
-    },
-    {
-      "read": null,
-      "text": ""
-    },
-    {
-      "read": null,
-      "text": "   "
-    },
-    {
-      "read": null,
-      "text": ".wav"
-    },
-    {
-      "read": null,
-      "text": "Ding.wav"
-    },
-    {
-      "read": null,
-      "text": "C:\\Sounds\\Ding.mp3"
-    },
-    {
-      "read": null,
-      "text": "C:\\Sounds\\Ding.wave"
-    },
-    {
-      "read": null,
-      "text": "https://example.com/ding.wav"
-    },
-    {
-      "read": null,
-      "text": "\\\\server\\sounds\\ding.wav"
-    },
-    {
-      "read": null,
-      "text": "\u212a:\\Ding.wav"
-    },
-    {
-      "read": null,
-      "text": "\ufeffC:\\Ding.wav"
-    },
-    {
-      "read": null,
-      "text": "C:\\Sounds\u0007.wav"
-    },
-    {
-      "read": null,
-      "text": "C:\\\u00e9.wa"
-    },
-    {
-      "read": "C:\\\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav",
-      "text": "C:\\\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav"
-    },
-    {
-      "read": null,
-      "text": "C:\\\u00e9\u00e9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav"
-    }
-  ],
-  "spotPlacement": [
-    {
-      "at": {
-        "corner": "topLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 0
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topLeft",
-        "x": 9,
-        "y": 15
-      },
-      "place": {
-        "x": 9,
-        "y": 15
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topLeft",
-        "x": 1279,
-        "y": 719
-      },
-      "place": {
-        "x": 1279,
-        "y": 719
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topLeft",
-        "x": 1280,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topLeft",
-        "x": 0,
-        "y": 720
-      },
-      "place": null,
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 0
-      },
-      "window": {
-        "height": 1,
-        "width": 1
-      }
-    },
-    {
-      "at": {
-        "corner": "topLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 0,
-        "width": 0
-      }
-    },
-    {
-      "at": {
-        "corner": "topRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 1279,
-        "y": 0
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topRight",
-        "x": 9,
-        "y": 15
-      },
-      "place": {
-        "x": 1270,
-        "y": 15
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topRight",
-        "x": 1279,
-        "y": 719
-      },
-      "place": {
-        "x": 0,
-        "y": 719
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topRight",
-        "x": 1280,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topRight",
-        "x": 0,
-        "y": 720
-      },
-      "place": null,
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 0
-      },
-      "window": {
-        "height": 1,
-        "width": 1
-      }
-    },
-    {
-      "at": {
-        "corner": "topRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 0,
-        "width": 0
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 719
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomLeft",
-        "x": 9,
-        "y": 15
-      },
-      "place": {
-        "x": 9,
-        "y": 704
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomLeft",
-        "x": 1279,
-        "y": 719
-      },
-      "place": {
-        "x": 1279,
-        "y": 0
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomLeft",
-        "x": 1280,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomLeft",
-        "x": 0,
-        "y": 720
-      },
-      "place": null,
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 0
-      },
-      "window": {
-        "height": 1,
-        "width": 1
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 0,
-        "width": 0
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 1279,
-        "y": 719
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomRight",
-        "x": 9,
-        "y": 15
-      },
-      "place": {
-        "x": 1270,
-        "y": 704
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomRight",
-        "x": 1279,
-        "y": 719
-      },
-      "place": {
-        "x": 0,
-        "y": 0
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomRight",
-        "x": 1280,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomRight",
-        "x": 0,
-        "y": 720
-      },
-      "place": null,
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 0
-      },
-      "window": {
-        "height": 1,
-        "width": 1
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 0,
-        "width": 0
-      }
-    }
-  ]
-} as const;
 
 /** The settings a new install starts with. */
 export const DEFAULT_SETTINGS: SettingsFile = {
