@@ -112,7 +112,7 @@ export function ExportShared({ scope, name, app, onClose }: Props) {
           : `The pictures show parts of ${app}’s window, and the file holds the window title AppyTappy looks for.`}
       </p>
       <Problem text={error} />
-      <div className="dialog-actions">
+      <div className="actions">
         <button type="button" className="btn" disabled={busy} onClick={onClose}>
           Cancel
         </button>

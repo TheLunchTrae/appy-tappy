@@ -685,7 +685,7 @@ export function App() {
             <h2 id="leave-title">{question.title}</h2>
             <p id="leave-what">{question.text}</p>
             <Problem text={leaveError} />
-            <div className="dialog-actions">
+            <div className="actions">
               <button
                 type="button"
                 className="btn"

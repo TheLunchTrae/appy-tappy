@@ -232,7 +232,7 @@ export function RuntimeTrace() {
         <fieldset className="trace-record">
           <legend>Record</legend>
           {TRACE_CATEGORIES.map((category) => (
-            <div key={category} className="trace-category">
+            <div key={category} className="check-row">
               <input
                 id={`trace-${category}`}
                 type="checkbox"

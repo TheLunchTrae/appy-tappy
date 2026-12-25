@@ -81,7 +81,7 @@ export function ExportBundle({ trace, onClose }: Props) {
       </div>
       <p className="warn">The bundle holds your applications&apos; window titles and names.</p>
       <Problem text={error} />
-      <div className="dialog-actions">
+      <div className="actions">
         <button type="button" className="btn" disabled={busy} onClick={onClose}>
           Cancel
         </button>

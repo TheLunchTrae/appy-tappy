@@ -123,7 +123,7 @@ export function FoundPanel({ finder, findBlocked, onFind, onCheck }: PanelProps)
       : `${plural(view.more, 'more was', 'more were')} left out. Add the ones you want, then find again for the rest.`,
   ].filter((part) => part !== null);
   return (
-    <section className="autofill" aria-labelledby="found-title">
+    <section className="record autofill" aria-labelledby="found-title">
       <div className="row">
         <h3 id="found-title" ref={title} tabIndex={-1}>
           {rows.length === 0 ? 'Found nothing more like it' : `Found ${rows.length} more like it`}
