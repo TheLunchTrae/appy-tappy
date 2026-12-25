@@ -6,7 +6,7 @@
 use appytappy_config::anti_cheat::allows_input;
 use appytappy_config::app_file::AppFile;
 use appytappy_config::automation_file::{ClickAtDef, ClickDeliveryDef};
-use appytappy_config::click::{Click, ClickAt, ClickButton, ClickPicture};
+use appytappy_config::click::{ClickAt, ClickButton, ClickPicture};
 use appytappy_sources::screen::click::{ClickPictureError, ClickSearch};
 use appytappy_sources::screen::mask::Mask;
 use appytappy_sources::screen::place::Target;
@@ -104,18 +104,18 @@ impl<H: Host> Owner<H> {
     /// clicks in, and the watched one when the automation has one, with the
     /// anti-cheat class none.
     pub(crate) fn click_now(&self, click: &ClickSpec) -> Result<ClickSent, String> {
-        let invalid = |error: appytappy_config::click::InvalidClick| sentence(&error.to_string());
-        let at = click.at.to_at().map_err(invalid)?;
-        let delivery = click.delivery.to_delivery(click.return_focus);
-        let click_ = Click::new(&click.app, click.button, delivery, at).map_err(invalid)?;
+        let at = click
+            .at
+            .to_at()
+            .map_err(|error| sentence(&error.to_string()))?;
         let stores = self.stores()?;
         if let Some(watched) = &click.watched {
             allows_clicks(&stores.app(watched)?.file)?;
         }
-        let app = stores.app(&click_.app)?.file;
+        let app = stores.app(&click.app)?.file;
         allows_clicks(&app)?;
         let search;
-        let target = match &click_.at {
+        let target = match &at {
             ClickAt::Spot(spot) => Target::Spot(*spot),
             ClickAt::Picture(wanted) => {
                 search = self.click_search(wanted)?;
@@ -127,8 +127,8 @@ impl<H: Host> Owner<H> {
                 app: &app.name,
                 window: &app.window.to_match(),
                 target,
-                button: click_.button,
-                delivery: click_.delivery,
+                button: click.button,
+                delivery: click.delivery.to_delivery(click.return_focus),
             })
             .map_err(|error| sentence(&error))
     }
@@ -571,10 +571,6 @@ mod tests {
         assert_eq!(
             harness.owner.click_now(&click("gone")),
             Err("That application is no longer saved.".to_owned())
-        );
-        assert_eq!(
-            harness.owner.click_now(&click("Not An ID")),
-            Err("A click needs the application it clicks in.".to_owned())
         );
         let gone = spot_click(Some("gone"), "example", ClickDeliveryDef::Message);
         assert_eq!(
