@@ -3,7 +3,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
-import type { DebugOverview } from '../../src/lib/bindings.ts';
+import type { DebugOverview, TraceSummary } from '../../src/lib/bindings.ts';
 import { DebugPage } from '../../src/pages/DebugPage.tsx';
 
 afterEach(async () => {
@@ -37,4 +37,27 @@ test('a logs folder that cannot be opened says why until it opens', async () => 
   refused = false;
   await user.click(open);
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('the bundle offers the trace that is newest when it is exported', async () => {
+  const summary = (file: string): TraceSummary => ({
+    file,
+    bytes: 2048,
+    partial: false,
+    frameToAction: null,
+    ruleHandling: null,
+    actionRun: null,
+    dropped: 0,
+    newest: [],
+    problem: null,
+  });
+  let newest = summary('trace-1.csv');
+  mockIPC(async (command) => (command === 'debug_overview' ? { ...NO_TRACE, trace: newest } : ''));
+  const user = userEvent.setup();
+  render(<DebugPage />);
+  await screen.findByText(/^From trace-1\.csv/u);
+  await user.click(screen.getByRole('tab', { name: 'Logs' }));
+  newest = summary('trace-2.csv');
+  await user.click(screen.getByRole('button', { name: 'Export debug bundle' }));
+  expect(await screen.findByText(/^trace-2\.csv, /u)).not.toBeNull();
 });

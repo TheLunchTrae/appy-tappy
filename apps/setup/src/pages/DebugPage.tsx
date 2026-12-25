@@ -327,6 +327,11 @@ export function DebugPage() {
       setFolderError(errorText(failure));
     }
   };
+  // The overview stands still while another tab shows, and the runtime may have moved on to another trace since.
+  const exportBundle = async (): Promise<void> => {
+    await refresh();
+    setExporting(true);
+  };
   return (
     <main className="page">
       <div className="page-head">
@@ -346,7 +351,7 @@ export function DebugPage() {
             type="button"
             className="btn primary"
             onClick={() => {
-              setExporting(true);
+              background(exportBundle());
             }}
           >
             Export debug bundle
