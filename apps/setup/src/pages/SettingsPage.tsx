@@ -88,79 +88,30 @@ function StartWithWindows() {
   );
 }
 
-/** Whether the runtime starts with automations as the tray's Enabled item last left them, or always on. */
-function RememberEnabled() {
-  const { settings, change } = useSettings();
-  const [error, setError] = useState<string | null>(null);
-  const turn = (on: boolean): void => {
-    change((current) => ({ ...current, rememberEnabled: on })).then(
-      (problem) => {
-        setError(problem);
-      },
-      (failure: unknown) => {
-        setError(errorText(failure));
-      },
-    );
-  };
-  return (
-    <div className="set-row">
-      <div className="what">
-        <span className="set-name">
-          <span id="remember-enabled">Remember whether automations are on</span>
-          <Hint topic="Remember whether automations are on" id="remember-enabled-hint">
-            When on, AppyTappy starts with automations on or off as you last set them from the tray.
-          </Hint>
-        </span>
-        <span className="note" id="remember-enabled-note">
-          When off, automations are on each time AppyTappy starts.
-        </span>
-        {error === null ? null : (
-          <span className="warn" role="alert">
-            {error}
-          </span>
-        )}
-      </div>
-      <button
-        type="button"
-        role="switch"
-        className="switch"
-        aria-labelledby="remember-enabled"
-        aria-describedby="remember-enabled-note remember-enabled-hint"
-        aria-checked={settings.rememberEnabled}
-        onClick={() => {
-          turn(!settings.rememberEnabled);
-        }}
-      />
-    </div>
-  );
+interface SwitchProps {
+  /** The setting the switch turns on and off. */
+  readonly which: 'rememberEnabled' | 'showDebug';
+  readonly id: string;
+  readonly label: string;
+  readonly hint: string;
+  readonly note: string;
 }
 
-/** Whether the setup app shows its debug details: the Debug page, and `setup.log`. */
-function ShowDebug() {
+function SwitchSetting({ which, id, label, hint, note }: SwitchProps) {
   const { settings, change } = useSettings();
   const [error, setError] = useState<string | null>(null);
-  const turn = (on: boolean): void => {
-    change((current) => ({ ...current, showDebug: on })).then(
-      (problem) => {
-        setError(problem);
-      },
-      (failure: unknown) => {
-        setError(errorText(failure));
-      },
-    );
-  };
+  const on = settings[which];
   return (
     <div className="set-row">
       <div className="what">
         <span className="set-name">
-          <span id="show-debug">Show debug details</span>
-          <Hint topic="Show debug details" id="show-debug-hint">
-            While on, AppyTappy Setup also writes its own log, setup.log, beside the runtime&apos;s log.
+          <span id={id}>{label}</span>
+          <Hint topic={label} id={`${id}-hint`}>
+            {hint}
           </Hint>
         </span>
-        <span className="note" id="show-debug-note">
-          Adds a Debug page with the runtime&apos;s state, the newest trace, both logs and a debug bundle to share, and
-          shows the working behind live readings, capture outlines and window match scores.
+        <span className="note" id={`${id}-note`}>
+          {note}
         </span>
         {error === null ? null : (
           <span className="warn" role="alert">
@@ -172,11 +123,13 @@ function ShowDebug() {
         type="button"
         role="switch"
         className="switch"
-        aria-labelledby="show-debug"
-        aria-describedby="show-debug-note show-debug-hint"
-        aria-checked={settings.showDebug}
+        aria-labelledby={id}
+        aria-describedby={`${id}-note ${id}-hint`}
+        aria-checked={on}
         onClick={() => {
-          turn(!settings.showDebug);
+          change((current) => ({ ...current, [which]: !on })).then(setError, (failure: unknown) => {
+            setError(errorText(failure));
+          });
         }}
       />
     </div>
@@ -308,7 +261,13 @@ export function SettingsPage({ problem, onImported }: Props) {
         <section className="card" aria-labelledby="settings-general">
           <h2 id="settings-general">General</h2>
           <StartWithWindows />
-          <RememberEnabled />
+          <SwitchSetting
+            which="rememberEnabled"
+            id="remember-enabled"
+            label="Remember whether automations are on"
+            hint="When on, AppyTappy starts with automations on or off as you last set them from the tray."
+            note="When off, automations are on each time AppyTappy starts."
+          />
           <ScreenshotShortcut />
         </section>
         <Share onImported={onImported} />
@@ -330,7 +289,13 @@ export function SettingsPage({ problem, onImported }: Props) {
         </section>
         <section className="card" aria-labelledby="settings-debug">
           <h2 id="settings-debug">Debug</h2>
-          <ShowDebug />
+          <SwitchSetting
+            which="showDebug"
+            id="show-debug"
+            label="Show debug details"
+            hint="While on, AppyTappy Setup also writes its own log, setup.log, beside the runtime's log."
+            note="Adds a Debug page with the runtime's state, the newest trace, both logs and a debug bundle to share, and shows the working behind live readings, capture outlines and window match scores."
+          />
         </section>
         <RuntimeTrace />
       </div>
