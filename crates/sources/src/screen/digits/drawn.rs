@@ -6,6 +6,8 @@
 //! each time, as it does in an application that scales its interface or
 //! centers a number whose width changes. The strokes are made up here, so
 //! the tests carry no application's font.
+//!
+//! [`paint`] draws from rows of cells instead, for a test about single pixels.
 
 use crate::screen::{Image, Size};
 
@@ -349,4 +351,43 @@ fn pixel(near: &[Stroke], (left, top): (f64, f64), height: f64, colors: Colors) 
             .and_then(|mean| u8::try_from(mean).ok())
             .expect("a mean of bytes")
     })
+}
+
+/// The picture of `rows` whose cells have the colors `palette` gives them.
+pub(crate) fn paint(rows: &[impl AsRef<str>], palette: impl Fn(char) -> Bgr) -> Image {
+    let size = Size {
+        width: u32::try_from(rows[0].as_ref().len()).unwrap(),
+        height: u32::try_from(rows.len()).unwrap(),
+    };
+    let bgra = rows
+        .iter()
+        .flat_map(|row| row.as_ref().chars())
+        .flat_map(|cell| {
+            let [blue, green, red] = palette(cell);
+            [blue, green, red, 255]
+        })
+        .collect();
+    Image::new(size, bgra).unwrap()
+}
+
+/// `rows` with a blank cell on every side: a reader takes none of an image's
+/// outermost pixels for ink.
+pub(crate) fn margined(rows: &[impl AsRef<str>]) -> Vec<String> {
+    let mut all: Vec<String> = rows
+        .iter()
+        .map(|row| format!(".{}.", row.as_ref()))
+        .collect();
+    let blank = ".".repeat(all[0].len());
+    all.insert(0, blank.clone());
+    all.push(blank);
+    all
+}
+
+/// Draws `rows` of `#` in `ink` and `.` in `paper`, with a margin of `paper`
+/// a pixel wide around them.
+pub(crate) fn draw_in(rows: &[impl AsRef<str>], ink: Bgr, paper: Bgr) -> Image {
+    paint(
+        &margined(rows),
+        |cell| if cell == '#' { ink } else { paper },
+    )
 }

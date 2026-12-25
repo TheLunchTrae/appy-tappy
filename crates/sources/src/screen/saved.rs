@@ -792,6 +792,7 @@ mod tests {
     use appytappy_config::signal::{Number, Value};
 
     use super::*;
+    use crate::screen::digits::drawn::draw_in;
 
     const OFTEN: SizeChangesDef = SizeChangesDef::Often;
 
@@ -1085,30 +1086,10 @@ mod tests {
                 .collect();
             rings.join(".")
         };
-        let (edge, middle) = (line("#"), line("."));
-        let blank = ".".repeat(edge.len().saturating_add(2));
-        let (edge, middle) = (format!(".{edge}."), format!(".{middle}."));
-        let mut rows = vec![middle.as_str(); 18];
-        rows[0] = &blank;
-        rows[1] = &edge;
-        rows[16] = &edge;
-        rows[17] = &blank;
-        let bgra = rows
-            .concat()
-            .chars()
-            .flat_map(|cell| {
-                if cell == '#' {
-                    [0, 0, 255, 255]
-                } else {
-                    [40, 40, 40, 255]
-                }
-            })
-            .collect();
-        let size = Size {
-            width: u32::try_from(edge.len()).expect("small"),
-            height: 18,
-        };
-        Image::new(size, bgra).expect("matching length")
+        let mut rows = vec![line("."); 16];
+        rows[0] = line("#");
+        rows[15] = line("#");
+        draw_in(&rows, [0, 0, 255], [40, 40, 40])
     }
 
     #[test]
