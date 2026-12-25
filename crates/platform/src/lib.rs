@@ -29,7 +29,7 @@ mod clock;
 mod log;
 mod tray;
 
-pub use autostart::{autostart_enabled, disable_autostart, enable_autostart};
+pub use autostart::{Autostart, autostart_state, disable_autostart, enable_autostart};
 pub use clock::LocalTime;
 pub use host::{
     InstanceGuard, ReloadWatch, Tray, WindowWatch, lower_thread_priority, process_runs_in_session,

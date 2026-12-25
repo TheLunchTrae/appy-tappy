@@ -332,8 +332,12 @@ The runtime's `--autostart on` and `--autostart off` options write and remove
 the value, then exit without starting the runtime. The [installer](Installer.md)
 runs `--autostart on`, and its uninstaller removes the value itself; the
 runtime never turns autostart on by itself. The setup app's Settings page turns
-the same value on and off. Autostart is not in the settings file, because
-Windows reads the registry and the uninstaller cleans it up.
+the same value on and off. Turning AppyTappy off in Task Manager or Windows
+Settings leaves that value alone and records the choice under
+`Explorer\StartupApproved\Run` beside it. The Settings page reads that record
+to show the switch off, and never writes it, because it is Windows' own.
+Autostart is not in the settings file, because Windows reads the registry and
+the uninstaller cleans it up.
 
 The runtime's log is its only output, so when rotating or opening the file
 fails, such as while another program holds it open, it keeps writing to the

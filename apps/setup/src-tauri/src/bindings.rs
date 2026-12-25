@@ -89,7 +89,7 @@ use crate::recording::RecordingView;
 use crate::recording::character::CharacterView;
 use crate::recording::looks::LookRecordingView;
 use crate::selection::{SelectionSpec, SelectionView};
-use crate::settings::SettingsView;
+use crate::settings::{SettingsView, StartsWithWindows};
 use crate::sharing::MAX_SHARED_BYTES;
 use crate::updates::UpdateOffer;
 use crate::window_list::{WindowFit, WindowList, WindowScore};

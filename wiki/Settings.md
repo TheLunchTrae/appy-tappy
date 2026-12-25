@@ -8,7 +8,10 @@ background part picks up a change within a moment.
 
 - **Start AppyTappy when I sign in to Windows.** On, the background part
   starts each time you sign in. The installer turns this on. Turn it off to
-  start AppyTappy only when you open it yourself.
+  start AppyTappy only when you open it yourself. If you turned AppyTappy off
+  under **Startup** in Windows Settings or Task Manager, the switch shows off
+  and only Windows can turn it on again: open Windows Settings, then **Apps**,
+  then **Startup**.
 - **Remember whether automations are on.** Off at first, automations are on
   each time AppyTappy starts. Turn it on to have AppyTappy start with
   automations on or off as you last left them with **Enabled** in the
