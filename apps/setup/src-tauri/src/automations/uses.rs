@@ -95,7 +95,7 @@ pub(crate) fn check_app_unused(stores: &Stores, app: &str, name: &str) -> Result
                 |action| matches!(action, ActionDef::Click { app: target, .. } if target == app),
             )
         }),
-        &format!("{name} as the application it clicks in"),
+        &format!("{name} as the application to click in"),
     )
 }
 
@@ -168,8 +168,19 @@ mod tests {
         assert_eq!(
             check_app_unused(&stores, "example", "Example App"),
             Err(
-                "Click uses Example App as the application it clicks in. Change or delete it \
-                 first."
+                "Click uses Example App as the application to click in. Change or delete it first."
+                    .to_owned()
+            )
+        );
+        let mut again = clicking(&stores, "Click again", &picture);
+        again.when.app = "other".to_owned();
+        file.automations.push(again);
+        stores.automations.save(&file).expect("saves");
+        assert_eq!(
+            check_app_unused(&stores, "example", "Example App"),
+            Err(
+                "Click and Click again use Example App as the application to click in. Change or \
+                 delete them first."
                     .to_owned()
             )
         );
