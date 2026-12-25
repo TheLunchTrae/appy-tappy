@@ -11,9 +11,7 @@ import { Hint } from './Hint.tsx';
 
 interface PanelProps {
   readonly finder: Finder;
-  /** Why the search cannot start, or null when it can. */
   readonly findBlocked: string | null;
-  /** Starts the search, from the selected box. */
   readonly onFind: () => void;
   /** Opens the check of the finds' characters, or null while it is open. */
   readonly onCheck: (() => void) | null;
@@ -30,7 +28,6 @@ function Crop({ picture, label }: { readonly picture: Picture | undefined; reado
   );
 }
 
-/** What a row's text field shows while it has no text. */
 function placeholder(row: FoundRow): string {
   return row.reading ? 'Reading…' : 'Type what it shows';
 }

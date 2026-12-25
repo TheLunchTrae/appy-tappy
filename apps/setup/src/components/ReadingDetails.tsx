@@ -45,7 +45,6 @@ function Characters({ workings }: { readonly workings: Extract<WorkingsView, { k
   );
 }
 
-/** The check's scores, in the form its kind reads with. */
 function Workings({ workings }: { readonly workings: WorkingsView }) {
   switch (workings.kind) {
     case 'number':

@@ -82,7 +82,6 @@ export function useTraceFiles(active: boolean): {
   return { files, error, file, pick: setPicked };
 }
 
-/** The picker of the trace file and the range, shared by the metrics and the rows. */
 export function TracePicker({
   files,
   file,
@@ -199,7 +198,6 @@ function FrameChart({ chart, spread }: { readonly chart: Chart; readonly spread:
   );
 }
 
-/** The metrics of `metrics`: the tiles, the chart, and each value and automation. */
 function MetricsView({ metrics }: { readonly metrics: TraceMetrics }) {
   const { recorded } = metrics;
   // Reads and check times come from the reading rows, so without them those columns would only hold zeros.
@@ -325,7 +323,6 @@ function Progress({ progress }: { readonly progress: ReadProgress }) {
   );
 }
 
-/** The metrics of the trace file `file` over `range`, read on every second. */
 export function TraceMetricsTab({ file, range }: { readonly file: string; readonly range: TraceRange }) {
   const [metrics, setMetrics] = useState<TraceMetrics | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -371,7 +368,6 @@ export function TraceMetricsTab({ file, range }: { readonly file: string; readon
 /** Every kind of row, as the rows start. */
 const EVERY_CATEGORY: readonly TraceCategory[] = CATEGORIES.map((each) => each.category);
 
-/** The trace file `file`'s rows over `range`, filtered as the user picks. */
 export function TraceRowsTab({ file, range }: { readonly file: string; readonly range: TraceRange }) {
   const [categories, setCategories] = useState<readonly TraceCategory[]>(EVERY_CATEGORY);
   const [app, setApp] = useState<string | null>(null);

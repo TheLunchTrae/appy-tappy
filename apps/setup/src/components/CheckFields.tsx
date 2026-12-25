@@ -1,5 +1,3 @@
-// The capture screen's fields for selecting the thing in a region, and for the checks that read with no reference.
-
 import type { ReactNode } from 'react';
 
 import { LIMITS } from '../lib/bindings.ts';
@@ -8,10 +6,8 @@ import { type SelectTool, SELECT_TOOLS, TOOL_NAMES } from '../lib/selection.ts';
 import { BAR_COLORS_HINT } from '../lib/hints.ts';
 import { ColorField, ToleranceField } from './Fields.tsx';
 
-/** Where a picked color goes. */
 export type ColorTarget = 'filled' | 'empty' | 'color';
 
-/** How each selection tool is used, shown under the tools. */
 const TOOL_HELP: Readonly<Record<SelectTool, string | null>> = {
   box: null,
   snap: 'Drag a rough box around the thing. It shrinks to fit, and the plain background around and between its parts is left out. Shift+drag adds a part; Alt+drag removes one.',
@@ -19,7 +15,6 @@ const TOOL_HELP: Readonly<Record<SelectTool, string | null>> = {
     'Click the thing. The selection spreads over similar colors and fills any holes. Shift+click adds a part; Alt+click removes one.',
 };
 
-/** The selection tools, and how alike colors must be to count as the same while selecting. */
 export function SelectFields({
   tool,
   colorMatch,
@@ -104,12 +99,10 @@ interface ColorProps {
   readonly draft: Draft;
   readonly picking: ColorTarget | null;
   readonly canPick: boolean;
-  /** The matching pixels preview of these colors. */
   readonly preview: ReactNode;
   readonly onPicking: (target: ColorTarget | null) => void;
 }
 
-/** One of a check's colors, which is picked from a screenshot. */
 function PickedColor({
   target,
   label,
@@ -133,7 +126,6 @@ function PickedColor({
   );
 }
 
-/** The fields of a bar fill check: its two colors. */
 export function BarColorFields({ preview, ...colors }: ColorProps) {
   return (
     <>
@@ -144,7 +136,6 @@ export function BarColorFields({ preview, ...colors }: ColorProps) {
   );
 }
 
-/** The fields of a color check: its color, and how far the region's may be from it. */
 export function ColorFields({
   preview,
   onDraft,

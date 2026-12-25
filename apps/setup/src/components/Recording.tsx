@@ -35,7 +35,6 @@ function plural(count: number, one: string, many: string): string {
 }
 
 interface DiscardProps {
-  /** The button's label, such as `Discard`. */
   readonly label: string;
   /** How many readings the recording holds. With none it has nothing to lose, in review either. */
   readonly readings: number;
@@ -260,9 +259,7 @@ function Discovered({
 
 interface PanelProps {
   readonly view: RecordingView | null;
-  /** The characters the recording found so far. */
   readonly found: Discovery;
-  /** Whether the reference reads some characters. */
   readonly needs: boolean;
   readonly reviewing: boolean;
   /** How many readings the check learns from now. */
@@ -292,7 +289,6 @@ interface PanelProps {
   readonly focus: RecordFocus;
 }
 
-/** The inspector's part for recording a number's region. */
 export function RecordPanel(props: PanelProps) {
   const { view, found, needs, reviewing, kept, keeping, blocked, appName, crops, error, settingsChanged, focus } =
     props;

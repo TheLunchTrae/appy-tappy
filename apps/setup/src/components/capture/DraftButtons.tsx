@@ -5,10 +5,8 @@ import { Hint } from '../Hint.tsx';
 interface Props {
   /** Whether the capture finishes a draft, which it can then delete. */
   readonly resumed: boolean;
-  /** Whether the draft changes something saved, rather than making something new. */
   readonly changes: boolean;
   readonly busy: boolean;
-  /** Whether there is unsaved work for a draft to keep. */
   readonly unsaved: boolean;
   /** Whether a recording runs or kept readings, which a draft does not keep. */
   readonly losesRecording: boolean;
@@ -16,7 +14,6 @@ interface Props {
   readonly onSave: () => void;
 }
 
-/** The capture's draft buttons: delete the draft it finishes, and save what is set up as a draft. */
 export function DraftButtons({ resumed, changes, busy, unsaved, losesRecording, onDelete, onSave }: Props) {
   return (
     <>

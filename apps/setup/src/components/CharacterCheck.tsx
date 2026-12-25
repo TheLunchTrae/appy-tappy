@@ -44,7 +44,6 @@ function plural(count: number, one: string, many: string): string {
 
 const SOURCE_NAMES = { box: 'Box', find: 'Find', reading: 'Reading' } as const;
 
-/** What a place is called: its box's, find's, or reading's number, as its list shows it. */
 function placeName(place: Place): string {
   return `${SOURCE_NAMES[place.source]} ${place.number}`;
 }
@@ -91,7 +90,6 @@ function Whole({ picture, label }: { readonly picture: Picture | undefined; read
   );
 }
 
-/** A place's picture with one of its characters marked. */
 function Marked({
   place,
   at,
@@ -175,7 +173,6 @@ function Retype({
   );
 }
 
-/** One shape of a step: the shape drawn large, where it shows, and what to do when it is not the step's character. */
 function ShapeTile({
   use,
   step,
@@ -385,7 +382,6 @@ function StepAnswers({
   );
 }
 
-/** The step for one character: its shapes, and the buttons that answer for all of them. */
 function CharacterStep({ step, ...props }: Props & { readonly step: Step }) {
   const { guide, places, needs, picture, onTurn } = props;
   const at = progress(guide, places, needs);
@@ -528,7 +524,6 @@ function UnfittedStep({ guide, places, picture, onTurn, onEdit }: Props) {
   );
 }
 
-/** The check of a reference's characters, one step at a time, shown in place of the screenshot. */
 export function CharacterCheckSheet(props: Props) {
   const { guide, places, needs, onClose } = props;
   const { cursor } = guide;

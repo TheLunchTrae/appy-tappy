@@ -13,7 +13,6 @@ interface QuestionRefs {
   readonly hadFocus: RefObject<boolean>;
 }
 
-/** What {@link useQuestion} gives a cell. */
 export interface QuestionFocus<T extends HTMLElement> {
   /** For the control the question replaces, which takes focus back after an answer given in the question. */
   readonly control: RefObject<T | null>;
