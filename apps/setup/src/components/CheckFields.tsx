@@ -1,17 +1,14 @@
-// The capture screen's fields for selecting the thing in a region, and for the checks that read with no reference.
-
 import type { ReactNode } from 'react';
 
-import { LIMITS } from '../lib/bindings.ts';
 import type { Draft } from '../lib/check.ts';
+import { hex } from '../lib/pixels.ts';
 import { type SelectTool, SELECT_TOOLS, TOOL_NAMES } from '../lib/selection.ts';
 import { BAR_COLORS_HINT } from '../lib/hints.ts';
-import { ColorField, ToleranceField } from './Fields.tsx';
+import { ToleranceField, ToleranceRange } from './Fields.tsx';
+import { Hint } from './Hint.tsx';
 
-/** Where a picked color goes. */
 export type ColorTarget = 'filled' | 'empty' | 'color';
 
-/** How each selection tool is used, shown under the tools. */
 const TOOL_HELP: Readonly<Record<SelectTool, string | null>> = {
   box: null,
   snap: 'Drag a rough box around the thing. It shrinks to fit, and the plain background around and between its parts is left out. Shift+drag adds a part; Alt+drag removes one.',
@@ -19,7 +16,6 @@ const TOOL_HELP: Readonly<Record<SelectTool, string | null>> = {
     'Click the thing. The selection spreads over similar colors and fills any holes. Shift+click adds a part; Alt+click removes one.',
 };
 
-/** The selection tools, and how alike colors must be to count as the same while selecting. */
 export function SelectFields({
   tool,
   colorMatch,
@@ -37,11 +33,6 @@ export function SelectFields({
   readonly onColorMatch: (value: number) => void;
 }) {
   const help = TOOL_HELP[tool];
-  const set = (value: number): void => {
-    if (Number.isInteger(value) && value >= 0 && value <= LIMITS.maxTolerance) {
-      onColorMatch(value);
-    }
-  };
   return (
     <>
       <div className="field">
@@ -66,29 +57,7 @@ export function SelectFields({
       {tool === 'box' ? null : (
         <div className="field">
           <label htmlFor="color-match">Color match</label>
-          <div className="range">
-            <input
-              id="color-match"
-              type="range"
-              min={0}
-              max={LIMITS.maxTolerance}
-              value={colorMatch}
-              onChange={(event) => {
-                set(Number(event.target.value));
-              }}
-            />
-            <input
-              className="input"
-              type="number"
-              min={0}
-              max={LIMITS.maxTolerance}
-              aria-label="Color match"
-              value={colorMatch}
-              onChange={(event) => {
-                set(Number.parseInt(event.target.value, 10));
-              }}
-            />
-          </div>
+          <ToleranceRange id="color-match" label="Color match" value={colorMatch} onChange={onColorMatch} />
           <span className="note">
             How close a color must be to count as the same. Raise it if the selection stops short; lower it if it spills
             over.
@@ -104,12 +73,10 @@ interface ColorProps {
   readonly draft: Draft;
   readonly picking: ColorTarget | null;
   readonly canPick: boolean;
-  /** The matching pixels preview of these colors. */
   readonly preview: ReactNode;
   readonly onPicking: (target: ColorTarget | null) => void;
 }
 
-/** One of a check's colors, which is picked from a screenshot. */
 function PickedColor({
   target,
   label,
@@ -119,21 +86,46 @@ function PickedColor({
   canPick,
   onPicking,
 }: Omit<ColorProps, 'preview'> & { readonly target: ColorTarget; readonly label: string; readonly hint?: string }) {
+  const color = draft[target];
+  const pickingThis = picking === target;
   return (
-    <ColorField
-      label={label}
-      hint={hint}
-      color={draft[target]}
-      picking={picking === target}
-      canPick={canPick}
-      onPick={() => {
-        onPicking(picking === target ? null : target);
-      }}
-    />
+    <div className="field">
+      {hint === undefined ? (
+        <span>{label}</span>
+      ) : (
+        <span className="name">
+          <span>{label}</span>
+          <Hint topic={label}>{hint}</Hint>
+        </span>
+      )}
+      <div className="colorpick">
+        <span className="chip">
+          {color === null ? (
+            'Not picked'
+          ) : (
+            <>
+              <span className="swatch" style={{ background: hex(color) }} />
+              {hex(color)}
+            </>
+          )}
+        </span>
+        <button
+          type="button"
+          className="btn small"
+          aria-pressed={pickingThis}
+          disabled={!canPick}
+          title={canPick ? undefined : 'Select a screenshot first'}
+          onClick={() => {
+            onPicking(pickingThis ? null : target);
+          }}
+        >
+          {pickingThis ? 'Cancel' : 'Pick'}
+        </button>
+      </div>
+    </div>
   );
 }
 
-/** The fields of a bar fill check: its two colors. */
 export function BarColorFields({ preview, ...colors }: ColorProps) {
   return (
     <>
@@ -144,7 +136,6 @@ export function BarColorFields({ preview, ...colors }: ColorProps) {
   );
 }
 
-/** The fields of a color check: its color, and how far the region's may be from it. */
 export function ColorFields({
   preview,
   onDraft,

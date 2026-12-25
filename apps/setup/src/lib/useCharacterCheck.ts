@@ -57,9 +57,7 @@ function readingPlace(
 
 /**
  * The readings a reference saved next would learn, each with its text: while review is open, the ones its Keep
- * would put on the draft, since the save waits for it; otherwise the ones the draft keeps. The offer above Save
- * reference counts their characters, and the check asks about each of them, so the offer never names a character
- * the check has no step for.
+ * would put on the draft, since the save waits for it; otherwise the ones the draft keeps.
  */
 export function savedReadings(
   reviewing: boolean,
@@ -76,13 +74,9 @@ export interface DrawnBox {
 }
 
 /**
- * The places a check goes over: every box, every find listed, ticked or not, and every recorded reading. It asks
- * about the boxes, the finds, the readings review keeps, and the `saved` ones, which {@link savedReadings} lists:
- * a reading the draft keeps is learned on a save even after review, reopened, left it out without Keep, so it
- * counts as kept here, and the check leaves it out of the draft like any kept place. A box whose characters have
- * not arrived waits like text still being read. Any other reading review leaves out shows only shapes the kept
- * ones show, so it has nothing to ask about, but it gets the answers too: review compares the texts of all the
- * readings, and would flag a kept reading the check fixed against a left-out one it did not.
+ * The places a check goes over: every box, every find listed, ticked or not, and every recorded reading. A reading
+ * review leaves out gets the answers too, though the check does not ask about it: review compares the texts of all
+ * the readings, and would flag a kept reading the check fixed against a left-out one it did not.
  */
 export function checkPlaces(
   drawn: readonly DrawnBox[],
@@ -133,10 +127,8 @@ export function checkPlaces(
 }
 
 /**
- * What an Escape key press closes on the capture screen: the character check when it is open, since it covers
- * review, or else review, which then closes without keeping while its edits stay for the next review. Nothing for
- * another key, or for an Escape that something with focus already took as its own and marked with preventDefault,
- * such as a question's answer, a hint, or a shortcut being chosen.
+ * What an Escape key press closes on the capture screen: the character check, since it covers review, or else review.
+ * Nothing when something with focus took the key as its own and marked it with preventDefault.
  */
 export function escapeCloses(
   event: Pick<KeyboardEvent, 'key' | 'defaultPrevented'>,
@@ -151,10 +143,6 @@ export function escapeCloses(
   return open.reviewing ? 'review' : null;
 }
 
-/**
- * The places a reference saved next would learn from: each box of `places` with text, and each of the `recorded`
- * readings among `saved`, which {@link savedReadings} lists, with the text it has there.
- */
 export function learnedPlaces(
   places: readonly Place[],
   recorded: RecordingView['readings'],
@@ -185,9 +173,7 @@ export interface KeptReading extends LeftOut {
 /**
  * Whether review has the reading at `place` ticked after a check's edit of it to `entry`, given its `tick` before.
  * A place's keep says whether a save learns the reading, which for one the draft keeps can hold while review's tick
- * is clear. So the tick follows the edit only when the edit changes the keep: an answer that rewrites the text of
- * such a reading does not tick it. One the check keeps again gets the tick it had when the check took it from the
- * draft, `was`, or is ticked when the draft never had it.
+ * is clear, so the tick follows only an edit that changes the keep.
  */
 export function reviewTick(tick: boolean, was: boolean | undefined, place: Place, entry: ReviewEntry): boolean {
   if (entry.keep === place.keep) {
@@ -201,12 +187,8 @@ export function reviewTick(tick: boolean, was: boolean | undefined, place: Place
  * draft never kept, which review alone keeps or leaves out. `recorded` has the readings the draft keeps, and
  * `leftOut` the ones the open check took from it. `tick` is review's tick for the reading before the edit.
  *
- * The draft gets only what the edit changed, so that saving learns what the check wrote and nothing else: `place`
- * has review's text, and what review changed there stays review's until its Keep. So the draft's text gets the
- * characters the edit changed, and the draft keeps the reading or not as before unless the edit changes `place`'s
- * keep: while review is open, an answer that only rewrites the text of a reading review left out without Keep
- * leaves it on the draft. A reading the edit leaves out goes from the draft with its text and review's tick
- * remembered, and one it keeps again comes back with that text.
+ * Only the characters the edit changed reach the draft, so that saving learns what the check wrote and nothing else:
+ * what review changed stays review's until its Keep.
  */
 export function editedReading(
   recorded: ReadonlyMap<number, string>,
@@ -227,9 +209,7 @@ export function editedReading(
   };
 }
 
-/** What the capture screen holds of the check of the reference being taught. */
 export interface Held {
-  /** The open check, or null while it is closed. */
   readonly guide: Guide | null;
   /**
    * What the checks closed since the reference's editor opened leave the next one: their answers, which also say
@@ -241,28 +221,20 @@ export interface Held {
   readonly leftOut: { readonly recording: number | null; readonly readings: ReadonlyMap<number, LeftOut> };
 }
 
-/** What the closed checks leave the next one. */
 interface Past extends Earlier {
   readonly search: number | null;
   readonly recording: number | null;
 }
 
-/** Nothing held: no check is open, and none has answered anything. */
 export const NOTHING_HELD: Held = {
   guide: null,
   past: { answers: new Map(), left: new Set(), seen: new Set(), search: null, recording: null },
   leftOut: { recording: null, readings: new Map() },
 };
 
-/** What changes what the capture screen holds of the check. */
 export type HeldEvent =
   /** The check opens with `guide`, or the open one becomes it. */
   | { readonly kind: 'show'; readonly guide: Guide }
-  /**
-   * The check closes: its answers, the places it left out, and the places that joined it stay for the next
-   * check. `search` and `recording` are the IDs of the search and the recording whose finds and readings it went
-   * over.
-   */
   | { readonly kind: 'close'; readonly search: number | null; readonly recording: number | null }
   /**
    * The reference has the boxes `ids` now. A box that is gone is no place that joined a closed check anymore, so a
@@ -282,10 +254,7 @@ export function leftOutOf(held: Held, recording: number | null): ReadonlyMap<num
   return held.leftOut.recording === recording ? held.leftOut.readings : NOTHING_HELD.leftOut.readings;
 }
 
-/**
- * The answers that stand in `held`: the open check's, which began with the closed checks' and may have taken one
- * back, or else the closed checks'.
- */
+/** The answers that stand: the open check's began with the closed checks', and may have taken one back. */
 export function answersOf(held: Held): Answers {
   return held.guide?.answers ?? held.past.answers;
 }
@@ -305,9 +274,8 @@ export function earlierOf(held: Held, search: number | null, recording: number |
 }
 
 /**
- * What the capture screen holds of the check after `event`. Closing keeps the answers, the places left out, the
- * places that joined, and the readings the check took from the draft, which the next check goes on from: taking
- * back there that a shape is no character keeps those places again.
+ * What the capture screen holds of the check after `event`. Closing keeps the readings the check took from the
+ * draft, so the next check can keep those readings again.
  */
 export function heldStep(held: Held, event: HeldEvent): Held {
   switch (event.kind) {
@@ -344,25 +312,17 @@ export function heldStep(held: Held, event: HeldEvent): Held {
   }
 }
 
-/** What the check goes over besides the finds and the readings: the reference's boxes, and what it keeps. */
 export interface Taught {
   readonly boxes: readonly Box[];
-  /** The readings the draft keeps, with their text. */
   readonly recorded: ReadonlyMap<number, string>;
   /** Each screenshot at its own pixels, once they arrive. */
   readonly full: ReadonlyMap<number, Picture>;
-  /** Types `text` as what box `id` shows. */
   readonly retype: (id: number, text: string) => void;
   /** Keeps reading `index` with `text` on the draft, or with null keeps it no longer. */
   readonly keepReading: (index: number, text: string | null) => void;
 }
 
-/**
- * The check of the characters the reference's boxes, `finder`'s finds and `review`'s kept readings show, as the
- * capture screen runs it.
- */
 export interface CharacterCheck {
-  /** The places it goes over, whether or not it is open. */
   readonly places: readonly Place[];
   /** The open check, where it can be for the places as they are now, or null while it is closed. */
   readonly guide: Guide | null;
@@ -377,7 +337,6 @@ export interface CharacterCheck {
   readonly act: (event: Turn) => void;
   /** Edits one place's text and tick by hand, as its row in the list of finds or its tile in review does. */
   readonly edit: (place: Place, entry: ReviewEntry) => void;
-  /** A place's pixels, once they arrive. */
   readonly picture: (place: Place) => Picture | undefined;
 }
 

@@ -18,7 +18,7 @@ interface Props {
 export function WindowAbsent({ absence, onRefresh, onChoose, matchEdit }: Props) {
   return (
     <div className="window-absent">
-      <div>
+      <div className="empty">
         <div role="status">
           <h2>{absence.heading}</h2>
           <p>{absence.text}</p>

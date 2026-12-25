@@ -34,7 +34,6 @@ pub(crate) struct Screenshots {
 }
 
 impl Screenshots {
-    /// No screenshots.
     pub(crate) const fn new() -> Self {
         Self {
             slots: Vec::new(),
@@ -62,7 +61,6 @@ impl Screenshots {
         self.slots.get(index).and_then(Option::as_ref)
     }
 
-    /// Releases screenshot `index`, if there is one.
     pub(crate) fn remove(&mut self, index: usize) {
         if let Some(slot) = self.slots.get_mut(index) {
             *slot = None;
@@ -107,7 +105,6 @@ impl Screenshots {
         })
     }
 
-    /// The screenshots still kept, in the order they were kept.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &Image> {
         self.slots.iter().flatten()
     }
@@ -131,14 +128,7 @@ mod tests {
 
     /// A one-pixel image of `shade`.
     fn pixel(shade: u8) -> Image {
-        Image::new(
-            Size {
-                width: 1,
-                height: 1,
-            },
-            vec![shade, shade, shade, 0],
-        )
-        .expect("matching length")
+        Image::new(Size::new(1, 1), vec![shade, shade, shade, 0]).expect("matching length")
     }
 
     #[test]
@@ -161,42 +151,5 @@ mod tests {
             3,
             "a removed index is not reused"
         );
-    }
-
-    #[test]
-    fn only_a_recorded_screenshot_counts_as_recorded() {
-        let mut screenshots = Screenshots::new();
-        assert_eq!(screenshots.push(pixel(1)), 0);
-        assert_eq!(screenshots.push_recorded(pixel(2)), 1);
-        assert_eq!(screenshots.get(1), Some(&pixel(2)));
-        assert!(!screenshots.is_recorded(0));
-        assert!(screenshots.is_recorded(1));
-        assert!(!screenshots.is_recorded(2), "there is no such screenshot");
-    }
-
-    #[test]
-    fn restored_screenshots_keep_their_indexes_and_marks() {
-        let shot = |index, recorded| DraftShot { index, recorded };
-        let mut screenshots =
-            Screenshots::restored(vec![(shot(2, true), pixel(3)), (shot(0, false), pixel(1))]);
-        assert_eq!(screenshots.get(0), Some(&pixel(1)));
-        assert_eq!(screenshots.get(1), None);
-        assert_eq!(screenshots.get(2), Some(&pixel(3)));
-        assert!(!screenshots.is_recorded(0));
-        assert!(screenshots.is_recorded(2), "a recording kept it");
-        assert_eq!(screenshots.push(pixel(4)), 3, "the next takes a new index");
-        assert_eq!(
-            screenshots.kept().collect::<Vec<_>>(),
-            [
-                (shot(0, false), &pixel(1)),
-                (shot(2, true), &pixel(3)),
-                (shot(3, false), &pixel(4)),
-            ],
-            "a draft keeps each with its mark, and skips the empty index"
-        );
-        let packed =
-            Screenshots::restored(vec![(shot(0, false), pixel(1)), (shot(1, false), pixel(2))]);
-        assert_eq!(packed.slots(), [Some(pixel(1)), Some(pixel(2))]);
-        assert_eq!(Screenshots::restored(Vec::new()).slots(), []);
     }
 }

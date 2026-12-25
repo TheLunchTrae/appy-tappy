@@ -2,11 +2,12 @@
 
 import { type RefObject, useEffect, useRef } from 'react';
 
+import { focusIsFree } from './focus.ts';
 import type { ChooserStep } from './picker.ts';
 import type { WatchStep } from './watch.ts';
 
 /** A control of the automation editor's When card that can take the focus. */
-export type WatchControl = 'application' | 'add-application' | 'new-value' | 'value' | 'comparison';
+type WatchControl = 'application' | 'add-application' | 'new-value' | 'value' | 'comparison';
 
 /**
  * The control of the automation editor that takes the focus at `step`. Null while what was saved is still read,
@@ -31,7 +32,7 @@ export function editorLanding(step: WatchStep): WatchControl | null {
 }
 
 /** A control of the picker that can take the focus. */
-export type PickerControl = 'add-application' | 'refresh';
+type PickerControl = 'add-application' | 'refresh';
 
 /**
  * The control of the picker that takes the focus at `step`. Null while the look is under way, and when the only
@@ -71,11 +72,6 @@ export function settle(owed: boolean, target: string | null, held: boolean): Lan
   return target === null ? { land: null, owed: true } : { land: target, owed: false };
 }
 
-/** Whether something other than the page itself has the keyboard focus. */
-function focusHeld(): boolean {
-  return document.activeElement !== null && document.activeElement !== document.body;
-}
-
 /**
  * Lands the focus once on the control `within` marks as `data-landing="target"`, as {@link settle} decides, when
  * `owed`: the component shows because another flow ended, which took the focused control with it.
@@ -93,7 +89,7 @@ export function useLanding(owed: boolean, target: string | null, within: RefObje
     };
   }, []);
   useEffect(() => {
-    const now = settle(pending.current, target, focusHeld());
+    const now = settle(pending.current, target, !focusIsFree());
     pending.current = now.owed;
     if (now.land !== null) {
       within.current?.querySelector<HTMLElement>(`[data-landing="${now.land}"]`)?.focus();

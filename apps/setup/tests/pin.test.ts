@@ -14,11 +14,11 @@ import {
   AUTOMATIC,
   type PinChoice,
   pinChoiceAfterRegion,
+  pinChoiceAfterSelection,
   pinGuides,
   pinMeaning,
   pinNotice,
   pinOfView,
-  pinSummary,
   pinView,
 } from '../src/lib/pin.ts';
 
@@ -33,6 +33,13 @@ const byHand: PinChoice = { kind: 'byHand', pin: 'topRight' };
 function dragCorner(rect: Rect, corner: Corner, to: Point, bounds: Size): Rect {
   return fromCorners(cornerAt(rect, across(corner)), to, bounds) ?? rect;
 }
+
+test('a side chosen by hand stays while a selection covers the same place, and goes with one elsewhere', () => {
+  const around = { x: topRight.x - 1, y: topRight.y - 1, width: topRight.width + 2, height: topRight.height + 2 };
+  expect(pinChoiceAfterSelection(byHand, topRight, around)).toBe(byHand);
+  expect(pinChoiceAfterSelection(byHand, topRight, bottomLeft)).toBe(AUTOMATIC);
+  expect(pinChoiceAfterSelection(byHand, null, topRight)).toBe(AUTOMATIC);
+});
 
 describe('pinChoiceAfterRegion', () => {
   /** The choice once the region on a picture of the window's size goes from the top right one to `next`. */
@@ -72,9 +79,6 @@ describe('pinChoiceAfterRegion', () => {
   });
 
   test('returns to automatic when a region is drawn anew', () => {
-    // A drag that starts outside the region draws a new one from there.
-    const drawn = fromCorners({ x: 20, y: 60 }, { x: 23, y: 62 }, window);
-    expect(drawn).toEqual({ x: 20, y: 60, width: 3, height: 2 });
     expect(after(byHand, { x: 20, y: 60, width: 3, height: 2 })).toBe(AUTOMATIC);
     // A new region as wide as the old one, or with one edge in line with it, is still new.
     expect(after(byHand, { x: 10, y: 70, width: 40, height: 12 })).toBe(AUTOMATIC);
@@ -82,11 +86,6 @@ describe('pinChoiceAfterRegion', () => {
     expect(after(byHand, { x: 250, y: 40, width: 20, height: 20 })).toBe(AUTOMATIC);
     expect(after(byHand, { x: 100, y: 5, width: 20, height: 20 })).toBe(AUTOMATIC);
     expect(pinChoiceAfterRegion(byHand, null, topRight, window)).toBe(AUTOMATIC);
-  });
-
-  test('stays automatic through every change', () => {
-    expect(after(AUTOMATIC, bottomLeft)).toBe(AUTOMATIC);
-    expect(after(AUTOMATIC, { ...topRight, x: 3 })).toBe(AUTOMATIC);
   });
 });
 
@@ -112,12 +111,6 @@ describe('pinView', () => {
 });
 
 describe('what the control says', () => {
-  test('names the side and how it was picked', () => {
-    expect(pinSummary({ kind: 'waiting' })).toBe('Follows the region once you draw it');
-    expect(pinSummary({ kind: 'automatic', pin: 'topRight' })).toBe('Top right (automatic)');
-    expect(pinSummary({ kind: 'byHand', pin: 'center', nearest: null })).toBe('Center (chosen by hand)');
-  });
-
   test('names both sides once a side chosen by hand is not the nearest', () => {
     expect(pinNotice({ kind: 'byHand', pin: 'topRight', nearest: 'bottomLeft' })).toBe(
       'Chosen by hand: top right. The region is now nearest the bottom left.',

@@ -1,11 +1,9 @@
 // What may keep a reference from reading as its samples do, which the reference editor warns about: characters it
 // can't tell apart, because the shapes it learned for them match each other.
 
-import { useEffect, useRef, useState } from 'react';
-
-import type { CharactersSpec, ReadingRisks, ReferenceDef } from './bindings.ts';
-import { errorText, readingRisks, savedReadingRisks } from './api.ts';
-import { ask } from './request.ts';
+import type { CharactersSpec, ReferenceDef } from './bindings.ts';
+import { readingRisks, savedReadingRisks } from './api.ts';
+import { type Outcome, useAnswer } from './request.ts';
 
 /** Two characters whose learned shapes match each other. */
 type Pair = readonly [string, string];
@@ -38,93 +36,36 @@ export function lookalikeWarning(pairs: readonly Pair[]): string | null {
   return `${which} Check that the text typed for each picture is what it shows. A value that needs both won't read them.`;
 }
 
-/** A name for the risks `spec` asks for, which stays while nothing they depend on changes, or null for none. */
-export function riskKey(spec: CharactersSpec | null): string | null {
-  return spec === null ? null : JSON.stringify(spec);
-}
-
 /** What the editor shows of a reference's risks: the risks, or why they could not be checked. */
-export interface ShownRisks extends ReadingRisks {
+export interface ShownRisks {
+  /** The pairs of characters whose learned shapes match each other, so it may read one as the other. */
+  readonly lookalikes: readonly Pair[];
   /** Why the check failed, as a sentence, or null when it answered or has yet to. */
   readonly problem: string | null;
 }
 
-/** An answer of the owner, and the key it was asked under. */
-interface Answer {
-  readonly key: string;
-  readonly risks: ShownRisks;
-}
-
-/** What a reference risks before it is answered. */
-const NO_RISKS: ShownRisks = { lookalikes: [], problem: null };
-
-/** What the reference has been answered before it asks. */
-const NO_ANSWER: Answer = { key: '', risks: NO_RISKS };
-
 /**
- * What the editor shows of the answer `risks`. Null is a reference that can't learn one of its lessons: it shows no
- * risks and no problem, since the reading says which lesson and why.
+ * What the editor shows of `outcome`. A null answer is a reference that can't learn one of its lessons: it shows no
+ * risks and no problem, since the reading says which lesson and why. A failure says so, unlike finding none.
  */
-export function risksAnswered(risks: ReadingRisks | null): ShownRisks {
-  return risks === null ? NO_RISKS : { ...risks, problem: null };
+export function shownRisks({ answer, error }: Outcome<readonly Pair[] | null>): ShownRisks {
+  return {
+    lookalikes: answer ?? [],
+    problem: error === null ? null : `Can't check for characters that look alike. ${error}`,
+  };
 }
 
-/** What the editor says when the check for `error` failed: no risks, which is not the same as none found. */
-export function risksFailed(error: unknown): ShownRisks {
-  return { ...NO_RISKS, problem: `Can't check for characters that look alike. ${errorText(error)}` };
-}
-
-/**
- * The risks to show while the reference asks under `wanted`: those of `answer` when it was asked under that key, and
- * none otherwise, so an answer or a failure for samples or a region since changed is dropped.
- */
-export function risksArrived(answer: Answer, wanted: string | null): ShownRisks {
-  return answer.key === wanted ? answer.risks : NO_RISKS;
-}
-
-/**
- * What may keep the reference `spec` teaches from reading as its samples do, as the setup app answers for that spec,
- * or nothing while `spec` is null or the answer for it has not arrived. It asks again once a sample or the region
- * changed and then rested. A request that fails says so in place of the risks, until the next one answers; a
- * reference that can't be taught is not a failure of the request.
- */
+/** What may keep the reference `spec` teaches from reading as its samples do, asked once `spec` rests. */
 export function useReadingRisks(spec: CharactersSpec | null): ShownRisks {
-  const key = riskKey(spec);
-  const [answer, setAnswer] = useState<Answer>(NO_ANSWER);
-  const latest = useRef(spec);
-  latest.current = spec;
-  useEffect(() => {
-    const asked = latest.current;
-    if (asked === null || key === null) {
-      return undefined;
-    }
-    const cancel = ask(
-      () => readingRisks(asked),
-      (risks) => {
-        setAnswer({ key, risks: risksAnswered(risks) });
-      },
-      (error) => {
-        console.error(error);
-        setAnswer({ key, risks: risksFailed(error) });
-      },
-      CHECK_DELAY_MS,
-    );
-    return () => {
-      cancel();
-      // A reference saved again keeps its ID and so its key, so an editor that opens again on that key asks afresh
-      // rather than showing the answer about the samples it had before.
-      setAnswer(NO_ANSWER);
-    };
-  }, [key]);
-  return risksArrived(answer, key);
+  return shownRisks(useAnswer(spec, readingRisks, CHECK_DELAY_MS));
 }
 
 /**
- * What the References page says of a saved reference that `risks` may keep from reading as its samples do, when a
+ * What the References page says of a saved reference that `lookalikes` may keep from reading as its samples do, when a
  * value that reads with it needs `needs`, or null for one with nothing to warn about. Its editor says what to do.
  */
-export function riskMark(risks: ReadingRisks, needs: readonly string[]): string | null {
-  const pairs = neededPairs(risks.lookalikes, needs);
+export function riskMark(lookalikes: readonly Pair[], needs: readonly string[]): string | null {
+  const pairs = neededPairs(lookalikes, needs);
   const [first] = pairs;
   if (first === undefined) {
     return null;
@@ -136,34 +77,15 @@ export function riskMark(risks: ReadingRisks, needs: readonly string[]): string 
   return `${reason} Edit it to see what to do.`;
 }
 
-/** A saved reference's mark, and the key it was asked under. */
-interface MarkAnswer {
-  readonly key: string;
-  readonly mark: string | null;
-}
-
 /**
  * The mark of the saved reference `reference` of the application `app`, as {@link riskMark} words it for values
  * that need `needs`, or null while it has none: before the setup app answers, when it has nothing to warn about, or
- * when the check fails, which is logged. It asks once the row shows, and again when the reference, as its
- * application's file has it, or what its values need changes; an answer for what it was before is dropped.
+ * when the check fails. It asks once the row shows, and again when the reference, as its application's file has it,
+ * changes.
  */
 export function useSavedRiskMark(app: string, reference: ReferenceDef, needs: readonly string[]): string | null {
-  const key = JSON.stringify([app, reference, needs]);
-  const [answer, setAnswer] = useState<MarkAnswer>({ key: '', mark: null });
-  const latest = useRef({ app, id: reference.id, needs });
-  latest.current = { app, id: reference.id, needs };
-  useEffect(() => {
-    const asked = latest.current;
-    return ask(
-      () => savedReadingRisks({ app: asked.app, id: asked.id }),
-      (risks) => {
-        setAnswer({ key, mark: riskMark(risks, asked.needs) });
-      },
-      (error) => {
-        console.error(error);
-      },
-    );
-  }, [key]);
-  return answer.key === key ? answer.mark : null;
+  const { answer } = useAnswer({ app, reference }, async (asked) =>
+    savedReadingRisks({ app: asked.app, id: asked.reference.id }),
+  );
+  return answer === null ? null : riskMark(answer, needs);
 }

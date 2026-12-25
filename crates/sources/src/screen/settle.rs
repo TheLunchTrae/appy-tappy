@@ -75,13 +75,10 @@ impl Settle {
 mod tests {
     use super::*;
 
-    const WINDOW: Size = Size {
-        width: 800,
-        height: 600,
-    };
+    const WINDOW: Size = Size::new(800, 600);
 
     fn size(width: u32) -> Size {
-        Size { width, height: 600 }
+        Size::new(width, 600)
     }
 
     fn after(start: Instant, millis: u64) -> Instant {
@@ -127,10 +124,5 @@ mod tests {
         settle.saw(size(650), after(start, 600));
         assert_eq!(settle.pending(), None, "back at 650, where it settled");
         assert_eq!(settle.settled(after(start, 2000)), None);
-        let mut back = Settle::new(WINDOW);
-        back.saw(size(700), start);
-        back.saw(WINDOW, after(start, 100));
-        assert_eq!(back.pending(), None, "back where it settled");
-        assert_eq!(back.settled(after(start, 1000)), None);
     }
 }

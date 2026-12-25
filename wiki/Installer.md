@@ -13,10 +13,11 @@ setup app, with the runtime added as a sidecar. Issue
   folder, wherever the programs are installed.
 - **Adds AppyTappy to the Start menu**, which opens the setup app. The
   finish page can open it too.
-- **Starts the runtime** and turns on its
-  [autostart](Architecture.md#lifecycle) with
-  `appytappy-runtime.exe --autostart on`, so it runs at every sign-in. The
-  runtime it starts is not elevated, even when the installer is.
+- **Starts the runtime**, which is not elevated even when the installer is.
+- **Turns on [autostart](Architecture.md#lifecycle) at a first install** with
+  `appytappy-runtime.exe --autostart on`, so the runtime runs at every sign-in.
+  An update, or an installer run over an earlier version, leaves autostart as
+  the user has it.
 - **Stops a running runtime first** when it installs over an earlier version,
   so the new runtime replaces the old one. It asks the runtime's tray window to
   close, which the runtime treats like the end of the session, so it undoes
@@ -26,11 +27,17 @@ setup app, with the runtime added as a sidecar. Issue
 The uninstaller stops the runtime the same way, turns autostart off, and
 removes both programs. Canceling it when it asks to close a running setup app
 leaves the runtime stopped until the next sign-in; installing has the same
-step. Its **Delete the application data** box also removes the
-saved applications, values, and automations in `%APPDATA%\AppyTappy`, and
-the logs and the setup app's [drafts](Setup-app.md#drafts), with their
-screenshots, in `%LOCALAPPDATA%\AppyTappy`. No test covers the hooks: they
-run only in the installer on Windows.
+step. When autostart is already off, the uninstaller leaves the value
+`AutostartWasOff` under `HKEY_CURRENT_USER\Software\Trae Stevens\AppyTappy`.
+The next install reads and removes it, so autostart stays off when a newer
+installer uninstalls the old version first.
+
+The uninstaller's **Delete the application data** box also removes that value,
+the saved applications, values, and automations in `%APPDATA%\AppyTappy`, and
+the logs, the [runtime trace](Trace.md)'s files, `enabled.txt`, `run-once.txt`,
+and the setup app's [drafts](Setup-app.md#drafts), with their screenshots, in
+`%LOCALAPPDATA%\AppyTappy`. No test covers the hooks: they run only in the
+installer on Windows.
 
 The installer also holds the text reader model,
 `models\text-recognition.onnx` beside the setup app and the runtime, which

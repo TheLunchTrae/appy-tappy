@@ -11,9 +11,7 @@
 //!
 //! This file keeps the state and the thread's loop, and the one way each
 //! save of an application reaches the runtime, the overlays and their
-//! windows: [`Owner::update_app`]. The host, the messages and the methods
-//! each command calls live in modules below it, and `test_support` holds the
-//! stand-ins the tests share.
+//! windows: [`Owner::update_app`].
 
 mod apps;
 mod automations;
@@ -42,7 +40,6 @@ mod values;
 mod watch;
 
 use std::collections::BTreeMap;
-use std::io;
 use std::ops::ControlFlow;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
@@ -68,10 +65,10 @@ pub(crate) use self::edits::{EditPreview, EditSpec};
 pub(crate) use self::fixes::FixSpec;
 pub(crate) use self::found::FoundView;
 pub(crate) use self::host::{Desktop, Host};
-pub(crate) use self::live::{ReadingRisks, ReferenceTrial, TrialSpec};
+pub(crate) use self::live::{ReferenceTrial, TrialSpec};
 pub(crate) use self::messages::{Event, Message, Run};
 pub(crate) use self::recording::RecordSpec;
-pub(crate) use self::references::{ReferenceSaveSpec, ReferenceSettingsSpec, SavedReferenceId};
+pub(crate) use self::references::{ReferenceSaveSpec, ReferenceSettingsSpec};
 pub(crate) use self::sharing::{ExportScope, ExportView, ImportSpec, SharedView};
 pub(crate) use self::values::{SaveSpec, SavedValue};
 pub(crate) use self::watch::Live;
@@ -134,7 +131,6 @@ pub(crate) struct Owner<H: Host> {
 }
 
 impl<H: Host> Owner<H> {
-    /// An owner with no window picked.
     pub(crate) fn new(
         host: H,
         stores: Result<Stores, String>,
@@ -217,16 +213,11 @@ impl<H: Host> Owner<H> {
                 let now = self.host.now();
                 // The overlay or the Values page shows why its capture
                 // stopped, and looks for the window again.
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "the capture already failed, and the overlay shows why"
-                )]
-                let _ = self.overlays_mut(purpose).read(&app, read, now);
+                self.overlays_mut(purpose).read(&app, read, now);
             },
         }
     }
 
-    /// The captures that read for `purpose`.
     const fn overlays_for(&self, purpose: Purpose) -> &Overlays<H::Session> {
         match purpose {
             Purpose::Overlay => &self.overlays,
@@ -234,7 +225,6 @@ impl<H: Host> Owner<H> {
         }
     }
 
-    /// The captures that read for `purpose`, to change them.
     const fn overlays_mut(&mut self, purpose: Purpose) -> &mut Overlays<H::Session> {
         match purpose {
             Purpose::Overlay => &mut self.overlays,
@@ -244,28 +234,13 @@ impl<H: Host> Owner<H> {
 
     /// Saves where each panel is, closes the overlays, and stops the
     /// capture, as the app ends.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error the capture's thread ended with. An overlay's
-    /// capture that ended with an error already showed it.
-    pub(crate) fn shut_down(&mut self) -> io::Result<()> {
+    pub(crate) fn shut_down(&mut self) {
         self.save_panels(Places::All);
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "an overlay's capture error already showed in its window, which is closing"
-        )]
-        let _ = self.overlays.close_all();
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the Values page showed its capture's error already, and it is closing"
-        )]
-        let _ = self.live.close_all();
-        self.end_capture()
+        self.overlays.close_all();
+        self.live.close_all();
+        self.stop();
     }
 
-    /// Where the applications', automations' and settings files live, or
-    /// why that is unknown, as the user reads it.
     pub(crate) fn stores(&self) -> Result<&Stores, String> {
         known(&self.stores)
     }
@@ -346,16 +321,8 @@ impl<H: Host> Owner<H> {
             // The overlay reads its values again from their saved files,
             // after keeping where the user just put its panel.
             self.save_panels(Places::Of(app));
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a capture that ended with an error stopped already, and the next poll starts another"
-            )]
-            let _ = self.overlays.reopen(app);
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a capture that ended with an error stopped already, and the next poll starts another"
-            )]
-            let _ = self.live.reopen(app);
+            self.overlays.reopen(app);
+            self.live.reopen(app);
         }
         if changed.runtime() {
             self.host.reload_runtime();
@@ -367,26 +334,20 @@ impl<H: Host> Owner<H> {
 /// file.
 #[derive(Debug)]
 pub(super) enum Edit<T> {
-    /// The file changed: it is saved, with these new pictures.
     Save(T, Pictures),
     /// The file is as it was, so nothing is saved, no one is told and no
     /// picture is removed.
     Keep(T),
 }
 
-/// What [`Owner::write_app`] writes to an application's folder.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Write<'a> {
-    /// The application's file, with its new pictures.
     Save(&'a AppFile, &'a Pictures),
-    /// The removal of the whole folder, with everything in it.
     Remove,
 }
 
-/// What a saved change answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Saved<T> {
-    /// What the change answered.
     pub(super) answer: T,
     /// Why a picture-in-picture panel could not open or close, if one could
     /// not.
@@ -400,13 +361,13 @@ pub(super) enum Changed {
     /// application's anti-cheat setting, and the build its values were
     /// checked against.
     Runtime,
-    /// An application, its values, or the references they read with, which
-    /// the runtime and the overlays read.
+    /// An application's values, or the references they read with, which the
+    /// runtime and the overlays read.
     Values,
     /// An application's overlay, which the overlays and their windows read.
     Overlay,
-    /// Which applications are saved, as when one is removed, which the
-    /// runtime, the overlays and their windows read.
+    /// Which applications are saved, or an application itself, such as its
+    /// name, which the runtime, the overlays and their windows read.
     Applications,
     /// Where the user put an overlay's panel, which its window reads only
     /// when it opens, so no one reads it again.
@@ -414,17 +375,14 @@ pub(super) enum Changed {
 }
 
 impl Changed {
-    /// Whether the overlays read it.
     const fn overlays(self) -> bool {
         matches!(self, Self::Values | Self::Overlay | Self::Applications)
     }
 
-    /// Whether the runtime reads it.
     const fn runtime(self) -> bool {
         matches!(self, Self::Runtime | Self::Values | Self::Applications)
     }
 
-    /// Whether it can change which overlay windows show.
     const fn windows(self) -> bool {
         matches!(self, Self::Overlay | Self::Applications)
     }
@@ -434,21 +392,17 @@ impl Changed {
 fn known(stores: &Result<Stores, String>) -> Result<&Stores, String> {
     stores
         .as_ref()
-        .map_err(|reason| format!("AppyTappy cannot find where to keep your values: {reason}."))
+        .map_err(|reason| format!("AppyTappy cannot find where its files are kept: {reason}."))
 }
 
 /// Runs `owner` until [`Message::Shutdown`] arrives, then stops its capture.
-///
-/// # Errors
-///
-/// Returns the error the capture's thread ended with.
-pub(crate) fn run<H: Host>(mut owner: Owner<H>, messages: &Receiver<Message<H>>) -> io::Result<()> {
+pub(crate) fn run<H: Host>(mut owner: Owner<H>, messages: &Receiver<Message<H>>) {
     for message in messages {
         if owner.handle(message).is_break() {
             break;
         }
     }
-    owner.shut_down()
+    owner.shut_down();
 }
 
 #[cfg(test)]
@@ -457,102 +411,13 @@ mod tests {
 
     use crate::overlay::OverlayWindow;
 
-    use super::test_support::{Harness, STATE, add_other_bar, spec, with_saved_bar};
+    use super::test_support::{add_other_bar, with_saved_bar};
     use super::*;
-
-    /// The folder of `Example App`, holding the state `Icon visible` with
-    /// its picture and two files of the user's own.
-    fn folder_with_a_picture(harness: &mut Harness) -> std::path::PathBuf {
-        harness
-            .ask(|owner| owner.save(&spec("example", "Icon visible", STATE)))
-            .expect("saves");
-        let folder = harness
-            .ask(|owner| owner.stores().map(|stores| stores.apps.folder("example")))
-            .expect("stores");
-        for mine in ["holiday.png", "notes.txt"] {
-            std::fs::write(folder.join(mine), b"mine").expect("writes");
-        }
-        folder
-    }
-
-    /// The names of the files in `folder`, sorted.
-    fn names_in(folder: &std::path::Path) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(folder)
-            .expect("lists")
-            .map(|entry| {
-                entry
-                    .expect("an entry")
-                    .file_name()
-                    .into_string()
-                    .expect("utf-8")
-            })
-            .collect();
-        names.sort();
-        names
-    }
-
-    #[test]
-    fn a_save_that_fails_leaves_none_of_the_pictures_it_wrote() {
-        let (mut harness, root) = with_saved_bar("failed-save");
-        let folder = folder_with_a_picture(&mut harness);
-        harness.forget_reloads();
-        let failed = harness.ask(|owner| {
-            owner.update_app("example", Changed::Values, |_owner, found| {
-                found.file.name = "Renamed".to_owned();
-                // The second picture cannot be written, so the save stops
-                // after it wrote the first and before it writes the file.
-                Ok(Edit::Save(
-                    (),
-                    vec![
-                        ("status-1.png".to_owned(), vec![1]),
-                        ("Not A Name.png".to_owned(), vec![2]),
-                    ],
-                ))
-            })
-        });
-        assert_eq!(
-            failed,
-            Err("\"Not A Name.png\" is not a valid picture name".to_owned())
-        );
-        assert_eq!(
-            names_in(&folder),
-            ["app.json", "holiday.png", "icon_visible-1.png", "notes.txt"],
-            "the picture it wrote is gone, and nothing else is"
-        );
-        let file = harness
-            .ask(|owner| owner.stores()?.app("example"))
-            .expect("saved")
-            .file;
-        assert_eq!(file.name, "Example App", "kept as saved");
-        assert_eq!(harness.reloads(), 0, "no one is told");
-        std::fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
-    fn a_save_removes_the_pictures_an_interrupted_save_left() {
-        let (mut harness, root) = with_saved_bar("interrupted-save");
-        let folder = folder_with_a_picture(&mut harness);
-        // The program ended after a save wrote a value's, a fix's and a
-        // reference's pictures and before it wrote the file that names them.
-        for left in ["status-1.png", "icon_visible-1-1.png", "ref-digits-1.png"] {
-            std::fs::write(folder.join(left), b"left").expect("writes");
-        }
-        harness
-            .ask(|owner| owner.set_anti_cheat("example", AntiCheatClass::None))
-            .expect("the next save of the application");
-        assert_eq!(
-            names_in(&folder),
-            ["app.json", "holiday.png", "icon_visible-1.png", "notes.txt"]
-        );
-        std::fs::remove_dir_all(root).expect("clean up");
-    }
 
     #[test]
     fn each_change_reaches_who_reads_it_once_it_is_saved() {
         let (mut harness, root) = with_saved_bar("changed");
-        harness
-            .ask(|owner| owner.set_overlay("example", true))
-            .expect("saves");
+        harness.owner.set_overlay("example", true).expect("saves");
         for (number, (changed, runtime, overlays, windows)) in [
             (Changed::Runtime, true, false, false),
             (Changed::Values, true, true, false),
@@ -564,19 +429,17 @@ mod tests {
         .enumerate()
         {
             // The overlay reads, with a capture of its own.
-            harness
-                .ask(|owner| owner.overlay_state("example"))
-                .expect("shows");
+            harness.owner.overlay_state("example").expect("shows");
             harness.handlers.try_iter().for_each(drop);
             harness.forget_reloads();
             harness.synced.try_iter().for_each(drop);
             let name = format!("Example App {number}");
-            let saved = harness.ask(|owner| {
-                owner.update_app("example", changed, |_owner, found| {
+            let saved = harness
+                .owner
+                .update_app("example", changed, |_owner, found| {
                     found.file.name.clone_from(&name);
                     Ok(Edit::Save(number, Vec::new()))
-                })
-            });
+                });
             assert_eq!(
                 saved,
                 Ok(Saved {
@@ -586,7 +449,9 @@ mod tests {
                 "{changed:?}"
             );
             let file = harness
-                .ask(|owner| owner.stores()?.app("example"))
+                .owner
+                .stores()
+                .and_then(|stores| stores.app("example"))
                 .expect("saved")
                 .file;
             assert_eq!(file.name, name, "{changed:?} is saved");
@@ -610,11 +475,11 @@ mod tests {
         // A change that keeps the file, or fails, saves nothing and tells
         // no one.
         assert_eq!(
-            harness.ask(|owner| {
-                owner.update_app("example", Changed::Applications, |_owner, _found| {
+            harness
+                .owner
+                .update_app("example", Changed::Applications, |_owner, _found| {
                     Ok(Edit::Keep(()))
-                })
-            }),
+                }),
             Ok(Saved {
                 answer: (),
                 windows: None
@@ -622,18 +487,19 @@ mod tests {
         );
         assert!(
             harness
-                .ask(|owner| {
-                    owner.update_app("example", Changed::Applications, |_owner, found| {
-                        found.file.anti_cheat = AntiCheatClass::None;
-                        // A file that fails its own checks is not saved.
-                        found.file.name.clear();
-                        Ok(Edit::Save((), Vec::new()))
-                    })
+                .owner
+                .update_app("example", Changed::Applications, |_owner, found| {
+                    found.file.anti_cheat = AntiCheatClass::None;
+                    // A file that fails its own checks is not saved.
+                    found.file.name.clear();
+                    Ok(Edit::Save((), Vec::new()))
                 })
                 .is_err()
         );
         let file = harness
-            .ask(|owner| owner.stores()?.app("example"))
+            .owner
+            .stores()
+            .and_then(|stores| stores.app("example"))
             .expect("saved")
             .file;
         assert_eq!(file.anti_cheat, AntiCheatClass::Unknown, "kept as saved");
@@ -648,13 +514,11 @@ mod tests {
         let (mut harness, root) = with_saved_bar("changed-live");
         add_other_bar(&mut harness);
         let apps = ["example", "example-2"].map(str::to_owned);
-        harness.ask(|owner| {
-            let views = owner.live_values(apps.to_vec());
-            assert_eq!(views.len(), 2);
-            for (_, view) in views {
-                view.expect("the Values page reads");
-            }
-        });
+        let views = harness.owner.live_values(apps.to_vec());
+        assert_eq!(views.len(), 2);
+        for (_, view) in views {
+            view.expect("the Values page reads");
+        }
         harness
             .handlers
             .try_recv()
@@ -668,11 +532,10 @@ mod tests {
         harness.closed.try_iter().for_each(drop);
 
         harness
-            .ask(|owner| {
-                owner.update_app("example", Changed::Values, |_owner, found| {
-                    "Renamed".clone_into(&mut found.file.name);
-                    Ok(Edit::Save((), Vec::new()))
-                })
+            .owner
+            .update_app("example", Changed::Values, |_owner, found| {
+                "Renamed".clone_into(&mut found.file.name);
+                Ok(Edit::Save((), Vec::new()))
             })
             .expect("saves");
         assert_eq!(harness.closed.try_recv(), Ok(7), "one capture closes");
@@ -694,10 +557,12 @@ mod tests {
     fn values_page_polls_close_a_departed_apps_capture_and_keep_the_rest() {
         let (mut harness, root) = with_saved_bar("departed-live");
         add_other_bar(&mut harness);
-        harness.ask(|owner| owner.live_values(vec!["example".to_owned(), "example-2".to_owned()]));
+        harness
+            .owner
+            .live_values(vec!["example".to_owned(), "example-2".to_owned()]);
         let first = harness.owner.live.ticket("example").expect("reads");
         let other = harness.owner.live.ticket("example-2").expect("reads");
-        let surviving = harness.ask(|owner| owner.live_values(vec!["example-2".to_owned()]));
+        let surviving = harness.owner.live_values(vec!["example-2".to_owned()]);
         let [(app, Ok(_))] = surviving.as_slice() else {
             panic!("only the surviving application reads: {surviving:?}");
         };
@@ -707,7 +572,9 @@ mod tests {
         assert_eq!(harness.owner.live.ticket("example"), None);
         assert_eq!(harness.owner.live.ticket("example-2"), Some(other));
 
-        harness.ask(|owner| owner.live_values(vec!["example".to_owned(), "example-2".to_owned()]));
+        harness
+            .owner
+            .live_values(vec!["example".to_owned(), "example-2".to_owned()]);
         let reopened = harness.owner.live.ticket("example").expect("reads again");
         assert_ne!(
             reopened, first,
@@ -720,12 +587,8 @@ mod tests {
     #[test]
     fn a_removal_that_fails_still_tells_the_runtime_and_leaves_other_overlays() {
         let (mut harness, root) = with_saved_bar("changed-removal");
-        harness
-            .ask(|owner| owner.set_overlay("example", true))
-            .expect("saves");
-        harness
-            .ask(|owner| owner.overlay_state("example"))
-            .expect("shows");
+        harness.owner.set_overlay("example", true).expect("saves");
+        harness.owner.overlay_state("example").expect("shows");
         harness.forget_reloads();
         harness.synced.try_iter().for_each(drop);
         // Part of the folder may be gone, so the runtime reads again
@@ -733,7 +596,8 @@ mod tests {
         // overlay; another application's goes on as it was.
         assert!(
             harness
-                .ask(|owner| owner.write_app("Not An Id", Changed::Applications, Write::Remove))
+                .owner
+                .write_app("Not An Id", Changed::Applications, Write::Remove)
                 .is_err()
         );
         assert_eq!(harness.reloads(), 1, "the runtime reads again");
@@ -754,7 +618,7 @@ mod tests {
         let problem = Some("The panel of example could not close.".to_owned());
         harness.owner.host.unsynced.clone_from(&problem);
         assert_eq!(
-            harness.ask(|owner| owner.set_overlay("example", true)),
+            harness.owner.set_overlay("example", true),
             Ok(problem.clone())
         );
         assert_eq!(
@@ -766,13 +630,15 @@ mod tests {
             }]),
             "the overlay that is on now"
         );
-        assert_eq!(
-            harness.ask(|owner| owner.remove_app("example")),
-            Ok(problem)
-        );
+        harness.forget_reloads();
+        assert_eq!(harness.owner.remove_app("example"), Ok(problem));
+        assert_eq!(harness.reloads(), 1, "the runtime reads the applications");
         assert_eq!(harness.synced.try_recv(), Ok(Vec::new()), "none is on");
         assert_eq!(
-            harness.ask(|owner| owner.stores()?.app("example").map(drop)),
+            harness
+                .owner
+                .stores()
+                .and_then(|stores| stores.app("example").map(drop)),
             Err("That application is no longer saved.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");

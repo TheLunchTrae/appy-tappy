@@ -50,7 +50,7 @@ These pages explain how AppyTappy works and why it is built this way.
 
 ## Contributing
 
-- [Development](Development.md): getting set up, test builds, the MCP
-  investigation server, and how `wiki/` publishes to this wiki.
+- [Development](Development.md): getting set up, test builds, and how `wiki/`
+  publishes to this wiki.
 - [Rust standards](Rust-standards.md): how the Rust checks work, mutation
   testing, and their limits.

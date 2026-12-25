@@ -6,17 +6,12 @@
  * started.
  */
 export function ownTicket(stop: (ticket: number) => void): {
-  /** The component shows. */
   readonly enter: () => void;
-  /** Whether the component shows. */
   readonly shows: () => boolean;
   /** Hears that the component's start answered `ticket`, which stops at once when the component went meanwhile. */
   readonly started: (ticket: number) => void;
-  /** The number of the component's work, or null without any. */
   readonly held: () => number | null;
-  /** Stops the component's work, if it has some. */
   readonly stop: () => void;
-  /** The component goes, and its work with it. */
   readonly leave: () => void;
 } {
   let held: number | null = null;

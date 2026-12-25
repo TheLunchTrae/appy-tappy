@@ -24,11 +24,12 @@ limits. Two choices carry reasoning:
 `Locations::traces` in `crates/config/src/paths.rs` names the folder. A file
 that reaches its size limit ends, and the trace continues in a numbered part.
 
-`TRACE_HEADER` in `apps/runtime/src/trace/rows.rs` lists the columns, and that
-file words each event's row, so a field that an event leaves out is empty.
-Every row one reading causes has the same `cause`, the time its frame arrived,
-so a filter on it follows one change from the frame to the action it ran. A
-frame from before the trace started leaves `cause` empty.
+`TRACE_HEADER` in `crates/config/src/settings_file.rs` lists the columns, and
+`apps/runtime/src/trace/rows.rs` words each event's row, so a field that an
+event leaves out is empty. Every row one reading causes has the same `cause`,
+the time its frame arrived, so a filter on it follows one change from the
+frame to the action it ran. A frame from before the trace started leaves
+`cause` empty.
 
 `read` is a value read from a frame, with how long its check took. When the
 value shows the same pixels as at its last check, no check runs, so the row
@@ -38,8 +39,11 @@ leaves that time empty.
 ([Running once](Architecture.md#running-once)); it has no reading that caused
 it. `held` is a rule that would have fired, but its cooldown held it back. A rule
 held back is checked again at every change of its application's values until
-its cooldown ends, so one rule can make many `held` rows. `dropped` rows count
-the records lost before the next row, as [Overhead](#overhead) describes.
+its cooldown ends, so one rule can make many `held` rows. An automation's
+actions make a `started` and a `done` row, and its undo an `undoing` and an
+`undone` one, so the Debug page's metrics count only the actions. `dropped`
+rows count the records lost before the next row, as [Overhead](#overhead)
+describes.
 
 ## How it works
 

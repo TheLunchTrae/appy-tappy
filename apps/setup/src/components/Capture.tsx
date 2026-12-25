@@ -1,6 +1,14 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { DraftShot, ReferenceDef, ReferenceRef, ReferenceTrial, TrialSpec, ValueDef } from '../lib/bindings.ts';
+import type {
+  AppFile,
+  DraftShot,
+  ReferenceDef,
+  ReferenceRef,
+  ReferenceTrial,
+  TrialSpec,
+  ValueDef,
+} from '../lib/bindings.ts';
 import {
   editValue,
   errorText,
@@ -16,11 +24,9 @@ import {
   type Built,
   type CheckKind,
   type Draft,
-  type ReferenceSaving,
   buildCharacters,
   buildReferenceSave,
   buildSpec,
-  savedNeeds,
   EMPTY_DRAFT,
   firstWithPixels,
   fixDraft,
@@ -30,12 +36,12 @@ import {
   withState,
 } from '../lib/check.ts';
 import { boxNumber } from '../lib/boxes.ts';
-import { type Placed, liveDrawFrame, regionFromLiveBox, regionOverFrame, useLiveDraw } from '../lib/liveDraw.ts';
+import { type Placed, regionFromLiveBox, regionOverFrame, useLiveDraw } from '../lib/liveDraw.ts';
 import { boxTextId } from './BoxList.tsx';
-import { DraftButtons } from './capture/DraftButtons.tsx';
+import { DraftButtons } from './DraftButtons.tsx';
+import { Problem } from './Problem.tsx';
 import { ReadWith } from './capture/ReadWith.tsx';
 import { useLanding } from '../lib/landing.ts';
-import { showsNewCloseSign } from '../lib/windowSearch.ts';
 import { ScreenshotStage, useScreenshotStage } from './capture/ScreenshotStage.tsx';
 import { ChangeWindow } from './capture/StageBar.tsx';
 import { Stepper, nextFromWhere, stepTabs } from './capture/Stepper.tsx';
@@ -59,7 +65,7 @@ import { RegionSurface } from './RegionSurface.tsx';
 import { PinGuides } from './PinGuides.tsx';
 import { Hint } from './Hint.tsx';
 import { MatchOverlay, MatchPreviewField } from './MatchPreview.tsx';
-import { fixNote, isReadingArea, movingContent, regionLabel } from '../lib/moving.ts';
+import { fixNote, movingContent, regionLabel } from '../lib/moving.ts';
 import { type Drawing, stageHint } from '../lib/stageHint.ts';
 import { pinChoiceAfterRegion, pinOfView, pinView } from '../lib/pin.ts';
 import { FIX_HINT, sameSize, sizeText } from '../lib/sizes.ts';
@@ -74,7 +80,6 @@ import {
   captureMissing,
   keptForReference,
   referenceForValue,
-  refreshedEditing,
   restoreSetup,
   regionOnStage,
   shownOnStep,
@@ -85,7 +90,6 @@ import { type ReportDraft, type Resumed, isKept, keep, saveBeside, useDraft } fr
 import { background } from '../lib/repeat.ts';
 import { type Made, savedNote } from '../lib/flow.ts';
 import { type Held, held, useReportHeld } from '../lib/unsaved.ts';
-import { useAppFile } from '../lib/useAppFile.ts';
 import { useBarSetup } from '../lib/useBarSetup.ts';
 import { useBoxes } from '../lib/useBoxes.ts';
 import { type Trial, trialOf, useLiveCheck } from '../lib/useLiveCheck.ts';
@@ -106,13 +110,6 @@ export type CaptureMode =
   | { readonly kind: 'fix'; readonly value: ValueDef }
   | { readonly kind: 'edit'; readonly value: ValueDef };
 
-/** What the reference editor's save waits for while no reference is edited, which never shows. */
-const NO_REFERENCE_SAVE: Built<ReferenceSaving> = { ok: false, next: '' };
-
-/** The characters outside a reference's capture, which reads none. */
-const NO_CHARACTERS: readonly string[] = [];
-
-/** The name a draft of the capture lists under: what was typed, or else what it makes or fixes. */
 function draftName(mode: Exclude<CaptureMode, { readonly kind: 'edit' }>, setup: CaptureSetup): string {
   switch (mode.kind) {
     case 'fix':
@@ -135,7 +132,6 @@ interface Restored {
   readonly screenshots: readonly DraftShot[] | null;
 }
 
-/** What the capture starts with: what the draft `resumed` kept, when `restored` brought it back, or what `mode` makes. */
 function startSetup(mode: CaptureMode, resumed: Resumed | null, restored: Restored | null): CaptureSetup {
   const kept = (restored?.screenshots ?? null) === null ? null : (resumed?.def.state ?? null);
   if (kept !== null && mode.kind !== 'edit' && isKept<CaptureKept>(kept, mode.kind)) {
@@ -157,25 +153,20 @@ function startSetup(mode: CaptureMode, resumed: Resumed | null, restored: Restor
 interface Props {
   /** The saved application the value or reference belongs to. */
   readonly choice: { readonly app: string; readonly name: string };
+  /** The application's file, or null until it is found or while it cannot be read. */
+  readonly file: AppFile | null;
   /**
    * What shows in place of the window while it is not captured, and why what needs the window waits, or null once it
    * is captured. Everything that needs no window goes on without it.
    */
   readonly absent: { readonly panel: ReactNode; readonly reason: string } | null;
-  /** What the flow says about the window, above the picture. */
   readonly windowNotes: ReactNode;
-  /**
-   * Hears each sign that the window may have closed: a failure of its live view, a refused screenshot, and a
-   * recording that stopped or could not start.
-   */
-  readonly onWindowFailed: () => void;
   /**
    * Whether the flow shows because another flow ended, so the focus has to land somewhere, and the control it lands
    * on, or null while that is not known.
    */
   readonly landing: { readonly owed: boolean; readonly target: string | null };
   readonly mode: CaptureMode;
-  /** The draft the flow finishes, or null. */
   readonly resumed: Resumed | null;
   /** What came back from that draft with the window, or null when nothing did. */
   readonly restored: Restored | null;
@@ -184,7 +175,6 @@ interface Props {
   readonly onCancel: () => void;
   /** Starts over on another window, or null while no other window fits as well. */
   readonly onChangeWindow: (() => void) | null;
-  /** Hears what the flow saved: where a value is, or the application of a reference. */
   readonly onSaved: (made: Made) => void;
   /** Closes the flow once its draft is saved or deleted. */
   readonly onDrafted: () => void;
@@ -195,15 +185,14 @@ interface Props {
   readonly onMakeReference: ((reference: Resumed, value: Resumed) => void) | null;
   /** Hears what leaving the capture would lose. */
   readonly onHeld: (held: Held) => void;
-  /** Hears how to save the capture's draft. */
   readonly onDraft: ReportDraft;
 }
 
 export function Capture({
   choice,
+  file,
   absent,
   windowNotes,
-  onWindowFailed,
   landing,
   mode,
   resumed,
@@ -237,45 +226,25 @@ export function Capture({
   const windowless = absent?.reason ?? null;
   const page = useRef<HTMLElement>(null);
   useLanding(landing.owed, landing.target, page);
-  const appFile = useAppFile(appId);
-  const { file } = appFile;
   const [step, setStep] = useState<Step>(opening.setup.step);
   const [editing, setEditing] = useState<Editing | null>(start.editing);
-  // A draft that kept the reference editor open copied the reference as it was saved then. Once the application's
-  // file is read, the editor goes on from the reference as it is saved now, which is also what leaving loses
-  // nothing of.
-  const savedNow = useRef((restored?.screenshots ?? null) === null);
-  useEffect(() => {
-    if (file === null || savedNow.current) {
-      return;
-    }
-    savedNow.current = true;
-    setEditing((current) => refreshedEditing(current, file.references));
-    setStart((began) => ({
-      ...began,
-      editing: refreshedEditing(began.editing, file.references),
-    }));
-  }, [file]);
   const [picking, setPicking] = useState<ColorTarget | null>(null);
   const [tool, setTool] = useState<SelectTool>('box');
   const [valueName, setValueName] = useState(start.valueName);
   const fixing = mode.kind === 'fix' ? mode.value : null;
   // The saved value an edit changes as it was first drawn.
   const edited = mode.kind === 'edit' ? mode.value : null;
-  // The characters the saved value needs already, which it keeps however many they are.
-  const needsSaved = useMemo(
-    () => (mode.kind === 'fix' || mode.kind === 'edit' ? savedNeeds(mode.value.screen.check) : null),
-    [mode],
-  );
-  // Whether the user said the value's content may move around inside the window.
   const [mayMove, setMayMove] = useState(start.mayMove);
-  // Whether **New reference** is picked in place of a saved reference.
   const [newReference, setNewReference] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // What was refused is said until the value changes or is sent again.
+  useEffect(() => {
+    setSaveError(null);
+  }, [draft, valueName, mayMove]);
   const stage = useScreenshotStage(opening.shots);
   const { screenshots, liveSize, liveError, shownPicture } = stage;
-  const { shots, full, selected, setSelected, position } = screenshots;
+  const { shots, full, selected, setSelected } = screenshots;
   const boxes = useBoxes(draft, setDraft, selected);
   const looks = useLookRecording(screenshots.adopt);
   // The screenshots the recording the user just stopped kept, until the first that the strip lists shows.
@@ -300,21 +269,10 @@ export function Capture({
     (): ReferenceRef | null => (existingId === null ? null : { app: appId, id: existingId }),
     [existingId, appId],
   );
-  const isEditing = editing !== null;
-  // What the reference reads and whether it guesses, which it is tried and saved with.
-  const reads = editing?.reads ?? NO_CHARACTERS;
-  const guesses = editing?.guesses ?? false;
-  const chosen = useMemo(() => ({ reads, guesses }), [reads, guesses]);
   // The characters a reference's capture teaches, and the check of every other capture.
-  const characters = useMemo(
-    () => (isEditing ? buildCharacters(draft, editingRef, chosen) : null),
-    [isEditing, draft, editingRef, chosen],
-  );
-  const valueCheck = useMemo(() => buildSpec(draft, appId, needsSaved), [draft, appId, needsSaved]);
-  const referenceSave = useMemo(
-    () => (isEditing ? buildReferenceSave(draft, editingRef, chosen) : null),
-    [isEditing, draft, editingRef, chosen],
-  );
+  const characters = editing === null ? null : buildCharacters(draft, editingRef, editing);
+  const valueCheck = buildSpec(draft);
+  const referenceSave = editing === null ? null : buildReferenceSave(draft, editingRef, editing);
   const built: Built<unknown> = referenceSave ?? valueCheck;
   const builtKind = characters === null ? (valueCheck.ok ? valueCheck.spec.kind : 'none') : 'characters';
   const missing = captureMissing(setup, built, fixing !== null);
@@ -344,13 +302,11 @@ export function Capture({
     shots.map((each) => each.index),
     step === 'how' && editing === null && fixing === null,
   );
-  // The window size the region's pixels refer to.
   const drawnPicture = draft.drawnOn === null ? undefined : full.get(draft.drawnOn);
   const drawnSize = drawnPicture === undefined ? null : { width: drawnPicture.width, height: drawnPicture.height };
   // An edit's region keeps to the size the value was drawn at while no screenshot of that size holds it.
   const staysAt = pinView(draft.pin, draft.region, drawnSize ?? edited?.screen.windowSize ?? null);
   const pin = pinOfView(staysAt);
-  const fixPin = fixing?.screen.pin;
   const teaching = useReferenceTeaching({
     app: appId,
     editing,
@@ -369,23 +325,12 @@ export function Capture({
     onSaving: setSaving,
     onSaved: async (saved) => {
       await drafting.finished();
-      onSaved({ app: saved.app, value: null, reference: saved.reference });
+      onSaved({ app: saved.app, value: null, reference: saved.id });
     },
   });
   const { recording, finder, reviewed, sheeted, checking } = teaching;
   // The recording that runs now, of readings or of looks: the owner records one thing at a time.
   const recordingNow = recording?.recording === true ? recording : looks.view?.recording === true ? looks.view : null;
-  const closeSigns = useMemo(
-    () => [screenshots.error, recording?.problem ?? null, looks.view?.problem ?? null, looks.error],
-    [screenshots.error, recording?.problem, looks.view?.problem, looks.error],
-  );
-  const closeSignsShown = useRef(closeSigns);
-  useEffect(() => {
-    if (showsNewCloseSign(closeSignsShown.current, closeSigns)) {
-      onWindowFailed();
-    }
-    closeSignsShown.current = closeSigns;
-  }, [closeSigns, onWindowFailed]);
   // A window that goes shows its panel, whatever screenshot showed, so the way back to it is in view.
   const hasWindow = windowless === null;
   useEffect(() => {
@@ -419,12 +364,7 @@ export function Capture({
         }}
       />
     );
-  const draftError =
-    drafting.error === null ? null : (
-      <p className="warn" role="alert">
-        {drafting.error}
-      </p>
-    );
+  const draftError = <Problem text={drafting.error} />;
 
   // A fix opens on a screenshot of the window as it is now, with the region where the value would be read there.
   // An edit opens on one too, which its region sits on when the window has the size the value was drawn at. A
@@ -466,7 +406,7 @@ export function Capture({
 
   const shownOn = regionScreenshot(selected, draft.drawnOn, full, shots.at(-1)?.index ?? null);
   const native = shownOn === null ? undefined : full.get(shownOn);
-  const outline = useCaptureOutline(appId, native, appFile.file);
+  const outline = useCaptureOutline(appId, native, file);
 
   const pick = (point: Point): void => {
     if (picking === null || shownPicture === null) {
@@ -546,7 +486,7 @@ export function Capture({
   // The value's region is a reading area while its content may move and its check reads it wherever it is. A fix
   // draws the kind of region its value saved.
   const moving = movingContent(draft.kind, fixing === null ? mayMove : fixing.screen.readingArea === true);
-  const area = isReadingArea(moving) && editing === null;
+  const area = moving.kind === 'area' && editing === null;
   // A fix keeps its value's side, so only a new value and an edit need one to save.
   const hasSide = fixing !== null || pin !== null;
 
@@ -558,20 +498,16 @@ export function Capture({
     setDraft,
     name: valueName,
     pin,
-    readingArea: isReadingArea(moving),
+    readingArea: moving.kind === 'area',
     sizes: full,
   });
-  const { drawnOn } = draft;
-  // A reference is tried as it reads alone: every character it knows, with the digits after a decimal point.
-  const taughtTrial = useMemo((): Built<ReferenceTrial> | null => {
-    if (characters === null || !characters.ok) {
-      return characters;
-    }
-    return { ok: true, spec: { app: appId, characters: characters.spec } };
-  }, [characters, appId]);
-  const trial = useMemo((): Trial => {
-    if (taughtTrial !== null) {
-      return trialOf('characters', taughtTrial, { set: setCharacters });
+  const buildTrial = (): Trial => {
+    if (characters !== null) {
+      // A reference is tried as it reads alone: every character it knows, with the digits after a decimal point.
+      const taught: Built<ReferenceTrial> = characters.ok
+        ? { ok: true, spec: { app: appId, characters: characters.spec } }
+        : characters;
+      return trialOf('characters', taught, { set: setCharacters });
     }
     if (edit.built !== null) {
       return trialOf('edit', edit.built, tryEdit);
@@ -579,13 +515,19 @@ export function Capture({
     if (!valueCheck.ok) {
       return valueCheck;
     }
-    if (drawnOn === null) {
+    if (draft.drawnOn === null) {
       return { ok: false, next: 'Draw a region on a screenshot.' };
     }
     // A value is tried as it would be saved, which a fix does at its value's side.
-    const spec: TrialSpec = { app: appId, check: valueCheck.spec, screenshot: drawnOn, pin: fixPin ?? pin };
+    const spec: TrialSpec = {
+      app: appId,
+      check: valueCheck.spec,
+      screenshot: draft.drawnOn,
+      pin: fixing?.screen.pin ?? pin,
+    };
     return trialOf('check', { ok: true, spec }, { set: setCheck });
-  }, [taughtTrial, edit.built, valueCheck, drawnOn, appId, fixPin, pin]);
+  };
+  const trial = buildTrial();
   // A trial tried without a window is not kept to read with, so it is tried again once the window is captured.
   const check = useLiveCheck(trial, `${edit.again ?? ''}, ${windowless === null ? 'window' : 'no window'}`);
   const dropFixes = agreedFixes(check.preview, edit.lost);
@@ -595,27 +537,22 @@ export function Capture({
     edited !== null && editing === null && native !== undefined && !sameSize(native, edited.screen.windowSize)
       ? native
       : null;
-  // The preview is for the color fields the inspector shows now.
   const colorFields = step === 'how' && fixing === null && (draft.kind === 'barFill' || draft.kind === 'color');
-  // While a reference is taught, the box the screenshot shown has selected.
   const chosenOnShown = editing === null ? null : boxes.onShown;
   const preview = useMatchPreview(
     colorFields ? draft.kind : null,
     draft,
     selected,
-    // An edited value's region is in the pixels of the size it was drawn at, and shows on no other.
     otherSize === null || edited === null
       ? null
       : `Select a screenshot at ${sizeText(edited.screen.windowSize)} to see the matching pixels of its region.`,
   );
   const previewField = <MatchPreviewField preview={preview} />;
-  // An edited value's region sits on a screenshot of the size it was drawn at, and a bar is looked for on those.
   const detectBlocked =
     windowless ??
     (edited !== null && draft.drawnOn === null
       ? `Take a screenshot with the window at ${sizeText(edited.screen.windowSize)} to detect the bar: its region was drawn at that size.`
       : null);
-  // Color match is in the inspector while a state's thing is selected with Snap or Click.
   const colorMatched = editing === null && step === 'where' && draft.kind === 'state' && tool !== 'box';
   const selectedPreview = useSelectedPreview(
     colorMatched,
@@ -625,7 +562,6 @@ export function Capture({
     selection.error !== null,
   );
 
-  // What Save sends, or null while something is missing.
   const sends = (): (() => Promise<Made>) | null => {
     const changes = edit.built;
     if (changes !== null) {
@@ -642,11 +578,10 @@ export function Capture({
         reference: null,
       });
     }
-    // A new value saves only with a side.
     if (pin === null) {
       return null;
     }
-    const readingArea = isReadingArea(moving);
+    const readingArea = moving.kind === 'area';
     return async () => ({
       ...(await saveValue({ app: choice.app, valueName: valueName.trim(), check: spec, screenshot, pin, readingArea })),
       reference: null,
@@ -659,6 +594,7 @@ export function Capture({
       return;
     }
     setSaving(true);
+    setSaveError(null);
     try {
       const made = await send();
       await drafting.finished();
@@ -671,7 +607,6 @@ export function Capture({
     }
   };
 
-  // Records the looks the value's region shows, in place of any recording.
   const recordLooks = async (): Promise<void> => {
     const { region, drawnOn } = draft;
     if (region === null || drawnOn === null) {
@@ -684,7 +619,6 @@ export function Capture({
     });
   };
 
-  // Stops recording looks, to review what it kept in the strip.
   const stopLooks = async (): Promise<void> => {
     const stopped = await looks.stop();
     if (stopped !== null && stopped.kept.length > 0) {
@@ -692,7 +626,6 @@ export function Capture({
     }
   };
 
-  // Why the screenshot shown cannot be removed, or null when it can or the live view shows.
   const unremovable =
     selected === null
       ? null
@@ -703,7 +636,6 @@ export function Capture({
   const removable = removableRecorded(shots, draft).filter((index) => index !== finder.view?.screenshot);
   // A bar's and a color's fix read with the colors of the first drawing, so they need no more screenshots.
   const offersLooks = draft.kind === 'state' || (fixing === null && draft.kind !== 'number');
-  // What the value reads on the live window now, with what it was set up with.
   const reading =
     check.state.kind === 'set' && check.preview !== null && check.preview.unread !== null ? (
       <p className="reading note">{check.preview.unread}</p>
@@ -762,8 +694,6 @@ export function Capture({
   // A new number that needs nothing but a reference saves as a draft, which the Values page lists until its
   // application has a reference it can read with.
   const keepsWithoutReference = mode.kind === 'value' && keptForReference(hasSide, draft.drawnOn, missing);
-  // Whether **New reference** is picked where it is offered, which makes the step's Next make the reference.
-  // A number that is not a fix picks its reference and characters in its second step, Characters.
   const picksReference = draft.kind === 'number' && fixing === null;
   // New reference stays picked while the check is another kind, and offers nothing then.
   const makesNew = picksReference && onMakeReference !== null && newReference;
@@ -775,6 +705,7 @@ export function Capture({
       return;
     }
     setSaving(true);
+    setSaveError(null);
     try {
       const saved = await saveBeside(reference, drafting.save);
       if (saved !== null) {
@@ -789,16 +720,17 @@ export function Capture({
   const whereDone = named && draft.region !== null;
   const fixName = fixing === null ? null : `Fix ${fixing.name}`;
   const flowName = fixName ?? (edited === null ? 'New value' : `Edit ${edited.name}`);
-  // The saved reference a fix of a number shares with its first drawing.
   const fixedCheck = fixing?.screen.check;
   const sharedReference = fixedCheck?.kind === 'number' ? fixedCheck.reference : null;
   // The value's place, or a reference's box, is drawn over the live window, and the press takes the screenshot it
   // goes on.
-  const liveFrame = liveDrawFrame({
-    draws: editing !== null || step === 'where',
-    live: selected === null ? liveSize : null,
-    occupied: recordingNow !== null || sheeted || picking !== null,
-  });
+  const drawsOnLive =
+    (editing !== null || step === 'where') &&
+    selected === null &&
+    recordingNow === null &&
+    !sheeted &&
+    picking === null;
+  const liveFrame = drawsOnLive ? liveSize : null;
   const regionOnLive =
     liveFrame === null || editing !== null ? null : regionOverFrame(draft.region, regionSize, liveFrame);
   const regionShown = regionOnStage(step, draft.kind, recordingNow !== null);
@@ -818,6 +750,7 @@ export function Capture({
   // Where to read lists one screenshot, so entering it shows that one.
   const goTo = (next: Step): void => {
     setStep(next);
+    setPicking(null);
     setSelected(shownOnStep(next, draft.drawnOn, selected));
   };
   const stepper = (
@@ -828,7 +761,6 @@ export function Capture({
       onStep={goTo}
     />
   );
-  // A number reads with one of its application's saved references, which its second step picks.
   const referencePicker = (
     <ReferencePicker
       appName={choice.name}
@@ -857,17 +789,6 @@ export function Capture({
       }}
     />
   );
-  const nextFromFirst = (
-    <button
-      type="button"
-      className="btn primary"
-      onClick={() => {
-        goTo('how');
-      }}
-    >
-      {nextFromWhere(picksReference)}
-    </button>
-  );
 
   const colorsOf = {
     draft,
@@ -894,9 +815,9 @@ export function Capture({
     barFill: () =>
       fixing === null ? (
         <>
-          <BarDetect bar={bar} picked={draft} position={position} blocked={detectBlocked} />
+          <BarDetect bar={bar} picked={draft} blocked={detectBlocked} />
           <BarColorFields {...colorsOf} />
-          <BarReadings bar={bar} position={position} />
+          <BarReadings bar={bar} />
         </>
       ) : (
         firstDrawing
@@ -928,7 +849,6 @@ export function Capture({
           selected={selected}
           masks={selection.masks}
           reads={check.reads}
-          position={position}
           onDraft={setDraft}
           onShow={setSelected}
           fix={fixing !== null}
@@ -977,17 +897,12 @@ export function Capture({
           ) : null
         }
         absent={absent}
-        onLiveFailed={onWindowFailed}
         onTake={takeShot}
         sheet={teachingSheet(teaching)}
         notes={
           <>
             {windowNotes}
-            {selection.error === null ? null : (
-              <p className="warn" role="alert">
-                {selection.error}
-              </p>
-            )}
+            <Problem text={selection.error} />
           </>
         }
         held={{ frozen: live.shown.frozen, picture: heldPicture }}
@@ -1134,82 +1049,74 @@ export function Capture({
           </>
         )}
       </ScreenshotStage>
-      {editing === null ? (
+      {editing === null || referenceSave === null ? (
         <aside className="inspector" aria-label="Value">
           {stepper}
-          {step === 'where' && fixing !== null ? (
+          {step === 'where' ? (
             <>
-              <div className="group-title">
-                <span>
-                  {fixing.name} at {drawnSize === null ? "the window's size now" : sizeText(drawnSize)}
-                </span>
-                <Hint topic="Fix at this size">{FIX_HINT}</Hint>
-              </div>
-              <p className="note">{fixNote(moving, draft.region !== null)}</p>
-              {moving.kind === 'area' ? <p className="note">{moving.limits}</p> : null}
-              <RegionFields
-                region={draft.region}
-                onRegion={(region) => {
-                  setDraft((current) => ({ ...current, region, drawnOn: current.drawnOn ?? shownOn }));
-                }}
-              />
-              <div className="sep" />
-              {saveError === null ? null : (
-                <p className="warn" role="alert">
-                  {saveError}
-                </p>
+              {fixing === null ? (
+                <WhereFields
+                  edited={edited}
+                  otherSize={otherSize}
+                  valueName={valueName}
+                  draft={draft}
+                  tool={tool}
+                  canSelect={shownPicture !== null}
+                  selectedPreview={selectedPreview}
+                  shownOn={shownOn}
+                  moving={moving}
+                  appName={choice.name}
+                  staysAt={staysAt}
+                  scales={file?.sizeChanges !== 'rarely'}
+                  onValueName={setValueName}
+                  onDraft={setDraft}
+                  onTool={setTool}
+                  onMayMove={setMayMove}
+                  onStopPicking={() => {
+                    setPicking(null);
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="group-title">
+                    <span>
+                      {fixing.name} at {drawnSize === null ? "the window's size now" : sizeText(drawnSize)}
+                    </span>
+                    <Hint topic="Fix at this size">{FIX_HINT}</Hint>
+                  </div>
+                  <p className="note">{fixNote(moving, draft.region !== null)}</p>
+                  {moving.kind === 'area' ? <p className="note">{moving.limits}</p> : null}
+                  <RegionFields
+                    region={draft.region}
+                    onRegion={(region) => {
+                      setDraft((current) => ({ ...current, region, drawnOn: current.drawnOn ?? shownOn }));
+                    }}
+                  />
+                </>
               )}
-              {draftError}
-              <div className="actions">
-                <button type="button" className="btn" disabled={busy} onClick={onCancel}>
-                  Discard
-                </button>
-                {draftButton}
-                {nextFromFirst}
-              </div>
-            </>
-          ) : step === 'where' ? (
-            <>
-              <WhereFields
-                edited={edited}
-                otherSize={otherSize}
-                valueName={valueName}
-                draft={draft}
-                tool={tool}
-                canSelect={shownPicture !== null}
-                selectedPreview={selectedPreview}
-                shownOn={shownOn}
-                moving={moving}
-                appName={choice.name}
-                staysAt={staysAt}
-                scales={file?.sizeChanges !== 'rarely'}
-                onValueName={setValueName}
-                onDraft={setDraft}
-                onTool={setTool}
-                onMayMove={setMayMove}
-                onStopPicking={() => {
-                  setPicking(null);
-                }}
-              />
               <div className="sep" />
+              {fixing === null ? null : <Problem text={saveError} />}
               {draftError}
               <div className="actions">
                 <button type="button" className="btn" disabled={busy} onClick={onCancel}>
                   Discard
                 </button>
                 {draftButton}
-                {nextFromFirst}
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => {
+                    goTo('how');
+                  }}
+                >
+                  {nextFromWhere(picksReference)}
+                </button>
               </div>
             </>
           ) : (
             <>
               {picksReference ? reading : null}
               {picksReference ? referencePicker : howFields[draft.kind]()}
-              {appFile.error === null ? null : (
-                <p className="warn" role="alert">
-                  {appFile.error}
-                </p>
-              )}
               {makesNew ? (
                 <p className="note">
                   {keepsWithoutReference
@@ -1225,11 +1132,7 @@ export function Capture({
               {/* Keyed by the check's kind, so scores of the last kind never show under a new one. */}
               <ReadingDetailsBox key={builtKind} ask={check.state.kind === 'set' ? explainReading : null} />
               <div className="sep" />
-              {saveError === null ? null : (
-                <p className="warn" role="alert">
-                  {saveError}
-                </p>
-              )}
+              <Problem text={saveError} />
               {makesNew ? null : (
                 <p className="note">
                   {fixing !== null
@@ -1293,9 +1196,8 @@ export function Capture({
           appName={choice.name}
           file={file}
           full={full}
-          position={position}
           setSelected={setSelected}
-          saving={referenceSave ?? NO_REFERENCE_SAVE}
+          saving={referenceSave}
           check={check}
           windowless={windowless}
           busy={busy}

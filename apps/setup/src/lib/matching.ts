@@ -1,5 +1,3 @@
-// How an application's window match is edited and described.
-
 import type {
   AntiCheatPick,
   AppFile,
@@ -13,16 +11,13 @@ import type {
 import type { Kept } from './drafts.ts';
 import { resumedPick } from './antiCheat.ts';
 
-/** One of the things an application's window is recognized by. */
 export type MatchField = 'title' | 'class' | 'executable';
 
 /** A field that may be allowed to differ; the executable always has to match. */
 export type LooseField = Exclude<MatchField, 'executable'>;
 
-/** The fields in the order the editor shows them. */
 export const FIELDS: readonly MatchField[] = ['title', 'class', 'executable'];
 
-/** Each field's name. */
 export const FIELD_NAMES: Readonly<Record<MatchField, string>> = {
   title: 'Window title',
   class: 'Window class',
@@ -45,24 +40,19 @@ export const FIELD_HINTS: Readonly<Record<MatchField, { readonly text: string; r
   },
 };
 
-/** What the Must match checkboxes do. */
 export const MUST_MATCH_HINT =
   'Ticked: a window has to match this to count. Not ticked: it may differ, but a window that does match it still wins over one that does not.';
 
-/** Why the executable's Must match cannot be unticked. */
 export const EXECUTABLE_NOTE = 'The executable always has to match: AppyTappy finds the application by its program.';
 
-/** What the fallback menu does. */
 export const FALLBACK_HINT =
   'What AppyTappy uses when the program is running but none of its windows matches everything you ticked. None treats the application as closed until one does.';
 
-/** Each fallback, as the menu says it. */
 export const FALLBACK_NAMES: Readonly<Record<FallbackDef, string>> = {
   none: 'None (treat it as closed)',
   executable: 'Any window of the same executable',
 };
 
-/** The fallbacks in the order the menu shows them. */
 export const FALLBACKS: readonly FallbackDef[] = ['none', 'executable'];
 
 /** A match for the picked window that requires only its executable, which suits apps whose title changes. */
@@ -76,14 +66,8 @@ export function exactWindow(window: Pick<WindowChoice, MatchField>): WindowDef {
   };
 }
 
-/** Whether `window` requires `field`; the executable always. */
 export function requires(window: WindowDef, field: MatchField): boolean {
   return field === 'executable' || window.mustMatch[field];
-}
-
-/** The fields `window` requires, in the editor's order. */
-export function required(window: WindowDef): readonly MatchField[] {
-  return FIELDS.filter((field) => requires(window, field));
 }
 
 /**
@@ -100,11 +84,12 @@ export function withMustMatch(window: WindowDef, field: LooseField, must: boolea
   return fallbackUseful(changed) ? changed : { ...changed, fallback: 'none' };
 }
 
-/** How `window` finds its window, in two short lines for the Applications page. */
 export function matchSummary(window: WindowDef): { readonly must: string; readonly then: string | null } {
   const part = (field: MatchField): string =>
     `${FIELD_NAMES[field].replace('Window ', '').toLowerCase()} ${window[field]}`;
-  const must = `Must match ${required(window).map(part).join(', ')}`;
+  const must = `Must match ${FIELDS.filter((field) => requires(window, field))
+    .map(part)
+    .join(', ')}`;
   const preferred = FIELDS.filter((field) => !requires(window, field));
   const prefers = preferred.length === 0 ? null : `prefers ${preferred.map(part).join(', ')}`;
   const otherwise = window.fallback === 'none' ? null : 'otherwise any window of that executable';
@@ -112,7 +97,6 @@ export function matchSummary(window: WindowDef): { readonly must: string; readon
   return { must, then: then.length === 0 ? null : then.charAt(0).toUpperCase() + then.slice(1) };
 }
 
-/** What the window list says about a window an application's match takes, or null for one it does not. */
 export function fitLabel(
   fits: readonly WindowFit[] | null,
   handle: number,
@@ -155,7 +139,6 @@ export function scoreText(score: WindowScore, rules: MatchRules): string {
   return score.fit === null ? `${parts} Not taken: ${leftOut(score, rules)}.` : parts;
 }
 
-/** How many open windows qualify, and which one AppyTappy would use. */
 export function fitCount(fits: readonly WindowFit[] | null): string {
   if (fits === null) {
     return 'Looking for matching windows…';
@@ -203,10 +186,8 @@ export function startAppSetup(saved: AppFile | null, kept: AppSetup | null): App
   };
 }
 
-/** What a draft of an application keeps: the editor's setup. */
 export type AppKept = Kept<'application', AppSetup>;
 
-/** What `setup` still needs before it can be saved, a sentence each. */
 export function unfinishedApp(setup: AppSetup): readonly string[] {
   return [
     setup.window === null ? "Pick the application's window." : null,

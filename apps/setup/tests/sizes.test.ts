@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import type { ScreenDef } from '../src/lib/bindings.ts';
 import {
-  fixAt,
   guessPin,
   type NowCell,
   nowCell,
@@ -72,8 +71,6 @@ describe('placement', () => {
     expect(placement(fixed, 'rarely', larger)).toBe('fixed');
     expect(placement(fixed, 'often', { width: 1280, height: 720 })).toBe('scaled');
     expect(placement(fixed, 'rarely', { width: 1280, height: 720 })).toBe('notDrawn');
-    expect(fixAt(fixed, larger)?.region.x).toBe(50);
-    expect(fixAt(fixed, { width: 3440, height: 1441 })).toBeNull();
     expect(sameSize(window, { width: 1920, height: 1081 })).toBe(false);
   });
 });

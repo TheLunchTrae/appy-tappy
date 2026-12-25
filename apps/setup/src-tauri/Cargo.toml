@@ -62,7 +62,7 @@ zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2
 # answers and checks them against the page's bindings.ts, so the page cannot
 # drift from the Rust side. Only the tests derive them, so the program builds
 # without ts-rs.
-appytappy-config = { workspace = true, features = ["ts"] }
+appytappy-config = { workspace = true, features = ["examples", "ts"] }
 # Generates the frames a recording sees, to check that it keeps every shape
 # they show once and counts each rightly, and labeled screenshots for the
 # round trip of a reference from the editor through its saved file to the

@@ -147,7 +147,7 @@ mod tests {
     use appytappy_config::automation_file::TargetDef;
 
     use crate::automations::save;
-    use crate::automations::test_support::{automations_file, clicking, draft, png, stores};
+    use crate::automations::test_support::{clicking, draft, png, stores};
 
     use super::*;
 
@@ -248,7 +248,10 @@ mod tests {
             assert_eq!(listing.list(&stores).as_ref(), Ok(&good));
         }
         for path in [
-            automations_file(&folder),
+            stores
+                .automations
+                .pictures()
+                .with_file_name("automations.json"),
             stores.apps.folder("example").join("app.json"),
         ] {
             let was = fs::read_to_string(&path).expect("reads");

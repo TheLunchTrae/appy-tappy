@@ -9,7 +9,6 @@ import { PIN_HINT, PIN_NAMES, PINS } from '../lib/sizes.ts';
 import { Hint } from './Hint.tsx';
 
 interface Props {
-  /** The side, and whether it follows the region or was chosen by hand. */
   readonly view: PinView;
   /** Whether the application's values scale with its window, so the side matters. */
   readonly scales: boolean;
@@ -40,7 +39,7 @@ export function PinPicker({ view, scales, onChoice }: Props) {
         </Hint>
       </span>
       <div>
-        <div className="toggle-row">
+        <div className="range">
           <span id="stays-at-now">{pinSummary(view)}</span>
           {byHand ? (
             <button

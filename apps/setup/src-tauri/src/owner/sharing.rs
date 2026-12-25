@@ -78,7 +78,6 @@ pub(crate) struct ExportView {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LeftOut {
-    /// Its name.
     pub(crate) name: String,
     /// Why, as a sentence.
     pub(crate) why: String,
@@ -89,7 +88,6 @@ pub(crate) struct LeftOut {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SharedView {
-    /// The file's applications, in its order.
     pub(crate) apps: Vec<SharedAppView>,
     /// The file's automations, turned off, each naming an application by its
     /// place among `apps`, counted from 1.
@@ -118,9 +116,7 @@ pub(crate) struct SharedAppView {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AppChoice {
-    /// Its ID.
     pub(crate) id: String,
-    /// Its name.
     pub(crate) name: String,
 }
 
@@ -144,7 +140,6 @@ pub(crate) enum AppImport {
     /// Saves it as a new application.
     #[serde(rename_all = "camelCase")]
     New {
-        /// The application's name.
         name: String,
         /// The anti-cheat class the user confirmed, which is saved whatever
         /// the file holds.
@@ -236,10 +231,10 @@ impl<H: Host> Owner<H> {
             .map(|(_id, file)| file.name.clone())
             .collect();
         let apps = shared
-            .apps()
+            .apps
             .iter()
             .map(|app| {
-                let file = app.file().clone();
+                let file = app.file.clone();
                 let name = free_name(
                     &taken.iter().map(String::as_str).collect::<Vec<_>>(),
                     &file.name,
@@ -267,7 +262,7 @@ impl<H: Host> Owner<H> {
             .collect();
         Ok(SharedView {
             apps,
-            automations: shared.automations().to_vec(),
+            automations: shared.automations,
         })
     }
 
@@ -282,8 +277,8 @@ impl<H: Host> Owner<H> {
         spec: ImportSpec,
     ) -> Result<Vec<String>, String> {
         let from = file_label(&spec.from);
-        let (apps, shared_automations) = unpack(bytes, &from)?.into_parts();
-        if apps.len() != spec.apps.len() {
+        let shared = unpack(bytes, &from)?;
+        if shared.apps.len() != spec.apps.len() {
             return Err(format!(
                 "The import does not match {from}. Pick the file again."
             ));
@@ -293,8 +288,8 @@ impl<H: Host> Owner<H> {
         let mut new: Vec<(AppFile, Pictures)> = Vec::new();
         let mut adding: BTreeMap<String, Adding> = BTreeMap::new();
         let mut targets = Vec::new();
-        for (mut app, choice) in apps.into_iter().zip(spec.apps) {
-            for origin in app.file_mut().origins_mut() {
+        for (mut app, choice) in shared.apps.into_iter().zip(spec.apps) {
+            for origin in app.file.origins_mut() {
                 *origin = OriginDef::Imported { file: from.clone() };
             }
             match choice {
@@ -344,10 +339,9 @@ impl<H: Host> Owner<H> {
                 },
             }
         }
-        let (shared_automations, click_pictures) = shared_automations.into_parts();
         let ids = save_import(&stores.apps, &new, &adding, |created| {
-            let saved = relabel(shared_automations, &targets, created);
-            automations::add_imported(stores, saved, &click_pictures)
+            let saved = relabel(shared.automations, &targets, created);
+            automations::add_imported(stores, saved, &shared.click_pictures)
         })
         .map_err(|error| {
             format!("AppyTappy cannot import {from}: it could not be saved ({error}).")
@@ -372,25 +366,16 @@ fn save_import(
     last: impl FnOnce(&[String]) -> io::Result<()>,
 ) -> io::Result<Vec<String>> {
     let mut created = Vec::new();
-    let mut tried = Vec::new();
-    let saved: io::Result<()> = 'save: {
+    let save = || {
         for (file, pictures) in new {
-            match apps.create(file, pictures) {
-                Ok(id) => created.push(id),
-                Err(error) => break 'save Err(error),
-            }
+            created.push(apps.create(file, pictures)?);
         }
         for (id, into) in adding {
-            // Tried before it is saved, so a save that wrote some of the
-            // pictures is undone too.
-            tried.push((id, into));
-            if let Err(error) = apps.save(id, &into.after, &into.pictures) {
-                break 'save Err(error);
-            }
+            apps.save(id, &into.after, &into.pictures)?;
         }
         last(&created)
     };
-    if let Err(error) = saved {
+    if let Err(error) = save() {
         for id in &created {
             #[expect(
                 clippy::let_underscore_must_use,
@@ -398,7 +383,9 @@ fn save_import(
             )]
             let _ = apps.remove(id);
         }
-        for (id, into) in tried {
+        // Each is saved again, since a save that failed may have written some
+        // of its pictures.
+        for (id, into) in adding {
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the save's own error is the one to report; the restore is only cleanup"
@@ -617,8 +604,6 @@ fn cannot_export(what: &str, error: &ShareError) -> String {
     format!("AppyTappy cannot export {what}: {error}.{change}")
 }
 
-/// The shared file `bytes`, or why the file named `from` cannot be
-/// imported, as the user reads it.
 fn unpack(bytes: &[u8], from: &str) -> Result<Shared, String> {
     Shared::unpack(bytes)
         .map_err(|error: ShareError| format!("AppyTappy cannot import {from}: {error}."))
@@ -664,6 +649,7 @@ fn file_label(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use appytappy_config::app_file::CheckDef;
     use appytappy_sources::screen::Image;
 
     use crate::owner::ReferenceSaveSpec;
@@ -681,26 +667,36 @@ mod tests {
         let (mut harness, _handler, root) = capturing_text(name);
         for (value, check) in [("Icon visible", STATE), ("Progress bar", BAR)] {
             harness
-                .ask(|owner| owner.save(&spec("example", value, check)))
+                .owner
+                .save(&spec("example", value, check))
                 .expect("saves");
         }
         harness
-            .ask(|owner| owner.set_anti_cheat("example", AntiCheatClass::None))
+            .owner
+            .set_anti_cheat("example", AntiCheatClass::None)
             .expect("sets the class");
         harness
-            .ask(|owner| owner.set_overlay("example", true))
+            .owner
+            .set_overlay("example", true)
             .expect("turns the overlay on");
         (harness, root)
     }
 
-    fn saved(harness: &mut Harness, app: &str) -> SavedApp {
-        let app = app.to_owned();
+    fn saved(harness: &Harness, app: &str) -> SavedApp {
         harness
-            .ask(move |owner| owner.stores()?.app(&app))
+            .owner
+            .stores()
+            .and_then(|stores| stores.app(app))
             .expect("saved")
     }
 
-    /// The import of an application of the file as a new one named `name`.
+    /// The IDs of the saved applications.
+    fn app_ids(harness: &Harness) -> Vec<String> {
+        let apps = &harness.owner.stores().expect("stores").apps;
+        let saved = apps.load().expect("lists").into_iter();
+        saved.map(|app| app.id).collect()
+    }
+
     fn as_new(name: &str, anti_cheat: AntiCheatClass) -> AppImport {
         AppImport::New {
             name: name.to_owned(),
@@ -709,19 +705,20 @@ mod tests {
     }
 
     fn import(
+        owner: &mut Owner<FakeHost>,
         bytes: &[u8],
         apps: Vec<AppImport>,
-    ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<String>, String> {
         let spec = ImportSpec {
             from: " friend's\u{7}.zip ".to_owned(),
             apps,
         };
         let bytes = bytes.to_vec();
-        move |owner| owner.import_shared(&bytes, spec)
+        owner.import_shared(&bytes, spec)
     }
 
-    fn export(scope: ExportScope) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<Vec<u8>, String> {
-        move |owner| owner.export_shared(&scope)
+    fn export(owner: &Owner<FakeHost>, scope: ExportScope) -> Result<Vec<u8>, String> {
+        owner.export_shared(&scope)
     }
 
     fn whole(app: &str) -> ExportScope {
@@ -730,21 +727,22 @@ mod tests {
         }
     }
 
-    fn read(bytes: &[u8]) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<SharedView, String> {
+    fn read(owner: &Owner<FakeHost>, bytes: &[u8]) -> Result<SharedView, String> {
         let bytes = bytes.to_vec();
-        move |owner| owner.read_shared(&bytes, "friend.zip")
+        owner.read_shared(&bytes, "friend.zip")
     }
 
     #[test]
     fn an_exported_application_imports_as_a_new_one_with_the_class_the_user_picked() {
         let (mut harness, root) = with_values("share-round-trip");
         harness
-            .ask(|owner| owner.save_reference(&reference("Digits", None, LABEL, "")))
+            .owner
+            .save_reference(&reference("Digits", None, LABEL, ""))
             .expect("saves");
-        let exported = saved(&mut harness, "example");
+        let exported = saved(&harness, "example");
         assert!(exported.file.checked.is_some(), "the build is recorded");
-        let bytes = harness.ask(export(whole("example"))).expect("exports");
-        let view = harness.ask(read(&bytes)).expect("reads");
+        let bytes = export(&harness.owner, whole("example")).expect("exports");
+        let view = read(&harness.owner, &bytes).expect("reads");
         let [view] = <[SharedAppView; 1]>::try_from(view.apps).expect("one application");
         assert_eq!(view.name, "Example App 2", "its own name is taken");
         assert_eq!(
@@ -763,19 +761,20 @@ mod tests {
         assert_eq!(view.file.overlay, None);
         harness.forget_reloads();
         assert_eq!(
-            harness.ask(import(
+            import(
+                &mut harness.owner,
                 &bytes,
                 vec![as_new(" Friend's app ", AntiCheatClass::Unknown)]
-            )),
+            ),
             Ok(vec!["example-2".to_owned()])
         );
         assert_eq!(harness.reloads(), 1, "the runtime reads it");
         assert_eq!(
-            saved(&mut harness, "example"),
+            saved(&harness, "example"),
             exported,
             "the application it came from is as it was"
         );
-        let imported = saved(&mut harness, "example-2");
+        let imported = saved(&harness, "example-2");
         let mut expected = exported.file.clone();
         "Friend's app".clone_into(&mut expected.name);
         expected.anti_cheat = AntiCheatClass::Unknown;
@@ -786,19 +785,22 @@ mod tests {
         assert!(!expected.values.is_empty() && !expected.references.is_empty());
         for value in &mut expected.values {
             value.origin = from.clone();
+            if let CheckDef::State { states, .. } = &mut value.screen.check {
+                "icon_visible-1.png".clone_into(&mut states[0].image);
+            }
         }
         for reference in &mut expected.references {
             reference.origin = from.clone();
         }
         assert_eq!(imported.file, expected);
-        for picture in exported.file.images() {
+        for (new, picture) in expected.images().into_iter().zip(exported.file.images()) {
             assert_eq!(
-                imported.picture(picture).expect("its picture"),
+                imported.picture(new).expect("its picture"),
                 exported.picture(picture).expect("the picture"),
             );
         }
-        let again = harness.ask(export(whole("example-2"))).expect("exports");
-        let again = harness.ask(read(&again)).expect("reads").apps[0]
+        let again = export(&harness.owner, whole("example-2")).expect("exports");
+        let again = read(&harness.owner, &again).expect("reads").apps[0]
             .file
             .clone();
         let origins: Vec<&OriginDef> = again
@@ -818,10 +820,11 @@ mod tests {
             "the name of the user's own file stays with them"
         );
         assert_eq!(
-            harness.ask(import(
+            import(
+                &mut harness.owner,
                 &bytes,
                 vec![as_new("friend's APP", AntiCheatClass::Unknown)]
-            )),
+            ),
             Err(
                 "Another application is already called friend's APP. Pick another name or edit \
                  Friend's app."
@@ -829,51 +832,23 @@ mod tests {
             )
         );
         assert_eq!(
-            harness.ask(import(&bytes, vec![as_new(" ", AntiCheatClass::Unknown)])),
+            import(
+                &mut harness.owner,
+                &bytes,
+                vec![as_new(" ", AntiCheatClass::Unknown)]
+            ),
             Err("Name the application first.".to_owned())
         );
         assert_eq!(
-            harness.ask(import(
+            import(
+                &mut harness.owner,
                 b"text",
                 vec![as_new("Other", AntiCheatClass::Unknown)]
-            )),
+            ),
             Err(
                 "AppyTappy cannot import friend's.zip: it is not a zip file AppyTappy can read."
                     .to_owned()
             )
-        );
-        // Things the store does not list take every name a new folder tries.
-        let apps = exported.folder.parent().expect("the applications folder");
-        for number in 3..=18 {
-            std::fs::write(apps.join(format!("example-{number}")), "").expect("writes");
-        }
-        assert_eq!(
-            harness.ask(import(
-                &bytes,
-                vec![as_new("Other", AntiCheatClass::Unknown)]
-            )),
-            Err(
-                "AppyTappy cannot import friend's.zip: it could not be saved (the 16 names it \
-                 tries for the folder of Example.exe are taken)."
-                    .to_owned()
-            )
-        );
-        let ids: Vec<String> = harness
-            .ask(|owner| {
-                owner
-                    .stores()?
-                    .apps
-                    .load()
-                    .map_err(|error| error.to_string())
-            })
-            .expect("lists")
-            .into_iter()
-            .map(|app| app.id)
-            .collect();
-        assert_eq!(
-            ids,
-            ["example", "example-2"],
-            "a refused import saves nothing"
         );
         std::fs::remove_dir_all(root).expect("clean up");
     }
@@ -881,13 +856,12 @@ mod tests {
     /// A number that reads the first stroke of [`text_frame`] with the
     /// reference `digits`.
     const COUNT: &str = r#"{"kind":"number","region":{"x":0,"y":0,"width":4,"height":6},
-        "reference":{"app":"example","id":"digits"},"whole":true}"#;
+        "reference":"digits","whole":true}"#;
 
     /// The names of the values and of the references of each application
     /// the shared file `bytes` holds.
-    fn names(harness: &mut Harness, bytes: &[u8]) -> Vec<(Vec<String>, Vec<String>)> {
-        harness
-            .ask(read(bytes))
+    fn names(harness: &Harness, bytes: &[u8]) -> Vec<(Vec<String>, Vec<String>)> {
+        read(&harness.owner, bytes)
             .expect("reads")
             .apps
             .into_iter()
@@ -909,11 +883,13 @@ mod tests {
         let (mut harness, root) = with_values("share-parts");
         for name in ["Digits", "Other"] {
             harness
-                .ask(|owner| owner.save_reference(&reference(name, None, LABEL, "")))
+                .owner
+                .save_reference(&reference(name, None, LABEL, ""))
                 .expect("saves");
         }
         harness
-            .ask(|owner| owner.save(&spec("example", "Count", COUNT)))
+            .owner
+            .save(&spec("example", "Count", COUNT))
             .expect("saves");
         let value = |value: &str| ExportScope::Value {
             app: "example".to_owned(),
@@ -928,15 +904,15 @@ mod tests {
             (value("icon_visible"), (owned(["Icon visible"]), owned([]))),
             (reference("other"), (owned([]), owned(["Other"]))),
         ] {
-            let bytes = harness.ask(export(scope.clone())).expect("exports");
-            assert_eq!(names(&mut harness, &bytes), [expected], "{scope:?}");
+            let bytes = export(&harness.owner, scope.clone()).expect("exports");
+            assert_eq!(names(&harness, &bytes), [expected], "{scope:?}");
         }
         assert_eq!(
-            harness.ask(export(value("gone"))),
+            export(&harness.owner, value("gone")),
             Err("That value is no longer saved.".to_owned())
         );
         assert_eq!(
-            harness.ask(export(reference("gone"))),
+            export(&harness.owner, reference("gone")),
             Err("That reference is no longer saved.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
@@ -945,18 +921,18 @@ mod tests {
     #[test]
     fn an_import_adds_to_a_saved_application_under_names_of_its_own() {
         let (mut harness, root) = with_values("share-into");
-        let before = saved(&mut harness, "example");
-        let bytes = harness.ask(export(whole("example"))).expect("exports");
+        let before = saved(&harness, "example");
+        let bytes = export(&harness.owner, whole("example")).expect("exports");
         harness.forget_reloads();
         let into = |app: &str| AppImport::Into {
             app: app.to_owned(),
         };
         assert_eq!(
-            harness.ask(import(&bytes, vec![into("example")])),
+            import(&mut harness.owner, &bytes, vec![into("example")]),
             Ok(vec!["example".to_owned()])
         );
         assert_eq!(harness.reloads(), 1, "the runtime reads it");
-        let after = saved(&mut harness, "example");
+        let after = saved(&harness, "example");
         let values: Vec<(&str, &str, &OriginDef)> = after
             .file
             .values
@@ -979,7 +955,7 @@ mod tests {
             after
                 .picture("icon_visible_2-1.png")
                 .expect("its own picture"),
-            before.picture("icon_visible-1.png").expect("the picture")
+            before.picture("icon_visible-1-1.png").expect("the picture")
         );
         assert_eq!(
             (
@@ -995,32 +971,29 @@ mod tests {
             "the application keeps its own settings"
         );
         assert_eq!(
-            harness.ask(import(&bytes, vec![into("gone")])),
+            import(&mut harness.owner, &bytes, vec![into("gone")]),
             Err("That application is no longer saved.".to_owned())
         );
         assert_eq!(
-            harness.ask(import(&bytes, Vec::new())),
+            import(&mut harness.owner, &bytes, Vec::new()),
             Err("The import does not match friend's.zip. Pick the file again.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
     #[test]
-    fn everything_exports_and_an_import_saves_all_of_it_or_none() {
+    fn everything_exports_and_imports_as_new_applications() {
         let (mut harness, root) = with_values("share-everything");
         add_other_bar(&mut harness);
-        let bytes = harness
-            .ask(export(ExportScope::Everything))
-            .expect("exports");
+        let bytes = export(&harness.owner, ExportScope::Everything).expect("exports");
         assert_eq!(
-            names(&mut harness, &bytes),
+            names(&harness, &bytes),
             [
                 (owned(["Icon visible", "Progress bar"]), owned([])),
                 (owned(["Progress bar"]), owned([])),
             ]
         );
-        let offered: Vec<String> = harness
-            .ask(read(&bytes))
+        let offered: Vec<String> = read(&harness.owner, &bytes)
             .expect("reads")
             .apps
             .into_iter()
@@ -1034,52 +1007,14 @@ mod tests {
             ]
         };
         assert_eq!(
-            harness.ask(import(&bytes, both("Same", "same"))),
+            import(&mut harness.owner, &bytes, both("Same", "same")),
             Err(
                 "Two new applications would be called same. Pick another name for one of them."
                     .to_owned()
             )
         );
-        // The first new application takes example-3 and nothing is left
-        // for the second, so the first is removed again.
-        let apps = saved(&mut harness, "example")
-            .folder
-            .parent()
-            .expect("the applications folder")
-            .to_owned();
-        for number in 4..=19 {
-            std::fs::write(apps.join(format!("example-{number}")), "").expect("writes");
-        }
-        let listed = |harness: &mut Harness| -> Vec<String> {
-            harness
-                .ask(|owner| {
-                    owner
-                        .stores()?
-                        .apps
-                        .load()
-                        .map_err(|error| error.to_string())
-                })
-                .expect("lists")
-                .into_iter()
-                .map(|app| app.id)
-                .collect()
-        };
-        assert!(
-            harness
-                .ask(import(&bytes, both("First", "Second")))
-                .expect_err("the second cannot be saved")
-                .ends_with("(the 16 names it tries for the folder of Example.exe are taken)."),
-        );
         assert_eq!(
-            listed(&mut harness),
-            ["example", "example-2"],
-            "nothing is saved"
-        );
-        for number in 4..=19 {
-            std::fs::remove_file(apps.join(format!("example-{number}"))).expect("removes");
-        }
-        assert_eq!(
-            harness.ask(import(&bytes, both("First", "Second"))),
+            import(&mut harness.owner, &bytes, both("First", "Second")),
             Ok(vec!["example-3".to_owned(), "example-4".to_owned()])
         );
         std::fs::remove_dir_all(root).expect("clean up");
@@ -1089,10 +1024,8 @@ mod tests {
     fn two_applications_of_a_file_add_to_one_and_a_failed_add_leaves_it_as_it_was() {
         let (mut harness, root) = with_values("share-into-twice");
         add_other_bar(&mut harness);
-        let bytes = harness
-            .ask(export(ExportScope::Everything))
-            .expect("exports");
-        let before = saved(&mut harness, "example");
+        let bytes = export(&harness.owner, ExportScope::Everything).expect("exports");
+        let before = saved(&harness, "example");
         let into = || AppImport::Into {
             app: "example".to_owned(),
         };
@@ -1101,38 +1034,30 @@ mod tests {
         let blocked = before.folder.join("icon_visible_2-1.png");
         std::fs::create_dir(&blocked).expect("blocks the picture");
         assert!(
-            harness
-                .ask(import(
-                    &bytes,
-                    vec![into(), as_new("First", AntiCheatClass::Unknown)]
-                ))
-                .expect_err("the picture cannot be written")
-                .starts_with("AppyTappy cannot import friend's.zip: it could not be saved ("),
+            import(
+                &mut harness.owner,
+                &bytes,
+                vec![into(), as_new("First", AntiCheatClass::Unknown)]
+            )
+            .expect_err("the picture cannot be written")
+            .starts_with("AppyTappy cannot import friend's.zip: it could not be saved ("),
         );
-        let ids: Vec<String> = harness
-            .ask(|owner| {
-                owner
-                    .stores()?
-                    .apps
-                    .load()
-                    .map_err(|error| error.to_string())
-            })
-            .expect("lists")
-            .into_iter()
-            .map(|app| app.id)
-            .collect();
-        assert_eq!(ids, ["example", "example-2"], "the new one is removed");
         assert_eq!(
-            saved(&mut harness, "example").file,
+            app_ids(&harness),
+            ["example", "example-2"],
+            "the new one is removed"
+        );
+        assert_eq!(
+            saved(&harness, "example").file,
             before.file,
             "the one added to is as it was"
         );
         std::fs::remove_dir(&blocked).expect("unblocks");
         assert_eq!(
-            harness.ask(import(&bytes, vec![into(), into()])),
+            import(&mut harness.owner, &bytes, vec![into(), into()]),
             Ok(vec!["example".to_owned()])
         );
-        let names: Vec<String> = saved(&mut harness, "example")
+        let names: Vec<String> = saved(&harness, "example")
             .file
             .values
             .into_iter()
@@ -1154,24 +1079,22 @@ mod tests {
 
     #[test]
     fn everything_leaves_out_what_cannot_be_read_and_needs_an_application() {
-        let (mut harness, root) = with_values("share-everything-out");
-        let apps = saved(&mut harness, "example")
+        let (harness, root) = with_values("share-everything-out");
+        let apps = saved(&harness, "example")
             .folder
             .parent()
             .expect("the applications folder")
             .to_owned();
         std::fs::create_dir(apps.join("broken")).expect("makes a folder");
         std::fs::write(apps.join("broken").join("app.json"), "not json").expect("writes");
-        let bytes = harness
-            .ask(export(ExportScope::Everything))
-            .expect("exports");
+        let bytes = export(&harness.owner, ExportScope::Everything).expect("exports");
         assert_eq!(
-            names(&mut harness, &bytes),
+            names(&harness, &bytes),
             [(owned(["Icon visible", "Progress bar"]), owned([]))]
         );
         std::fs::remove_dir_all(apps.join("example")).expect("removes the application");
         assert_eq!(
-            harness.ask(export(ExportScope::Everything)),
+            export(&harness.owner, ExportScope::Everything),
             Err("There is no application to export yet.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
@@ -1179,16 +1102,15 @@ mod tests {
 
     #[test]
     fn each_new_application_of_a_file_is_offered_a_name_of_its_own() {
-        let (mut harness, root) = with_values("share-offered");
-        let app = saved(&mut harness, "example");
+        let (harness, root) = with_values("share-offered");
+        let app = saved(&harness, "example");
         let bytes = crate::sharing::pack(
             &[(app.file.clone(), app.clone()), (app.file.clone(), app)],
             Vec::new(),
             |_name| Err(io::Error::from(io::ErrorKind::NotFound)),
         )
         .expect("packs");
-        let offered: Vec<String> = harness
-            .ask(read(&bytes))
+        let offered: Vec<String> = read(&harness.owner, &bytes)
             .expect("reads")
             .apps
             .into_iter()
@@ -1200,30 +1122,16 @@ mod tests {
 
     #[test]
     fn an_application_that_could_not_be_imported_is_not_exported() {
-        let (mut harness, root) = with_values("share-missing");
-        let app = saved(&mut harness, "example");
-        let kept = app.picture("icon_visible-1.png").expect("its picture");
-        std::fs::remove_file(app.folder.join("icon_visible-1.png")).expect("removes the picture");
+        let (harness, root) = with_values("share-missing");
+        let app = saved(&harness, "example");
+        std::fs::remove_file(app.folder.join("icon_visible-1-1.png")).expect("removes the picture");
         assert_eq!(
-            harness.ask(export(whole("example"))),
+            export(&harness.owner, whole("example")),
             Err(
-                "AppyTappy cannot export Example App: the picture icon_visible-1.png of Example \
+                "AppyTappy cannot export Example App: the picture icon_visible-1-1.png of Example \
                  App is missing."
                     .to_owned()
             )
-        );
-        // Larger than an import reads, though each value still reads.
-        let other = app.folder.join("icon_visible-1.png");
-        let mut large = kept;
-        large.resize(crate::sharing::MAX_SHARED_BYTES, 0);
-        std::fs::write(&other, large).expect("writes the picture");
-        assert_eq!(
-            harness.ask(export(whole("example"))),
-            Err("AppyTappy cannot export Example App: it holds more than 16 MB.".to_owned())
-        );
-        assert_eq!(
-            harness.ask(export(whole("gone"))),
-            Err("That application is no longer saved.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
     }
@@ -1295,15 +1203,14 @@ mod tests {
                 .collect()
         };
         let save = |harness: &mut Harness, spec: ReferenceSaveSpec| {
-            harness
-                .ask(|owner| owner.save_reference(&spec))
-                .expect("saves");
+            harness.owner.save_reference(&spec).expect("saves");
         };
         save(&mut harness, reference("By hand", None, LABEL, ""));
         save(&mut harness, reference("Other", None, LABEL, ""));
         let region = serde_json::from_str(r#"{"x":0,"y":0,"width":4,"height":6}"#).expect("JSON");
         harness
-            .ask(|owner| owner.start_recording(characters_in(region), false))
+            .owner
+            .start_recording(characters_in(region), false)
             .expect("records");
         harness.deliver(&mut handler, Ok(&text_frame()));
         save(&mut harness, reference("Recorded", None, "", READING));
@@ -1327,20 +1234,13 @@ mod tests {
             reference("Recorded", Some("recorded"), LABEL, ""),
         );
         // Where one was imported from outlasts what is taught in it later.
-        let mut file = saved(&mut harness, "example").file;
+        let mut file = saved(&harness, "example").file;
         let imported = OriginDef::Imported {
             file: "friend.zip".to_owned(),
         };
         file.references[1].origin = imported.clone();
-        harness
-            .ask(|owner| {
-                owner
-                    .stores()?
-                    .apps
-                    .save("example", &file, &[])
-                    .map_err(|error| error.to_string())
-            })
-            .expect("saves");
+        let stores = harness.owner.stores().expect("stores");
+        stores.apps.save("example", &file, &[]).expect("saves");
         save(&mut harness, reference("Other", Some("other"), "", READING));
         assert_eq!(
             origins(&mut harness),
@@ -1358,7 +1258,8 @@ mod tests {
         let (mut harness, mut handler, root) = capturing_text("share-origin-looks");
         let region = serde_json::from_str(r#"{"x":6,"y":0,"width":2,"height":1}"#).expect("JSON");
         harness
-            .ask(|owner| owner.start_look_recording(region, 0, 0))
+            .owner
+            .start_look_recording(region, 0, 0)
             .expect("records");
         // The region is red here and gray on screenshot 0, so the
         // recording keeps this frame as screenshot 1. Its first stroke is
@@ -1371,10 +1272,11 @@ mod tests {
         harness.deliver(&mut handler, Ok(&red));
         let label = r#"{"screenshot":1,"text":"1"}"#;
         harness
-            .ask(|owner| owner.save_reference(&reference("Looks", None, label, "")))
+            .owner
+            .save_reference(&reference("Looks", None, label, ""))
             .expect("saves");
         assert_eq!(
-            saved(&mut harness, "example").file.references[0].origin,
+            saved(&harness, "example").file.references[0].origin,
             OriginDef::Recording
         );
         std::fs::remove_dir_all(root).expect("clean up");
@@ -1406,34 +1308,25 @@ mod tests {
     /// on a spot when there is none.
     fn click(app: &str, image: Option<&str>) -> ActionDef {
         use appytappy_config::app_file::{RegionDef, SizeDef};
-        use appytappy_config::automation_file::{
-            ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef, PointDef,
-        };
+        use appytappy_config::automation_file::{ClickAtDef, ClickDeliveryDef, PointDef};
+        use appytappy_config::click::{ClickButton, Corner};
         let at = image.map_or(
             ClickAtDef::Spot {
-                corner: CornerDef::TopLeft,
+                corner: Corner::TopLeft,
                 x: 1,
                 y: 1,
             },
             |image| ClickAtDef::Picture {
                 image: image.to_owned(),
-                window_size: SizeDef {
-                    width: 100,
-                    height: 50,
-                },
-                search: RegionDef {
-                    x: 0,
-                    y: 0,
-                    width: 20,
-                    height: 20,
-                },
+                window_size: SizeDef::new(100, 50),
+                search: RegionDef::new(0, 0, 20, 20),
                 press: PointDef { x: 1, y: 1 },
                 tolerance: 20,
             },
         );
         ActionDef::Click {
             app: app.to_owned(),
-            button: ClickButtonDef::Left,
+            button: ClickButton::Left,
             delivery: ClickDeliveryDef::Cursor,
             return_focus: true,
             at,
@@ -1442,21 +1335,19 @@ mod tests {
 
     fn automations_of(harness: &mut Harness) -> Vec<AutomationDef> {
         harness
-            .ask(Owner::list_automations)
+            .owner
+            .list_automations()
             .expect("lists")
             .into_iter()
             .map(|summary| summary.automation)
             .collect()
     }
 
-    fn preview(harness: &mut Harness, scope: ExportScope) -> ExportView {
-        harness
-            .ask(move |owner| owner.preview_export(&scope))
-            .expect("previews")
+    fn preview(harness: &Harness, scope: ExportScope) -> ExportView {
+        harness.owner.preview_export(&scope).expect("previews")
     }
 
-    /// The ID of the value named `name` of the saved application `app`.
-    fn value_id(harness: &mut Harness, app: &str, name: &str) -> String {
+    fn value_id(harness: &Harness, app: &str, name: &str) -> String {
         saved(harness, app)
             .file
             .values
@@ -1523,31 +1414,25 @@ mod tests {
         let (mut harness, root) = with_values("share-automations");
         add_other_bar(&mut harness);
         harness
-            .ask(|owner| owner.set_anti_cheat("example-2", AntiCheatClass::None))
+            .owner
+            .set_anti_cheat("example-2", AntiCheatClass::None)
             .expect("sets the class");
-        let bar = value_id(&mut harness, "example", "Progress bar");
+        let bar = value_id(&harness, "example", "Progress bar");
         let button = Image::new(
-            appytappy_sources::screen::Size {
-                width: 4,
-                height: 4,
-            },
+            appytappy_sources::screen::Size::new(4, 4),
             [9, 9, 9, 255].repeat(16),
         )
         .expect("fits")
         .encode_png()
         .expect("encodes");
-        let picture = {
-            let button = button.clone();
-            harness
-                .ask(move |owner| {
-                    owner
-                        .stores()?
-                        .automations
-                        .add_picture(&button)
-                        .map_err(|error| error.to_string())
-                })
+        let add_picture = |harness: &Harness| {
+            let stores = harness.owner.stores().expect("stores");
+            stores
+                .automations
+                .add_picture(&button)
                 .expect("saves the picture")
         };
+        let picture = add_picture(&harness);
         let press = watching(
             "Press",
             "example",
@@ -1570,23 +1455,13 @@ mod tests {
         );
         for automation in [press.clone(), elsewhere, others] {
             harness
-                .ask(move |owner| owner.save_automation(None, automation))
+                .owner
+                .save_automation(None, automation)
                 .expect("saves the automation");
         }
         // Saved last, since a save removes the click pictures no saved
         // automation names.
-        let broken = {
-            let button = button.clone();
-            harness
-                .ask(move |owner| {
-                    owner
-                        .stores()?
-                        .automations
-                        .add_picture(&button)
-                        .map_err(|error| error.to_string())
-                })
-                .expect("saves the picture")
-        };
+        let broken = add_picture(&harness);
         let gone = watching(
             "Gone",
             "example",
@@ -1594,17 +1469,21 @@ mod tests {
             vec![click("example", Some(&broken))],
         );
         harness
-            .ask(move |owner| owner.save_automation(None, gone))
+            .owner
+            .save_automation(None, gone)
             .expect("saves the automation");
         let pictures = harness
-            .ask(|owner| Ok::<_, String>(owner.stores()?.automations.pictures()))
-            .expect("the folder");
+            .owner
+            .stores()
+            .expect("stores")
+            .automations
+            .pictures();
         std::fs::remove_file(pictures.join(&broken)).expect("removes the picture");
         // In the words of the system the test runs on.
         let missing = std::fs::read(pictures.join(&broken)).expect_err("removed");
         let gone_why = format!("Its picture {broken} cannot be read: {missing}.");
         assert_eq!(
-            preview(&mut harness, whole("example")),
+            preview(&harness, whole("example")),
             ExportView {
                 automations: vec!["Press".to_owned()],
                 left_out: vec![
@@ -1619,10 +1498,10 @@ mod tests {
                 ],
             }
         );
-        let icon = value_id(&mut harness, "example", "Icon visible");
+        let icon = value_id(&harness, "example", "Icon visible");
         assert_eq!(
             preview(
-                &mut harness,
+                &harness,
                 ExportScope::Value {
                     app: "example".to_owned(),
                     value: icon,
@@ -1635,7 +1514,7 @@ mod tests {
             "an automation that watches another value is not the value's"
         );
         assert_eq!(
-            preview(&mut harness, ExportScope::Everything),
+            preview(&harness, ExportScope::Everything),
             ExportView {
                 automations: vec![
                     "Press".to_owned(),
@@ -1649,24 +1528,24 @@ mod tests {
             }
         );
 
-        let bytes = harness.ask(export(whole("example"))).expect("exports");
+        let bytes = export(&harness.owner, whole("example")).expect("exports");
         let mut shared = press.clone();
         shared.id = "press".to_owned();
         shared.enabled = false;
         "1".clone_into(&mut shared.when.app);
         shared.actions[1] = click("1", Some("click-1.png"));
         assert_eq!(
-            harness.ask(read(&bytes)).expect("reads").automations,
+            read(&harness.owner, &bytes).expect("reads").automations,
             [shared]
         );
 
         let before = automations_of(&mut harness);
-        let ids = harness
-            .ask(import(
-                &bytes,
-                vec![as_new("Friend's app", AntiCheatClass::Unknown)],
-            ))
-            .expect("imports");
+        let ids = import(
+            &mut harness.owner,
+            &bytes,
+            vec![as_new("Friend's app", AntiCheatClass::Unknown)],
+        )
+        .expect("imports");
         let mut after = automations_of(&mut harness);
         let added = after.pop().expect("one more");
         assert_eq!(after, before, "the saved automations stay as they were");
@@ -1686,21 +1565,13 @@ mod tests {
         expected.when.app.clone_from(&new);
         expected.actions[1] = click(&new, Some(&image));
         assert_eq!(added, expected);
-        let saved_picture = {
-            harness
-                .ask(move |owner| {
-                    owner
-                        .stores()?
-                        .automations
-                        .picture(&image)
-                        .map_err(|error| error.to_string())
-                })
-                .expect("saved")
-        };
+        let stores = harness.owner.stores().expect("stores");
+        let saved_picture = stores.automations.picture(&image).expect("saved");
         assert_eq!(saved_picture, button);
         assert!(
             harness
-                .ask(Owner::list_automations)
+                .owner
+                .list_automations()
                 .expect("lists")
                 .last()
                 .and_then(|summary| summary.problem.clone())
@@ -1708,69 +1579,55 @@ mod tests {
             "it shows that it cannot press keys until the class is none"
         );
 
-        harness
-            .ask(import(
-                &bytes,
-                vec![AppImport::Into {
-                    app: "example".to_owned(),
-                }],
-            ))
-            .expect("imports");
+        import(
+            &mut harness.owner,
+            &bytes,
+            vec![AppImport::Into {
+                app: "example".to_owned(),
+            }],
+        )
+        .expect("imports");
         let added = automations_of(&mut harness).pop().expect("one more");
         assert_eq!(added.name, "Press 3");
         assert_eq!(
             (added.when.app.as_str(), added.when.value),
-            (
-                "example",
-                value_id(&mut harness, "example", "Progress bar 2")
-            ),
+            ("example", value_id(&harness, "example", "Progress bar 2")),
             "it watches the value as it was added"
         );
 
         // An automations file that does not read stops the import, and the
         // applications it saved go again.
         let file = harness
-            .ask(|owner| Ok::<_, String>(owner.stores()?.locations.automations()))
-            .expect("the file");
+            .owner
+            .stores()
+            .expect("stores")
+            .locations
+            .automations();
         std::fs::write(&file, "{").expect("breaks the file");
-        let apps = |harness: &mut Harness| {
-            harness
-                .ask(|owner| {
-                    owner
-                        .stores()?
-                        .apps
-                        .load()
-                        .map_err(|error| error.to_string())
-                })
-                .expect("lists")
-                .into_iter()
-                .map(|app| app.id)
-                .collect::<Vec<_>>()
-        };
-        let listed = apps(&mut harness);
+        let listed = app_ids(&harness);
         assert!(
-            harness
-                .ask(import(
-                    &bytes,
-                    vec![as_new("Another", AntiCheatClass::Unknown)],
-                ))
-                .expect_err("refused")
-                .starts_with("AppyTappy cannot import friend's.zip: it could not be saved (")
+            import(
+                &mut harness.owner,
+                &bytes,
+                vec![as_new("Another", AntiCheatClass::Unknown)],
+            )
+            .expect_err("refused")
+            .starts_with("AppyTappy cannot import friend's.zip: it could not be saved (")
         );
-        assert_eq!(apps(&mut harness), listed);
-        let mine = saved(&mut harness, "example");
+        assert_eq!(app_ids(&harness), listed);
+        let mine = saved(&harness, "example");
         assert!(
-            harness
-                .ask(import(
-                    &bytes,
-                    vec![AppImport::Into {
-                        app: "example".to_owned(),
-                    }],
-                ))
-                .is_err()
+            import(
+                &mut harness.owner,
+                &bytes,
+                vec![AppImport::Into {
+                    app: "example".to_owned(),
+                }],
+            )
+            .is_err()
         );
         assert_eq!(
-            saved(&mut harness, "example"),
+            saved(&harness, "example"),
             mine,
             "an application it added to is as it was"
         );

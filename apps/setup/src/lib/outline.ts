@@ -1,9 +1,5 @@
 import type { CaptureOutline } from './bindings.ts';
-
-/** `count` and `noun`, with an s when it is not one. */
-function counted(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
+import { plural } from './words.ts';
 
 /** What the capture outline shows, in one sentence or two. */
 export function outlineSummary(outline: CaptureOutline): string {
@@ -16,8 +12,8 @@ export function outlineSummary(outline: CaptureOutline): string {
     return 'No watched value reads at this window size, so the background part copies nothing here.';
   }
   return (
-    `At this window size the background part copies ${counted(outline.copies.length, 'rectangle')} for ` +
-    `${counted(reading, 'watched value')}. Dashed outlines are the copies, solid ones the watched values, and faint ` +
+    `At this window size the background part copies ${plural(outline.copies.length, 'rectangle')} for ` +
+    `${plural(reading, 'watched value')}. Dashed outlines are the copies, solid ones the watched values, and faint ` +
     'ones the values no enabled automation watches.'
   );
 }
