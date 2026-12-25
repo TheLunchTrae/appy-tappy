@@ -16,12 +16,15 @@ use appytappy_config::settings_file::{ReadInterval, SettingsFile, TraceCategory}
 use appytappy_config::store::{
     AppStore, AutomationStore, EnabledStore, RunOnceStore, SettingsStore,
 };
-use appytappy_platform::{Log, ReloadRequest, ReloadWatch, Tray, TrayEvent, TrayMenu, WindowWatch};
+use appytappy_platform::{
+    Log, ReloadRequest, Tray, TrayEvent, TrayMenu, WindowWatch, watch_reload_requests,
+};
 use appytappy_sources::HostSystem;
-use appytappy_sources::system::{System, shows};
+use appytappy_sources::system::System;
 
-use crate::lifecycle::{Change, Input, Lifecycle, Watchlist};
+use crate::lifecycle::{Change, Follow, Input, Lifecycle, Watchlist};
 use crate::model::{Model, Order, ReaderNumber, Refused, SessionId};
+use crate::plan::LearnedByApp;
 use crate::trace::switch::Switch;
 use crate::trace::writer::TraceFailed;
 use crate::trace::{Detail, Record, Trace, What};
@@ -142,6 +145,8 @@ struct Stores {
     settings: SettingsStore,
     enabled: EnabledStore,
     run_once: RunOnceStore,
+    /// What the last read of the applications learned from their pictures.
+    learned: LearnedByApp,
 }
 
 struct Actor {
@@ -296,12 +301,13 @@ impl Crew {
 /// it to close, or when detection ends.
 #[mutants::skip]
 pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<()> {
-    let stores = Stores {
+    let mut stores = Stores {
         apps: AppStore::new(locations.apps()),
         automations: AutomationStore::new(locations.automations()),
         settings: SettingsStore::new(locations.settings()),
         enabled: EnabledStore::new(locations.enabled()),
         run_once: RunOnceStore::new(locations.run_once()),
+        learned: LearnedByApp::new(),
     };
     // A request that an earlier run did not take runs nothing now: only one
     // that comes with a reload in this run is answered. This comes before
@@ -325,19 +331,17 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
         .inspect_err(|error| note(log, &format!("no tray icon: {error}")))
         .ok();
     // Without the reload event the runtime still runs what it read at start.
-    let reload = ReloadWatch::start(sender.clone())
-        .inspect_err(|error| {
-            note(
-                log,
-                &format!("saving in the setup app cannot reach the runtime: {error}"),
-            );
-        })
-        .ok();
+    if let Err(error) = watch_reload_requests(sender.clone()) {
+        note(
+            log,
+            &format!("saving in the setup app cannot reach the runtime: {error}"),
+        );
+    }
     let mut reloads = Reloads::default();
     let mut tracing = Switch::new(locations.traces());
     // No app is attached yet, so the first read starts no reader.
     let first = read_saved(
-        &stores,
+        &mut stores,
         log,
         &mut model,
         &mut reloads,
@@ -348,6 +352,7 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
     show(tray.as_ref(), &model, &mut shown);
     let lifecycle = Lifecycle::new(first.watchlist.unwrap_or_default(), Instant::now());
     let detect = Arc::clone(&system);
+    let follower = windows.follower();
     let changes = sender.clone();
     let detector = spawn("lifecycle", move || {
         let detecting = || {
@@ -355,10 +360,11 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
                 lifecycle,
                 &input_events,
                 &changes,
-                || detect.processes(),
-                || detect.windows(),
-                |window| shows(detect.window_place(window)),
-                |process| detect.executable_build(process),
+                detect.as_ref(),
+                |follow| match follow {
+                    Follow::Start(process) => follower.follow(process.raw()),
+                    Follow::Stop(process) => follower.unfollow(process.raw()),
+                },
             );
         };
         tell_end(detecting, &changes, Event::DetectionEnded);
@@ -423,7 +429,7 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
                 .wants(TraceCategory::Lifecycle)
                 .then(Instant::now);
             let saved = read_saved(
-                &stores,
+                &mut stores,
                 log,
                 &mut model,
                 &mut reloads,
@@ -472,7 +478,6 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
     let acted = actor.stop();
     let tray_stopped = tray.map_or(Ok(()), Tray::stop);
     // Dropping the inputs ends detection, so its join below returns.
-    let reload_stopped = reload.map_or(Ok(()), ReloadWatch::stop);
     let windows_stopped = windows.stop();
     drop(inputs);
     // Every reader is stopped, and the first that stopped badly says how.
@@ -487,7 +492,6 @@ pub(crate) fn watch(locations: &Locations, log: &mut Option<Log>) -> io::Result<
         .and(acted)
         .and(read)
         .and(tray_stopped)
-        .and(reload_stopped)
         .and(windows_stopped)
         .and(traced)
 }
@@ -580,7 +584,7 @@ struct Saved {
 /// starts a reader over, and a new trace reaches the threads only after
 /// this returns, so it names every row.
 fn read_saved(
-    stores: &Stores,
+    stores: &mut Stores,
     log: &mut Option<Log>,
     model: &mut Model,
     reloads: &mut Reloads,
@@ -591,7 +595,7 @@ fn read_saved(
         settings: read.settings.then(|| read_settings(&stores.settings)),
         plan: read
             .files
-            .then(|| plan::load(&stores.apps, &stores.automations)),
+            .then(|| plan::load(&stores.apps, &stores.automations, &mut stores.learned)),
     };
     let reloaded = reloads.reloaded(model, read, now, stores.enabled.load());
     for line in &reloaded.notes {
@@ -1248,6 +1252,7 @@ mod tests {
                 settings: SettingsStore::new(folder.join("settings.json")),
                 enabled: EnabledStore::new(folder.join("enabled.txt")),
                 run_once: RunOnceStore::new(folder.join("run-once.txt")),
+                learned: LearnedByApp::new(),
             };
             let log = Log::open(&folder.join("logs"), "runtime", LOG_LIMIT).ok();
             let tracing = Switch::new(folder.join("traces"));
@@ -1270,7 +1275,7 @@ mod tests {
         fn read(&mut self, model: &mut Model, reloads: &mut Reloads, read: Stale) -> Saved {
             let (reports, _received) = mpsc::channel();
             read_saved(
-                &self.stores,
+                &mut self.stores,
                 &mut self.log,
                 model,
                 reloads,

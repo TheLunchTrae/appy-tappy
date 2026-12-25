@@ -12,7 +12,9 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io;
+use std::sync::Arc;
 
 use appytappy_config::app_file::{
     CheckDef, CheckDefError, FixDef, MAX_FIXES, PinDef, ReferenceDef, RegionDef, ScreenDef,
@@ -24,6 +26,10 @@ use super::check::{BarFill, Check, ColorMatch, ImageMatch, StateMatch};
 use super::digits::{self, DigitReader, LearnError};
 use super::scale::scaled;
 use super::{EmptyRegion, Image, ImageError, Region, Size};
+
+mod kept;
+
+use kept::Kept;
 
 /// A saved value's first drawing: the window size it was drawn at, its
 /// region, and its check.
@@ -90,8 +96,8 @@ enum Drawing {
     /// The fix at this position's own.
     Fix(usize),
     /// The first drawing's state check with its pictures redrawn at the
-    /// region's scaled size.
-    Resized(Box<Check>),
+    /// region's scaled size. Every copy of the drawing shares them.
+    Resized(Arc<Check>),
 }
 
 /// Why a value does not read at a window size.
@@ -167,7 +173,7 @@ impl SavedValue {
         let check = match &self.drawn.check {
             Check::State(states) if region.size() != self.drawn.region.size() => {
                 let resized = states.resized(region.size()).ok_or(Unread::TooSmall)?;
-                Drawing::Resized(Box::new(Check::State(resized)))
+                Drawing::Resized(Arc::new(Check::State(resized)))
             },
             Check::Number { .. } | Check::BarFill(_) | Check::Color(_) | Check::State(_) => {
                 Drawing::First
@@ -196,6 +202,93 @@ impl SavedValue {
     }
 }
 
+/// What one load of an application learned from its pictures, for the next
+/// load of it, which learns only from pictures that changed.
+///
+/// Everything is found by what it was made from, the pictures' own bytes
+/// and their labels, and never by a file's name or date. What a value adds
+/// to it, such as the characters it reads, is worked out in each load.
+#[derive(Debug, Default)]
+pub struct LearnedPictures {
+    /// The reader after each picture of a reference, by the digest of that
+    /// picture and those before it with their labels. So a picture added,
+    /// changed or broken leaves what the ones before it taught.
+    readers: Kept<Arc<DigitReader>>,
+    /// Each state's picture, by the digest of its bytes and of the size and
+    /// the tolerance it is compared with.
+    states: Kept<ImageMatch>,
+}
+
+impl LearnedPictures {
+    /// What [`reader`] returns.
+    fn reader(
+        &mut self,
+        reference: &ReferenceDef,
+        mut picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
+    ) -> Result<DigitReader, SavedError> {
+        let mut reader = Arc::<DigitReader>::default();
+        let mut lessons = DefaultHasher::new();
+        for sample in &reference.samples {
+            let bytes = read(&sample.image, &mut picture)?;
+            (&sample.text, &bytes).hash(&mut lessons);
+            reader = self.readers.get_or_make(lessons.finish(), || {
+                let image = Image::decode_png(&bytes).map_err(|source| SavedError::Picture {
+                    name: sample.image.clone(),
+                    source,
+                })?;
+                let mut learning = DigitReader::clone(&reader);
+                learning
+                    .learn(&image, &sample.text)
+                    .map_err(|source| SavedError::Learn {
+                        name: sample.image.clone(),
+                        source,
+                    })?;
+                Ok(Arc::new(learning))
+            })?;
+        }
+        Ok(Arc::unwrap_or_clone(reader))
+    }
+
+    /// A state's picture `name`, which must be `size`, compared within
+    /// `tolerance` and only where its mask, its transparent pixels, keeps
+    /// pixels.
+    fn state(
+        &mut self,
+        name: &str,
+        size: Size,
+        tolerance: u8,
+        picture: &mut impl FnMut(&str) -> io::Result<Vec<u8>>,
+    ) -> Result<ImageMatch, SavedError> {
+        let bytes = read(name, picture)?;
+        let mut hasher = DefaultHasher::new();
+        (size.width, size.height, tolerance, &bytes).hash(&mut hasher);
+        self.states.get_or_make(hasher.finish(), || {
+            let unreadable = |source| SavedError::Picture {
+                name: name.to_owned(),
+                source,
+            };
+            let (saved, mask) = Image::decode_png_masked(&bytes).map_err(unreadable)?;
+            if saved.size() != size {
+                return Err(SavedError::PictureSize {
+                    name: name.to_owned(),
+                    found: saved.size(),
+                    expected: size,
+                });
+            }
+            // The mask came from the same file, so its size always fits.
+            ImageMatch::new(saved, mask.as_ref(), tolerance)
+                .map_err(|error| unreadable(ImageError::Mask(error)))
+        })
+    }
+
+    fn for_the_next_load(self) -> Self {
+        Self {
+            readers: self.readers.for_the_next_load(),
+            states: self.states.for_the_next_load(),
+        }
+    }
+}
+
 /// The readers of one application's references, each built the first time
 /// a value reads with it and kept for the values after it, so loading an
 /// application decodes each reference's pictures once.
@@ -209,6 +302,7 @@ pub struct Readers<'app> {
     references: &'app [ReferenceDef],
     /// The reader of each reference built so far, in the references' order.
     built: Vec<Option<DigitReader>>,
+    learned_pictures: LearnedPictures,
 }
 
 impl<'app> Readers<'app> {
@@ -216,10 +310,28 @@ impl<'app> Readers<'app> {
     /// yet.
     #[must_use]
     pub fn new(references: &'app [ReferenceDef]) -> Self {
+        Self::with_learned_pictures(references, LearnedPictures::default())
+    }
+
+    /// The readers of `references`, none of them built yet, which learn
+    /// only from the pictures the application's last load did not learn
+    /// from.
+    #[must_use]
+    pub fn with_learned_pictures(
+        references: &'app [ReferenceDef],
+        learned_pictures: LearnedPictures,
+    ) -> Self {
         Self {
             references,
             built: vec![None; references.len()],
+            learned_pictures,
         }
+    }
+
+    /// What this load learned, for the application's next one.
+    #[must_use]
+    pub fn into_learned_pictures(self) -> LearnedPictures {
+        self.learned_pictures.for_the_next_load()
     }
 
     /// The reader of the reference `id`, with every character the reference
@@ -242,7 +354,7 @@ impl<'app> Readers<'app> {
             .ok_or_else(|| SavedError::NoReference { id: id.to_owned() })?;
         match built {
             Some(reader) => Ok(reader),
-            None => Ok(built.insert(reader(reference, picture)?)),
+            None => Ok(built.insert(self.learned_pictures.reader(reference, picture)?)),
         }
     }
 
@@ -360,7 +472,14 @@ pub fn build(
         }),
         CheckDef::State { states, tolerance } => {
             let images: Vec<&str> = states.iter().map(|state| state.image.as_str()).collect();
-            state_match(states, &images, region.size(), *tolerance, &mut picture)?
+            state_match(
+                states,
+                &images,
+                region.size(),
+                *tolerance,
+                &mut readers.learned_pictures,
+                &mut picture,
+            )?
         },
     };
     if screen.fixes.len() > MAX_FIXES {
@@ -439,6 +558,7 @@ fn build_fix(
                 &images,
                 region.size(),
                 *tolerance,
+                &mut readers.learned_pictures,
                 picture,
             )?)
         },
@@ -459,6 +579,7 @@ fn state_match(
     images: &[&str],
     size: Size,
     tolerance: u8,
+    learned_pictures: &mut LearnedPictures,
     picture: &mut impl FnMut(&str) -> io::Result<Vec<u8>>,
 ) -> Result<Check, SavedError> {
     let states = states
@@ -473,7 +594,10 @@ fn state_match(
                     error,
                 })
             })?;
-            Ok((name, state_picture(image, size, tolerance, picture)?))
+            Ok((
+                name,
+                learned_pictures.state(image, size, tolerance, picture)?,
+            ))
         })
         .collect::<Result<_, SavedError>>()?;
     Ok(Check::State(StateMatch::new(states)))
@@ -499,59 +623,17 @@ fn state_images(states: &[StateDef]) -> Result<BTreeSet<&str>, SavedError> {
 /// reader cannot learn from it.
 pub fn reader(
     reference: &ReferenceDef,
-    mut picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
+    picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
 ) -> Result<DigitReader, SavedError> {
-    let mut reader = DigitReader::new();
-    for sample in &reference.samples {
-        reader
-            .learn(
-                &load(&sample.image, &mut picture, Image::decode_png)?,
-                &sample.text,
-            )
-            .map_err(|source| SavedError::Learn {
-                name: sample.image.clone(),
-                source,
-            })?;
-    }
-    Ok(reader)
+    LearnedPictures::default().reader(reference, picture)
 }
 
-/// A state's picture `name`, which must be `size`, compared within
-/// `tolerance` and only where its mask keeps pixels.
-fn state_picture(
-    name: &str,
-    size: Size,
-    tolerance: u8,
-    picture: &mut impl FnMut(&str) -> io::Result<Vec<u8>>,
-) -> Result<ImageMatch, SavedError> {
-    let (saved, mask) = load(name, picture, Image::decode_png_masked)?;
-    if saved.size() != size {
-        return Err(SavedError::PictureSize {
-            name: name.to_owned(),
-            found: saved.size(),
-            expected: size,
-        });
-    }
-    // The mask came from the same file, so its size always fits.
-    ImageMatch::new(saved, mask.as_ref(), tolerance).map_err(|error| SavedError::Picture {
-        name: name.to_owned(),
-        source: ImageError::Mask(error),
-    })
-}
-
-/// The picture `name`, from the bytes `picture` returns for it. Only a
-/// state's picture is decoded with its mask; a reference's samples are read
-/// as they look.
-fn load<Decoded>(
+/// The bytes `picture` returns for the picture `name`.
+fn read(
     name: &str,
     picture: &mut impl FnMut(&str) -> io::Result<Vec<u8>>,
-    decode: impl FnOnce(&[u8]) -> Result<Decoded, ImageError>,
-) -> Result<Decoded, SavedError> {
-    let bytes = picture(name).map_err(|source| SavedError::Missing {
-        name: name.to_owned(),
-        source,
-    })?;
-    decode(&bytes).map_err(|source| SavedError::Picture {
+) -> Result<Vec<u8>, SavedError> {
+    picture(name).map_err(|source| SavedError::Missing {
         name: name.to_owned(),
         source,
     })
@@ -1215,6 +1297,99 @@ mod tests {
     }
 
     #[test]
+    fn a_load_after_another_reads_references_as_a_first_one_does() {
+        let (first, second) = (rings(&[10, 11]), rings(&[10, 12]));
+        let names = [1, 2].map(|number| sample_name("counter", number));
+        let mut learned = LearnedPictures::default();
+        let mut load = |texts: &[&str], files: &BTreeMap<String, Vec<u8>>| {
+            let references = [ReferenceDef {
+                samples: names
+                    .iter()
+                    .zip(texts)
+                    .map(|(image, text)| SampleDef {
+                        image: image.clone(),
+                        text: (*text).to_owned(),
+                    })
+                    .collect(),
+                ..counter("")
+            }];
+            let mut readers =
+                Readers::with_learned_pictures(&references, std::mem::take(&mut learned));
+            // As two automations that watch the same number.
+            for _ in 0..2 {
+                let read = readers.reader("counter", from(files)).cloned();
+                let fresh = reader(&references[0], from(files));
+                assert_eq!(
+                    read.map_err(|error| error.to_string()),
+                    fresh.map_err(|error| error.to_string())
+                );
+            }
+            let made = readers.learned_pictures.readers.now.len();
+            let missed = readers.learned_pictures.readers.before.len();
+            learned = readers.into_learned_pictures();
+            assert_eq!(learned.readers.before.len(), made);
+            (made, missed)
+        };
+        let saved = |one: &Image, other: &Image| pictures(&[(&names[0], one), (&names[1], other)]);
+        let both = saved(&first, &second);
+        let mut torn = both.clone();
+        torn.get_mut(&names[1]).expect("saved").truncate(40);
+        let mut gone = both.clone();
+        gone.remove(&names[1]);
+        let same = ["O0", "O0"];
+        assert_eq!(load(&same, &both), (2, 0));
+        assert_eq!(load(&same, &both), (2, 0), "all of it taken over");
+        assert_eq!(load(&["O0", "0O"], &both), (2, 1), "a label changed");
+        assert_eq!(load(&same, &torn), (1, 1));
+        assert_eq!(load(&same, &both), (2, 0), "mended");
+        assert_eq!(load(&same, &gone), (1, 1));
+        assert_eq!(load(&["O0"], &both), (1, 0), "one box taken away");
+        assert_eq!(load(&same, &saved(&second, &first)), (2, 1), "swapped");
+        assert_eq!(load(&["0O", "O0"], &both), (2, 2));
+        assert_eq!(load(&["O00", "O0"], &both), (0, 2), "a label that misfits");
+    }
+
+    #[test]
+    fn a_load_after_another_compares_with_a_state_s_picture_as_a_first_one_does() {
+        let files = pictures(&[("a.png", &solid(4, RED)), ("b.png", &solid(4, GRAY))]);
+        let mut swapped = files.clone();
+        let picture = swapped.insert("a.png".to_owned(), files["b.png"].clone());
+        swapped.insert("b.png".to_owned(), picture.expect("saved"));
+        let same = state_check(&[("A", "a.png"), ("B", "b.png")]);
+        let mut looser = same.clone();
+        looser.check = match same.check.clone() {
+            CheckDef::State { states, .. } => CheckDef::State {
+                states,
+                tolerance: 9,
+            },
+            other => other,
+        };
+        let mut narrower = same.clone();
+        narrower.region.width = 3;
+        let mut learned = LearnedPictures::default();
+        for (screen, files, taken_over) in [
+            (&same, &files, 0),
+            (&same, &files, 2),
+            (&same, &swapped, 2),
+            (&looser, &swapped, 0),
+            (&narrower, &swapped, 0),
+            (&same, &swapped, 0),
+        ] {
+            let before = learned.states.before.len();
+            let mut readers = Readers::with_learned_pictures(&[], learned);
+            let built = build(screen, &mut readers, OFTEN, from(files));
+            let fresh = build(screen, &mut Readers::new(&[]), OFTEN, from(files));
+            assert_eq!(
+                built.map_err(|error| error.to_string()),
+                fresh.map_err(|error| error.to_string())
+            );
+            let left = readers.learned_pictures.states.before.len();
+            assert_eq!(before.checked_sub(left), Some(taken_over));
+            learned = readers.into_learned_pictures();
+        }
+    }
+
+    #[test]
     fn a_reference_that_cannot_be_read_is_read_again_for_the_next_value() {
         let references = [counter("O0")];
         let mut readers = Readers::new(&references);
@@ -1383,6 +1558,11 @@ mod tests {
             Ok(state("Gray"))
         );
         assert_eq!(check.read(&filled(Size::new(8, 4), RED)), Ok(state("Red")));
+        let copy = doubled.clone();
+        assert!(
+            std::ptr::eq(value.check(&copy), check),
+            "a copy shares the redrawn pictures"
+        );
         // Only wider, the region keeps its size, so the drawing reads as it is.
         let wider = value.at(Size::new(1000, 600)).expect("reads");
         assert_eq!(wider.check, Drawing::First);

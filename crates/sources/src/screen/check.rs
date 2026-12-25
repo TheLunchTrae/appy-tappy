@@ -6,6 +6,7 @@
 //! `wiki/Screen-regions.md` explains when to use which.
 
 use std::fmt;
+use std::sync::Arc;
 
 use appytappy_config::signal::{Number, StateName, Value};
 
@@ -148,9 +149,33 @@ impl BarFill {
     pub fn count(self, image: &Image) -> (u64, u64) {
         let mut filled = 0_u64;
         let mut counted = 0_u64;
-        for &pixel in image.pixels() {
-            let class = self.classify(pixel);
+        // A bar is mostly pixels like the one before in rows like the one
+        // above, so a repeated row or pixel is not worked out again.
+        let mut above = None;
+        let mut of_row = (0_u64, 0_u64);
+        for row in image.rows() {
+            if above != Some(row) {
+                above = Some(row);
+                of_row = self.count_row(row);
+            }
             // Pixel counts fit in a u64, so these additions never wrap.
+            filled = filled.wrapping_add(of_row.0);
+            counted = counted.wrapping_add(of_row.1);
+        }
+        (filled, counted)
+    }
+
+    /// [`Self::count`] for one row.
+    fn count_row(self, row: &[[u8; 4]]) -> (u64, u64) {
+        let mut filled = 0_u64;
+        let mut counted = 0_u64;
+        let mut before = None;
+        let mut class = BarPixel::Neither;
+        for &pixel in row {
+            if before != Some(pixel) {
+                before = Some(pixel);
+                class = self.classify(pixel);
+            }
             filled = filled.wrapping_add(u64::from(class == BarPixel::Filled));
             counted = counted.wrapping_add(u64::from(class != BarPixel::Neither));
         }
@@ -217,7 +242,8 @@ pub fn average(image: &Image) -> Rgb {
 /// changing background behind it does not count.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageMatch {
-    picture: MaskedPicture,
+    /// Shared by the checks that compare with this picture.
+    picture: Arc<MaskedPicture>,
     /// How far, on average, each compared pixel's red, green, and blue may
     /// be from the picture's.
     pub tolerance: u8,
@@ -235,7 +261,7 @@ impl ImageMatch {
     /// the picture's.
     pub fn new(picture: Image, mask: Option<&Mask>, tolerance: u8) -> Result<Self, MaskError> {
         Ok(Self {
-            picture: MaskedPicture::new(picture, mask)?,
+            picture: Arc::new(MaskedPicture::new(picture, mask)?),
             tolerance,
         })
     }
@@ -245,7 +271,7 @@ impl ImageMatch {
     #[must_use]
     pub fn whole(picture: Image, tolerance: u8) -> Self {
         Self {
-            picture: MaskedPicture::whole(picture),
+            picture: Arc::new(MaskedPicture::whole(picture)),
             tolerance,
         }
     }
@@ -678,7 +704,7 @@ mod tests {
             unmasked.matches(&row(&[GRAY, GREEN, GREEN, GRAY])),
             Ok(false)
         );
-        assert_eq!(check.picture.picture(), &picture);
+        assert_eq!(check.picture.picture(), &picture.without_unused());
     }
 
     #[test]

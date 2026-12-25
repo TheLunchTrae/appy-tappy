@@ -321,15 +321,23 @@ impl Image {
         self.bgra.as_chunks().0
     }
 
+    /// This image with each pixel's unused byte 0.
+    pub(super) fn without_unused(mut self) -> Self {
+        for [.., unused] in self.bgra.as_chunks_mut::<BYTES_PER_PIXEL>().0 {
+            *unused = 0;
+        }
+        self
+    }
+
     /// The rows of the image, from the top.
     pub(super) fn rows(&self) -> impl Iterator<Item = &[[u8; BYTES_PER_PIXEL]]> {
         let width = usize::try_from(self.size.width).unwrap_or(usize::MAX);
         self.pixels().chunks_exact(width.max(1))
     }
 
-    /// A copy of `region`, or `None` when the region does not fit.
-    #[must_use]
-    pub fn crop(&self, region: Region) -> Option<Self> {
+    /// The rows of `region`, from its top, or `None` when the region does
+    /// not fit.
+    fn rows_of(&self, region: Region) -> Option<impl Iterator<Item = &[[u8; BYTES_PER_PIXEL]]>> {
         if !region.fits(self.size) {
             return None;
         }
@@ -337,13 +345,30 @@ impl Image {
         let end = usize::try_from(region.right()).ok()?;
         let top = usize::try_from(region.y()).ok()?;
         let height = usize::try_from(region.size().height).ok()?;
+        let rows = self.rows().skip(top).take(height);
+        Some(rows.filter_map(move |row| row.get(start..end)))
+    }
+
+    /// A copy of `region`, or `None` when the region does not fit.
+    #[must_use]
+    pub fn crop(&self, region: Region) -> Option<Self> {
         let mut bgra = Vec::with_capacity(region.size().bytes()?);
-        for row in self.rows().skip(top).take(height) {
-            bgra.extend_from_slice(row.get(start..end)?.as_flattened());
+        for row in self.rows_of(region)? {
+            bgra.extend_from_slice(row.as_flattened());
         }
         Some(Self {
             size: region.size(),
             bgra,
+        })
+    }
+
+    /// Whether [`Image::crop`] of `region` would give exactly `part`, told
+    /// without the copy.
+    #[must_use]
+    pub fn shows(&self, region: Region, part: &Self) -> bool {
+        self.rows_of(region).is_some_and(|rows| {
+            rows.map(<[_]>::as_flattened)
+                .eq(part.rows().map(<[_]>::as_flattened))
         })
     }
 
@@ -472,6 +497,9 @@ impl Image {
         let mut encoder = png::Encoder::new(&mut file, self.size.width, self.size.height);
         encoder.set_color(color);
         encoder.set_depth(png::BitDepth::Eight);
+        // The user waits while the setup app encodes whole screenshots, and
+        // the default is over 20 times slower on a busy one.
+        encoder.set_compression(png::Compression::Fast);
         let mut writer = encoder.write_header().map_err(ImageError::Encode)?;
         writer.write_image_data(data).map_err(ImageError::Encode)?;
         writer.finish().map_err(ImageError::Encode)?;
@@ -801,6 +829,28 @@ mod tests {
         let cropped = picture.crop(Region::new(1, 1, 2, 1).unwrap()).unwrap();
         assert_eq!(cropped, image(2, 1, &[[13, 14, 15], [16, 17, 18]]));
         assert_eq!(picture.crop(Region::new(2, 0, 2, 1).unwrap()), None);
+    }
+
+    #[test]
+    fn a_region_shows_only_the_very_pixels_a_crop_of_it_gives() {
+        let picture = |last| {
+            image(
+                3,
+                2,
+                &[[1; 3], [2; 3], [3; 3], [4; 3], [5; 3], [6, 6, last]],
+            )
+        };
+        let region = |width, height| Region::new(1, 0, width, height).unwrap();
+        let square = picture(6).crop(region(2, 2)).unwrap();
+        assert!(picture(6).shows(region(2, 2), &square));
+        assert!(!picture(7).shows(region(2, 2), &square), "one byte differs");
+        // Regions that start with the same pixels, and one outside.
+        assert!(!picture(6).shows(region(2, 1), &square));
+        assert!(!picture(6).shows(region(1, 2), &square));
+        assert!(!picture(6).shows(region(3, 2), &square));
+        // What lies around the region does not count.
+        let left = picture(6).crop(Region::new(0, 0, 2, 2).unwrap()).unwrap();
+        assert!(picture(7).shows(Region::new(0, 0, 2, 2).unwrap(), &left));
     }
 
     #[test]

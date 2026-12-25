@@ -13,18 +13,20 @@ use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt;
 use std::ops::Range;
+use std::sync::Arc;
 
 use appytappy_config::app_file::is_label_character;
 use appytappy_config::signal::Number;
 
 use self::layers::{Layer, Layers};
-use self::shape::{Bounds, FARTHEST, Line, Place, Sample};
+use self::shape::{Bounds, FARTHEST, Line, Look, Place, Sample};
 use super::{Image, Region, Rgb, Size};
 
 #[cfg(test)]
 pub(crate) mod drawn;
 mod ink;
 mod layers;
+mod pieces;
 mod shade;
 mod shape;
 
@@ -78,10 +80,13 @@ impl Tone {
     }
 }
 
+/// One learned character and what a read compares its shape by, which every
+/// reader made from the one that learned it shares: each number value of a
+/// reference has a reader of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Glyph {
     character: char,
-    sample: Sample,
+    look: Arc<Look>,
 }
 
 /// What a read takes one character's shape for.
@@ -117,8 +122,8 @@ struct Sight {
 
 impl Sight {
     fn sample(&self, layers: &Layers, mark: &Mark) -> Sample {
-        let share = |x, y| layers.share(self.layer, &self.ink, x, y);
-        Sample::of(share, &mark.bounds, mark.place)
+        let shares = layers.shares(self.layer, &self.ink, &mark.bounds.grown());
+        Sample::of(&shares, &mark.bounds, mark.place)
     }
 
     fn samples<'a>(&'a self, layers: &'a Layers) -> impl Iterator<Item = Sample> + 'a {
@@ -393,8 +398,9 @@ impl DigitReader {
         let sight = lesson(&layers, expected.clone().count())?;
         let mut learned = self.glyphs.clone();
         for (character, sample) in expected.zip(sight.samples(&layers)) {
-            let close = |glyph: &Glyph| glyph.sample.distance(&sample) <= SAME_GLYPH;
-            learned.retain(|glyph| glyph.character == character || glyph.sample != sample);
+            let look = sample.into_look();
+            let close = |glyph: &Glyph| glyph.look.distance(&look) <= SAME_GLYPH;
+            learned.retain(|glyph| glyph.character == character || *glyph.look != look);
             if learned
                 .iter()
                 .any(|glyph| glyph.character == character && close(glyph))
@@ -404,8 +410,12 @@ impl DigitReader {
             if learned.len() >= MAX_GLYPHS {
                 return Err(LearnError::Full);
             }
-            learned.push(Glyph { character, sample });
+            learned.push(Glyph {
+                character,
+                look: Arc::new(look),
+            });
         }
+        learned.shrink_to_fit();
         self.glyphs = learned;
         Ok(())
     }
@@ -485,7 +495,7 @@ impl DigitReader {
                 Taken::Unknown(_) => {
                     let glyph = Glyph {
                         character: said,
-                        sample: attempt.sight.sample(&layers, mark),
+                        look: Arc::new(attempt.sight.sample(&layers, mark).into_look()),
                     };
                     if holds(value, said) {
                         guessed.glyphs.push(glyph);
@@ -522,7 +532,7 @@ impl DigitReader {
                 let pair = (glyph.character, other.character);
                 if pair.0 != pair.1
                     && !pairs.iter().any(|&(a, b)| (a, b) == pair || (b, a) == pair)
-                    && GlyphScore::of(&glyph.sample, other).distance < CLEAR_BY
+                    && GlyphScore::of(&glyph.look, other).distance < CLEAR_BY
                 {
                     pairs.push(pair);
                 }
@@ -649,7 +659,7 @@ impl DigitReader {
         Ok(attempt
             .sight
             .samples(&layers)
-            .map(|sample| self.score(&sample))
+            .map(|sample| self.score(sample.look()))
             .collect())
     }
 
@@ -701,15 +711,15 @@ impl DigitReader {
             .glyphs
             .iter()
             .chain(&self.left_out)
-            .all(|glyph| glyph.sample.place().unlike(mark.place));
+            .all(|glyph| glyph.look.place().unlike(mark.place));
         if unlike_all {
             Taken::Unknown(None)
         } else {
-            self.take(&sight.sample(layers, mark))
+            self.take(sight.sample(layers, mark).look())
         }
     }
 
-    /// What a read takes `sample` for. The closest glyph among those the
+    /// What a read takes `look` for. The closest glyph among those the
     /// value reads and the digits it leaves out says which character it
     /// is, when it matches and no glyph of another character among them is
     /// about as close: a left-out digit is matched beside the kept glyphs,
@@ -718,10 +728,10 @@ impl DigitReader {
     /// matches. A left-out letter or symbol never wins over a kept glyph
     /// that matches, so a value of digits reads a `0` that is closer to
     /// the font's `O` as `0`.
-    fn take(&self, sample: &Sample) -> Taken {
-        let kept = Ranked::among(&self.glyphs, sample);
+    fn take(&self, look: &Look) -> Taken {
+        let kept = Ranked::among(&self.glyphs, look);
         let ranked = if self.left_out_digits().next().is_some() {
-            self.ranked(sample)
+            self.ranked(look)
         } else {
             kept
         };
@@ -737,17 +747,17 @@ impl DigitReader {
                 }
             },
             Some(best) if best.matches() => unknown(),
-            _ => Ranked::among(&self.left_out, sample)
+            _ => Ranked::among(&self.left_out, look)
                 .best
                 .filter(|left_out| left_out.matches())
                 .map_or_else(unknown, |left_out| Taken::LeftOut(left_out.character)),
         }
     }
 
-    /// The glyphs closest to `sample` among those the value reads and the
+    /// The glyphs closest to `look` among those the value reads and the
     /// digits it leaves out.
-    fn ranked(&self, sample: &Sample) -> Ranked {
-        Ranked::among(self.glyphs.iter().chain(self.left_out_digits()), sample)
+    fn ranked(&self, look: &Look) -> Ranked {
+        Ranked::among(self.glyphs.iter().chain(self.left_out_digits()), look)
     }
 
     fn left_out_digits(&self) -> impl Iterator<Item = &Glyph> {
@@ -756,17 +766,17 @@ impl DigitReader {
             .filter(|glyph| glyph.character.is_ascii_digit())
     }
 
-    /// The closest glyph to `sample`, and the closest of another character,
+    /// The closest glyph to `look`, and the closest of another character,
     /// as [`Self::take`] ranks them: among the glyphs the value reads and
     /// the digits it leaves out or, when a read takes the shape for a
     /// character the value leaves out, among those it leaves out. Of
     /// equals, the glyph learned first.
-    fn score(&self, sample: &Sample) -> CharacterScore {
-        let left_out = matches!(self.take(sample), Taken::LeftOut(_));
+    fn score(&self, look: &Look) -> CharacterScore {
+        let left_out = matches!(self.take(look), Taken::LeftOut(_));
         let Ranked { best, runner_up } = if left_out {
-            Ranked::among(&self.left_out, sample)
+            Ranked::among(&self.left_out, look)
         } else {
-            self.ranked(sample)
+            self.ranked(look)
         };
         CharacterScore {
             best,
@@ -1094,20 +1104,26 @@ struct Ranked {
 }
 
 impl Ranked {
-    /// How `sample` ranks among `glyphs`: the earliest of glyphs as close.
-    fn among<'a>(glyphs: impl IntoIterator<Item = &'a Glyph>, sample: &Sample) -> Self {
+    /// How `look` ranks among `glyphs`: the earliest of glyphs as close.
+    fn among<'a>(glyphs: impl IntoIterator<Item = &'a Glyph>, look: &Look) -> Self {
         let mut best: Option<GlyphScore> = None;
         // The closest glyph of each other character than the closest
         // glyph's is the runner-up, so the closest two characters so far
         // are kept: `best` and `next`.
         let mut next: Option<GlyphScore> = None;
         for glyph in glyphs {
-            let score = GlyphScore::of(sample, glyph);
+            // A glyph no closer than `next` is neither.
+            let limit = next.map_or(u16::MAX, |next| next.distance);
+            let Some(distance) = look.distance_below(&glyph.look, limit) else {
+                continue;
+            };
+            let score = GlyphScore {
+                character: glyph.character,
+                distance,
+            };
             match best {
                 Some(closest) if score.distance >= closest.distance => {
-                    if score.character != closest.character
-                        && next.is_none_or(|next| score.distance < next.distance)
-                    {
+                    if score.character != closest.character {
                         next = Some(score);
                     }
                 },
@@ -1162,10 +1178,10 @@ pub struct GlyphScore {
 }
 
 impl GlyphScore {
-    fn of(sample: &Sample, glyph: &Glyph) -> Self {
+    fn of(look: &Look, glyph: &Glyph) -> Self {
         Self {
             character: glyph.character,
-            distance: sample.distance(&glyph.sample),
+            distance: look.distance(&glyph.look),
         }
     }
 
@@ -1805,6 +1821,43 @@ mod tests {
         reader.learn(&draw(&["#.#", "#.#", "#.#"]), "12").unwrap();
         assert_eq!(reader.glyphs.len(), 1);
         assert!(knows(&reader, '2'));
+    }
+
+    #[test]
+    fn shapes_no_read_tells_apart_are_still_two_lessons() {
+        // A gap in every fifth cell of a line: from the first cell or the
+        // second, each cell of the grid has as much ink around it.
+        let dashed = |down: bool, start: usize| {
+            let gaps: Vec<(usize, usize)> = (start..32)
+                .step_by(5)
+                .map(|at| if down { (7, at) } else { (at, 7) })
+                .collect();
+            block(32, &gaps)
+        };
+        for down in [true, false] {
+            let (one, other) = (dashed(down, 0), dashed(down, 1));
+            let mut reader = DigitReader::new();
+            reader.learn(&one, "1").unwrap();
+            reader.learn(&other, "7").unwrap();
+            // Neither lesson takes the other's place, so neither shape
+            // reads, rather than both as the last one learned.
+            assert_eq!(reader.lookalikes(), [('1', '7')]);
+            assert!(reader.read(&one, false).is_err());
+            assert!(reader.read(&other, false).is_err());
+            // The same picture under another character does.
+            reader.learn(&other, "4").unwrap();
+            assert_eq!(reader.lookalikes(), [('1', '4')]);
+        }
+    }
+
+    #[test]
+    fn readers_made_from_one_share_its_shapes() {
+        let reader = twelve();
+        let only_two = reader.clone().reading(Some("2")).unwrap();
+        for glyph in only_two.glyphs.iter().chain(&only_two.left_out) {
+            let shared = |own: &Glyph| Arc::ptr_eq(&own.look, &glyph.look);
+            assert!(reader.glyphs.iter().any(shared), "{}", glyph.character);
+        }
     }
 
     #[test]

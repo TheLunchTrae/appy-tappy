@@ -7,8 +7,8 @@ use appytappy_config::automation_file::AutomationDef;
 
 use crate::automations::{self, AutomationSummary};
 
-use super::Owner;
 use super::host::Host;
+use super::{Owner, known};
 
 impl<H: Host> Owner<H> {
     /// Whether the runtime runs, which the Automations page and the
@@ -18,8 +18,8 @@ impl<H: Host> Owner<H> {
         self.host.runtime_runs().ok()
     }
 
-    pub(crate) fn list_automations(&self) -> Result<Vec<AutomationSummary>, String> {
-        self.stores().and_then(automations::list)
+    pub(crate) fn list_automations(&mut self) -> Result<Vec<AutomationSummary>, String> {
+        self.listing.list(known(&self.stores)?)
     }
 
     /// Saves `automation` as a new automation, or over `existing`, and
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn an_automation_change_that_worked_tells_the_runtime() {
-        let (harness, root) = with_saved_bar("owner-automations");
+        let (mut harness, root) = with_saved_bar("owner-automations");
         harness.forget_reloads();
         let automation = |name: &str| -> AutomationDef {
             serde_json::from_value(serde_json::json!({

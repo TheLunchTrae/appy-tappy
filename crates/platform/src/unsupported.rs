@@ -17,7 +17,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::sync::mpsc::Sender;
 
-use crate::{LocalTime, ReloadRequest, TrayEvent, TrayMenu, WindowEvent};
+use crate::{LocalTime, ReloadRequest, TrayEvent, TrayMenu, WindowChanges};
 
 fn unsupported<T>() -> io::Result<T> {
     Err(io::Error::new(
@@ -32,15 +32,42 @@ pub struct WindowWatch(Infallible);
 impl WindowWatch {
     pub fn start<E>(_events: Sender<E>) -> io::Result<Self>
     where
-        E: From<WindowEvent> + Send + 'static,
+        E: From<WindowChanges> + Send + 'static,
     {
         unsupported()
+    }
+
+    // `WindowWatch` holds `Infallible`, so no value exists and this body
+    // never runs.
+    #[must_use]
+    #[mutants::skip]
+    pub fn follower(&self) -> WindowFollower {
+        match self.0 {}
     }
 
     // `WindowWatch` holds `Infallible`, so no value exists and this body
     // never runs. No test can call it, so mutating it cannot be caught.
     #[mutants::skip]
     pub fn stop(self) -> io::Result<()> {
+        match self.0 {}
+    }
+}
+
+#[derive(Debug)]
+pub struct WindowFollower(Infallible);
+
+impl WindowFollower {
+    // `WindowFollower` holds `Infallible`, so no value exists and this body
+    // never runs.
+    #[mutants::skip]
+    pub fn follow(&self, _process: u32) {
+        match self.0 {}
+    }
+
+    // `WindowFollower` holds `Infallible`, so no value exists and this body
+    // never runs.
+    #[mutants::skip]
+    pub fn unfollow(&self, _process: u32) {
         match self.0 {}
     }
 }
@@ -82,23 +109,11 @@ impl InstanceGuard {
     }
 }
 
-#[derive(Debug)]
-pub struct ReloadWatch(Infallible);
-
-impl ReloadWatch {
-    pub fn start<E>(_events: Sender<E>) -> io::Result<Self>
-    where
-        E: From<ReloadRequest> + Send + 'static,
-    {
-        unsupported()
-    }
-
-    // `ReloadWatch` holds `Infallible`, so no value exists and this body
-    // never runs.
-    #[mutants::skip]
-    pub fn stop(self) -> io::Result<()> {
-        match self.0 {}
-    }
+pub fn watch_reload_requests<E>(_events: Sender<E>) -> io::Result<()>
+where
+    E: From<ReloadRequest> + Send + 'static,
+{
+    unsupported()
 }
 
 pub fn request_reload() -> io::Result<bool> {
@@ -141,7 +156,7 @@ mod tests {
 
     #[test]
     fn every_service_is_unsupported() {
-        let (events, _received) = mpsc::channel::<WindowEvent>();
+        let (events, _received) = mpsc::channel::<WindowChanges>();
         let (tray_events, _tray_received) = mpsc::channel::<TrayEvent>();
         let (reloads, _reload_received) = mpsc::channel::<ReloadRequest>();
         let menu = TrayMenu {
@@ -153,7 +168,7 @@ mod tests {
             Tray::start(tray_events, menu).map(drop),
             crate::process_runs_in_session("runtime.exe").map(drop),
             InstanceGuard::acquire().map(drop),
-            ReloadWatch::start(reloads).map(drop),
+            crate::watch_reload_requests(reloads),
             crate::request_reload().map(drop),
             crate::enable_autostart(Path::new("runtime.exe")),
             crate::disable_autostart(),

@@ -1,9 +1,11 @@
 //! The Windows adapter: each function turns one Windows API call into a typed
 //! value or an error and makes no decisions of its own.
 //!
-//! Listing processes and windows, and reading a process's executable
-//! build, never open a process.
+//! Listing processes and windows, and reading a process's executable name
+//! and build, never open a process.
 
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::io;
 use std::mem::size_of;
 use std::ptr;
@@ -25,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, Owned};
 
 use crate::screen::content_on_screen;
-use crate::system::{Bounds, ProcessEntry, System, WindowEntry, WindowPlace};
+use crate::system::{Bounds, ProcessEntry, System, WindowEntry, WindowPlace, windows_of_processes};
 
 mod build;
 mod capture;
@@ -148,11 +150,45 @@ extern "system" fn collect_window(window: HWND, collected: LPARAM) -> BOOL {
         unsafe_code,
         reason = "dereferencing the pointer EnumWindows passes back"
     )]
-    // SAFETY: `collected` is the `&mut Vec<HWND>` that `windows` passed to EnumWindows,
+    // SAFETY: `collected` is the `&mut Vec<HWND>` that `top_level_windows` passed to EnumWindows,
     // which calls back only while that borrow is alive and on the same thread.
     let handles = unsafe { &mut *handles };
     handles.push(window);
     BOOL::from(true)
+}
+
+/// The handles of the desktop's top-level windows, front-most first.
+fn top_level_windows() -> io::Result<Vec<HWND>> {
+    let mut handles: Vec<HWND> = Vec::new();
+    let collected = LPARAM(
+        ptr::from_mut(&mut handles)
+            .expose_provenance()
+            .cast_signed(),
+    );
+    #[expect(unsafe_code, reason = "a Win32 call")]
+    // SAFETY: `collect_window` reads `collected` only as the `handles` vector,
+    // which outlives this call.
+    unsafe { EnumWindows(Some(collect_window), collected) }?;
+    Ok(handles)
+}
+
+/// The ID of the process that owns `window`, or `None` when the window is
+/// gone.
+fn window_owner(window: HWND) -> Option<u32> {
+    let mut process = 0;
+    #[expect(unsafe_code, reason = "a Win32 call")]
+    // SAFETY: the call takes a window handle by value and writes `process`,
+    // a live local; a handle that names no window returns 0 and writes
+    // nothing.
+    let thread = unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+    (thread != 0).then_some(process)
+}
+
+fn is_visible(window: HWND) -> bool {
+    #[expect(unsafe_code, reason = "a Win32 call")]
+    // SAFETY: the call takes a window handle by value, and one that names no
+    // window is not visible.
+    unsafe { IsWindowVisible(window) }.as_bool()
 }
 
 /// What the list of windows says about `window`, or `None` when its bounds
@@ -210,17 +246,51 @@ impl System for WindowsSystem {
     }
 
     fn windows(&self) -> io::Result<Vec<WindowEntry>> {
-        let mut handles: Vec<HWND> = Vec::new();
-        let collected = LPARAM(
-            ptr::from_mut(&mut handles)
-                .expose_provenance()
-                .cast_signed(),
-        );
-        #[expect(unsafe_code, reason = "a Win32 call")]
-        // SAFETY: `collect_window` reads `collected` only as the `handles` vector,
-        // which outlives this call.
-        unsafe { EnumWindows(Some(collect_window), collected) }?;
+        let handles = top_level_windows()?;
         Ok(handles.into_iter().filter_map(window_entry).collect())
+    }
+
+    fn windows_of(&self, fits: &dyn Fn(&str) -> bool) -> io::Result<Vec<(WindowEntry, String)>> {
+        let mut executables: BTreeMap<u32, Option<String>> = BTreeMap::new();
+        let mut found = Vec::new();
+        for window in top_level_windows()?
+            .into_iter()
+            .filter(|&window| is_visible(window))
+        {
+            let Some(owner) = window_owner(window) else {
+                continue;
+            };
+            let executable = match executables.entry(owner) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(unknown) => {
+                    let Ok(name) = build::executable_name(ProcessId::new(owner)) else {
+                        return Ok(windows_of_processes(
+                            fits,
+                            &self.processes()?,
+                            &self.windows()?,
+                        ));
+                    };
+                    unknown.insert(name.filter(|name| fits(name)))
+                },
+            };
+            if let Some(executable) = executable
+                && let Some(entry) = window_entry(window)
+                    .filter(|entry| entry.visible && entry.process.raw() == owner)
+            {
+                found.push((entry, executable.clone()));
+            }
+        }
+        Ok(found)
+    }
+
+    fn executable_name(&self, process: ProcessId) -> io::Result<Option<String>> {
+        build::executable_name(process)
+    }
+
+    fn owns_window(&self, process: ProcessId) -> io::Result<bool> {
+        Ok(top_level_windows()?
+            .into_iter()
+            .any(|window| window_owner(window) == Some(process.raw())))
     }
 
     fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>> {
@@ -268,6 +338,13 @@ impl System for WindowsSystem {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_POPUP, WS_VISIBLE,
+    };
+    use windows::core::w;
+
     use super::*;
 
     #[test]
@@ -287,6 +364,78 @@ mod tests {
             "{} is not {name}",
             entry.executable
         );
+    }
+
+    #[test]
+    fn names_a_process_without_opening_it() {
+        let own = std::env::current_exe().unwrap();
+        let name = own.file_name().unwrap().to_str().unwrap();
+        assert_eq!(
+            build::executable_name(ProcessId::new(std::process::id())).unwrap(),
+            Some(name.to_owned())
+        );
+        // Every process ID is a multiple of four.
+        let nobody = build::executable_name(ProcessId::new(0x7FFF_FFFE));
+        assert_eq!(nobody.unwrap(), None);
+    }
+
+    /// Compares the look for one executable's windows with the full lists
+    /// for every executable that runs, this test's with a window of its own
+    /// among them. Other processes open and close windows meanwhile, so it
+    /// tries each a few times.
+    #[test]
+    fn one_executable_s_windows_are_those_the_full_lists_give() {
+        let system = WindowsSystem::new();
+        #[expect(unsafe_code, reason = "a Win32 call")]
+        // SAFETY: the class is a system class, the title is a static wide
+        // string, and the window has no parent, menu, or creation data.
+        let window = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("AppyTappy test"),
+                WS_POPUP | WS_VISIBLE,
+                0,
+                0,
+                10,
+                10,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        let running: BTreeSet<String> = system
+            .processes()
+            .unwrap()
+            .into_iter()
+            .map(|process| process.executable)
+            .collect();
+        for executable in &running {
+            let fits = |name: &str| name == executable;
+            let same = (0..20).any(|_| {
+                let processes = system.processes().unwrap();
+                let full = windows_of_processes(&fits, &processes, &system.windows().unwrap());
+                system.windows_of(&fits).unwrap() == full
+            });
+            assert!(same, "{executable}");
+        }
+        let own = std::env::current_exe().unwrap();
+        let own = own.file_name().unwrap().to_str().unwrap();
+        let handles: Vec<u64> = system
+            .windows_of(&|name| name == own)
+            .unwrap()
+            .into_iter()
+            .map(|(entry, _)| entry.handle)
+            .collect();
+        assert!(handles.contains(&(window.0.addr() as u64)), "{handles:?}");
+        let process = ProcessId::new(std::process::id());
+        assert!(system.owns_window(process).unwrap());
+        assert!(!system.owns_window(ProcessId::new(0x7FFF_FFFE)).unwrap());
+        #[expect(unsafe_code, reason = "a Win32 call")]
+        // SAFETY: this thread created the window and destroys it once.
+        unsafe { DestroyWindow(window) }.unwrap();
     }
 
     #[test]

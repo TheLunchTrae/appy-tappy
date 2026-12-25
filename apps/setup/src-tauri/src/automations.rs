@@ -11,6 +11,7 @@
 //! deleted. The setup app and the runtime use the same IDs
 //! that the shared file reader assigns to hand-edited automations.
 
+mod listing;
 mod problem;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -28,6 +29,7 @@ use serde::Serialize;
 use crate::stores::Stores;
 use crate::words::{after_copies, copy_name, free_name, sentence};
 
+pub(crate) use self::listing::Listing;
 pub(crate) use self::problem::watched_values;
 use self::problem::{apps, problem};
 pub(crate) use self::uses::{check_app_unused, check_still_suits, check_unused};
@@ -49,19 +51,10 @@ fn load(stores: &Stores) -> Result<AutomationsFile, String> {
         .map_err(|error| sentence(&format!("AppyTappy cannot read your automations: {error}")))
 }
 
-pub(crate) fn list(stores: &Stores) -> Result<Vec<AutomationSummary>, String> {
-    let file = load(stores)?;
-    let apps = apps(stores)?;
-    // One listing reads each reference once, for all its automations.
-    let mut readers = AppReaders::new();
-    Ok(file
-        .automations
-        .iter()
-        .map(|automation| AutomationSummary {
-            automation: automation.clone(),
-            problem: problem(automation, &apps, stores, &mut readers),
-        })
-        .collect())
+/// Every automation, as a page that asks for the first time gets them.
+#[cfg(test)]
+fn list(stores: &Stores) -> Result<Vec<AutomationSummary>, String> {
+    Listing::default().list(stores)
 }
 
 /// Saves `draft` over the automation `existing`, keeping its ID, or as a new
