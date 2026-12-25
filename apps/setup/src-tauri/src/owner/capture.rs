@@ -252,27 +252,12 @@ impl<H: Host> Owner<H> {
     /// Stops the capture, if one runs, and forgets what the slot kept: the
     /// picked window's frames, screenshots, recording, search, and check,
     /// or the watch.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error the capture's thread ended with.
-    pub(super) fn end_capture(&mut self) -> io::Result<()> {
+    pub(crate) fn stop(&mut self) {
         match mem::replace(&mut self.capture, Capture::Idle) {
-            Capture::Idle => Ok(()),
+            Capture::Idle => {},
             Capture::Picked(picked) => picked.capture.close(),
             Capture::Watching(watching) => watching.close(),
         }
-    }
-
-    /// Stops the capture and forgets its frames, screenshots, recording,
-    /// search, and check.
-    pub(crate) fn stop(&mut self) {
-        // A capture that failed already said why; what comes next matters now.
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the old capture's error is moot once the user moved on"
-        )]
-        let _ = self.end_capture();
     }
 
     /// Stops capture `capture`, the number [`Owner::pick`] answered, unless
@@ -335,11 +320,7 @@ impl<H: Host> Owner<H> {
             let replaced = mem::replace(&mut picked.capture, capture);
             picked.latest = None;
             picked.failure = None;
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the earlier capture's error is moot once another took its place"
-            )]
-            let _ = replaced.close();
+            replaced.close();
         }
         Ok(number)
     }
@@ -991,7 +972,7 @@ mod tests {
             .messages
             .send(Message::Shutdown)
             .expect("owner listens");
-        assert!(run(owner, &messages).is_ok());
+        run(owner, &messages);
         assert_eq!(closed.try_recv(), Ok(7));
     }
 }

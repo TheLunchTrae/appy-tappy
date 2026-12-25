@@ -247,14 +247,9 @@ impl<S: CaptureSession> Overlays<S> {
     /// stopped capture closes, and a poll about a second later looks for
     /// the window again. A window of another size shows no readings until
     /// its size settles; a poll then places the values there.
-    pub(crate) fn read(
-        &mut self,
-        app: &str,
-        read: Result<FrameRead, String>,
-        time: Instant,
-    ) -> io::Result<()> {
+    pub(crate) fn read(&mut self, app: &str, read: Result<FrameRead, String>, time: Instant) {
         let Some(overlay) = self.open.get_mut(app) else {
-            return Ok(());
+            return;
         };
         match read {
             Ok(FrameRead::Values(values)) => {
@@ -263,7 +258,6 @@ impl<S: CaptureSession> Overlays<S> {
                 if let (Some(settle), Some(size)) = (&mut overlay.settle, overlay.size) {
                     settle.saw(size, time);
                 }
-                Ok(())
             },
             Ok(FrameRead::Resized(size)) => {
                 overlay.now = Some(size);
@@ -275,7 +269,6 @@ impl<S: CaptureSession> Overlays<S> {
                         overlay.latest = None;
                     }
                 }
-                Ok(())
             },
             Err(error) => {
                 overlay.latest = None;
@@ -284,7 +277,9 @@ impl<S: CaptureSession> Overlays<S> {
                 overlay.window = None;
                 overlay.message = Some(format!("{} cannot be read: {error}.", overlay.name));
                 overlay.wait = RETRY_POLLS;
-                overlay.capture.take().map_or(Ok(()), Running::close)
+                if let Some(running) = overlay.capture.take() {
+                    running.close();
+                }
             },
         }
     }
@@ -320,39 +315,27 @@ impl<S: CaptureSession> Overlays<S> {
 
     /// Closes `app`'s overlay, whose file changed, so the next poll opens
     /// it from its file again.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error its capture's thread ended with.
-    pub(crate) fn reopen(&mut self, app: &str) -> io::Result<()> {
+    pub(crate) fn reopen(&mut self, app: &str) {
         self.failed.remove(app);
-        self.open
-            .remove(app)
-            .and_then(|overlay| overlay.capture)
-            .map_or(Ok(()), Running::close)
+        if let Some(running) = self.open.remove(app).and_then(|overlay| overlay.capture) {
+            running.close();
+        }
     }
 
     /// Closes every overlay, as when the app closes or the Values page is
     /// left.
-    ///
-    /// # Errors
-    ///
-    /// Returns the first error a capture's thread ended with.
-    pub(crate) fn close_all(&mut self) -> io::Result<()> {
-        self.retain_apps(&BTreeSet::new())
+    pub(crate) fn close_all(&mut self) {
+        self.retain_apps(&BTreeSet::new());
     }
 
     /// Closes captures and clears retry entries for applications absent
     /// from the Values page's latest poll.
-    /// # Errors
-    /// Returns the first error a capture's thread ended with.
-    pub(crate) fn retain_apps(&mut self, apps: &BTreeSet<String>) -> io::Result<()> {
+    pub(crate) fn retain_apps(&mut self, apps: &BTreeSet<String>) {
         self.failed.retain(|app, _| apps.contains(app));
         self.open
             .extract_if(.., |app, _| !apps.contains(app))
             .filter_map(|(_, overlay)| overlay.capture)
-            .map(Running::close)
-            .fold(Ok(()), Result::and)
+            .for_each(Running::close);
     }
 }
 
@@ -452,12 +435,7 @@ fn settled<S: CaptureSession>(overlay: &mut Overlay<S>, now: Instant) {
     overlay.wait = 0;
     overlay.settle = None;
     if let Some(running) = overlay.capture.take() {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a capture that ends badly is replaced at once, which shows any problem it \
-                      had"
-        )]
-        let _ = running.close();
+        running.close();
     }
 }
 

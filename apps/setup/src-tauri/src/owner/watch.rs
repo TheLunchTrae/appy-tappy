@@ -98,10 +98,9 @@ impl<S: CaptureSession> Watching<S> {
     }
 
     /// Stops the capture, if it runs.
-    pub(super) fn close(self) -> io::Result<()> {
-        match self.capture {
-            WatchCapture::Running(running) => running.close(),
-            WatchCapture::Lost(_) => Ok(()),
+    pub(super) fn close(self) {
+        if let WatchCapture::Running(running) = self.capture {
+            running.close();
         }
     }
 
@@ -113,11 +112,7 @@ impl<S: CaptureSession> Watching<S> {
         {
             // Nothing needs this capture, even if it would go on: the editor
             // watches again, or another takes its place.
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the watch says why its capture stopped, whatever its thread ended with"
-            )]
-            let _ = running.close();
+            running.close();
         }
     }
 }
