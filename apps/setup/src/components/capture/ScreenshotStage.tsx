@@ -58,8 +58,6 @@ interface Props {
    * waits. The screenshots still show.
    */
   readonly absent?: { readonly panel: ReactNode; readonly reason: string } | null;
-  /** Hears each failure of the live view, for a screen that looks for its window again once it closed. */
-  readonly onLiveFailed?: (() => void) | null;
   /**
    * What shows in place of the picture, such as a recording's review: its buttons, which take the bar, and its
    * content. The picture is hidden rather than removed, so the view keeps its measured size.
@@ -98,7 +96,6 @@ export function ScreenshotStage({
   onTake,
   watching = true,
   absent = null,
-  onLiveFailed = null,
   sheet = null,
   notes = null,
   held = { frozen: false, picture: null },
@@ -112,14 +109,6 @@ export function ScreenshotStage({
   const windowShows = watching && absent === null;
   const take = onTake ?? screenshots.take;
   const shortcut = useScreenshotShortcut(windowShows ? take : null);
-  const { onLiveError } = stage;
-  const liveFailed = useCallback(
-    (error: unknown): void => {
-      onLiveError(error);
-      onLiveFailed?.();
-    },
-    [onLiveError, onLiveFailed],
-  );
   const sheeted = sheet !== null;
   return (
     <section className="stage" aria-label={label}>
@@ -194,7 +183,7 @@ export function ScreenshotStage({
                   maxWidth={Math.min(LIVE_MAX_WIDTH, Math.max(1, Math.round(layout.space.width * devicePixelRatio)))}
                   paused={held.frozen}
                   onFrame={stage.onFrame}
-                  onError={liveFailed}
+                  onError={stage.onLiveError}
                 />
               )}
               {children(layout)}

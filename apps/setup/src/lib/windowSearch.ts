@@ -172,66 +172,6 @@ export function fallbackWarning(capture: WindowCapture, name: string): string | 
     : null;
 }
 
-/** How long after one ask whether the capture ended the next one waits, so a view that fails with every frame asks seldom. */
-export const ENDED_ASK_PAUSE_MS = 1000;
-
-/**
- * Asks whether the window's capture ended, with `asks`, each time something suggests the window closed, and calls
- * `ended` when it did. One ask runs at a time, and the next starts no sooner than `pauseMs` after the last one
- * started, as `now` counts them: a live view that fails without ending the capture fails again with every frame. A
- * sign that arrives meanwhile is not lost: `later` runs one ask for it once the pause is over, with the newest
- * `ended`.
- */
-export function endedAsks(
-  asks: () => Promise<boolean>,
-  pauseMs: number,
-  now: () => number,
-  later: (run: () => Promise<void>, afterMs: number) => void,
-): (ended: () => void) => Promise<void> {
-  let asking = false;
-  let asked: number | null = null;
-  let waiting: (() => void) | null = null;
-  const sign = async (ended: () => void): Promise<void> => {
-    const wait = asked === null ? 0 : asked + pauseMs - now();
-    if (asking || wait > 0) {
-      const scheduled = waiting !== null;
-      waiting = ended;
-      if (!scheduled) {
-        later(
-          async () => {
-            const newest = waiting;
-            waiting = null;
-            if (newest !== null) {
-              await sign(newest);
-            }
-          },
-          // An ask that outlasts its pause is waited for one pause more.
-          wait > 0 ? wait : pauseMs,
-        );
-      }
-      return;
-    }
-    asking = true;
-    asked = now();
-    try {
-      if (await asks()) {
-        ended();
-      }
-    } finally {
-      asking = false;
-    }
-  };
-  return sign;
-}
-
-/**
- * Whether the capture screen shows a sign that its window may have closed which it did not show `before`: a
- * screenshot that was refused, or a recording that stopped or could not start, each with its reason or null.
- */
-export function showsNewCloseSign(before: readonly (string | null)[], signs: readonly (string | null)[]): boolean {
-  return signs.some((sign, index) => sign !== null && sign !== before[index]);
-}
-
 /**
  * Where a capture screen's draft stands with its screenshots: waiting for the window, being brought back, back, or
  * refused with the reason. `screenshots` is null once the window changed, which starts over without them.
@@ -241,31 +181,3 @@ export type Restoring =
   | { readonly kind: 'asking' }
   | { readonly kind: 'restored'; readonly screenshots: readonly DraftShot[] | null }
   | { readonly kind: 'failed'; readonly error: string };
-
-export type RestoreEvent =
-  | { readonly kind: 'captured' }
-  | { readonly kind: 'answered'; readonly screenshots: readonly DraftShot[] }
-  | { readonly kind: 'refused'; readonly error: string }
-  | { readonly kind: 'retried' }
-  /** The user changed the window, which starts the editor over without what the draft kept. */
-  | { readonly kind: 'changed' };
-
-/**
- * The draft's screenshots after `event`. They are asked for once, when the window's first capture runs, since a
- * capture that starts afresh clears the session's: a capture that runs again, such as after the window closed and
- * opened again, keeps them and asks nothing more. An answer that arrives while none is asked for is dropped.
- */
-export function restoreStep(restoring: Restoring, event: RestoreEvent): Restoring {
-  switch (event.kind) {
-    case 'captured':
-      return restoring.kind === 'waiting' ? { kind: 'asking' } : restoring;
-    case 'answered':
-      return restoring.kind === 'asking' ? { kind: 'restored', screenshots: event.screenshots } : restoring;
-    case 'refused':
-      return restoring.kind === 'asking' ? { kind: 'failed', error: event.error } : restoring;
-    case 'retried':
-      return restoring.kind === 'failed' ? { kind: 'asking' } : restoring;
-    case 'changed':
-      return { kind: 'restored', screenshots: null };
-  }
-}
