@@ -129,7 +129,10 @@ recording, so to press Escape, type `Escape`.
 
 AppyTappy presses keys only into the application the automation watches, and
 only while that application's window is in front. If another window is in
-front, it presses nothing.
+front, it presses nothing. It also presses nothing while you hold a Ctrl, Alt,
+Shift, or Win key that isn't part of the key press, since the application would
+take the two together as another shortcut. The
+[log](Troubleshooting.md#appytappys-log) says so.
 
 Key presses work only for an application whose anti-cheat is set to **None**,
 on the Applications page or when you add or edit the application. Every
