@@ -51,7 +51,6 @@ fn state(name: &str, screenshot: usize) -> StateSpec {
 fn states(region: RegionDef, states: Vec<StateSpec>, tolerance: u8) -> CheckSpec {
     CheckSpec::State {
         region,
-        drawn_on: 0,
         states,
         tolerance,
     }
@@ -916,13 +915,6 @@ fn what_is_cut_at_a_region_has_the_size_it_was_drawn_at() {
          screenshot 1, which is 8x6. Take that state from a screenshot of that size."
     );
     assert_eq!(drawn_size(&image, &screenshots, 1), Ok(small.size()));
-    assert!(
-        matches!(
-            to_saved(&image, &screenshots, "app", "value"),
-            Err(SpecError::OtherSize { .. })
-        ),
-        "the saved form is refused too"
-    );
 }
 
 #[test]

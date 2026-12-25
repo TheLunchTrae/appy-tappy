@@ -114,7 +114,6 @@ describe('buildSpec', () => {
       spec: {
         kind: 'state',
         region,
-        drawnOn: 1,
         states: [
           { name: 'State 1', screenshot: 1 },
           { name: 'State 2', screenshot: 3 },
@@ -152,7 +151,6 @@ describe('buildSpec', () => {
       spec: {
         kind: 'state',
         region,
-        drawnOn: 3,
         states: [
           { name: 'State 1', screenshot: 2 },
           { name: 'State 2', screenshot: 3, selection: { tolerance: 30, steps } },

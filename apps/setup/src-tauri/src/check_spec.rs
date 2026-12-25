@@ -98,10 +98,6 @@ pub(crate) enum CheckSpec {
     /// screenshot.
     State {
         region: RegionDef,
-        /// The screenshot the region was drawn on; every state's screenshot
-        /// must have its window size.
-        #[serde(rename = "drawnOn")]
-        drawn_on: usize,
         states: Vec<StateSpec>,
         tolerance: u8,
     },
@@ -214,12 +210,8 @@ pub(crate) fn to_saved_fix(
             tolerance: *tolerance,
         },
         CheckSpec::State {
-            drawn_on,
-            states,
-            tolerance,
-            ..
+            states, tolerance, ..
         } => {
-            drawn_size(spec, screenshots, *drawn_on)?;
             let mut saved = Vec::with_capacity(states.len());
             for (state, number) in states.iter().zip(1_usize..) {
                 let image = state_image_name(id, fix, number);

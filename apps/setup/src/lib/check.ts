@@ -491,8 +491,7 @@ export const CHECKS: { readonly [Kind in CheckKind]: CheckEntry<Kind> } = {
           ? { ...spec, selection: { tolerance: draft.colorMatch, steps: state.steps } }
           : spec;
       });
-      const { drawnOn, tolerance } = draft;
-      return { ok: true, spec: { kind: 'state', region, drawnOn, states, tolerance } };
+      return { ok: true, spec: { kind: 'state', region, states, tolerance: draft.tolerance } };
     },
     summary: (check) => ({ name: `State: ${check.states.map((state) => state.name).join(', ')}`, colors: [] }),
     kept: (check) => ({ tolerance: check.tolerance, stateNames: check.states.map((state) => state.name) }),

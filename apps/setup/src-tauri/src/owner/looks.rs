@@ -521,7 +521,7 @@ mod tests {
         );
         let state_from = |screenshot: usize| {
             trial(&format!(
-                r#"{{"kind":"state","region":{{"x":0,"y":0,"width":4,"height":2}},"drawnOn":0,
+                r#"{{"kind":"state","region":{{"x":0,"y":0,"width":4,"height":2}},
                     "states":[{{"name":"Shown","screenshot":{screenshot}}}],"tolerance":0}}"#
             ))
         };

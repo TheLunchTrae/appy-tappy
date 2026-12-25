@@ -62,7 +62,7 @@ fn state_fix(name: &str) -> FixSpec {
     fix(
         "icon_visible",
         &format!(
-            r#"{{"kind":"state","region":{{"x":2,"y":0,"width":4,"height":4}},"drawnOn":1,
+            r#"{{"kind":"state","region":{{"x":2,"y":0,"width":4,"height":4}},
                 "states":[{{"name":"{name}","screenshot":1}}],"tolerance":0}}"#
         ),
     )

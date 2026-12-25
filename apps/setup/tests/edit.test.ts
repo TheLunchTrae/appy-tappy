@@ -253,7 +253,7 @@ describe('buildEdit', () => {
         drawing: {
           kind: 'drawn',
           screenshot: 0,
-          check: { kind: 'state', region, drawnOn: 0, states: [{ name: 'Shown', screenshot: 0 }], tolerance: 9 },
+          check: { kind: 'state', region, states: [{ name: 'Shown', screenshot: 0 }], tolerance: 9 },
         },
       },
     });

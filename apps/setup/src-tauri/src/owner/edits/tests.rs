@@ -57,7 +57,7 @@ const WIDER: SizeDef = SizeDef {
 /// The red square of screenshot 0 as `Shown` and the gray one of screenshot
 /// 1 as `Hidden`.
 const TWO_STATES: &str = r#"{"kind":"state","region":{"x":0,"y":0,"width":2,"height":2},
-    "drawnOn":0,"states":[{"name":"Shown","screenshot":0},{"name":"Hidden","screenshot":1}],
+    "states":[{"name":"Shown","screenshot":0},{"name":"Hidden","screenshot":1}],
     "tolerance":0}"#;
 
 /// A harness with the state value `Icon visible` saved for `Example App`
@@ -110,7 +110,7 @@ fn kept_states(names: [&str; 2], tolerance: u8) -> String {
 fn drawn_states(x: u32, names: [&str; 2]) -> String {
     format!(
         r#"{{"kind":"drawn","screenshot":0,"check":{{"kind":"state",
-            "region":{{"x":{x},"y":0,"width":2,"height":2}},"drawnOn":0,"states":[
+            "region":{{"x":{x},"y":0,"width":2,"height":2}},"states":[
             {{"name":"{}","screenshot":0}},{{"name":"{}","screenshot":1}}],"tolerance":0}}}}"#,
         names[0], names[1]
     )
@@ -241,7 +241,7 @@ fn a_value_says_whether_a_recording_of_looks_kept_a_screenshot_it_is_set_up_on()
         })),
     );
     let recorded_state = r#"{"kind":"state","region":{"x":0,"y":0,"width":2,"height":2},
-        "drawnOn":0,"states":[{"name":"Shown","screenshot":0},{"name":"Hidden","screenshot":3}],
+        "states":[{"name":"Shown","screenshot":0},{"name":"Hidden","screenshot":3}],
         "tolerance":0}"#;
     harness
         .ask(|owner| owner.save(&spec("example", "Icon again", recorded_state)))
@@ -502,7 +502,7 @@ fn larger_fix() -> FixSpec {
         app: "example".to_owned(),
         value: "icon_visible".to_owned(),
         check: serde_json::from_str(
-            r#"{"kind":"state","region":{"x":0,"y":0,"width":4,"height":4},"drawnOn":2,
+            r#"{"kind":"state","region":{"x":0,"y":0,"width":4,"height":4},
                 "states":[{"name":"Shown","screenshot":2},{"name":"Hidden","screenshot":2}],
                 "tolerance":0}"#,
         )
@@ -608,7 +608,7 @@ fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
         "icon_visible",
         "Icon visible",
         r#"{"kind":"drawn","screenshot":0,"check":{"kind":"state",
-            "region":{"x":1,"y":0,"width":2,"height":2},"drawnOn":0,
+            "region":{"x":1,"y":0,"width":2,"height":2},
             "states":[{"name":"Seen","screenshot":0}],"tolerance":0}}"#,
     );
     assert_eq!(dropped(&mut harness, &one), Ok(vec![LARGER]));
