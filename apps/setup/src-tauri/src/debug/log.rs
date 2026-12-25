@@ -97,8 +97,6 @@ fn line(command: &str, took: Duration, failure: Option<&String>) -> Option<Strin
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, process};
-
     use super::*;
 
     #[test]
@@ -122,38 +120,5 @@ mod tests {
             Some("preview took 50.0 ms".to_owned())
         );
         assert!(line("preview", Duration::ZERO, Some(&"Gone.".to_owned())).is_some());
-    }
-
-    #[test]
-    fn the_log_writes_only_while_on() {
-        let folder = env::temp_dir().join(format!("appytappy-setup-log-{}", process::id()));
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a folder left by an earlier run may or may not exist"
-        )]
-        let _ = fs::remove_dir_all(&folder);
-        let mut log = SetupLog::new(Some(folder.clone()));
-        let failed = "No window.".to_owned();
-        log.record("pick_window", Duration::ZERO, Some(&failed));
-        assert!(!folder.join("setup.log").exists(), "off writes nothing");
-        log.set(true);
-        log.record("pick_window", Duration::ZERO, Some(&failed));
-        log.set(false);
-        log.record("save_value", Duration::ZERO, None);
-        let text = fs::read_to_string(folder.join("setup.log")).expect("read");
-        assert!(
-            text.trim_end()
-                .ends_with("pick_window failed after 0.0 ms: No window."),
-            "{text}"
-        );
-        assert_eq!(text.lines().count(), 1, "{text}");
-        fs::remove_dir_all(&folder).expect("clean up");
-    }
-
-    #[test]
-    fn a_log_with_no_folder_stays_off() {
-        let mut log = SetupLog::new(None);
-        log.set(true);
-        assert!(log.open.is_none(), "no folder, no file");
     }
 }

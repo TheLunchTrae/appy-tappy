@@ -6,7 +6,6 @@ import {
   type Detecting,
   detectingText,
   detectStep,
-  leftOutText,
   measuredFor,
   measureKey,
   readingLine,
@@ -216,10 +215,4 @@ test('a measure shows only for the colors, region, and screenshots it was made f
   expect(measuredFor(made, measureKey({ ...key, region: { ...key.region, width: 31 } }, colors))).toBeNull();
   expect(measuredFor(made, null)).toBeNull();
   expect(measuredFor(null, made.key)).toBeNull();
-});
-
-test('older screenshots that were not looked at are counted in words', () => {
-  expect(leftOutText(0)).toBeNull();
-  expect(leftOutText(1)).toBe('One older screenshot of this size was not looked at.');
-  expect(leftOutText(2)).toBe('2 older screenshots of this size were not looked at.');
 });

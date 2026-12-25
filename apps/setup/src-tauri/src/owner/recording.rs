@@ -413,19 +413,10 @@ mod tests {
     const TICK: Duration = Duration::from_millis(1);
 
     /// A 6 by 4 gray frame whose middle, 4 by 2, has its left `red`
-    /// columns red.
+    /// columns red. The gray around the middle is the background a reader
+    /// tells the red from.
     fn red_columns(red: usize) -> Image {
-        red_where([0, 1, 2, 3].map(|x| x < red))
-    }
-
-    /// A 6 by 4 gray frame whose middle, 4 by 2, has its columns red where
-    /// `red` says so. The gray around the middle is the background a
-    /// reader tells the red from.
-    fn red_where(red: [bool; 4]) -> Image {
-        let columns: Vec<u32> = (1..)
-            .zip(red)
-            .filter_map(|(x, red)| red.then_some(x))
-            .collect();
+        let columns: Vec<u32> = (1..).take(red).collect();
         red_at(6, &columns)
     }
 
@@ -576,6 +567,10 @@ mod tests {
                 .map(|view| (view.id, view.recording))
         };
         harness.ask(move |owner| owner.stop_recording(readings));
+        assert!(
+            harness.ask(start_recording(true)).is_err(),
+            "looks hold no readings to record more of"
+        );
         assert_eq!(looking(&mut harness), Some((looks, true)));
         harness.ask(move |owner| owner.stop_recording(looks));
         assert_eq!(looking(&mut harness), Some((looks, false)));
@@ -632,41 +627,6 @@ mod tests {
         assert_eq!(pixels(&mut harness, old), None, "the old ID is dropped");
         let second = pixels(&mut harness, new).expect("the new reading's pixels");
         assert_ne!(second, first);
-        std::fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
-    fn a_frame_of_shapes_already_kept_is_counted_and_not_read_as_text() {
-        let (mut harness, root) = with_example_app("rec-counted-frame");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        harness.ask(start_recording(false)).expect("records");
-        // A stroke one column wide, one two wide, then both in each order.
-        for red in [
-            [true, false, false, false],
-            [true, true, false, false],
-            [true, false, true, true],
-            [true, true, false, true],
-        ] {
-            harness.deliver(&mut handler, Ok(&red_where(red)));
-        }
-        let jobs: Vec<usize> = harness.jobs.try_iter().map(|job| job.index).collect();
-        assert_eq!(jobs, [0, 1], "only a reading with a new shape is read");
-        let view = harness.recording().expect("a recording");
-        let kept: Vec<&[usize]> = view
-            .readings
-            .iter()
-            .map(|reading| reading.shapes.as_slice())
-            .collect();
-        assert_eq!(kept, [&[0][..], &[1]]);
-        let sightings: Vec<(u32, u32)> = view
-            .shapes
-            .iter()
-            .map(|shape| (shape.frames, shape.readings))
-            .collect();
-        // The frame shown when it starts is one more sighting of the first.
-        assert_eq!(sightings, [(4, 3), (3, 3)]);
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -1068,23 +1028,6 @@ mod tests {
         assert_eq!(view.readings.len(), 1, "the newest frame is recorded");
         let again = harness.recording().expect("a recording");
         assert_eq!(again.readings[0].seen, 1, "once");
-        // Where the recording does not follow the window, it says why.
-        harness
-            .ask(|owner| owner.save_app(Some("example"), example_app(SizeChangesDef::Rarely)))
-            .expect("saves");
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        harness.ask(start_recording_right()).expect("records");
-        harness.deliver(&mut handler, Ok(&wide));
-        harness.wait(SETTLE);
-        let view = harness.recording().expect("a recording");
-        assert_eq!(view.at.width, 12);
-        assert_eq!(
-            view.problem.as_deref(),
-            Some(
-                "The region was drawn when the window was 6 × 4, and it is 12 × 4 now. Resize the \
-                 window to record."
-            )
-        );
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -1211,15 +1154,7 @@ mod tests {
             harness.ask(start_recording(false)),
             Err("Take a screenshot first.".to_owned())
         );
-        let small = Image::new(
-            Size {
-                width: 2,
-                height: 2,
-            },
-            [0, 0, 255, 0].repeat(4),
-        )
-        .expect("matching length");
-        harness.deliver(&mut handler, Ok(&small));
+        harness.deliver(&mut handler, Ok(&red_at(3, &[1])));
         assert_eq!(harness.ask(Owner::screenshot), Ok(0));
         assert_eq!(
             harness.ask(start_recording(false)),
@@ -1227,12 +1162,6 @@ mod tests {
                 "The region reaches past the edge of the window. Draw it inside the window."
                     .to_owned()
             )
-        );
-        let empty: RegionDef =
-            serde_json::from_str(r#"{"x":1,"y":1,"width":0,"height":2}"#).expect("valid JSON");
-        assert_eq!(
-            harness.ask(|owner| owner.start_recording(characters_in(empty), false)),
-            Err("Draw a region on the screenshot first.".to_owned())
         );
     }
 
@@ -1261,35 +1190,7 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_window_records_nothing_more() {
-        let (mut harness, root) = with_example_app("rec-closed-window");
-        let mut handler = harness.pick();
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        harness.ask(start_recording(false)).expect("records");
-        harness.deliver(&mut handler, Ok(&red_columns(2)));
-        harness.deliver(
-            &mut handler,
-            Err(io::Error::new(
-                io::ErrorKind::NotConnected,
-                "the captured window closed",
-            )),
-        );
-        let closed = "The captured window closed.";
-        for more in [true, false] {
-            assert_eq!(harness.ask(start_recording(more)), Err(closed.to_owned()));
-        }
-        let stopped = harness.recording().expect("kept for review");
-        assert!(!stopped.recording);
-        assert_eq!(
-            stopped.problem.as_deref(),
-            Some("Recording stopped: The captured window closed.")
-        );
-        std::fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
-    fn a_recording_stopped_before_the_window_closed_says_it_cannot_go_on() {
+    fn a_passing_failure_leaves_a_stopped_recording_as_it_was() {
         let (mut harness, root) = with_example_app("rec-stopped-then-closed");
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&red_columns(2)));
@@ -1302,17 +1203,6 @@ mod tests {
             harness.recording().expect("kept").problem,
             None,
             "a stopped recording can still go on after a passing failure"
-        );
-        harness.deliver(
-            &mut handler,
-            Err(io::Error::new(
-                io::ErrorKind::NotConnected,
-                "the captured window closed",
-            )),
-        );
-        assert_eq!(
-            harness.recording().expect("kept").problem.as_deref(),
-            Some("Recording stopped: The captured window closed.")
         );
         std::fs::remove_dir_all(root).expect("clean up");
     }

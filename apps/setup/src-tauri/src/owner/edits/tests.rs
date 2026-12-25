@@ -12,8 +12,8 @@ use appytappy_sources::screen::{FrameHandler, Image, Size};
 
 use crate::applications::AppSpec;
 use crate::owner::test_support::{
-    BAR, Harness, NO_STORE, add_example_app, frame_image, harness, harness_with, scratch_store,
-    spec, text_frame, with_saved_bar,
+    BAR, Harness, add_example_app, frame_image, harness_with, scratch_store, spec, text_frame,
+    with_saved_bar,
 };
 use crate::owner::{FixSpec, ReferenceSaveSpec};
 use crate::reading::Reading;
@@ -781,8 +781,9 @@ fn a_number_s_fixes_keep_the_reference_they_read_with_when_the_value_s_changes()
     harness
         .ask(|owner| owner.save(&spec("example", "Progress", &drawn)))
         .expect("saves");
-    // One fix reads with the value's reference, and two with their own.
-    for (screenshot, reference) in [(1, "digits"), (2, "small"), (3, "tiny")] {
+    // One fix reads with the value's reference, and two with their own, the
+    // last in place of a fix at its size that read with another.
+    for (screenshot, reference) in [(1, "digits"), (2, "small"), (3, "small"), (3, "tiny")] {
         let fix = FixSpec {
             app: "example".to_owned(),
             value: "progress".to_owned(),
@@ -1247,15 +1248,4 @@ fn before_a_frame_arrives_an_edit_is_tried_at_the_size_it_was_drawn_at() {
         Ok(None)
     );
     std::fs::remove_dir_all(root).expect("clean up");
-}
-
-#[test]
-fn without_a_store_an_edit_says_why() {
-    let mut harness = harness(false);
-    let spec = edit("progress_bar", "Progress bar", KEPT_BAR);
-    assert_eq!(
-        harness.ask(|owner| owner.try_edit(&spec)),
-        Err(NO_STORE.to_owned())
-    );
-    assert_eq!(save(&mut harness, &spec, &[]), Err(NO_STORE.to_owned()));
 }

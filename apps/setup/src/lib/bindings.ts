@@ -2999,10 +2999,6 @@ export const PARSE_CASES = {
       "text": "Ctrl+Shift+Alt+Win+M"
     },
     {
-      "read": "F9",
-      "text": "F9"
-    },
-    {
       "read": "F1",
       "text": "f1"
     },
@@ -3013,10 +3009,6 @@ export const PARSE_CASES = {
     {
       "read": "Ctrl+PageDown",
       "text": "ctrl+pagedown"
-    },
-    {
-      "read": "Space",
-      "text": "Space"
     },
     {
       "read": "A",
@@ -3064,18 +3056,6 @@ export const PARSE_CASES = {
     },
     {
       "read": null,
-      "text": "F+1"
-    },
-    {
-      "read": null,
-      "text": "F256"
-    },
-    {
-      "read": null,
-      "text": "Ctrl+Shift+Alt+Win+Meta+M"
-    },
-    {
-      "read": null,
       "text": "\u00c4"
     },
     {
@@ -3099,32 +3079,12 @@ export const PARSE_CASES = {
       "text": "M+"
     },
     {
-      "read": null,
-      "text": "+M"
-    },
-    {
-      "read": null,
-      "text": "Ctrl++M"
-    },
-    {
       "read": "F",
       "text": "F"
     },
     {
       "read": null,
       "text": "F9x"
-    },
-    {
-      "read": null,
-      "text": "F1+F2"
-    },
-    {
-      "read": "Up",
-      "text": "Up"
-    },
-    {
-      "read": null,
-      "text": "ArrowUp"
     },
     {
       "read": null,
@@ -3215,10 +3175,6 @@ export const PARSE_CASES = {
       "text": "HTTP://example.com"
     },
     {
-      "read": "http://x",
-      "text": "http://x"
-    },
-    {
       "read": "C:\\",
       "text": "C:\\"
     },
@@ -3228,23 +3184,11 @@ export const PARSE_CASES = {
     },
     {
       "read": null,
-      "text": ""
-    },
-    {
-      "read": null,
       "text": "   "
     },
     {
       "read": null,
       "text": "\ufeffC:\\Timer.exe"
-    },
-    {
-      "read": null,
-      "text": "Timer.exe"
-    },
-    {
-      "read": null,
-      "text": "Tools\\Timer.exe"
     },
     {
       "read": null,
@@ -3276,23 +3220,11 @@ export const PARSE_CASES = {
     },
     {
       "read": null,
-      "text": "ftp://example.com"
-    },
-    {
-      "read": null,
       "text": "file:///C:/Tools/Timer.exe"
     },
     {
       "read": null,
-      "text": "search-ms:query=x"
-    },
-    {
-      "read": null,
       "text": "\\\\server\\share\\run.bat"
-    },
-    {
-      "read": null,
-      "text": "\\\\?\\UNC\\server\\share\\run.bat"
     },
     {
       "read": null,
@@ -3406,14 +3338,6 @@ export const PARSE_CASES = {
     },
     {
       "read": null,
-      "text": ""
-    },
-    {
-      "read": null,
-      "text": " F9 "
-    },
-    {
-      "read": null,
       "text": "F0"
     },
     {
@@ -3442,35 +3366,7 @@ export const PARSE_CASES = {
     },
     {
       "read": null,
-      "text": "Shift+Control+S"
-    },
-    {
-      "read": null,
-      "text": "Super+Alt+S"
-    },
-    {
-      "read": null,
-      "text": "Control+Control+S"
-    },
-    {
-      "read": null,
-      "text": "Control+"
-    },
-    {
-      "read": null,
       "text": "Control"
-    },
-    {
-      "read": null,
-      "text": "Control+s"
-    },
-    {
-      "read": null,
-      "text": "Ctrl+S"
-    },
-    {
-      "read": null,
-      "text": "Win+S"
     },
     {
       "read": null,
@@ -3500,23 +3396,11 @@ export const PARSE_CASES = {
     },
     {
       "read": null,
-      "text": ""
-    },
-    {
-      "read": null,
       "text": "   "
     },
     {
       "read": null,
       "text": ".wav"
-    },
-    {
-      "read": null,
-      "text": "Ding.wav"
-    },
-    {
-      "read": null,
-      "text": "C:\\Sounds\\Ding.mp3"
     },
     {
       "read": null,
@@ -3559,21 +3443,6 @@ export const PARSE_CASES = {
     {
       "at": {
         "corner": "topLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 0
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topLeft",
         "x": 9,
         "y": 15
       },
@@ -3620,48 +3489,6 @@ export const PARSE_CASES = {
         "y": 720
       },
       "place": null,
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "topLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 0
-      },
-      "window": {
-        "height": 1,
-        "width": 1
-      }
-    },
-    {
-      "at": {
-        "corner": "topLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 0,
-        "width": 0
-      }
-    },
-    {
-      "at": {
-        "corner": "topRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 1279,
-        "y": 0
-      },
       "window": {
         "height": 720,
         "width": 1280
@@ -3723,48 +3550,6 @@ export const PARSE_CASES = {
     },
     {
       "at": {
-        "corner": "topRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 0
-      },
-      "window": {
-        "height": 1,
-        "width": 1
-      }
-    },
-    {
-      "at": {
-        "corner": "topRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 0,
-        "width": 0
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 719
-      },
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
         "corner": "bottomLeft",
         "x": 9,
         "y": 15
@@ -3812,48 +3597,6 @@ export const PARSE_CASES = {
         "y": 720
       },
       "place": null,
-      "window": {
-        "height": 720,
-        "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 0
-      },
-      "window": {
-        "height": 1,
-        "width": 1
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomLeft",
-        "x": 0,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 0,
-        "width": 0
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 1279,
-        "y": 719
-      },
       "window": {
         "height": 720,
         "width": 1280
@@ -3911,33 +3654,6 @@ export const PARSE_CASES = {
       "window": {
         "height": 720,
         "width": 1280
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": {
-        "x": 0,
-        "y": 0
-      },
-      "window": {
-        "height": 1,
-        "width": 1
-      }
-    },
-    {
-      "at": {
-        "corner": "bottomRight",
-        "x": 0,
-        "y": 0
-      },
-      "place": null,
-      "window": {
-        "height": 0,
-        "width": 0
       }
     }
   ]

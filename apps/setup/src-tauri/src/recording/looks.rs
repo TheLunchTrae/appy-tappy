@@ -298,7 +298,13 @@ mod tests {
         .expect("matching length");
         // It arrived a second ago, but nothing was compared.
         recording.offer(&wider, start, || later, &mut screenshots);
-        assert!(recording.view(later).problem.is_some());
+        assert_eq!(
+            recording.view(later).problem.as_deref(),
+            Some(
+                "The region was drawn when the window was 2 × 1, and it is 3 × 1 now. Resize \
+                 the window to record."
+            )
+        );
         recording.offer(&shade(0), later, || later, &mut screenshots);
         assert_eq!(recording.view(later).kept, [0]);
         assert_eq!(recording.view(later).problem, None);

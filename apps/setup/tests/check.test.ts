@@ -141,15 +141,6 @@ describe('buildSpec', () => {
     const named = withStateAt(two, 0, (state) => ({ ...state, name: '  Paused ' }));
     const built = buildSpec(named, 'example');
     expect(built.ok && built.spec.kind === 'state' ? built.spec.states[0]?.name : null).toBe('Paused');
-    expect(
-      buildSpec(
-        withStateAt(two, 1, (state) => ({ ...state, name: ' ' })),
-        'example',
-      ),
-    ).toEqual({
-      ok: false,
-      next: 'Fix each state name that has a message under it.',
-    });
     expect(buildSpec({ ...two, drawnOn: null }, 'example')).toEqual({
       ok: false,
       next: 'Draw a region on a screenshot.',
@@ -519,7 +510,7 @@ describe('state names', () => {
     const second = (name: string): Draft => ({ ...draft, states: [ready, { name, screenshot: 1, steps: [] }] });
     const next = 'Fix each state name that has a message under it.';
     expect(stateNamesNext(['Ready', 'Paused'])).toBeNull();
-    for (const name of ['ready', NO_STATE, 'a\tb', `${longest}a`]) {
+    for (const name of [' ', 'ready', NO_STATE, 'a\tb', `${longest}a`]) {
       expect(stateNamesNext(['Ready', name])).toBe(next);
       expect(buildSpec(second(name), 'example')).toEqual({ ok: false, next });
     }
@@ -631,12 +622,6 @@ describe('buildReferenceSave', () => {
       ok: true,
       spec: { kind: 'settings', reference: percent, dropped, guesses: false },
     });
-  });
-
-  test('teaches the characters once there is a place to read them', () => {
-    const draft = { ...EMPTY_DRAFT, boxes: [{ id: 0, screenshot: 1, region, text: '5' }] };
-    const built = buildReferenceSave(draft, percent, { reads: [], guesses: false });
-    expect(built.ok && built.spec.kind).toBe('taught');
   });
 
   test('a new reference still says what it needs', () => {

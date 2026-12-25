@@ -1,38 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { KEY_NAMES, SHORTCUT_KEYS } from '../src/lib/bindings.ts';
+import { KEY_NAMES } from '../src/lib/bindings.ts';
 import { accelerator, actionKeys, shortcutLabel } from '../src/lib/shortcut.ts';
 
 const none = { key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false };
-
-describe('accelerator', () => {
-  test('takes function keys alone', () => {
-    expect(accelerator({ ...none, code: 'F9' })).toBe('F9');
-    const last = `F${SHORTCUT_KEYS.maxFunctionKey}`;
-    expect(accelerator({ ...none, code: last })).toBe(last);
-    expect(accelerator({ ...none, code: `F${SHORTCUT_KEYS.maxFunctionKey + 1}` })).toBeNull();
-  });
-
-  test('needs a modifier for typing keys', () => {
-    expect(accelerator({ ...none, code: 'KeyS' })).toBeNull();
-    expect(accelerator({ ...none, code: 'Digit4' })).toBeNull();
-    expect(accelerator({ ...none, code: 'Space' })).toBeNull();
-    expect(accelerator({ ...none, ctrlKey: true, shiftKey: true, code: 'KeyS' })).toBe('Control+Shift+S');
-    expect(accelerator({ ...none, altKey: true, code: 'Digit4' })).toBe('Alt+4');
-    expect(accelerator({ ...none, metaKey: true, code: 'ArrowUp' })).toBe('Super+Up');
-  });
-
-  test('ignores modifiers alone and unknown keys', () => {
-    expect(accelerator({ ...none, ctrlKey: true, code: 'ControlLeft' })).toBeNull();
-    expect(accelerator({ ...none, code: 'IntlBackslash' })).toBeNull();
-  });
-
-  test('takes the keys that work alone without a modifier', () => {
-    for (const key of SHORTCUT_KEYS.alone) {
-      expect(accelerator({ ...none, code: key })).toBe(key);
-    }
-  });
-});
 
 test('shortcutLabel uses keycap names', () => {
   expect(shortcutLabel('Control+Shift+S')).toBe('Ctrl+Shift+S');

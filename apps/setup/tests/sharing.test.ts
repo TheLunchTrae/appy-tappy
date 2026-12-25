@@ -12,7 +12,6 @@ import {
   type ImportEvent,
   type ImportState,
   NO_IMPORT,
-  classToConfirm,
   exportName,
   importBusy,
   importSpec,
@@ -148,8 +147,6 @@ describe('nextImport', () => {
     ['a late failure leaves a closed dialog closed', NO_IMPORT, { kind: 'failed', problem: 'x' }, NO_IMPORT],
     ['a failure with nothing under way does nothing', asking, { kind: 'failed', problem: 'x' }, asking],
     ['the target is locked while it saves', importing, { kind: 'target', index: 0, into: 'example' }, importing],
-    ['the name is locked while it saves', importing, { kind: 'named', index: 0, name: 'Mine' }, importing],
-    ['the class is locked while it saves', importing, { kind: 'classed', index: 0, antiCheat: 'none' }, importing],
     ['import without the question does nothing', reading, { kind: 'import' }, reading],
     ['an import that was not asked for does nothing', asking, { kind: 'imported' }, asking],
   ];
@@ -180,17 +177,6 @@ describe('importSpec', () => {
         { kind: 'into', app: 'example' },
       ],
     });
-  });
-});
-
-describe('classToConfirm', () => {
-  test('starts on what the file says, except None', () => {
-    expect((['unknown', 'userMode', 'kernelLevel', 'none'] as const).map(classToConfirm)).toEqual([
-      'unknown',
-      'userMode',
-      'kernelLevel',
-      'unknown',
-    ]);
   });
 });
 

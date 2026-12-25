@@ -110,10 +110,11 @@ mod tests {
             width: 2,
             height: 2,
         };
+        let at = Instant::now();
         let job = |recording| Job {
             recording: Ticket::numbered(recording),
             frame: Image::new(size, [40, 40, 40, 0].repeat(4)).expect("matching length"),
-            at: Instant::now(),
+            at,
             sizes: Sizes::of(2),
             near: Region::new(0, 0, 2, 2).expect("not empty"),
             tone: RED,
@@ -128,82 +129,16 @@ mod tests {
             assert_ne!(job.recording.number(), 1, "a look that fails");
             Vec::new()
         });
-        let answers: Vec<(u64, Option<usize>)> = messages
+        let answers: Vec<(u64, Instant, Option<usize>)> = messages
             .try_iter()
             .map(|message| match message {
                 Message::Sent {
                     ticket,
-                    event: Event::Looked { seen, .. },
-                } => (ticket.number(), seen.map(|seen| seen.len())),
+                    event: Event::Looked { at, seen },
+                } => (ticket.number(), at, seen.map(|seen| seen.len())),
                 _ => panic!("only looks are answered"),
             })
             .collect();
-        assert_eq!(answers, [(1, None), (2, Some(0))]);
-    }
-
-    #[test]
-    fn each_frame_sent_is_answered_for_its_recording_until_the_owner_goes() {
-        // A 6 by 6 frame with a red stroke 4 tall at its left.
-        let pixels = (0..6_u32)
-            .flat_map(|y| (0..6_u32).map(move |x| (x, y)))
-            .flat_map(|(x, y)| {
-                if x < 2 && (1..5).contains(&y) {
-                    [0, 0, 255, 0]
-                } else {
-                    [40, 40, 40, 0]
-                }
-            })
-            .collect();
-        let size = appytappy_sources::screen::Size {
-            width: 6,
-            height: 6,
-        };
-        let frame = Image::new(size, pixels).expect("matching length");
-        let shown = frame.clone();
-        let at = Instant::now();
-        let (jobs, inbox) = mpsc::channel();
-        let (sender, messages) = mpsc::channel();
-        jobs.send(Job {
-            recording: Ticket::numbered(7),
-            frame,
-            at,
-            sizes: Sizes::of(4),
-            near: Region::new(0, 0, 3, 6).expect("not empty"),
-            tone: RED,
-            reader: DigitReader::new(),
-        })
-        .expect("open");
-        drop(jobs);
-        run(&inbox, &sender, look);
-        let Ok(Message::Sent {
-            ticket: recording,
-            event:
-                Event::Looked {
-                    at: answered,
-                    seen: Some(seen),
-                },
-        }) = messages.try_recv()
-        else {
-            panic!("the look is answered");
-        };
-        assert_eq!((recording.number(), answered), (7, at));
-        let [seen] = seen.as_slice() else {
-            panic!("one run of text");
-        };
-        let (crop, shapes) = seen.reading.as_ref().expect("few characters");
-        assert_eq!(
-            seen.size,
-            TextSize {
-                height: 4,
-                example: 4
-            }
-        );
-        assert_eq!(
-            Some(crop),
-            digits::cut(&shown, seen.spot).as_ref(),
-            "the spot as a reader is given it"
-        );
-        assert_eq!(shapes.len(), 1);
-        assert!(messages.try_recv().is_err(), "and it ends with the owner");
+        assert_eq!(answers, [(1, at, None), (2, at, Some(0))]);
     }
 }

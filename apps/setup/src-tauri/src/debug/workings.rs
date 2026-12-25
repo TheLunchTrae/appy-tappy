@@ -295,50 +295,28 @@ mod tests {
 
     #[test]
     fn a_failed_number_keeps_its_reason_beside_its_character_scores() {
-        // Each picture has a pixel of background all around its rows.
-        let image = |rows: &[&str]| {
-            let width = rows[0].len().checked_add(2).unwrap();
+        let image = |ink| {
+            let blank = ".".repeat(5);
+            let rows = [blank.as_str(), ink, ink, ink, &blank].concat();
             let size = Size {
-                width: u32::try_from(width).unwrap(),
-                height: u32::try_from(rows.len().checked_add(2).unwrap()).unwrap(),
+                width: 5,
+                height: 5,
             };
-            let blank = ".".repeat(width);
-            let framed: Vec<String> = std::iter::once(blank.clone())
-                .chain(rows.iter().map(|row| format!(".{row}.")))
-                .chain(std::iter::once(blank))
-                .collect();
-            Image::new(size, row(&framed.concat()).as_bgra().to_vec()).unwrap()
+            Image::new(size, row(&rows).as_bgra().to_vec()).expect("matching length")
         };
         let mut reader = appytappy_sources::screen::digits::DigitReader::new();
-        reader.learn(&image(&["#", "#", "#"]), "1").unwrap();
-        reader.learn(&image(&["#.#", ".#.", "#.#"]), "%").unwrap();
-        reader
-            .learn(&image(&["#.....", "#.###.", "#....."]), "1-")
-            .unwrap();
+        reader.learn(&image(".#..."), "1").expect("learns");
         let check = Check::Number {
-            reader: reader.clone(),
+            reader,
             whole: false,
         };
-        let digits_only = Check::Number {
-            reader: reader.reading(Some("1")).unwrap(),
-            whole: false,
-        };
-        for (check, rows) in [
-            (&check, ["###", "###", "###"].as_slice()),
-            (&check, ["#.#", ".#.", "#.#"].as_slice()),
-            (&digits_only, ["....#", "###.#", "....#"].as_slice()),
-        ] {
-            let image = image(rows);
-            let error = check.read(&image).expect_err("the number cannot be read");
-            let details = details(check, &image, Duration::ZERO);
-            assert_eq!(details.problem, Some(error.to_string()));
-            assert!(matches!(
-                details.workings,
-                Some(WorkingsView::Number { .. })
-            ));
-        }
-        let read = details(&check, &image(&["#.#.#", "#..#.", "#.#.#"]), Duration::ZERO);
-        assert_eq!(read.problem, None, "a learned percent ends a valid number");
-        assert!(matches!(read.workings, Some(WorkingsView::Number { .. })));
+        let shown = image(".###.");
+        let error = check.read(&shown).expect_err("a shape it did not learn");
+        let details = details(&check, &shown, Duration::ZERO);
+        assert_eq!(details.problem, Some(error.to_string()));
+        assert!(matches!(
+            details.workings,
+            Some(WorkingsView::Number { .. })
+        ));
     }
 }

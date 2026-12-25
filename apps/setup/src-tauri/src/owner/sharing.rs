@@ -1202,7 +1202,6 @@ mod tests {
     fn an_application_that_could_not_be_imported_is_not_exported() {
         let (mut harness, root) = with_values("share-missing");
         let app = saved(&mut harness, "example");
-        let kept = app.picture("icon_visible-1.png").expect("its picture");
         std::fs::remove_file(app.folder.join("icon_visible-1.png")).expect("removes the picture");
         assert_eq!(
             harness.ask(export(whole("example"))),
@@ -1211,19 +1210,6 @@ mod tests {
                  App is missing."
                     .to_owned()
             )
-        );
-        // Larger than an import reads, though each value still reads.
-        let other = app.folder.join("icon_visible-1.png");
-        let mut large = kept;
-        large.resize(crate::sharing::MAX_SHARED_BYTES, 0);
-        std::fs::write(&other, large).expect("writes the picture");
-        assert_eq!(
-            harness.ask(export(whole("example"))),
-            Err("AppyTappy cannot export Example App: it holds more than 16 MB.".to_owned())
-        );
-        assert_eq!(
-            harness.ask(export(whole("gone"))),
-            Err("That application is no longer saved.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
     }

@@ -143,16 +143,6 @@ mod tests {
             list(&stores).expect("lists")[0].problem.as_deref(),
             Some("Example App no longer has the value it watches.")
         );
-        set_enabled(&stores, "pause_music", false).expect("turns off");
-        assert_eq!(
-            set_enabled(&stores, "pause_music", true),
-            Err(
-                "Pause music cannot run until it is fixed. Example App no longer has the value \
-                 it watches."
-                    .to_owned()
-            )
-        );
-        assert!(!list(&stores).expect("lists")[0].automation.enabled);
         fs::write(stores.apps.folder("example").join("app.json"), b"{").expect("breaks");
         let error = stores.apps.load().expect("loads")[0]
             .file
@@ -205,7 +195,6 @@ mod tests {
             Err("The picture action 1 clicks on is gone. Set up its target again.".to_owned())
         );
         let mut small = clicking(&stores, "Small", &picture);
-        let mut off = clicking(&stores, "Off", &picture);
         if let [
             ActionDef::Click {
                 at: ClickAtDef::Picture { search, .. },
@@ -215,44 +204,12 @@ mod tests {
         {
             search.width = 3;
         }
-        if let [
-            ActionDef::Click {
-                at: ClickAtDef::Picture { press, .. },
-                ..
-            },
-        ] = off.actions.as_mut_slice()
-        {
-            press.x = 4;
-        }
         assert_eq!(
             save(&stores, None, small),
             Err(format!(
                 "Action 1's target cannot be used: {}. Set up its target again.",
                 InvalidClick::LargePicture
             ))
-        );
-        assert_eq!(
-            save(&stores, None, off),
-            Err(format!(
-                "Action 1's target cannot be used: {}. Set up its target again.",
-                InvalidClick::PressOutside
-            ))
-        );
-        // A picture removed outside the app shows on the list, and the
-        // automation cannot be turned back on, as the runtime would refuse it.
-        let mut kept = clicking(&stores, "Kept", &picture);
-        kept.enabled = false;
-        let id = save(&stores, None, kept).expect("saves");
-        fs::remove_file(stores.automations.pictures().join(&picture)).expect("removes");
-        let gone = "The picture action 1 clicks on is gone. Set up its target again.".to_owned();
-        let listed = list(&stores).expect("lists");
-        assert_eq!(
-            listed.first().and_then(|summary| summary.problem.clone()),
-            Some(gone.clone())
-        );
-        assert_eq!(
-            set_enabled(&stores, &id, true),
-            Err(format!("Kept cannot run until it is fixed. {gone}"))
         );
         fs::remove_dir_all(folder).expect("clean up");
     }

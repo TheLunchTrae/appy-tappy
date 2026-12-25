@@ -217,7 +217,7 @@ export function awaited(preview: Preview, request: PreviewRequest | null): boole
 }
 
 /** The layers of `view`, in the order {@link tintsFor} gives their tints. */
-export function layersOf(view: MatchView): readonly Layer[] {
+function layersOf(view: MatchView): readonly Layer[] {
   switch (view.kind) {
     case 'barFill':
       return [view.filled, view.empty];

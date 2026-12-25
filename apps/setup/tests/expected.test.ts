@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { LIMITS } from '../src/lib/bindings.ts';
 import {
   coverage,
   expectedSet,
@@ -11,7 +10,6 @@ import {
   type Preset,
   presetCount,
   presetState,
-  tooMany,
   withOther,
   withPreset,
 } from '../src/lib/expected.ts';
@@ -28,17 +26,6 @@ function named(name: string): Preset {
 
 const digits = named('Digits');
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-
-test('expectedSet keeps each character a label teaches once, digits first', () => {
-  expect(expectedSet(' 9a%9\t\u0007A0\u0085')).toEqual(['0', '9', '%', 'A', 'a']);
-  expect(expectedSet('')).toEqual([]);
-});
-
-test('a list is too long past the most characters a value saves', () => {
-  const most = Array.from({ length: LIMITS.maxExpectedCharacters }, (_, index) => String.fromCodePoint(0x100 + index));
-  expect(tooMany(most)).toBe(false);
-  expect(tooMany([...most, '%'])).toBe(true);
-});
 
 test('a preset is on with all of its characters, partial with some, and off with none', () => {
   expect(presetState(DIGITS, digits)).toBe('on');

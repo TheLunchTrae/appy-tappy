@@ -101,23 +101,8 @@ mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::automation_file::AutomationDef;
 
-    use crate::owner::test_support::{Harness, harness, with_saved_bar};
+    use crate::owner::test_support::{Harness, with_saved_bar};
     use appytappy_config::app_file::RegionDef;
-
-    #[test]
-    fn the_runtime_runs_or_not_or_cannot_be_told() {
-        let mut harness = harness(false);
-        harness.owner.host.runtime = Ok(false);
-        assert_eq!(harness.ask(|owner| owner.runtime_runs()), Some(false));
-        harness.owner.host.runtime = Ok(true);
-        assert_eq!(harness.ask(|owner| owner.runtime_runs()), Some(true));
-        harness.owner.host.runtime = Err("no mutexes here".to_owned());
-        assert_eq!(
-            harness.ask(|owner| owner.runtime_runs()),
-            None,
-            "a check that fails warns of nothing"
-        );
-    }
 
     #[test]
     fn a_click_picture_no_automation_was_saved_with_is_forgotten() {

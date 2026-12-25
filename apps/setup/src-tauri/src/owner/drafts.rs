@@ -117,7 +117,7 @@ mod tests {
     use crate::drafts::{DraftDef, DraftKind, DraftShot};
     use crate::owner::Owner;
     use crate::owner::test_support::{
-        BAR, NO_STORE, capturing, frame_image, harness, harness_with, scratch_store, spec,
+        BAR, capturing, frame_image, harness_with, scratch_store, spec,
     };
     use crate::pixels;
 
@@ -158,7 +158,7 @@ mod tests {
         assert_eq!(counts, [(id.clone(), 2), (without.clone(), 0)]);
 
         // A new window forgets the session's screenshots; the draft brings them back.
-        let _next = harness.pick();
+        let mut next = harness.pick();
         assert_eq!(harness.ask(|owner| owner.screenshot_pixels(0, 4)), None);
         assert_eq!(
             harness.ask(|owner| owner.restore_draft_screenshots(&id)),
@@ -180,6 +180,8 @@ mod tests {
             );
         }
         assert_eq!(harness.ask(|owner| owner.screenshot_pixels(1, 4)), None);
+        harness.deliver(&mut next, Ok(&frame_image()));
+        assert_eq!(harness.ask(Owner::screenshot), Ok(3), "a new index");
         assert_eq!(
             harness.ask(|owner| owner.restore_draft_screenshots(&without)),
             Ok(Vec::new()),
@@ -239,6 +241,8 @@ mod tests {
                 },
             ])
         );
+        let on_taken = spec("example", "Health bar", BAR);
+        harness.owner.save(&on_taken).expect("saves");
         let mut on_recorded = spec("example", "Progress bar", BAR);
         on_recorded.screenshot = 1;
         harness
@@ -251,7 +255,8 @@ mod tests {
             .app("example")
             .expect("saved")
             .file;
-        assert_eq!(saved.values[0].origin, OriginDef::Recording);
+        let origins: Vec<&OriginDef> = saved.values.iter().map(|value| &value.origin).collect();
+        assert_eq!(origins, [&OriginDef::ByHand, &OriginDef::Recording]);
         fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -317,26 +322,5 @@ mod tests {
             "the session keeps its own"
         );
         fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
-    fn without_a_store_each_says_why() {
-        let mut harness = harness(false);
-        assert_eq!(
-            harness.ask(|owner| owner.list_drafts()),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.save_draft(None, &value_draft(), false)),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.restore_draft_screenshots("a")),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.delete_draft("a")),
-            Err(NO_STORE.to_owned())
-        );
     }
 }

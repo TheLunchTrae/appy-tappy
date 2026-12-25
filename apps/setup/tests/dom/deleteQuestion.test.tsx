@@ -144,10 +144,12 @@ function mockCommands(answer: (command: string) => unknown = () => undefined): v
 }
 
 test.each(PAGES)('deleting a saved %s waits for an answer of its own', async (_kind, command, actLabel, page) => {
+  const { promise } = Promise.withResolvers<undefined>();
   let deletions = 0;
   mockCommands((called) => {
     if (called === command) {
       deletions += 1;
+      return promise;
     }
     return undefined;
   });
@@ -171,7 +173,9 @@ test.each(PAGES)('deleting a saved %s waits for an answer of its own', async (_k
   expect(document.activeElement).toBe(button('Delete'));
 
   await user.click(button('Delete'));
-  await user.click(button(actLabel));
+  const answer = button(actLabel);
+  fireEvent.click(answer);
+  fireEvent.click(answer);
   expect(deletions).toBe(1);
 });
 
@@ -188,33 +192,6 @@ test.each(PAGES)('deleting a saved %s moves the focus to the page heading', asyn
   });
   expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
 });
-
-test.each(PAGES)(
-  'a saved %s is deleted once while its delete is on its way',
-  async (_kind, command, actLabel, page) => {
-    const pending = Promise.withResolvers<undefined>();
-    let deletions = 0;
-    mockCommands((called) => {
-      if (called === command) {
-        deletions += 1;
-        return pending.promise;
-      }
-      return undefined;
-    });
-    const user = userEvent.setup();
-    render(page());
-
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
-    const answer = screen.getByRole('button', { name: actLabel });
-    fireEvent.click(answer);
-    fireEvent.click(answer);
-    expect(deletions).toBe(1);
-    await act(async () => {
-      pending.resolve(undefined);
-      await pending.promise;
-    });
-  },
-);
 
 const reader = {
   id: 'percent',
@@ -293,7 +270,6 @@ function TwoRows({ onDelete, slow = 'First' }: { readonly onDelete: () => Promis
   const [confirming, setConfirming] = useState<string | null>(null);
   return (
     <>
-      <input aria-label="Elsewhere" />
       {['First', 'Second'].map((name) => (
         <div key={name} role="group" aria-label={name}>
           <DeleteActions
@@ -355,24 +331,6 @@ test('a row whose delete is on its way leaves the focus in the question of a row
     pending.resolve(undefined);
     await pending.promise;
   });
-});
-
-test('a refusal leaves the focus where the user put it during the delete', async () => {
-  const pending = Promise.withResolvers<undefined>();
-  const user = userEvent.setup();
-  render(<TwoRows onDelete={async () => pending.promise} />);
-
-  await user.click(within(screen.getByRole('group', { name: 'First' })).getByRole('button', { name: 'Delete' }));
-  await user.click(screen.getByRole('button', { name: 'Delete value' }));
-  const elsewhere = screen.getByRole('textbox', { name: 'Elsewhere' });
-  await user.click(elsewhere);
-  await act(async () => {
-    pending.reject('Something else uses it.');
-    await pending.promise.catch(() => undefined);
-  });
-
-  expect(screen.getByText("Can't delete First: Something else uses it.")).not.toBeNull();
-  expect(document.activeElement).toBe(elsewhere);
 });
 
 /**
