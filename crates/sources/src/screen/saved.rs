@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 use std::io;
+use std::sync::Arc;
 
 use appytappy_config::app_file::{
     CheckDef, CheckDefError, FixDef, MAX_FIXES, PinDef, ReferenceDef, RegionDef, ScreenDef,
@@ -90,8 +91,8 @@ enum Drawing {
     /// The fix at this position's own.
     Fix(usize),
     /// The first drawing's state check with its pictures redrawn at the
-    /// region's scaled size.
-    Resized(Box<Check>),
+    /// region's scaled size. Every copy of the drawing shares them.
+    Resized(Arc<Check>),
 }
 
 /// Why a value does not read at a window size.
@@ -167,7 +168,7 @@ impl SavedValue {
         let check = match &self.drawn.check {
             Check::State(states) if region.size() != self.drawn.region.size() => {
                 let resized = states.resized(region.size()).ok_or(Unread::TooSmall)?;
-                Drawing::Resized(Box::new(Check::State(resized)))
+                Drawing::Resized(Arc::new(Check::State(resized)))
             },
             Check::Number { .. } | Check::BarFill(_) | Check::Color(_) | Check::State(_) => {
                 Drawing::First
@@ -1383,6 +1384,11 @@ mod tests {
             Ok(state("Gray"))
         );
         assert_eq!(check.read(&filled(Size::new(8, 4), RED)), Ok(state("Red")));
+        let copy = doubled.clone();
+        assert!(
+            std::ptr::eq(value.check(&copy), check),
+            "a copy shares the redrawn pictures"
+        );
         // Only wider, the region keeps its size, so the drawing reads as it is.
         let wider = value.at(Size::new(1000, 600)).expect("reads");
         assert_eq!(wider.check, Drawing::First);
