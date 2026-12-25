@@ -497,7 +497,7 @@ mod tests {
     use super::*;
 
     use super::super::examples::*;
-    use super::super::guesses::{Answer, Ask, FIRST_WAIT};
+    use super::super::guesses::{Ask, FIRST_WAIT};
     use super::super::*;
 
     fn no_text() -> Start {
@@ -918,36 +918,9 @@ mod tests {
         (frames, readings, asked)
     }
 
-    /// A bar, and beside it, when `hooked`, a hook, a shape unlike the bar.
-    fn bar(hooked: bool) -> appytappy_sources::screen::Image {
-        frame_image(12, 7, |x, y| {
-            let hook = hooked && (x == 6 || (y == 5 && (6..10).contains(&x)));
-            (1..6).contains(&y) && ((1..3).contains(&x) || hook)
-        })
-    }
-
-    /// A reader that knows the bar as a 1.
-    fn knows_the_bar() -> DigitReader {
-        let mut reader = DigitReader::new();
-        reader.learn(&bar(false), "1").expect("one character");
-        reader
-    }
-
-    /// Answers `ask` with `said`.
-    fn reply(ask: Ask, said: Result<&str, &str>) {
-        ask.reply
-            .send(Answer {
-                value: ask.value,
-                since: ask.since,
-                image: ask.image,
-                said: said.map(str::to_owned).map_err(str::to_owned),
-            })
-            .expect("the frame reader listens");
-    }
-
     #[test]
     fn a_number_whose_reference_guesses_reads_once_the_text_reader_says_what_it_shows() {
-        let (mut frames, readings, asked) = guessing(knows_the_bar().with_guesses(None, None));
+        let (mut frames, readings, asked) = guessing(knowing());
         let hooked = bar(true);
         let again = |next: NextFrame| matches!(next, NextFrame::Again(_));
         // While it waits for the answer, it asks for its frame again,
@@ -971,7 +944,7 @@ mod tests {
     #[test]
     fn a_number_asks_the_text_reader_only_about_a_shape_its_guessing_reference_has_not_learned() {
         // A read that fails another way: the region shows nothing.
-        let (mut frames, readings, asked) = guessing(knows_the_bar().with_guesses(None, None));
+        let (mut frames, readings, asked) = guessing(knowing());
         frames.handle(Ok(frame(&frame_image(12, 7, |_, _| false), WINDOW)));
         assert_eq!(problems(&readings).len(), 1);
         assert_eq!(asked.try_iter().count(), 0);
@@ -987,7 +960,7 @@ mod tests {
 
     #[test]
     fn a_text_reader_that_cannot_answer_is_a_problem_of_the_value_said_once() {
-        let (mut frames, readings, asked) = guessing(knows_the_bar().with_guesses(None, None));
+        let (mut frames, readings, asked) = guessing(knowing());
         let hooked = bar(true);
         let start = Instant::now();
         let at = |after: Duration| Frame {
