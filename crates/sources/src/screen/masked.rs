@@ -190,7 +190,7 @@ mod tests {
             .flat_map(|row| row.iter())
             .flat_map(|&gray| [gray, gray, gray, 255])
             .collect();
-        Image::new(Size { width, height }, bgra).unwrap()
+        Image::new(Size::new(width, height), bgra).unwrap()
     }
 
     #[test]
@@ -216,14 +216,7 @@ mod tests {
     #[test]
     fn a_mask_of_another_size_is_refused() {
         let picture = image(&[&[1, 2]]);
-        let mask = Mask::new(
-            Size {
-                width: 1,
-                height: 2,
-            },
-            vec![true, true],
-        )
-        .unwrap();
+        let mask = Mask::new(Size::new(1, 2), vec![true, true]).unwrap();
         assert_eq!(
             MaskedPicture::new(picture.clone(), Some(&mask)),
             Err(MaskError::SizeMismatch {

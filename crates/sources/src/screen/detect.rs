@@ -726,38 +726,14 @@ mod tests {
     use super::super::Size;
     use super::*;
 
-    const GREEN: Rgb = Rgb {
-        red: 40,
-        green: 210,
-        blue: 60,
-    };
-    const GRAY: Rgb = Rgb {
-        red: 55,
-        green: 55,
-        blue: 70,
-    };
-    const WHITE: Rgb = Rgb {
-        red: 255,
-        green: 255,
-        blue: 255,
-    };
-    const BLACK: Rgb = Rgb {
-        red: 0,
-        green: 0,
-        blue: 0,
-    };
-    const BLUE: Rgb = Rgb {
-        red: 0,
-        green: 0,
-        blue: 255,
-    };
+    const GREEN: Rgb = Rgb::new(40, 210, 60);
+    const GRAY: Rgb = Rgb::new(55, 55, 70);
+    const WHITE: Rgb = Rgb::new(255, 255, 255);
+    const BLACK: Rgb = Rgb::new(0, 0, 0);
+    const BLUE: Rgb = Rgb::new(0, 0, 255);
 
     fn red(red: u8) -> Rgb {
-        Rgb {
-            red,
-            green: 0,
-            blue: 0,
-        }
+        Rgb::new(red, 0, 0)
     }
 
     /// A picture whose pixel at (`x`, `y`) has the color `paint(x, y)`.
@@ -769,7 +745,7 @@ mod tests {
                 bgra.extend([color.blue, color.green, color.red, 255]);
             }
         }
-        Image::new(Size { width, height }, bgra).unwrap()
+        Image::new(Size::new(width, height), bgra).unwrap()
     }
 
     /// A green bar on gray, `width` by `height`, with its first `filled`
@@ -869,11 +845,7 @@ mod tests {
 
     #[test]
     fn a_border_an_anti_aliased_edge_and_a_label_are_left_out() {
-        let soft = Rgb {
-            red: 45,
-            green: 160,
-            blue: 63,
-        };
+        let soft = Rgb::new(45, 160, 63);
         let image = picture(102, 10, |x, y| {
             let border = !(1..101).contains(&x) || !(1..9).contains(&y);
             let label = (30..70).contains(&x) && (4..6).contains(&y) && x.is_multiple_of(3);
@@ -965,11 +937,11 @@ mod tests {
                 from.saturating_sub(part)
             }
         };
-        Rgb {
-            red: channel(from.red, to.red),
-            green: channel(from.green, to.green),
-            blue: channel(from.blue, to.blue),
-        }
+        Rgb::new(
+            channel(from.red, to.red),
+            channel(from.green, to.green),
+            channel(from.blue, to.blue),
+        )
     }
 
     /// A bar 200 long whose fill fades from `from` at its start to `to` at
@@ -985,44 +957,16 @@ mod tests {
     }
 
     fn strong(filled: u32) -> Image {
-        fading(
-            Rgb {
-                red: 0,
-                green: 90,
-                blue: 0,
-            },
-            Rgb {
-                red: 80,
-                green: 255,
-                blue: 80,
-            },
-            filled,
-        )
+        fading(Rgb::new(0, 90, 0), Rgb::new(80, 255, 80), filled)
     }
 
     fn mild(filled: u32) -> Image {
-        fading(
-            Rgb {
-                red: 30,
-                green: 180,
-                blue: 50,
-            },
-            Rgb {
-                red: 60,
-                green: 240,
-                blue: 80,
-            },
-            filled,
-        )
+        fading(Rgb::new(30, 180, 50), Rgb::new(60, 240, 80), filled)
     }
 
     /// A bar whose fill has slanted stripes.
     fn striped(filled: u32) -> Image {
-        let dark = Rgb {
-            red: 20,
-            green: 150,
-            blue: 40,
-        };
+        let dark = Rgb::new(20, 150, 40);
         picture(200, 10, move |x, y| {
             match x.saturating_add(y).checked_div(4).unwrap() {
                 _ if x >= filled => GRAY,
@@ -1043,10 +987,8 @@ mod tests {
 
     #[test]
     fn a_fill_that_fades_along_the_bar_is_refused() {
-        let whole = picture(100, 8, |x, _| Rgb {
-            red: 220,
-            green: u8::try_from(x).unwrap().saturating_mul(2),
-            blue: 30,
+        let whole = picture(100, 8, |x, _| {
+            Rgb::new(220, u8::try_from(x).unwrap().saturating_mul(2), 30)
         });
         assert_eq!(detect_bar(&whole, &[]), Err(NoBar::NotABar));
         for filled in [40, 100, 160] {
@@ -1146,11 +1088,7 @@ mod tests {
         let busy = |others: u32| {
             picture(100, 8, move |x, _| {
                 if x < others {
-                    Rgb {
-                        red: 255,
-                        green: 0,
-                        blue: u8::try_from(x).unwrap().saturating_mul(17),
-                    }
+                    Rgb::new(255, 0, u8::try_from(x).unwrap().saturating_mul(17))
                 } else {
                     GREEN
                 }
@@ -1291,16 +1229,8 @@ mod tests {
     /// A health bar 200 long whose fill turns from red to green as it
     /// fills.
     fn health(filled: u32) -> Image {
-        let low = Rgb {
-            red: 220,
-            green: 30,
-            blue: 30,
-        };
-        let high = Rgb {
-            red: 30,
-            green: 200,
-            blue: 30,
-        };
+        let low = Rgb::new(220, 30, 30);
+        let high = Rgb::new(30, 200, 30);
         let fill = mix(low, high, filled.saturating_mul(5));
         picture(200, 10, move |x, _| if x < filled { fill } else { GRAY })
     }
@@ -1316,11 +1246,7 @@ mod tests {
         assert_eq!(detect_bar(&seven[0], &seven[1..]), differs(5));
         assert_eq!(detect_bar(&seven[6], &seven[..6]), differs(1));
         // A fill that only brightens, at the same fill or another.
-        let bright = Rgb {
-            red: 120,
-            green: 255,
-            blue: 140,
-        };
+        let bright = Rgb::new(120, 255, 140);
         let pulse =
             |filled: u32| picture(100, 8, move |x, _| if x < filled { bright } else { GRAY });
         assert_eq!(detect_bar(&bar(100, 8, 60), &[pulse(60)]), differs(1));
@@ -1332,11 +1258,7 @@ mod tests {
 
     #[test]
     fn something_over_the_bar_on_another_screenshot_is_refused() {
-        let cream = Rgb {
-            red: 255,
-            green: 255,
-            blue: 225,
-        };
+        let cream = Rgb::new(255, 255, 225);
         let tooltip = |from: u32| {
             picture(100, 20, move |x, y| match x {
                 _ if x >= from && x < from.saturating_add(40) && y < 14 => cream,
@@ -1496,16 +1418,8 @@ mod tests {
     /// A bar 200 by 20 whose upper half fades along the bar from dark to
     /// bright, as a shine does, over a plain lower half.
     fn shining(filled: u32) -> Image {
-        let dark = Rgb {
-            red: 0,
-            green: 90,
-            blue: 0,
-        };
-        let bright = Rgb {
-            red: 80,
-            green: 255,
-            blue: 80,
-        };
+        let dark = Rgb::new(0, 90, 0);
+        let bright = Rgb::new(80, 255, 80);
         picture(200, 20, move |x, y| match y {
             _ if x >= filled => GRAY,
             0..10 => mix(dark, bright, x.saturating_mul(5)),
@@ -1641,11 +1555,7 @@ mod tests {
     /// of another shade over `lanes` lanes in the middle of one part: the
     /// filled part, or else the empty one.
     fn banded(filled: u32, lanes: u32, on_the_fill: bool) -> Image {
-        let shine = Rgb {
-            red: 120,
-            green: 240,
-            blue: 130,
-        };
+        let shine = Rgb::new(120, 240, 130);
         let top = 10_u32.saturating_sub(lanes.checked_div(2).unwrap());
         picture(200, 20, move |x, y| {
             let band = y >= top && y < top.saturating_add(lanes);
@@ -1696,18 +1606,7 @@ mod tests {
     /// `shines(x)` says whether column `x` has a band of another shade over
     /// its middle six lanes.
     fn shining_where(filled: u32, shines: impl Fn(u32) -> bool) -> Image {
-        let (shine, groove) = (
-            Rgb {
-                red: 120,
-                green: 240,
-                blue: 130,
-            },
-            Rgb {
-                red: 120,
-                green: 120,
-                blue: 135,
-            },
-        );
+        let (shine, groove) = (Rgb::new(120, 240, 130), Rgb::new(120, 120, 135));
         picture(200, 20, move |x, y| {
             match (x < filled, (7..13).contains(&y) && shines(x)) {
                 (true, true) => shine,
@@ -1820,14 +1719,7 @@ mod tests {
         let colors = [red(4), red(1), red(3), red(2)];
         assert_eq!(median(colors.into_iter()), Some(red(2)));
         let mixed = [GREEN, GRAY, WHITE];
-        assert_eq!(
-            median(mixed.into_iter()),
-            Some(Rgb {
-                red: 55,
-                green: 210,
-                blue: 70
-            })
-        );
+        assert_eq!(median(mixed.into_iter()), Some(Rgb::new(55, 210, 70)));
     }
 
     #[test]
@@ -1843,10 +1735,12 @@ mod tests {
             "the most colors first, and equals as first seen"
         );
         assert_eq!(found.first().map(Class::mean), Some(red(108)));
-        let many = (0..20_u8).map(|step| Rgb {
-            red: (step % 10).saturating_mul(25),
-            green: if step < 10 { 0 } else { 200 },
-            blue: 0,
+        let many = (0..20_u8).map(|step| {
+            Rgb::new(
+                (step % 10).saturating_mul(25),
+                if step < 10 { 0 } else { 200 },
+                0,
+            )
         });
         assert_eq!(classes(many).len(), MAX_CLASSES);
     }
@@ -1992,7 +1886,7 @@ mod tests {
             empty in any::<[u8; 3]>(),
             noise in proptest::collection::vec(0_u8..=4, 64),
         ) {
-            let [filled, empty] = [filled, empty].map(|[red, green, blue]| Rgb { red, green, blue });
+            let [filled, empty] = [filled, empty].map(|[red, green, blue]| Rgb::new(red, green, blue));
             // Far enough apart that the noise below cannot bring the two
             // colors within the distance they need: 48 squared.
             prop_assume!(distance(filled, empty) >= 2304);
@@ -2005,7 +1899,7 @@ mod tests {
                     let by = noise[at.wrapping_add(turn).checked_rem(noise.len()).unwrap()];
                     channel.saturating_add(by).saturating_sub(2)
                 };
-                Rgb { red: shift(color.red, 0), green: shift(color.green, 1), blue: shift(color.blue, 2) }
+                Rgb::new(shift(color.red, 0), shift(color.green, 1), shift(color.blue, 2))
             };
             // `fill` is in thousandths of the bar.
             let drawn = |fill: u32| {

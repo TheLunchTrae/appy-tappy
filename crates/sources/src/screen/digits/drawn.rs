@@ -355,10 +355,10 @@ fn pixel(near: &[Stroke], (left, top): (f64, f64), height: f64, colors: Colors) 
 
 /// The picture of `rows` whose cells have the colors `palette` gives them.
 pub(crate) fn paint(rows: &[impl AsRef<str>], palette: impl Fn(char) -> Bgr) -> Image {
-    let size = Size {
-        width: u32::try_from(rows[0].as_ref().len()).unwrap(),
-        height: u32::try_from(rows.len()).unwrap(),
-    };
+    let size = Size::new(
+        u32::try_from(rows[0].as_ref().len()).unwrap(),
+        u32::try_from(rows.len()).unwrap(),
+    );
     let bgra = rows
         .iter()
         .flat_map(|row| row.as_ref().chars())

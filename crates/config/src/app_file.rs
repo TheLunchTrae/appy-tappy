@@ -650,6 +650,14 @@ pub struct SizeDef {
     pub height: u32,
 }
 
+impl SizeDef {
+    /// `width` by `height` pixels.
+    #[must_use]
+    pub const fn new(width: u32, height: u32) -> Self {
+        Self { width, height }
+    }
+}
+
 /// A rectangle in pixels from the window's top-left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -665,6 +673,19 @@ pub struct RegionDef {
     pub height: u32,
 }
 
+impl RegionDef {
+    /// `width` by `height` pixels whose first is at (`x`, `y`).
+    #[must_use]
+    pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
 /// A color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -676,6 +697,14 @@ pub struct ColorDef {
     pub green: u8,
     /// The blue channel.
     pub blue: u8,
+}
+
+impl ColorDef {
+    /// The color with these channels.
+    #[must_use]
+    pub const fn new(red: u8, green: u8, blue: u8) -> Self {
+        Self { red, green, blue }
+    }
 }
 
 /// How a value is read from its region.

@@ -453,12 +453,8 @@ mod tests {
         NextFrame::After(millis(ms))
     }
 
-    const fn size(width: u32, height: u32) -> Size {
-        Size { width, height }
-    }
-
     /// The size the scripted system makes its frames at.
-    const FRAMES: Size = size(800, 600);
+    const FRAMES: Size = Size::new(800, 600);
 
     /// The least time between frames the scripted capture started with.
     const THROTTLE: Duration = millis(16);
@@ -846,7 +842,7 @@ mod tests {
 
     #[test]
     fn a_frame_of_a_new_size_resizes_the_frames_and_is_dropped() {
-        let larger = size(1_024, 768);
+        let larger = Size::new(1_024, 768);
         let mut script = Script::new([
             (0, Happens::Frames(vec![(1, larger)])),
             (16, Happens::Frames(vec![(2, larger)])),
@@ -888,7 +884,7 @@ mod tests {
 
     #[test]
     fn frames_that_cannot_follow_the_window_s_size_end_the_capture() {
-        let mut script = Script::new([(0, Happens::Frames(vec![(1, size(1_024, 768))]))]);
+        let mut script = Script::new([(0, Happens::Frames(vec![(1, Size::new(1_024, 768))]))]);
         script.resizes = false;
         let saw = run(&mut script, &Crop::Whole, &[after(0)]);
         assert_eq!(
@@ -951,8 +947,8 @@ mod tests {
 
     #[test]
     fn regions_are_copied_from_the_window_s_content_in_the_frame() {
-        let captured = size(800, 631);
-        let content = size(798, 599);
+        let captured = Size::new(800, 631);
+        let content = Size::new(798, 599);
         let region = Region::new(10, 20, 30, 40).unwrap();
         let in_frame = Region::new(11, 51, 30, 40).unwrap();
         for (crop, copied, from) in [
@@ -984,7 +980,7 @@ mod tests {
 
     #[test]
     fn a_layout_that_reaches_past_the_content_fails_with_the_content_s_size() {
-        let captured = size(800, 631);
+        let captured = Size::new(800, 631);
         // Inside the frame, but past the content's right edge.
         let crop = Crop::Layout(Layout::one(Region::new(790, 0, 10, 10).unwrap()));
         let mut script = Script::new([
@@ -1003,7 +999,7 @@ mod tests {
                 .iter()
                 .map(OutsideWindow::in_error)
                 .collect::<Vec<_>>(),
-            [Some(size(798, 599))]
+            [Some(Size::new(798, 599))]
         );
         assert_eq!(script.did(), [&Call::Released(1)], "nothing was copied");
     }

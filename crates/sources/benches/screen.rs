@@ -92,10 +92,7 @@ fn main() -> BenchResult {
     })?;
     // A capture of one value copies only its region, so the frame is the
     // value's pixels already.
-    let alone = Size {
-        width: 400,
-        height: 100,
-    };
+    let alone = Size::new(400, 100);
     let frame = Image::new(alone, vec![0; 400 * 100 * 4])?;
     let placed = Placed::new(
         alone,

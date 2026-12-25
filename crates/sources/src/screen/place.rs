@@ -179,14 +179,7 @@ mod tests {
                 bgra.extend([gray, gray, gray, u8::MAX]);
             }
         }
-        Image::new(
-            Size {
-                width: 200,
-                height: 100,
-            },
-            bgra,
-        )
-        .unwrap()
+        Image::new(Size::new(200, 100), bgra).unwrap()
     }
 
     fn patch_gray(x: u32, y: u32) -> Option<u8> {
@@ -320,15 +313,6 @@ mod tests {
         ClickSearch::new(&wanted, &patch_png()).unwrap()
     }
 
-    fn area(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
     /// Places `target` in `Target App`'s window on `screen`.
     fn placed<S: System + Capture>(screen: &S, target: Target<'_>) -> Result<Placed, String> {
         place(screen, "Target App", &any_window().to_match(), target)
@@ -352,12 +336,12 @@ mod tests {
 
     #[test]
     fn a_picture_lands_where_it_is_found_in_its_area() {
-        let near = picture((200, 100), area(100, 40, 100, 60), (3, 1));
+        let near = picture((200, 100), RegionDef::new(100, 40, 100, 60), (3, 1));
         assert_eq!(
             placed(&Screen::new(), Target::Picture(&near)).map(|placed| placed.at),
             Ok((1153, 561))
         );
-        let far = picture((200, 100), area(0, 0, 100, 60), (3, 1));
+        let far = picture((200, 100), RegionDef::new(0, 0, 100, 60), (3, 1));
         assert_eq!(
             placed(&Screen::new(), Target::Picture(&far)),
             Err("its picture was not found in Target App's window".to_owned())
@@ -366,8 +350,8 @@ mod tests {
 
     #[test]
     fn a_click_is_not_placed_without_its_window_at_its_picture_s_size() {
-        let search = picture((200, 100), area(100, 40, 100, 60), (0, 0));
-        let fits = picture((200, 100), area(100, 40, 100, 59), (0, 0));
+        let search = picture((200, 100), RegionDef::new(100, 40, 100, 60), (0, 0));
+        let fits = picture((200, 100), RegionDef::new(100, 40, 100, 59), (0, 0));
         let mut hidden = Screen::new();
         hidden.shown = false;
         assert_eq!(
@@ -398,7 +382,7 @@ mod tests {
 
     #[test]
     fn a_picture_is_not_clicked_in_a_window_that_moved_while_it_was_looked_for() {
-        let search = picture((200, 100), area(100, 40, 100, 60), (3, 1));
+        let search = picture((200, 100), RegionDef::new(100, 40, 100, 60), (3, 1));
         let (sender, reads) = mpsc::channel();
         let screen = Screen {
             reads: Some(reads),

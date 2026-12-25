@@ -168,13 +168,7 @@ mod tests {
             Some(region(2000, 1000, 6, 3)),
         ])
         .unwrap();
-        assert_eq!(
-            layout.size(),
-            Size {
-                width: 10,
-                height: 7
-            }
-        );
+        assert_eq!(layout.size(), Size::new(10, 7));
         assert_eq!(
             layout.copies(),
             [
@@ -213,13 +207,7 @@ mod tests {
             }]
         );
         assert_eq!(layout.packed(1), Some(region(2, 2, 18, 18)));
-        assert_eq!(
-            layout.size(),
-            Size {
-                width: 20,
-                height: 20
-            }
-        );
+        assert_eq!(layout.size(), Size::new(20, 20));
     }
 
     #[test]
@@ -259,12 +247,6 @@ mod tests {
     fn one_region_is_the_whole_packed_image() {
         let layout = Layout::one(region(7, 9, 3, 2));
         assert_eq!(layout.packed(0), Some(region(0, 0, 3, 2)));
-        assert_eq!(
-            layout.size(),
-            Size {
-                width: 3,
-                height: 2
-            }
-        );
+        assert_eq!(layout.size(), Size::new(3, 2));
     }
 }

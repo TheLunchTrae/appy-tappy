@@ -75,13 +75,10 @@ impl Settle {
 mod tests {
     use super::*;
 
-    const WINDOW: Size = Size {
-        width: 800,
-        height: 600,
-    };
+    const WINDOW: Size = Size::new(800, 600);
 
     fn size(width: u32) -> Size {
-        Size { width, height: 600 }
+        Size::new(width, 600)
     }
 
     fn after(start: Instant, millis: u64) -> Instant {

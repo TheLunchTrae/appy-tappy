@@ -455,10 +455,7 @@ mod tests {
 
     #[test]
     fn errors_explain_themselves() {
-        let size = Size {
-            width: 2,
-            height: 1,
-        };
+        let size = Size::new(2, 1);
         assert_eq!(
             SameColors.to_string(),
             "a bar's filled and empty colors must differ"
@@ -469,10 +466,7 @@ mod tests {
         );
         let mismatch = CheckError::SizeMismatch {
             expected: size,
-            found: Size {
-                width: 3,
-                height: 1,
-            },
+            found: Size::new(3, 1),
         };
         assert_eq!(
             mismatch.to_string(),
@@ -484,14 +478,7 @@ mod tests {
         let bgra = (0..9)
             .flat_map(|pixel| if pixel == 4 { [255; 4] } else { [0, 0, 0, 255] })
             .collect();
-        let dot = Image::new(
-            Size {
-                width: 3,
-                height: 3,
-            },
-            bgra,
-        )
-        .unwrap();
+        let dot = Image::new(Size::new(3, 3), bgra).unwrap();
         let read = DigitReader::new()
             .read(&dot, false)
             .expect_err("no glyph learned");
@@ -501,43 +488,17 @@ mod tests {
         assert_ne!(number.stage(), number.to_string());
     }
 
-    fn solid(width: u32, color: Rgb) -> Image {
-        let bgra = (0..width)
-            .flat_map(|_| [color.blue, color.green, color.red, 255])
-            .collect();
-        Image::new(Size { width, height: 1 }, bgra).unwrap()
-    }
-
     fn row(colors: &[Rgb]) -> Image {
         let bgra = colors
             .iter()
             .flat_map(|color| [color.blue, color.green, color.red, 255])
             .collect();
-        Image::new(
-            Size {
-                width: u32::try_from(colors.len()).unwrap(),
-                height: 1,
-            },
-            bgra,
-        )
-        .unwrap()
+        Image::new(Size::new(u32::try_from(colors.len()).unwrap(), 1), bgra).unwrap()
     }
 
-    const GREEN: Rgb = Rgb {
-        red: 40,
-        green: 210,
-        blue: 60,
-    };
-    const GRAY: Rgb = Rgb {
-        red: 55,
-        green: 55,
-        blue: 70,
-    };
-    const WHITE: Rgb = Rgb {
-        red: 255,
-        green: 255,
-        blue: 255,
-    };
+    const GREEN: Rgb = Rgb::new(40, 210, 60);
+    const GRAY: Rgb = Rgb::new(55, 55, 70);
+    const WHITE: Rgb = Rgb::new(255, 255, 255);
 
     #[test]
     fn bar_fill_counts_pixels_nearer_the_filled_color_and_skips_others() {
@@ -549,17 +510,13 @@ mod tests {
             Check::BarFill(bar).read(&image),
             Ok(Value::Number(Number::new(75.0).unwrap()))
         );
-        assert_eq!(bar.percent(&solid(4, GRAY)), Ok(Number::new(0.0).unwrap()));
-        assert_eq!(bar.percent(&solid(4, WHITE)), Err(CheckError::NoBar));
+        assert_eq!(bar.percent(&row(&[GRAY; 4])), Ok(Number::new(0.0).unwrap()));
+        assert_eq!(bar.percent(&row(&[WHITE; 4])), Err(CheckError::NoBar));
     }
 
     #[test]
     fn bar_fill_counts_a_pixel_exactly_at_half_the_colors_distance() {
-        let red = |red| Rgb {
-            red,
-            green: 0,
-            blue: 0,
-        };
+        let red = |red| Rgb::new(red, 0, 0);
         let bar = BarFill::new(red(10), red(0)).unwrap();
         // 15 is half the colors' distance from 10, so it counts as filled;
         // 16 is farther and is skipped.
@@ -575,11 +532,7 @@ mod tests {
 
     #[test]
     fn bar_fill_counts_a_pixel_midway_between_the_colors_as_empty() {
-        let red = |red| Rgb {
-            red,
-            green: 0,
-            blue: 0,
-        };
+        let red = |red| Rgb::new(red, 0, 0);
         let bar = BarFill::new(red(10), red(0)).unwrap();
         assert_eq!(bar.percent(&row(&[red(5)])), Ok(Number::new(0.0).unwrap()));
     }
@@ -592,56 +545,26 @@ mod tests {
     #[test]
     fn color_match_compares_each_channel_of_the_average() {
         let red = ColorMatch {
-            color: Rgb {
-                red: 200,
-                green: 20,
-                blue: 20,
-            },
+            color: Rgb::new(200, 20, 20),
             tolerance: 10,
         };
-        let dark = Rgb {
-            red: 190,
-            green: 10,
-            blue: 30,
-        };
-        let bright = Rgb {
-            red: 211,
-            green: 20,
-            blue: 20,
-        };
-        assert!(red.matches(&solid(3, dark)));
-        assert!(!red.matches(&solid(3, bright)));
-        assert!(!red.matches(&solid(3, Rgb { green: 31, ..dark })));
-        assert!(!red.matches(&solid(3, Rgb { blue: 31, ..dark })));
+        let dark = Rgb::new(190, 10, 30);
+        let bright = Rgb::new(211, 20, 20);
+        assert!(red.matches(&row(&[dark; 3])));
+        assert!(!red.matches(&row(&[bright; 3])));
+        assert!(!red.matches(&row(&[Rgb { green: 31, ..dark }; 3])));
+        assert!(!red.matches(&row(&[Rgb { blue: 31, ..dark }; 3])));
         // The average of 190 and 211 is 200: one pixel past the tolerance
         // does not decide the match.
         assert!(red.matches(&row(&[dark, bright])));
-        assert_eq!(
-            Check::Color(red).read(&solid(1, dark)),
-            Ok(Value::Flag(true))
-        );
+        assert_eq!(Check::Color(red).read(&row(&[dark])), Ok(Value::Flag(true)));
     }
 
     #[test]
     fn the_average_color_is_each_channels_mean_rounded_down() {
-        let dark = Rgb {
-            red: 10,
-            green: 0,
-            blue: 255,
-        };
-        let light = Rgb {
-            red: 13,
-            green: 1,
-            blue: 255,
-        };
-        assert_eq!(
-            average(&row(&[dark, light, light])),
-            Rgb {
-                red: 12,
-                green: 0,
-                blue: 255
-            }
-        );
+        let dark = Rgb::new(10, 0, 255);
+        let light = Rgb::new(13, 1, 255);
+        assert_eq!(average(&row(&[dark, light, light])), Rgb::new(12, 0, 255));
     }
 
     #[test]
@@ -679,16 +602,10 @@ mod tests {
             Ok(Value::State(StateName::none()))
         );
         assert_eq!(
-            states.read(&solid(3, GRAY)),
+            states.read(&row(&[GRAY; 3])),
             Err(CheckError::SizeMismatch {
-                expected: Size {
-                    width: 2,
-                    height: 1
-                },
-                found: Size {
-                    width: 3,
-                    height: 1
-                },
+                expected: Size::new(2, 1),
+                found: Size::new(3, 1),
             })
         );
     }
@@ -747,7 +664,7 @@ mod tests {
 
     #[test]
     fn image_match_ignores_the_unused_byte() {
-        let picture = solid(2, GRAY);
+        let picture = row(&[GRAY; 2]);
         let mut bgra = picture.as_bgra().to_vec();
         bgra[3] = 0;
         let other = Image::new(picture.size(), bgra).unwrap();
@@ -781,10 +698,7 @@ mod tests {
         let picture = row(&[WHITE, GREEN, GREEN, WHITE]);
         let mask = Mask::new(picture.size(), vec![false, true, true, false]).unwrap();
         let check = ImageMatch::new(picture, Some(&mask), 4).unwrap();
-        let wide = Size {
-            width: 8,
-            height: 1,
-        };
+        let wide = Size::new(8, 1);
         let resized = check.resized(wide).expect("keeps pixels");
         assert_eq!(resized.picture.size(), wide);
         // The background left out at both ends stays out at twice the size.
@@ -800,24 +714,12 @@ mod tests {
         let thing = row(&[GRAY, GRAY, GRAY, GREEN, GREEN, GREEN, GRAY, GRAY]);
         assert_eq!(resized.matches(&thing), Ok(false));
         // A one pixel region keeps only half the thing it would cover.
-        let one = Size {
-            width: 1,
-            height: 1,
-        };
+        let one = Size::new(1, 1);
         let shrunk = check.resized(one).expect("half is enough");
-        assert_eq!(shrunk.matches(&solid(1, GREEN)), Ok(true));
+        assert_eq!(shrunk.matches(&row(&[GREEN])), Ok(true));
         let edge = ImageMatch::new(
             row(&[WHITE, WHITE, WHITE, GREEN]),
-            Some(
-                &Mask::new(
-                    Size {
-                        width: 4,
-                        height: 1,
-                    },
-                    vec![false, false, false, true],
-                )
-                .unwrap(),
-            ),
+            Some(&Mask::new(Size::new(4, 1), vec![false, false, false, true]).unwrap()),
             0,
         )
         .unwrap();

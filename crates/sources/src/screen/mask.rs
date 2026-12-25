@@ -119,10 +119,7 @@ impl Error for MaskError {}
 mod tests {
     use super::*;
 
-    const THREE_BY_TWO: Size = Size {
-        width: 3,
-        height: 2,
-    };
+    const THREE_BY_TWO: Size = Size::new(3, 2);
 
     #[test]
     fn a_mask_needs_one_entry_per_pixel_and_a_kept_pixel() {

@@ -2213,11 +2213,7 @@ mod tests {
         let tone = DigitReader::new()
             .tone(&banded, Region::new(1, 1, 3, 4).unwrap())
             .unwrap();
-        let dark = Rgb {
-            red: 20,
-            green: 20,
-            blue: 20,
-        };
+        let dark = Rgb::new(20, 20, 20);
         assert_eq!(tone, Tone::Unlike(dark));
         let like = tone.ink(&banded);
         assert!(like.at(2, 1) && like.at(2, 4) && !like.at(1, 1));
@@ -2357,10 +2353,7 @@ mod tests {
 
     #[test]
     fn a_region_is_read_from_the_pixels_around_it_too() {
-        let window = Size {
-            width: 20,
-            height: 10,
-        };
+        let window = Size::new(20, 10);
         let region = |x, y, width, height| Region::new(x, y, width, height).unwrap();
         for (drawn, read) in [
             (region(5, 3, 4, 2), region(4, 2, 6, 4)),
@@ -2410,10 +2403,10 @@ mod tests {
     }
 
     fn canvas(height: u32) -> Size {
-        Size {
-            width: height.checked_mul(9).expect("a small canvas"),
-            height: height.checked_mul(2).expect("a small canvas"),
-        }
+        Size::new(
+            height.checked_mul(9).expect("a small canvas"),
+            height.checked_mul(2).expect("a small canvas"),
+        )
     }
 
     /// A pen for digits `height` pixels tall, starting `across` pixels
@@ -2602,11 +2595,7 @@ mod tests {
                 .into_iter()
                 .map(|layer| layers.color(layer))
                 .collect();
-            let white = Rgb {
-                red: 255,
-                green: 255,
-                blue: 255,
-            };
+            let white = Rgb::new(255, 255, 255);
             assert_eq!(colors, [Some(white), None]);
         }
     }
@@ -3007,10 +2996,7 @@ mod tests {
             .iter()
             .map(|&(text, colors, wide)| {
                 let width = height.checked_mul(wide).expect("a small canvas");
-                let size = Size {
-                    width,
-                    height: tall,
-                };
+                let size = Size::new(width, tall);
                 let pen = Pen {
                     colors,
                     ..pen(height, 0.3)
@@ -3034,14 +3020,7 @@ mod tests {
             }
         }
         let width = drawn.iter().map(|&(_, width)| width).sum();
-        Image::new(
-            Size {
-                width,
-                height: tall,
-            },
-            pixels,
-        )
-        .expect("a pixel for each of the canvas's")
+        Image::new(Size::new(width, tall), pixels).expect("a pixel for each of the canvas's")
     }
 
     #[test]
