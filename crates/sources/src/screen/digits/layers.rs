@@ -959,13 +959,8 @@ fn outermost(size: Size) -> impl Iterator<Item = usize> {
 /// Whether each pixel of an image of `size` reaches its outermost pixels
 /// through pixels of its own `color`: up, down, left, or right.
 fn open(size: Size, color: &[u8]) -> Vec<bool> {
-    let mut edge = vec![false; color.len()];
-    for at in outermost(size) {
-        if let Some(edge) = edge.get_mut(at) {
-            *edge = true;
-        }
-    }
-    reached(index(size.width).max(1), &edge, |from, to| {
+    let width = index(size.width).max(1);
+    reached(width, color.len(), outermost(size), |from, to| {
         color.get(from) == color.get(to)
     })
 }
@@ -978,12 +973,25 @@ fn open(size: Size, color: &[u8]) -> Vec<bool> {
 /// long.
 fn closed_in(width: usize, color: &[u8], open: &[bool], background: u8) -> Vec<bool> {
     let other = |at: usize| color.get(at).is_some_and(|&color| color != background);
-    let outside = reached(width, open, |_, to| other(to));
-    reached(width, &outside, |_, to| !other(to))
-        .into_iter()
-        .zip(outside)
-        .map(|(reached, outside)| reached && !outside)
-        .collect()
+    let beside_open = (0..color.len()).filter(|&at| other(at) && touches(width, open, at));
+    let outside = reached(width, color.len(), beside_open, |_, to| other(to));
+    let beside_outside = (0..)
+        .zip(open)
+        .filter(|&(at, &open)| !open && !other(at) && touches(width, &outside, at))
+        .map(|(at, _)| at);
+    reached(width, color.len(), beside_outside, |_, to| !other(to))
+}
+
+/// Whether the pixel at `at`, or one above, below, left, or right of it, is
+/// one of `held`, which holds whether each pixel is, in rows `width` long.
+fn touches(width: usize, held: &[bool], at: usize) -> bool {
+    let mut touches = false;
+    visit(width, at, |near| {
+        if held.get(near) == Some(&true) {
+            touches = true;
+        }
+    });
+    touches
 }
 
 /// Calls `visit` with `at` and with the places above, below, left, and
@@ -1004,19 +1012,26 @@ fn visit(width: usize, at: usize, mut visit: impl FnMut(usize)) {
     visit(at.saturating_add(width));
 }
 
-/// Which pixels those of `from` reach, themselves included, step by step to
-/// a neighbor that `passes(from, to)`.
+/// Which of an image's `pixels` pixels those of `from` reach, themselves
+/// included, step by step to a neighbor that `passes(from, to)`.
 ///
 /// Only a pixel not reached yet is stepped from, so the loop ends. A pattern
 /// says so rather than a test of the slot, which mutation testing could
 /// invert into a loop that never ends and grows `next` until the machine
 /// runs out of memory.
-fn reached(width: usize, from: &[bool], passes: impl Fn(usize, usize) -> bool) -> Vec<bool> {
-    let mut reached = from.to_vec();
-    let mut next: Vec<usize> = (0..)
-        .zip(from)
-        .filter_map(|(at, &from)| from.then_some(at))
-        .collect();
+fn reached(
+    width: usize,
+    pixels: usize,
+    from: impl Iterator<Item = usize>,
+    passes: impl Fn(usize, usize) -> bool,
+) -> Vec<bool> {
+    let mut reached = vec![false; pixels];
+    let mut next: Vec<usize> = from.collect();
+    for &at in &next {
+        if let Some(reached) = reached.get_mut(at) {
+            *reached = true;
+        }
+    }
     while let Some(at) = next.pop() {
         visit(width, at, |to| {
             if let Some(slot @ &mut false) = reached.get_mut(to)
@@ -1044,6 +1059,40 @@ mod tests {
         // The first and the last pixel of the middle row of three.
         assert_eq!(neighbors(3), [3, 4, 0, 6]);
         assert_eq!(neighbors(5), [5, 4, 2, 8]);
+    }
+
+    #[test]
+    fn only_what_reaches_the_open_background_closes_in_pixels_of_its_color() {
+        // The background as `.` and `x`, another color as `#`: the `x` are
+        // the pixels closed in.
+        let closes_in = |rows: &[&str]| {
+            let width = rows[0].len();
+            let drawn: Vec<char> = rows.iter().flat_map(|row| row.chars()).collect();
+            let color: Vec<u8> = drawn.iter().map(|&pixel| u8::from(pixel == '#')).collect();
+            let size = Size::new(
+                u32::try_from(width).unwrap(),
+                u32::try_from(rows.len()).unwrap(),
+            );
+            let closed = closed_in(width, &color, &open(size, &color), 0);
+            let wanted: Vec<bool> = drawn.iter().map(|&pixel| pixel == 'x').collect();
+            assert_eq!(closed, wanted, "{rows:?}");
+        };
+        // A `0` in the background's color with an outline: the outline in
+        // its hole touches the `0` alone, and closes in nothing.
+        closes_in(&[
+            ".........",
+            ".#######.",
+            ".#xxxxx#.",
+            ".#x###x#.",
+            ".#x#.#x#.",
+            ".#x###x#.",
+            ".#xxxxx#.",
+            ".#######.",
+            ".........",
+        ]);
+        // An outline along the image's edge, and one with a gap.
+        closes_in(&["####", "#xx#", "####"]);
+        closes_in(&["#.##", "#..#", "####"]);
     }
 
     #[test]
