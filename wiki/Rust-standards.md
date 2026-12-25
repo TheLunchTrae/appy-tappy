@@ -53,8 +53,7 @@ approval. A single site inside an application uses a reasoned `#[expect]`.
 ## Source policy scan
 
 `tests/allow_policy.rs` checks that every package, the root included,
-inherits the lint wall and keeps Cargo's conventional target layout, so the
-scan knows every crate root. It walks the tree, follows no symlink and reports
+inherits the lint wall. It walks the tree, follows no symlink and reports
 any it finds, and skips `.git`, `node_modules`, any folder that holds a
 `CACHEDIR.TAG` as every Cargo build folder does, and `target`, `vendor`,
 `mutants.out`, and `mutants.out.old` beside a manifest. It parses every other
@@ -71,8 +70,11 @@ Rust source, and rejects:
   `sources`.
 
 Test code is a Cargo test target, an item under a `cfg` that requires `test`,
-or a function with a `test` attribute. The scan follows the module tree from
-each target root through `mod` declarations and literal `include!` inputs.
+or a function with a `test` attribute. To tell it apart, the scan follows
+`mod` declarations from each target root that Cargo finds by convention, so
+keep that layout. The rules that spare test code do not reach into macro
+definitions or `include!` inputs, and skip constants, which run at compile
+time.
 
 The scan cannot see macro output. A macro that builds an `allow` from split or
 generated tokens is a prohibited bypass that review must catch. Non-literal
