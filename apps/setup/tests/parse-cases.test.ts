@@ -20,6 +20,7 @@ function pressFor(shortcut: string): KeyPress {
   const code = /^[A-Z]$/u.test(key) ? `Key${key}` : /^\d$/u.test(key) ? `Digit${key}` : arrow ? `Arrow${key}` : key;
   return {
     code,
+    key,
     ctrlKey: parts.includes('Control'),
     altKey: parts.includes('Alt'),
     shiftKey: parts.includes('Shift'),
