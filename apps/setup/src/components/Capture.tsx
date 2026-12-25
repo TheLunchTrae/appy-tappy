@@ -40,7 +40,7 @@ import {
 import { boxNumber } from '../lib/boxes.ts';
 import { type Placed, liveDrawFrame, regionFromLiveBox, regionOverFrame, useLiveDraw } from '../lib/liveDraw.ts';
 import { boxTextId } from './BoxList.tsx';
-import { DraftButtons } from './capture/DraftButtons.tsx';
+import { DraftButtons } from './DraftButtons.tsx';
 import { ReadWith } from './capture/ReadWith.tsx';
 import { useLanding } from '../lib/landing.ts';
 import { showsNewCloseSign } from '../lib/windowSearch.ts';

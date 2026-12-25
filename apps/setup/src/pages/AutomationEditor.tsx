@@ -40,7 +40,7 @@ import {
 } from '../lib/automation.ts';
 import { savedApps, returnsFocus, targetSummary } from '../lib/click.ts';
 import { type AutomationFlow, automationDraft, startOf } from '../lib/flow.ts';
-import { ACTIONS_HINT, COOLDOWN_HINT, DRAFT_HINT, RELEASE_HINT, UNDO_HINT, WHEN_HINT } from '../lib/hints.ts';
+import { ACTIONS_HINT, COOLDOWN_HINT, RELEASE_HINT, UNDO_HINT, WHEN_HINT } from '../lib/hints.ts';
 import { editorLanding, useLanding } from '../lib/landing.ts';
 import { background, useRepeat } from '../lib/repeat.ts';
 import { ask, useMounted } from '../lib/request.ts';
@@ -49,7 +49,7 @@ import { type LiveWatchEvent, NOT_WATCHING, liveWatchStep } from '../lib/liveWat
 import { type LiveState, liveAnnouncement, liveText } from '../lib/reading.ts';
 import { ClickPictureThumb } from '../components/ClickPictureThumb.tsx';
 import { ClickTarget } from '../components/ClickTarget.tsx';
-import { DeleteDraft } from '../components/Drafts.tsx';
+import { DraftButtons } from '../components/DraftButtons.tsx';
 import { Hint } from '../components/Hint.tsx';
 import { RuntimeWarning } from '../components/RuntimeWarning.tsx';
 import { ReadingDetailsBox } from '../components/ReadingDetails.tsx';
@@ -1135,25 +1135,16 @@ export function AutomationEditor({
           <button type="button" className="btn" disabled={busy} onClick={onCancel}>
             Cancel
           </button>
-          {resumed === null ? null : (
-            <DeleteDraft changes={existing !== null} disabled={busy} onDelete={drafting.discard} />
-          )}
-          <span className="with-hint">
-            <button
-              type="button"
-              className="btn"
-              disabled={holds !== 'unsaved'}
-              aria-describedby="hint-draft"
-              onClick={() => {
-                background(drafting.saveAndClose());
-              }}
-            >
-              Save as draft
-            </button>
-            <Hint topic="Save as draft" id="hint-draft">
-              {DRAFT_HINT}
-            </Hint>
-          </span>
+          <DraftButtons
+            resumed={resumed !== null}
+            changes={existing !== null}
+            busy={busy}
+            unsaved={holds === 'unsaved'}
+            onDelete={drafting.discard}
+            onSave={() => {
+              background(drafting.saveAndClose());
+            }}
+          />
           <button
             type="button"
             className="btn primary"
