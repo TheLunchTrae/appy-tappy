@@ -158,7 +158,7 @@ mod tests {
         assert_eq!(counts, [(id.clone(), 2), (without.clone(), 0)]);
 
         // A new window forgets the session's screenshots; the draft brings them back.
-        let _next = harness.pick();
+        let mut next = harness.pick();
         assert_eq!(harness.ask(|owner| owner.screenshot_pixels(0, 4)), None);
         assert_eq!(
             harness.ask(|owner| owner.restore_draft_screenshots(&id)),
@@ -180,6 +180,8 @@ mod tests {
             );
         }
         assert_eq!(harness.ask(|owner| owner.screenshot_pixels(1, 4)), None);
+        harness.deliver(&mut next, Ok(&frame_image()));
+        assert_eq!(harness.ask(Owner::screenshot), Ok(3), "a new index");
         assert_eq!(
             harness.ask(|owner| owner.restore_draft_screenshots(&without)),
             Ok(Vec::new()),

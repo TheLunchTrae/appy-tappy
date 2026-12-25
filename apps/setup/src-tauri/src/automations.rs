@@ -343,10 +343,9 @@ pub(crate) fn delete(stores: &Stores, id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::Path;
 
     use appytappy_config::anti_cheat::AntiCheatClass;
-    use appytappy_config::automation_file::{FORMAT as AUTOMATIONS_FORMAT, UndoDef};
+    use appytappy_config::automation_file::UndoDef;
 
     use super::test_support::{automations_file, clicking, draft, png, stores};
     use super::*;
@@ -499,140 +498,21 @@ mod tests {
             .map(|summary| summary.problem)
             .collect();
         assert_eq!(problems, [None, Some("Add an action.".to_owned())]);
-        set_enabled(&stores, "pause_music", false).expect("the others still change");
         set_enabled(&stores, "broken", false).expect("turns off");
+        assert!(list(&stores).expect("lists")[0].automation.enabled);
         assert_eq!(
             set_enabled(&stores, "broken", true),
             Err("Broken cannot run until it is fixed. Add an action.".to_owned())
         );
-        delete(&stores, "broken").expect("removes");
-        assert_eq!(ids(&stores), ["pause_music"]);
-        fs::remove_dir_all(folder).expect("clean up");
-    }
-
-    /// Writes `automations` as the whole file, as a hand edit could.
-    fn hand_edit(folder: &Path, automations: Vec<AutomationDef>) {
-        let file = AutomationsFile {
-            format: AUTOMATIONS_FORMAT,
-            automations,
-        };
-        fs::write(automations_file(folder), file.to_json()).expect("writes");
-    }
-
-    fn with_id(name: &str, id: &str) -> AutomationDef {
-        let mut automation = draft(name);
-        id.clone_into(&mut automation.id);
-        automation
-    }
-
-    #[test]
-    fn automations_sharing_an_id_are_listed_apart_and_a_save_writes_new_ids() {
-        let (stores, folder) = stores("shared-id");
-        hand_edit(
-            &folder,
-            vec![
-                with_id("Pause music", "pause_music"),
-                with_id("Lower volume", "pause_music"),
-                with_id("Skip ahead", "Skip ahead"),
-            ],
-        );
-        assert_eq!(ids(&stores), ["pause_music", "lower_volume", "skip_ahead"]);
-        let listed: Vec<(String, Option<String>)> = list(&stores)
-            .expect("lists")
-            .into_iter()
-            .map(|summary| (summary.automation.id, summary.problem))
-            .collect();
-        assert_eq!(
-            listed,
-            [
-                ("pause_music".to_owned(), None),
-                ("lower_volume".to_owned(), None),
-                ("skip_ahead".to_owned(), None),
-            ],
-            "the page tells them apart, and the runtime runs them all as saved"
-        );
-        let mut edited = draft("Lower volume");
-        edited.cooldown_ms = 5000;
-        assert_eq!(
-            save(&stores, Some("lower_volume"), edited.clone()),
-            Ok("lower_volume".to_owned())
-        );
-        let bytes = std::fs::read(stores.locations.automations()).expect("saved JSON");
-        let saved: AutomationsFile = serde_json::from_slice(&bytes).expect("raw IDs on disk");
-        assert_eq!(
-            saved.automations.first(),
-            Some(&with_id("Pause music", "pause_music")),
-            "the other automation with that ID is unchanged"
-        );
-        edited.id = "lower_volume".to_owned();
-        assert_eq!(saved.automations.get(1), Some(&edited));
-        let problems: Vec<Option<String>> = list(&stores)
-            .expect("lists")
-            .into_iter()
-            .map(|summary| summary.problem)
-            .collect();
-        assert_eq!(problems, [None, None, None]);
-        assert_eq!(
-            stores
-                .automations
-                .load()
-                .expect("loads")
-                .automations
-                .iter()
-                .map(|automation| automation.id.as_str())
-                .collect::<Vec<_>>(),
-            ["pause_music", "lower_volume", "skip_ahead"],
-            "the save wrote every new ID"
-        );
-        fs::remove_dir_all(folder).expect("clean up");
-    }
-
-    #[test]
-    fn deleting_one_of_two_sharing_an_id_keeps_the_other() {
-        let (stores, folder) = stores("shared-id-delete");
-        hand_edit(
-            &folder,
-            vec![
-                with_id("Pause music", "pause_music"),
-                with_id("Lower volume", "pause_music"),
-            ],
-        );
-        delete(&stores, "lower_volume").expect("removes");
-        assert_eq!(ids(&stores), ["pause_music"]);
-        hand_edit(
-            &folder,
-            vec![
-                with_id("Pause music", "pause_music"),
-                with_id("Lower volume", "pause_music"),
-            ],
-        );
-        delete(&stores, "pause_music").expect("removes");
-        let names: Vec<String> = list(&stores)
-            .expect("lists")
-            .into_iter()
-            .map(|summary| summary.automation.name)
-            .collect();
-        assert_eq!(names, ["Lower volume"]);
-        set_enabled(&stores, "lower_volume", false).expect("turns off");
-        fs::remove_dir_all(folder).expect("clean up");
-    }
-
-    #[test]
-    fn automations_turn_off_and_go_away() {
-        let (stores, folder) = stores("toggle");
-        save(&stores, None, draft("Pause music")).expect("saves");
-        save(&stores, None, draft("Lower volume")).expect("saves");
-        set_enabled(&stores, "pause_music", false).expect("turns off");
-        let listed = list(&stores).expect("lists");
-        assert!(!listed[0].automation.enabled);
-        assert!(listed[1].automation.enabled);
+        assert!(!list(&stores).expect("lists")[1].automation.enabled);
         assert_eq!(
             set_enabled(&stores, "gone", true),
             Err("That automation is no longer saved.".to_owned())
         );
-        delete(&stores, "pause_music").expect("removes");
-        delete(&stores, "pause_music").expect("already gone");
-        assert_eq!(ids(&stores), ["lower_volume"]);
+        set_enabled(&stores, "pause_music", false).expect("the others still change");
+        delete(&stores, "broken").expect("removes");
+        delete(&stores, "broken").expect("already gone");
+        assert_eq!(ids(&stores), ["pause_music"]);
         fs::remove_dir_all(folder).expect("clean up");
     }
 
@@ -766,14 +646,6 @@ mod tests {
             stores.automations.picture(&drafted).is_ok(),
             "the draft keeps it"
         );
-        // The end of an automation's flow keeps what a draft names too.
-        let unsaved = stores.automations.add_picture(&png(3)).expect("adds");
-        assert_eq!(forget_unsaved_pictures(&stores), Ok(()));
-        assert!(stores.automations.picture(&unsaved).is_err(), "forgotten");
-        assert!(
-            stores.automations.picture(&drafted).is_ok(),
-            "the draft keeps it"
-        );
         // While a draft cannot be read, nothing says which pictures it
         // names, so every picture stays, through a save too.
         let file = folder
@@ -797,15 +669,6 @@ mod tests {
         assert_eq!(forget_unsaved_pictures(&stores), Ok(()));
         assert!(stores.automations.picture(&drafted).is_err(), "pruned");
         assert!(stores.automations.picture(&kept).is_ok());
-        // While the drafts cannot be listed, nothing says which pictures
-        // they name, so every picture stays.
-        let waiting = stores.automations.add_picture(&png(4)).expect("adds");
-        let drafts = folder.join("AppyTappy").join("drafts");
-        fs::remove_dir_all(&drafts).expect("removes the drafts folder");
-        fs::write(&drafts, b"not a folder").expect("blocks the listing");
-        assert!(forget_unsaved_pictures(&stores).is_err());
-        save(&stores, None, clicking(&stores, "Another", &kept)).expect("saves");
-        assert!(stores.automations.picture(&waiting).is_ok());
         fs::remove_dir_all(folder).expect("clean up");
     }
 

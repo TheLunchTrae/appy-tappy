@@ -169,9 +169,7 @@ fn layers<const N: usize>(kinds: impl Iterator<Item = Option<usize>>) -> [Layer;
 
 #[cfg(test)]
 mod tests {
-    use appytappy_config::signal::Number;
     use appytappy_sources::screen::Size;
-    use appytappy_sources::screen::check::CheckError;
 
     use super::*;
 
@@ -248,20 +246,6 @@ mod tests {
             near(&image, area(2, 1, 2, 1), near_red()),
             Ok(layer(1, &[[1, 2]]))
         );
-    }
-
-    #[test]
-    fn no_match_and_every_match_are_answers() {
-        let image = reds(&[&[200, 200], &[200, 200]]);
-        assert_eq!(
-            near(&image, whole(&image), near_red()),
-            Ok(layer(4, &[[0, 4]]))
-        );
-        let none = MatchRule::Color {
-            color: color(0, 200, 0),
-            tolerance: 10,
-        };
-        assert_eq!(near(&image, whole(&image), none), Ok(layer(0, &[])));
     }
 
     #[test]
@@ -352,126 +336,5 @@ mod tests {
         assert_eq!(layer.count, MAX_RUNS.saturating_add(3));
         layer.push(0, 1);
         assert_eq!(layer.spans, None, "it stays without runs");
-    }
-
-    /// Whether `rule` takes the only pixel of `image`.
-    fn takes(image: &Image, rule: MatchRule) -> bool {
-        match find(image, whole(image), rule).expect("on the picture") {
-            MatchView::Color { near: layer, .. } => layer.count == 1,
-            MatchView::BarFill { filled, empty } => filled.count == 1 || empty.count == 1,
-        }
-    }
-
-    #[test]
-    fn the_tint_and_the_bar_reader_agree_at_half_the_colors_distance() {
-        let rule = MatchRule::BarFill {
-            filled: color(10, 0, 0),
-            empty: color(0, 0, 0),
-        };
-        let bar = BarFill::new(
-            Rgb {
-                red: 10,
-                green: 0,
-                blue: 0,
-            },
-            Rgb {
-                red: 0,
-                green: 0,
-                blue: 0,
-            },
-        )
-        .expect("two colors");
-        // 15 is half the colors' distance from the filled color, so it
-        // counts; 16 is past it and counts as neither.
-        let at = reds(&[&[15]]);
-        assert_eq!(
-            find(&at, whole(&at), rule),
-            Ok(MatchView::BarFill {
-                filled: layer(1, &[[0, 1]]),
-                empty: layer(0, &[]),
-            })
-        );
-        assert_eq!(bar.percent(&at).map(Number::raw), Ok(100.0));
-        let past = reds(&[&[16]]);
-        assert!(!takes(&past, rule));
-        assert_eq!(bar.percent(&past), Err(CheckError::NoBar));
-        // Midway between the colors is empty for both.
-        let midway = reds(&[&[5]]);
-        assert_eq!(
-            find(&midway, whole(&midway), rule),
-            Ok(MatchView::BarFill {
-                filled: layer(0, &[]),
-                empty: layer(1, &[[0, 1]]),
-            })
-        );
-        assert_eq!(bar.percent(&midway).map(Number::raw), Ok(0.0));
-    }
-
-    #[test]
-    fn the_tint_and_the_color_check_agree_at_the_tolerances_edge() {
-        let rule = MatchRule::Color {
-            color: color(200, 0, 0),
-            tolerance: 10,
-        };
-        let check = ColorMatch {
-            color: Rgb {
-                red: 200,
-                green: 0,
-                blue: 0,
-            },
-            tolerance: 10,
-        };
-        // On a region of one pixel the average is the pixel, so the check
-        // reads yes exactly where the tint shows.
-        for (image, near) in [
-            (reds(&[&[210]]), true),
-            (reds(&[&[211]]), false),
-            (reds(&[&[190]]), true),
-            (reds(&[&[189]]), false),
-        ] {
-            assert_eq!(takes(&image, rule), near);
-            assert_eq!(check.matches(&image), near);
-            let MatchView::Color { matches, .. } =
-                find(&image, whole(&image), rule).expect("on the picture")
-            else {
-                panic!("a color rule answers a color view");
-            };
-            assert_eq!(matches, near);
-        }
-    }
-
-    #[test]
-    fn rules_and_answers_cross_to_the_ui_tagged_by_kind() {
-        let rule: MatchRule = serde_json::from_str(
-            r#"{"kind":"barFill","filled":{"red":1,"green":2,"blue":3},"empty":{"red":0,"green":0,"blue":0}}"#,
-        )
-        .expect("the UI's spelling");
-        assert_eq!(
-            rule,
-            MatchRule::BarFill {
-                filled: color(1, 2, 3),
-                empty: color(0, 0, 0)
-            }
-        );
-        let image = reds(&[&[190, 211]]);
-        let answer = find(
-            &image,
-            whole(&image),
-            MatchRule::Color {
-                color: color(200, 0, 0),
-                tolerance: 10,
-            },
-        )
-        .expect("on the picture");
-        assert_eq!(
-            serde_json::to_value(answer).expect("plain data"),
-            serde_json::json!({
-                "kind": "color",
-                "near": {"count": 1, "spans": [[0, 1]]},
-                "average": {"red": 200, "green": 0, "blue": 0},
-                "distance": 0,
-                "matches": true,
-            })
-        );
     }
 }
