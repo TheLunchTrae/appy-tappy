@@ -80,6 +80,15 @@ pub(crate) trait Host: 'static {
     /// Returns the operating system's error.
     fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>>;
 
+    /// Whether `window` is minimized. Windows stops sending a minimized
+    /// window's frames, so what its last frame showed is old.
+    fn is_minimized(&self, window: u64) -> bool {
+        self.window_place(window)
+            .ok()
+            .flatten()
+            .is_some_and(|place| !place.shown)
+    }
+
     /// The window among `processes` and `windows` that a new session would
     /// read for `window`, the one [`session_window`] picks.
     fn read_window(
@@ -155,12 +164,13 @@ pub(crate) trait Host: 'static {
     /// Returns the operating system's error.
     fn runtime_runs(&self) -> io::Result<bool>;
 
-    /// Opens a window for each overlay in `wanted` that has none, and
-    /// closes the overlay windows nothing wants any more.
+    /// Opens a window for each overlay in `wanted` that has none, names the
+    /// others after their applications, and closes the overlay windows
+    /// nothing wants any more.
     ///
     /// # Errors
     ///
-    /// Returns why each window that could not open or close could not.
+    /// Returns why each window that failed did.
     fn sync_overlay_windows(&self, wanted: &[OverlayWindow]) -> Result<(), String>;
 }
 

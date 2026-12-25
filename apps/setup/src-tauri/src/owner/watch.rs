@@ -153,6 +153,8 @@ struct Watched {
     id: Ticket,
     /// Its application's ID.
     app: String,
+    /// Its application's name, for messages.
+    app_name: String,
     /// Its ID.
     value: String,
     /// Its name, for messages.
@@ -239,6 +241,7 @@ impl<H: Host> Owner<H> {
             watched: Watched {
                 id,
                 app: app.to_owned(),
+                app_name: file.name.clone(),
                 value: value.to_owned(),
                 name: saved.name.clone(),
                 reference: reference_of(&saved.screen, &file.references).map(str::to_owned),
@@ -352,6 +355,11 @@ impl<H: Host> Owner<H> {
                 message: format!("{name} can't be read: {error}."),
             });
         }
+        if self.host.is_minimized(watched.window) {
+            return Ok(Live::Problem {
+                message: format!("Restore {} to see what {name} reads.", watched.app_name),
+            });
+        }
         let Some((seen, _seen_at)) = &watched.seen else {
             return Ok(Live::Waiting);
         };
@@ -415,6 +423,9 @@ impl<H: Host> Owner<H> {
         else {
             return Ok(None);
         };
+        if self.host.is_minimized(watched.window) {
+            return Ok(None);
+        }
         let (reads_at, at) = &watched.reads;
         let Some((seen, seen_at)) = &watched.seen else {
             return Ok(None);
@@ -599,6 +610,16 @@ mod tests {
             })
         };
         assert_eq!(harness.ask(watched(watch, None)), read(None));
+        harness.owner.host.minimized = true;
+        assert_eq!(
+            harness.ask(watched(watch, None)),
+            Ok(Live::Problem {
+                message: "Restore Example App to see what Progress bar reads.".to_owned()
+            }),
+            "a minimized window sends no frames, so its last reading is old"
+        );
+        assert_eq!(harness.ask(explain(watch)), Ok(None));
+        harness.owner.host.minimized = false;
         assert_eq!(
             harness.ask(watched(watch, Some(at_least("progress_bar", 50.0)))),
             read(Some(true))

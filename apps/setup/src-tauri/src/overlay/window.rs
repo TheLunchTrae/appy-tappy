@@ -54,6 +54,11 @@ pub(crate) fn label(app: &str) -> String {
     format!("{PANEL_PREFIX}{app}")
 }
 
+/// The title of `overlay`'s panel.
+fn title(overlay: &OverlayWindow) -> String {
+    format!("{} values", overlay.name)
+}
+
 /// The application ID of a panel's `label`, or `None` for another window.
 pub(crate) fn parse_label(label: &str) -> Option<&str> {
     label
@@ -73,17 +78,17 @@ pub(crate) fn unwanted<'a>(
         .collect()
 }
 
-/// Opens a panel for each one in `wanted` that has none, and closes the
-/// panels nothing wants any more. One window that cannot be
-/// opened or closed does not stop the others.
+/// Opens a panel for each one in `wanted` that has none, names the others
+/// after their applications, and closes the panels nothing wants any more.
+/// One window that fails does not stop the others.
 ///
 /// It needs a running app, so no unit test can reach it; the choice of
 /// windows to close is [`unwanted`]'s.
 ///
 /// # Errors
 ///
-/// Returns Tauri's error for each window that could not be opened or
-/// closed, one sentence each.
+/// Returns Tauri's error for each window that could not be opened, renamed
+/// or closed, one sentence each.
 #[mutants::skip]
 pub(crate) fn sync<R: Runtime>(
     handle: &AppHandle<R>,
@@ -114,10 +119,17 @@ pub(crate) fn sync<R: Runtime>(
         .collect();
     for overlay in wanted {
         let label = label(&overlay.app);
-        if handle.get_webview_window(&label).is_none()
-            && let Err(error) = open(handle, &label, overlay, &areas)
-        {
-            errors.push(format!("{}'s panel could not open: {error}.", overlay.name));
+        let shown = match handle.get_webview_window(&label) {
+            Some(window) => window
+                .set_title(&title(overlay))
+                .map_err(|error| ("be renamed", error)),
+            None => open(handle, &label, overlay, &areas).map_err(|error| ("open", error)),
+        };
+        if let Err((what, error)) = shown {
+            errors.push(format!(
+                "{}'s panel could not {what}: {error}.",
+                overlay.name
+            ));
         }
     }
     if errors.is_empty() {
@@ -148,7 +160,7 @@ fn open<R: Runtime>(
     const PANEL_OFF_SCREEN: f64 = -32_000.0;
     let panel = opens_at(overlay.panel, areas);
     let builder = WebviewWindowBuilder::new(handle, label, WebviewUrl::App("index.html".into()))
-        .title(format!("{} values", overlay.name))
+        .title(title(overlay))
         .always_on_top(true)
         .skip_taskbar(true)
         .focused(false)
@@ -284,6 +296,7 @@ mod tests {
             name: "Example App".to_owned(),
             panel: None,
         }];
+        assert_eq!(title(&wanted[0]), "Example App values");
         let open = ["main", "panel-example", "panel-other", "panel-"];
         assert_eq!(unwanted(open, &wanted), ["panel-other"]);
         assert_eq!(unwanted(open, &[]), ["panel-example", "panel-other"]);

@@ -250,12 +250,9 @@ impl<S: CaptureSession> Overlays<S> {
         if let Some((_, polls)) = &mut overlay.placed {
             *polls = polls.saturating_add(1);
         }
-        // Windows stops sending a minimized window's frames, so its last
-        // readings would show as if they were new.
         let minimized = overlay
             .window
-            .and_then(|window| host.window_place(window).ok().flatten())
-            .is_some_and(|place| !place.shown);
+            .is_some_and(|window| host.is_minimized(window));
         Ok(view(overlay, minimized))
     }
 

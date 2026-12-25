@@ -75,6 +75,9 @@ pub(crate) struct LookRecording {
     kept: Vec<usize>,
     /// Until when it compares no frame, after its last comparison.
     rests_until: Option<Instant>,
+    /// Whether the newest frame came while it rested, so it was not
+    /// compared. A window that holds still sends no other frame.
+    skipped: bool,
 }
 
 impl LookRecording {
@@ -104,6 +107,7 @@ impl LookRecording {
             looks,
             kept: Vec::new(),
             rests_until: None,
+            skipped: false,
         }
     }
 
@@ -123,7 +127,8 @@ impl LookRecording {
         if !self.life.is_recording() {
             return;
         }
-        if self.rests_until.is_some_and(|until| now() < until) {
+        self.skipped = self.rests(now());
+        if self.skipped {
             return;
         }
         let crop = match cut(frame, self.region, self.window_size) {
@@ -157,6 +162,16 @@ impl LookRecording {
         let compared = now();
         let took = compared.saturating_duration_since(arrived);
         self.rests_until = compared.checked_add(took.saturating_mul(REST));
+    }
+
+    /// Whether it compares no frame at `now`.
+    fn rests(&self, now: Instant) -> bool {
+        self.rests_until.is_some_and(|until| now < until)
+    }
+
+    /// Whether the newest frame was skipped and can be compared at `now`.
+    pub(crate) fn owes_comparison(&self, now: Instant) -> bool {
+        self.skipped && self.life.is_recording() && !self.rests(now)
     }
 
     /// What the UI shows of it at `now`.
