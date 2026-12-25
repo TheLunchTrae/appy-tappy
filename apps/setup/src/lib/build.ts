@@ -1,9 +1,7 @@
-import type { AppFile, BuildDef } from './bindings.ts';
 // Whether the build of an application that runs now is the one its values were checked against.
 
-function sameBuild(a: BuildDef, b: BuildDef): boolean {
-  return a.version === b.version && a.size === b.size && a.modified === b.modified;
-}
+import type { AppFile, BuildDef } from './bindings.ts';
+import { sameContent } from './unsaved.ts';
 
 /** Whether an application's values need checking against the build that runs. */
 export type BuildState =
@@ -24,7 +22,7 @@ export function buildState(file: AppFile, running: BuildDef | null): BuildState 
   if (checked === undefined) {
     return { kind: 'unrecorded' };
   }
-  if (sameBuild(checked, running)) {
+  if (sameContent(checked, running)) {
     return null;
   }
   if (checked.version !== running.version) {

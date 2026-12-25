@@ -88,10 +88,10 @@ function SearchedCapture({
   const draft = flow.resumed;
   // The flow holds the window's capture, which would otherwise keep copying frames nobody looks at. A window that
   // closed and opened again is picked in place of the capture that ended, so the editor keeps its screenshots.
-  const { pickAgain, stop } = useCapture();
+  const { pick, stop } = useCapture();
   const { absence, found, antiCheat, fallback, windowFailed, refresh, choose, restart, several } = useWindowSearch(
     app,
-    pickAgain,
+    pick,
   );
   // Each start over is a new editor, as each pick of a window is.
   const [startedOver, setStartedOver] = useState(0);

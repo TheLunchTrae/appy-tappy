@@ -120,20 +120,13 @@ const NUMBER_LIST = new Intl.ListFormat('en', { type: 'conjunction' });
 const ONE_FILL =
   'One fill cannot tell a bar from a picture in two colors: compare the readings below with what you see, or take a screenshot at another fill and detect again.';
 
-/** `count` things in words: `one` of them, or `many(count)`. */
-function counted(count: number, one: string, many: (count: number) => string): string {
-  return count === 1 ? one : many(count);
-}
-
 /** That `count` older screenshots were not looked at, or null when none were. */
 export function leftOutText(count: number): string | null {
   return count === 0
     ? null
-    : counted(
-        count,
-        'One older screenshot of this size was not looked at.',
-        (several) => `${several} older screenshots of this size were not looked at.`,
-      );
+    : count === 1
+      ? 'One older screenshot of this size was not looked at.'
+      : `${count} older screenshots of this size were not looked at.`;
 }
 
 /** How `proposal`'s colors were found, and how far to trust them. `position` gives a screenshot's number in the strip. */
@@ -153,11 +146,9 @@ function foundText(proposal: Proposal, position: (index: number) => number): str
   if (proposal.without.length > 0) {
     const numbers = NUMBER_LIST.format(proposal.without.map((index) => String(position(index))));
     said.push(
-      counted(
-        proposal.without.length,
-        `Screenshot ${numbers} shows neither color in the region.`,
-        () => `Screenshots ${numbers} show neither color in the region.`,
-      ),
+      proposal.without.length === 1
+        ? `Screenshot ${numbers} shows neither color in the region.`
+        : `Screenshots ${numbers} show neither color in the region.`,
     );
   }
   if (proposal.around) {

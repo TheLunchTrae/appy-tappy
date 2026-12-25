@@ -9,7 +9,6 @@ import {
   type Draft,
   type ReferenceSaving,
   boxBlocked,
-  findBlocked as findBlockedBy,
   readingOf,
   recordBlocked,
   recordedPlace,
@@ -257,7 +256,8 @@ export function useReferenceTeaching({
     recordError: recorder.commandError ?? review.error ?? recorder.pollError,
     /** Why it cannot record, or null when it can or outside a reference's capture. */
     recordBlocked: editing === null ? null : (windowless ?? recordBlocked(draft)),
-    findBlocked: findBlockedBy(boxes.selected),
+    /** Why Find more like it cannot search yet, or null when it can. */
+    findBlocked: boxes.selected === null ? 'Select a box around one sample first.' : null,
     /** The size of the screenshot the reference reads on, which every box keeps to, or null before it has one. */
     readingSize,
     boxBlock: editing === null ? null : boxBlocked(readingSize, shown),

@@ -10,7 +10,7 @@ import type {
   ReferenceDef,
   ValueDef,
 } from './bindings.ts';
-import { type Draft, draftPictures, buildAutomation, startingDraft, valueChoices } from './automation.ts';
+import { type Draft, EMPTY_DRAFT, draftPictures, buildAutomation, toDraft, valueChoices } from './automation.ts';
 import { finishedWith } from './captureDraft.ts';
 import { type Kept, type Resumed, type Saved, draftOfSaved, draftProblem, isKept, keep } from './drafts.ts';
 import { type Held, held } from './unsaved.ts';
@@ -303,7 +303,7 @@ export function keptAutomation(def: DraftDef): AutomationSetup | null {
 export function startOf({ existing, resumed }: Pick<AutomationFlow, 'existing' | 'resumed'>): AutomationSetup {
   const kept = resumed === null ? null : keptAutomation(resumed.def);
   if (kept === null) {
-    return { draft: startingDraft(existing), app: null };
+    return { draft: existing === null ? EMPTY_DRAFT : toDraft(existing), app: null };
   }
   return existing === null ? kept : { ...kept, draft: { ...kept.draft, enabled: existing.enabled } };
 }
