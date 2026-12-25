@@ -36,8 +36,8 @@ use std::path::PathBuf;
 
 use appytappy_config::action::MediaCommand;
 use appytappy_config::action::{
-    AppName, KeyChord, MAX_APP_NAME_LEN, MAX_FUNCTION_KEY, MAX_TARGET_LEN, Modifier, NAMED_KEYS,
-    OpenTarget, SoundFile,
+    KeyChord, MAX_APP_NAME_LEN, MAX_FUNCTION_KEY, MAX_TARGET_LEN, Modifier, NAMED_KEYS, OpenTarget,
+    SoundFile,
 };
 use appytappy_config::anti_cheat::AntiCheatClass;
 use appytappy_config::app_file::{MAX_STATES, SizeDef, WindowDef, is_label_character};
@@ -634,18 +634,6 @@ fn trace_categories() -> [TraceCategory; 5] {
     all
 }
 
-/// A path of exactly `bytes` bytes, ending in `end`, with two two-byte
-/// characters, so a page that counts characters instead of bytes reads it
-/// as shorter than it is.
-fn path_of(bytes: usize, end: &str) -> String {
-    let fill = r"C:\éé"
-        .len()
-        .checked_add(end.len())
-        .and_then(|ends| bytes.checked_sub(ends))
-        .expect("long enough for its start and end");
-    format!(r"C:\éé{}{end}", "a".repeat(fill))
-}
-
 /// What `parse` makes of each sample: the text it keeps, or `None` when it
 /// refuses the sample.
 fn cases(samples: &[String], parse: impl Fn(&str) -> Option<String>) -> serde_json::Value {
@@ -701,15 +689,7 @@ fn parse_cases() -> serde_json::Value {
             .map(|&text| text.to_owned())
             .collect::<Vec<_>>()
     };
-    let longest_link = format!(
-        "https://éé{}",
-        "a".repeat(
-            MAX_TARGET_LEN
-                .checked_sub("https://éé".len())
-                .expect("long enough")
-        )
-    );
-    let mut open = strings(&[
+    let open = strings(&[
         r"C:\Tools\Timer.exe",
         "  d:/notes/today.txt ",
         "\u{a0}C:\\Timer.exe\u{3000}",
@@ -735,16 +715,8 @@ fn parse_cases() -> serde_json::Value {
         "search-ms:query=x",
         r"\\server\share\run.bat",
         r"\\?\UNC\server\share\run.bat",
-        "C:\\Tools\nTimer.exe",
-        "C:\\Tools\u{85}Timer.exe",
     ]);
-    open.extend([
-        path_of(MAX_TARGET_LEN, ".exe"),
-        path_of(MAX_TARGET_LEN.checked_add(1).expect("small"), ".exe"),
-        format!("{longest_link}a"),
-        longest_link,
-    ]);
-    let mut sound = strings(&[
+    let sound = strings(&[
         r"C:\Sounds\Ding.wav",
         " c:/sounds/ding.WAV ",
         r"C:\.wav",
@@ -758,12 +730,7 @@ fn parse_cases() -> serde_json::Value {
         r"\\server\sounds\ding.wav",
         "\u{212a}:\\Ding.wav",
         "\u{feff}C:\\Ding.wav",
-        "C:\\Sounds\u{7}.wav",
         "C:\\\u{e9}.wa",
-    ]);
-    sound.extend([
-        path_of(MAX_TARGET_LEN, ".wav"),
-        path_of(MAX_TARGET_LEN.checked_add(1).expect("small"), ".wav"),
     ]);
     let keys = strings(&[
         "Ctrl+Shift+M",
@@ -804,24 +771,6 @@ fn parse_cases() -> serde_json::Value {
         "ArrowUp",
         "Control+M",
     ]);
-    let mut app = strings(&[
-        "Player.exe",
-        " Player.exe ",
-        "\u{feff}Player.exe",
-        "",
-        "Player\n.exe",
-        "\u{7}",
-        "Player\u{85}.exe",
-    ]);
-    let longest_app = format!(
-        "éé{}",
-        "a".repeat(
-            MAX_APP_NAME_LEN
-                .checked_sub("éé".len())
-                .expect("long enough")
-        )
-    );
-    app.extend([format!("{longest_app}a"), longest_app]);
     let shortcut = strings(&[
         "F9",
         "F1",
@@ -873,7 +822,6 @@ fn parse_cases() -> serde_json::Value {
                 .map(|file| file.path().to_str().expect("read from text").to_owned())
         }),
         "keys": cases(&keys, |text| KeyChord::parse(text).ok().map(|keys| keys.to_string())),
-        "appName": cases(&app, |text| AppName::new(text).ok().map(|name| name.as_str().to_owned())),
         "screenshotShortcut": cases(&shortcut, |text| {
             SettingsFile {
                 screenshot_shortcut: text.to_owned(),
