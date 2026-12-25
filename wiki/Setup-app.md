@@ -748,19 +748,19 @@ so the runtime never reads them ([Drafts](#drafts)).
 Each application is a folder in `%APPDATA%\AppyTappy\apps\`, named by an ID
 made from its executable. The folder holds `app.json` and the pictures it
 needs: each reference's samples, named `ref-{reference}-{n}.png`, and each
-state check's pictures, named after its value and the state's place, such as
-`status-1.png`, transparent where the state's selection leaves the background
-out ([Saved pictures](Screen-regions.md#saved-pictures)). A fix's pictures add
-a number, such as `status-2-1.png`, and so do the pictures of a drawing whose
-states an edit took again. Each new set takes the smallest number no saved
-picture of the value has, so a save never overwrites a picture the saved file
-still names. The automations live in one file, `%APPDATA%\AppyTappy\automations.json`,
-and each names its value by application ID and value ID. The settings live in
+state check's pictures, named after its value, their set and the state's
+place, such as `status-1-1.png`, transparent where the state's selection
+leaves the background out ([Saved pictures](Screen-regions.md#saved-pictures)).
+A value's drawing is one set, and so is each of its fixes. Each new set takes
+the smallest number no saved picture of the value has, so a save never
+overwrites a picture the saved file still names. An import names the pictures
+of a value's drawing without the set, such as `status-1.png`. The automations
+live in one file, `%APPDATA%\AppyTappy\automations.json`, and each names its
+value by application ID and value ID. The settings live in
 `%APPDATA%\AppyTappy\settings.json`, and a setting the file leaves out takes
 its default. A click that looks for a picture names it by file name, and the
-picture is in the `clicks` folder beside `automations.json`.
-[Pictures kept](#pictures-kept) says what each picture holds and when it is
-removed.
+picture is in the `clicks` folder beside `automations.json`. [Pictures
+kept](#pictures-kept) says what each picture holds and when it is removed.
 
 `appytappy-config` owns the formats (`app_file.rs`, `automation_file.rs`,
 `settings_file.rs`), the IDs and picture file names (`names.rs`), and the

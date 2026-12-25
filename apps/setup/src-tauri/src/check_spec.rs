@@ -144,8 +144,9 @@ impl CheckSpec {
 }
 
 /// Turns `spec` into the saved form for the value `id` of the application
-/// `app`, cutting a state check's pictures, `{id}-1.png` onward in the
-/// order of its states, from their `screenshots`.
+/// `app`, cutting a state check's pictures from their `screenshots`, in the
+/// order of its states. They are `{id}-{number}-1.png` onward, or
+/// `{id}-1.png` with no `number`.
 ///
 /// The saved form is not known to work: `saved::build` says whether it
 /// does.
@@ -153,33 +154,15 @@ impl CheckSpec {
 /// # Errors
 ///
 /// Returns the [`SpecError`] for what the saved form cannot be made from:
-/// an empty region, a state's screenshot that is gone, has another window
-/// size than the one the region was drawn on, or does not hold the region,
-/// a selection that selects nothing, a reference of another application,
-/// or a picture that cannot be encoded.
+/// an empty region, a state's screenshot that is gone or does not hold the
+/// region, a selection that selects nothing, a reference of another
+/// application, or a picture that cannot be encoded.
 pub(crate) fn to_saved(
     spec: &CheckSpec,
     screenshots: &dyn Shots,
     app: &str,
     id: &str,
-) -> Result<SavedCheck, SpecError> {
-    to_saved_fix(spec, screenshots, app, id, None)
-}
-
-/// Turns `spec` into the saved form of the value `id` drawn again at
-/// another size, as the fix numbered `fix` names its pictures:
-/// `{id}-{fix}-1.png` onward. With `None` it is the value's first drawing,
-/// as [`to_saved`] saves it.
-///
-/// # Errors
-///
-/// Returns what [`to_saved`] does.
-pub(crate) fn to_saved_fix(
-    spec: &CheckSpec,
-    screenshots: &dyn Shots,
-    app: &str,
-    id: &str,
-    fix: Option<usize>,
+    number: Option<usize>,
 ) -> Result<SavedCheck, SpecError> {
     let region = to_region(spec.region())?;
     let mut pictures = Vec::new();
@@ -213,8 +196,8 @@ pub(crate) fn to_saved_fix(
             states, tolerance, ..
         } => {
             let mut saved = Vec::with_capacity(states.len());
-            for (state, number) in states.iter().zip(1_usize..) {
-                let image = state_image_name(id, fix, number);
+            for (state, place) in states.iter().zip(1_usize..) {
+                let image = state_image_name(id, number, place);
                 pictures.push((image.clone(), state_picture(screenshots, region, state)?));
                 saved.push(StateDef {
                     name: state.name.clone(),

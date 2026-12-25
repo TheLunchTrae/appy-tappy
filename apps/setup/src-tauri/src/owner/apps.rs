@@ -425,7 +425,7 @@ mod tests {
             }
         );
         let folder = apps_root.join("example");
-        assert!(folder.join("icon_visible-1.png").exists());
+        assert!(folder.join("icon_visible-1-1.png").exists());
 
         let automation: AutomationDef = serde_json::from_value(serde_json::json!({
             "id": "",
@@ -575,7 +575,7 @@ mod tests {
         harness
             .ask(|owner| owner.delete("example", "icon_visible"))
             .expect("removes");
-        assert!(!folder.join("icon_visible-1.png").exists());
+        assert!(!folder.join("icon_visible-1-1.png").exists());
         let apps = harness.ask(Owner::apps).expect("lists");
         let file = apps[0].file.as_ref().expect("a good file");
         assert_eq!(file.values.len(), 1);

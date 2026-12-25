@@ -116,7 +116,7 @@ fn state_picture_writes_preserve_names_owned_by_other_saved_items() {
     let names = [
         "new_value-1.png",
         "new_value-1-1.png",
-        "icon_visible-1-1.png",
+        "icon_visible-2-1.png",
     ];
     other.screen.check = CheckDef::State {
         states: names
@@ -203,32 +203,35 @@ fn a_fix_saves_its_own_pictures_replaces_the_one_at_its_size_and_can_be_removed(
             width: 4,
             height: 4,
         },
-        images: vec!["icon_visible-1-1.png".to_owned()],
+        images: vec!["icon_visible-2-1.png".to_owned()],
         reference: None,
     };
     assert_eq!(fixes_of(&harness), std::slice::from_ref(&first));
     let folder = folder(&harness);
-    assert!(exists(&folder, "icon_visible-1.png"), "the first drawing's");
-    assert!(exists(&folder, "icon_visible-1-1.png"));
+    assert!(
+        exists(&folder, "icon_visible-1-1.png"),
+        "the first drawing's"
+    );
+    assert!(exists(&folder, "icon_visible-2-1.png"));
     // Fixed again at the same size, it takes the next number, so the
     // pictures it replaces are never overwritten, and they go.
     harness
         .ask(|owner| owner.save_fix(&state_fix("Shown")))
         .expect("saves");
     let again = FixDef {
-        images: vec!["icon_visible-2-1.png".to_owned()],
+        images: vec!["icon_visible-3-1.png".to_owned()],
         ..first
     };
     assert_eq!(fixes_of(&harness), [again]);
-    assert!(!exists(&folder, "icon_visible-1-1.png"));
-    assert!(exists(&folder, "icon_visible-2-1.png"));
+    assert!(!exists(&folder, "icon_visible-2-1.png"));
+    assert!(exists(&folder, "icon_visible-3-1.png"));
     assert_eq!(
         harness.ask(|owner| owner.remove_fix("example", "icon_visible", LARGER)),
         Ok(())
     );
     assert_eq!(fixes_of(&harness), []);
-    assert!(!exists(&folder, "icon_visible-2-1.png"));
-    assert!(exists(&folder, "icon_visible-1.png"));
+    assert!(!exists(&folder, "icon_visible-3-1.png"));
+    assert!(exists(&folder, "icon_visible-1-1.png"));
     assert_eq!(
         harness.ask(|owner| owner.remove_fix("example", "icon_visible", LARGER)),
         Err("Icon visible has no fix at 8 × 4 any more.".to_owned())

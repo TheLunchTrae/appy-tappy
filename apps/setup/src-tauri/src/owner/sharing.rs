@@ -664,6 +664,7 @@ fn file_label(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use appytappy_config::app_file::CheckDef;
     use appytappy_sources::screen::Image;
 
     use crate::owner::ReferenceSaveSpec;
@@ -786,14 +787,17 @@ mod tests {
         assert!(!expected.values.is_empty() && !expected.references.is_empty());
         for value in &mut expected.values {
             value.origin = from.clone();
+            if let CheckDef::State { states, .. } = &mut value.screen.check {
+                "icon_visible-1.png".clone_into(&mut states[0].image);
+            }
         }
         for reference in &mut expected.references {
             reference.origin = from.clone();
         }
         assert_eq!(imported.file, expected);
-        for picture in exported.file.images() {
+        for (new, picture) in expected.images().into_iter().zip(exported.file.images()) {
             assert_eq!(
-                imported.picture(picture).expect("its picture"),
+                imported.picture(new).expect("its picture"),
                 exported.picture(picture).expect("the picture"),
             );
         }
@@ -979,7 +983,7 @@ mod tests {
             after
                 .picture("icon_visible_2-1.png")
                 .expect("its own picture"),
-            before.picture("icon_visible-1.png").expect("the picture")
+            before.picture("icon_visible-1-1.png").expect("the picture")
         );
         assert_eq!(
             (
@@ -1202,18 +1206,18 @@ mod tests {
     fn an_application_that_could_not_be_imported_is_not_exported() {
         let (mut harness, root) = with_values("share-missing");
         let app = saved(&mut harness, "example");
-        let kept = app.picture("icon_visible-1.png").expect("its picture");
-        std::fs::remove_file(app.folder.join("icon_visible-1.png")).expect("removes the picture");
+        let kept = app.picture("icon_visible-1-1.png").expect("its picture");
+        std::fs::remove_file(app.folder.join("icon_visible-1-1.png")).expect("removes the picture");
         assert_eq!(
             harness.ask(export(whole("example"))),
             Err(
-                "AppyTappy cannot export Example App: the picture icon_visible-1.png of Example \
+                "AppyTappy cannot export Example App: the picture icon_visible-1-1.png of Example \
                  App is missing."
                     .to_owned()
             )
         );
         // Larger than an import reads, though each value still reads.
-        let other = app.folder.join("icon_visible-1.png");
+        let other = app.folder.join("icon_visible-1-1.png");
         let mut large = kept;
         large.resize(crate::sharing::MAX_SHARED_BYTES, 0);
         std::fs::write(&other, large).expect("writes the picture");

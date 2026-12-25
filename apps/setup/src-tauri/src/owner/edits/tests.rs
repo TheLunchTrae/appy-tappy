@@ -100,8 +100,8 @@ fn edit(value: &str, name: &str, drawing: &str) -> EditSpec {
 fn kept_states(names: [&str; 2], tolerance: u8) -> String {
     format!(
         r#"{{"kind":"kept","check":{{"kind":"state","states":[
-            {{"name":"{}","image":"icon_visible-1.png"}},
-            {{"name":"{}","image":"icon_visible-2.png"}}],"tolerance":{tolerance}}}}}"#,
+            {{"name":"{}","image":"icon_visible-1-1.png"}},
+            {{"name":"{}","image":"icon_visible-1-2.png"}}],"tolerance":{tolerance}}}}}"#,
         names[0], names[1]
     )
 }
@@ -327,8 +327,8 @@ fn a_rename_keeps_the_id_the_pictures_and_the_automation_that_watches_it() {
         ScreenDef {
             check: CheckDef::State {
                 states: vec![
-                    state("Shown", "icon_visible-1.png"),
-                    state("Away", "icon_visible-2.png")
+                    state("Shown", "icon_visible-1-1.png"),
+                    state("Away", "icon_visible-1-2.png")
                 ],
                 tolerance: 5,
             },
@@ -342,10 +342,16 @@ fn a_rename_keeps_the_id_the_pictures_and_the_automation_that_watches_it() {
     let kept = folder_files(&harness);
     assert_eq!(
         names(&kept),
-        ["app.json", "icon_visible-1.png", "icon_visible-2.png"]
+        ["app.json", "icon_visible-1-1.png", "icon_visible-1-2.png"]
     );
-    assert_eq!(kept["icon_visible-1.png"], pictures["icon_visible-1.png"]);
-    assert_eq!(kept["icon_visible-2.png"], pictures["icon_visible-2.png"]);
+    assert_eq!(
+        kept["icon_visible-1-1.png"],
+        pictures["icon_visible-1-1.png"]
+    );
+    assert_eq!(
+        kept["icon_visible-1-2.png"],
+        pictures["icon_visible-1-2.png"]
+    );
     let listed = harness
         .ask(|owner| owner.list_automations())
         .expect("lists");
@@ -524,7 +530,7 @@ fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
     let fix = fixes_of(&harness);
     assert_eq!(
         fix[0].images,
-        ["icon_visible-1-1.png", "icon_visible-1-2.png"]
+        ["icon_visible-2-1.png", "icon_visible-2-2.png"]
     );
     let fix_pictures = folder_files(&harness);
     let dropped = |harness: &mut Harness, spec: &EditSpec| {
@@ -566,8 +572,8 @@ fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
     assert_eq!(
         value.screen.check.states(),
         [
-            state("Seen", "icon_visible-2-1.png"),
-            state("Away", "icon_visible-2-2.png")
+            state("Seen", "icon_visible-3-1.png"),
+            state("Away", "icon_visible-3-2.png")
         ]
     );
     let files = folder_files(&harness);
@@ -575,14 +581,14 @@ fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
         names(&files),
         [
             "app.json",
-            "icon_visible-1-1.png",
-            "icon_visible-1-2.png",
             "icon_visible-2-1.png",
-            "icon_visible-2-2.png"
+            "icon_visible-2-2.png",
+            "icon_visible-3-1.png",
+            "icon_visible-3-2.png"
         ]
     );
     assert_eq!(
-        files["icon_visible-1-1.png"], fix_pictures["icon_visible-1-1.png"],
+        files["icon_visible-2-1.png"], fix_pictures["icon_visible-2-1.png"],
         "the fix keeps its pictures"
     );
 
@@ -622,7 +628,7 @@ fn fixes_stay_while_they_suit_the_edit_and_go_only_once_the_user_agrees() {
     assert_eq!(fixes_of(&harness), []);
     assert_eq!(
         names(&folder_files(&harness)),
-        ["app.json", "icon_visible-3-1.png", "icon_visible-3-2.png"],
+        ["app.json", "icon_visible-1-1.png", "icon_visible-1-2.png"],
         "the fix's pictures went with it"
     );
     std::fs::remove_dir_all(root).expect("clean up");
@@ -1018,8 +1024,8 @@ fn a_state_keeps_its_saved_picture_only_in_its_saved_place() {
         "icon_visible",
         "Icon visible",
         r#"{"kind":"kept","check":{"kind":"state","states":[
-            {"name":"Hidden","image":"icon_visible-2.png"},
-            {"name":"Shown","image":"icon_visible-1.png"}],"tolerance":0}}"#,
+            {"name":"Hidden","image":"icon_visible-1-2.png"},
+            {"name":"Shown","image":"icon_visible-1-1.png"}],"tolerance":0}}"#,
     );
     assert_eq!(save(&mut harness, &swapped, &[]), Err(refused.to_owned()));
     assert_eq!(folder_files(&harness), files);

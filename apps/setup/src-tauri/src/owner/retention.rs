@@ -217,11 +217,11 @@ fn each_saved_picture_holds_only_what_reads_its_region() {
             ("AppyTappy/apps/example/app.json".to_owned(), None),
             (
                 "AppyTappy/apps/example/icon_visible-1-1.png".to_owned(),
-                fixed
+                small
             ),
             (
-                "AppyTappy/apps/example/icon_visible-1.png".to_owned(),
-                small
+                "AppyTappy/apps/example/icon_visible-2-1.png".to_owned(),
+                fixed
             ),
             ("AppyTappy/apps/example/ref-digits-1.png".to_owned(), sample),
             ("AppyTappy/apps/example/ref-digits-2.png".to_owned(), sample),

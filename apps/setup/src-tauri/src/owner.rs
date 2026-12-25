@@ -511,7 +511,12 @@ mod tests {
         );
         assert_eq!(
             names_in(&folder),
-            ["app.json", "holiday.png", "icon_visible-1.png", "notes.txt"],
+            [
+                "app.json",
+                "holiday.png",
+                "icon_visible-1-1.png",
+                "notes.txt"
+            ],
             "the picture it wrote is gone, and nothing else is"
         );
         let file = harness
@@ -529,7 +534,7 @@ mod tests {
         let folder = folder_with_a_picture(&mut harness);
         // The program ended after a save wrote a value's, a fix's and a
         // reference's pictures and before it wrote the file that names them.
-        for left in ["status-1.png", "icon_visible-1-1.png", "ref-digits-1.png"] {
+        for left in ["status-1.png", "icon_visible-2-1.png", "ref-digits-1.png"] {
             std::fs::write(folder.join(left), b"left").expect("writes");
         }
         harness
@@ -537,7 +542,12 @@ mod tests {
             .expect("the next save of the application");
         assert_eq!(
             names_in(&folder),
-            ["app.json", "holiday.png", "icon_visible-1.png", "notes.txt"]
+            [
+                "app.json",
+                "holiday.png",
+                "icon_visible-1-1.png",
+                "notes.txt"
+            ]
         );
         std::fs::remove_dir_all(root).expect("clean up");
     }

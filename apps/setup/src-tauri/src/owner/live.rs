@@ -200,9 +200,14 @@ impl<H: Host> Owner<H> {
         let size =
             check_spec::drawn_size(&trial.check, self.capture.screenshots(), trial.screenshot)
                 .map_err(|error| error.to_string())?;
-        let saved =
-            check_spec::to_saved(&trial.check, self.capture.screenshots(), &trial.app, TRIED)
-                .map_err(|error| error.to_string())?;
+        let saved = check_spec::to_saved(
+            &trial.check,
+            self.capture.screenshots(),
+            &trial.app,
+            TRIED,
+            None,
+        )
+        .map_err(|error| error.to_string())?;
         let screen = ScreenDef {
             window_size: size.into(),
             region: saved.region,

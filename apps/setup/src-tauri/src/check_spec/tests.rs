@@ -208,7 +208,7 @@ fn teach(spec: &CharactersSpec, session: Session<'_>) -> Result<Taught, SpecErro
 /// `saved::build` makes of its saved form, or why there is none.
 fn read_back(spec: &CheckSpec, screenshots: &dyn Shots) -> Result<saved::SavedValue, SpecError> {
     let size = drawn_size(spec, screenshots, 0)?;
-    let saved = to_saved(spec, screenshots, "app", "tried")?;
+    let saved = to_saved(spec, screenshots, "app", "tried", None)?;
     let screen = ScreenDef {
         window_size: SizeDef {
             width: size.width,
@@ -255,7 +255,7 @@ fn each_state_is_cut_from_its_screenshot_at_the_region() {
     let swapped = Image::new(screenshot().size(), swapped.concat()).expect("matching length");
     let spec = states(left(), vec![state("Red", 0), state("Gray", 1)], 7);
     let screenshots = [screenshot(), swapped];
-    let saved = to_saved(&spec, &screenshots, "app", "status").expect("valid");
+    let saved = to_saved(&spec, &screenshots, "app", "status", None).expect("valid");
     assert_eq!(
         saved.check,
         CheckDef::State {
@@ -388,7 +388,7 @@ fn a_selected_image_keeps_only_what_was_selected() {
             0,
         )
     };
-    let saved = to_saved(&spec(whole()), &[screenshot()], "app", "icon").expect("valid");
+    let saved = to_saved(&spec(whole()), &[screenshot()], "app", "icon", None).expect("valid");
     let (picture, mask) =
         Image::decode_png_masked(&saved.pictures[0].1).expect("a PNG with a mask");
     assert_eq!(picture.size(), screenshot().size());
@@ -404,7 +404,7 @@ fn a_selected_image_keeps_only_what_was_selected() {
         height: 2,
     };
     assert_eq!(
-        to_saved(&spec(gray_half), &[screenshot()], "app", "icon").err(),
+        to_saved(&spec(gray_half), &[screenshot()], "app", "icon", None).err(),
         Some(SpecError::NothingSelected("Shown".to_owned())),
         "a region that holds none of the selection has nothing to compare"
     );
@@ -418,8 +418,8 @@ fn a_number_is_saved_with_its_applications_reference() {
         whole: true,
         characters: Some("% 1 1".to_owned()),
     };
-    let saved =
-        to_saved(&spec, &[], "app", "progress").expect("a value of the reference's application");
+    let saved = to_saved(&spec, &[], "app", "progress", None)
+        .expect("a value of the reference's application");
     assert_eq!(
         saved.check,
         CheckDef::Number {
@@ -433,7 +433,7 @@ fn a_number_is_saved_with_its_applications_reference() {
         "the reference keeps the pictures"
     );
     assert_eq!(
-        to_saved(&spec, &[], "other", "progress"),
+        to_saved(&spec, &[], "other", "progress", None),
         Err(SpecError::OtherApplication)
     );
 }
@@ -815,7 +815,7 @@ fn mistakes_come_back_as_errors_the_user_can_fix() {
     ];
     for (spec, expected) in checks {
         assert_eq!(
-            to_saved(&spec, &screenshots, "app", "value"),
+            to_saved(&spec, &screenshots, "app", "value", None),
             Err(expected),
             "{spec:?}"
         );

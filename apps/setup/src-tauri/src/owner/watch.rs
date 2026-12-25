@@ -934,7 +934,7 @@ mod tests {
             .ask(save(spec("example", "Icon visible", STATE)))
             .expect("saves");
         let folder = apps.folder("example");
-        let picture = folder.join("icon_visible-1.png");
+        let picture = folder.join("icon_visible-1-1.png");
         let bytes = std::fs::read(&picture).expect("saved picture");
         std::fs::remove_file(&picture).expect("remove");
         let missing = harness

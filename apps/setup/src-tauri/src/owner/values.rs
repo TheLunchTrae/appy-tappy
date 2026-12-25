@@ -74,25 +74,15 @@ impl<H: Host> Owner<H> {
                 .map(|value| value.id.as_str())
                 .collect();
             let id = new_value_id(name, &taken);
-            let mut saved =
-                check_spec::to_saved(&spec.check, owner.capture.screenshots(), &spec.app, &id)
-                    .map_err(|error| error.to_string())?;
-            let images = found.file.images();
-            if saved
-                .pictures
-                .iter()
-                .any(|(name, _)| images.contains(&name.as_str()))
-            {
-                let number = free_picture_number(&id, images.into_iter());
-                saved = check_spec::to_saved_fix(
-                    &spec.check,
-                    owner.capture.screenshots(),
-                    &spec.app,
-                    &id,
-                    Some(number),
-                )
-                .map_err(|error| error.to_string())?;
-            }
+            let number = free_picture_number(&id, found.file.images().into_iter());
+            let saved = check_spec::to_saved(
+                &spec.check,
+                owner.capture.screenshots(),
+                &spec.app,
+                &id,
+                Some(number),
+            )
+            .map_err(|error| error.to_string())?;
             let screen = ScreenDef {
                 window_size: size.into(),
                 region: saved.region,
