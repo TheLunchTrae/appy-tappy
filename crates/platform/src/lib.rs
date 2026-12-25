@@ -32,8 +32,8 @@ mod tray;
 pub use autostart::{autostart_enabled, disable_autostart, enable_autostart};
 pub use clock::LocalTime;
 pub use host::{
-    InstanceGuard, ReloadWatch, Tray, WindowWatch, lower_thread_priority, process_runs_in_session,
-    request_reload,
+    InstanceGuard, ReloadWatch, Tray, WindowFollower, WindowWatch, lower_thread_priority,
+    process_runs_in_session, request_reload,
 };
 pub use log::{LOG_LIMIT, Log};
 pub use tray::{MenuItem, TrayEvent, TrayMenu};
@@ -42,10 +42,12 @@ pub use tray::{MenuItem, TrayEvent, TrayMenu};
 /// reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowEvent {
-    /// A top-level window was created.
-    Created,
-    /// A window was destroyed. Windows cannot tell whether a destroyed
-    /// window was top-level, so this covers child windows too.
+    /// The process with this ID created a top-level window.
+    Created(u32),
+    /// A window of a process that [`WindowFollower::follow`] named was
+    /// destroyed, or one may have been before the watch followed it. Windows
+    /// cannot tell whether a destroyed window was top-level, so this covers
+    /// child windows too.
     Destroyed,
 }
 
