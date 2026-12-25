@@ -33,17 +33,15 @@ function KeepAll({
   readonly rows: readonly FoundRow[];
   readonly onKeepAll: (keep: boolean) => void;
 }) {
-  const box = useRef<HTMLInputElement>(null);
   const state = keptState(rows);
-  useEffect(() => {
-    if (box.current !== null) {
-      box.current.indeterminate = state === 'some';
-    }
-  }, [state]);
   return (
     <label className="select-all">
       <input
-        ref={box}
+        ref={(box) => {
+          if (box !== null) {
+            box.indeterminate = state === 'some';
+          }
+        }}
         type="checkbox"
         checked={state === 'all'}
         onChange={() => {
