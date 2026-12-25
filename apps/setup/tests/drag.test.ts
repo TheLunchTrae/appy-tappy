@@ -125,9 +125,19 @@ describe('a press outside the picture', () => {
   });
 
   test('makes no region while the dragged box holds none of the picture', () => {
-    const outside = run([press({ x: 40.5, y: -12 }), moveTo(70.5, -3)]);
-    expect(shownBoxes(outside.state, region)).toEqual({ region, rough: null });
-    expect(made(run([releaseAt(70.5, -3)], outside.state).effects)).toEqual([]);
+    const above: readonly [Point, Point] = [
+      { x: 40.5, y: -12 },
+      { x: 70.5, y: -3 },
+    ];
+    const beside: readonly [Point, Point] = [
+      { x: -9, y: 30.5 },
+      { x: -2, y: 44.5 },
+    ];
+    for (const [from, to] of [above, beside]) {
+      const outside = run([press(from), moveTo(to.x, to.y)]);
+      expect(shownBoxes(outside.state, region)).toEqual({ region, rough: null });
+      expect(made(run([releaseAt(to.x, to.y)], outside.state).effects)).toEqual([]);
+    }
   });
 
   test('never moves or resizes the region, even right beside it', () => {
