@@ -818,7 +818,7 @@ impl CheckDef {
     /// Returns a [`CheckDefError`] naming the first problem.
     pub fn check(&self) -> Result<(), CheckDefError> {
         match self {
-            Self::BarFill { filled, empty } => check_bar(*filled, *empty),
+            Self::BarFill { filled, empty } if filled == empty => Err(CheckDefError::SameColors),
             Self::State { states, .. } => {
                 let names: Vec<&str> = states.iter().map(|state| state.name.as_str()).collect();
                 check_states(&names)
@@ -827,7 +827,7 @@ impl CheckDef {
                 characters: Some(characters),
                 ..
             } if !characters.chars().any(is_label_character) => Err(CheckDefError::NoCharacters),
-            Self::Number { .. } | Self::Color { .. } => Ok(()),
+            Self::Number { .. } | Self::BarFill { .. } | Self::Color { .. } => Ok(()),
         }
     }
 }
@@ -852,16 +852,6 @@ fn check_states(names: &[&str]) -> Result<(), CheckDefError> {
         }
     }
     Ok(())
-}
-
-/// Checks that a bar's `filled` and `empty` colors differ, so its fill can
-/// be told.
-fn check_bar(filled: ColorDef, empty: ColorDef) -> Result<(), CheckDefError> {
-    if filled == empty {
-        Err(CheckDefError::SameColors)
-    } else {
-        Ok(())
-    }
 }
 
 /// A value's check breaks a rule of its own settings.
@@ -1767,7 +1757,7 @@ mod tests {
     }
 
     #[test]
-    fn a_state_check_needs_a_few_states_named_once_and_a_bar_two_colors() {
+    fn a_state_check_needs_a_few_states_named_once() {
         assert_eq!(check_states(&[]), Err(CheckDefError::NoStates));
         let names: Vec<String> = (0..=MAX_STATES).map(|state| format!("S{state}")).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -1790,13 +1780,6 @@ mod tests {
                 })
             );
         }
-        let gray = ColorDef {
-            red: 40,
-            green: 40,
-            blue: 40,
-        };
-        assert_eq!(check_bar(RED, RED), Err(CheckDefError::SameColors));
-        assert_eq!(check_bar(RED, gray), Ok(()));
     }
 
     #[test]

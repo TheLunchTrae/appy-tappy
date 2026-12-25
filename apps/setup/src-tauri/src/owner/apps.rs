@@ -96,7 +96,7 @@ impl<H: Host> Owner<H> {
                 };
                 let read = file.as_ref().and_then(|file| {
                     self.host
-                        .read_window(&file.window.to_match(), processes.to_vec(), all.clone())
+                        .read_window(&file.window.to_match(), processes, &all)
                 });
                 (app.id, file, error, read)
             })
@@ -146,7 +146,7 @@ impl<H: Host> Owner<H> {
         let (processes, windows) = self.desktop()?;
         let read = self
             .host
-            .read_window(&file.window.to_match(), processes, windows);
+            .read_window(&file.window.to_match(), &processes, &windows);
         self.build_of(read.map(|read| read.entry.process))
     }
 

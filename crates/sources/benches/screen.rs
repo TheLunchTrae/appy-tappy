@@ -62,7 +62,7 @@ fn main() -> BenchResult {
         first.pixel(70, 25).ok_or_else(missing)?,
         first.pixel(250, 25).ok_or_else(missing)?,
     )
-    .map_err(|_same| io::Error::other("the fixture bar's colors match"))?;
+    .ok_or_else(|| io::Error::other("the fixture bar's colors match"))?;
     let glyphs = Image::decode_png(include_bytes!("../tests/fixtures/digits.png"))?;
     let mut reader = DigitReader::new();
     reader.learn(&glyphs, "0123456789.%")?;

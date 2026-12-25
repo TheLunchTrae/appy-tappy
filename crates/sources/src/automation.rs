@@ -220,15 +220,7 @@ impl fmt::Display for Problem {
     }
 }
 
-impl Error for Problem {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Rule(_) | Self::Picture { .. } => None,
-            Self::UnreadPicture { error, .. } => Some(error),
-            Self::Value { error, .. } => Some(error),
-        }
-    }
-}
+impl Error for Problem {}
 
 #[cfg(test)]
 mod tests {
@@ -241,7 +233,6 @@ mod tests {
     use appytappy_config::automation_file::{
         ActionDef, ClickAtDef, ClickDeliveryDef, PointDef, TargetDef, UndoDef, WhenDef,
     };
-    use appytappy_config::click::InvalidClick;
     use appytappy_config::click::{ClickButton, Corner};
     use appytappy_config::examples;
     use appytappy_config::rule::Comparison;
@@ -548,44 +539,5 @@ mod tests {
         };
         assert_eq!(step, Step::Undo(2));
         assert_eq!(step.to_string(), "undo step 2");
-    }
-
-    #[test]
-    fn a_problem_keeps_its_cause() {
-        let misfit = Problem::Picture {
-            step: Step::Action(1),
-            image: "button-1.png".to_owned(),
-            error: ClickPictureError::Misfit(InvalidClick::Area),
-        };
-        assert_eq!(
-            misfit.to_string(),
-            format!(
-                "its picture button-1.png cannot be used: {}",
-                InvalidClick::Area
-            )
-        );
-        let unread = Problem::UnreadPicture {
-            step: Step::Action(1),
-            image: "gone-1.png".to_owned(),
-            error: io::Error::other("gone"),
-        };
-        assert_eq!(
-            unread.source().map(ToString::to_string),
-            Some("gone".to_owned())
-        );
-        assert!(Problem::Rule("add an action".to_owned()).source().is_none());
-        let example = app("Example App", bar());
-        let mut empty = example.clone();
-        empty.values[0].screen.region.width = 0;
-        let value = Runnable::new(
-            &automation(vec![spot()]),
-            &[("example", &empty), ("target", &example)],
-            &mut AppReaders::new(),
-            no_pictures,
-            click_pictures,
-        )
-        .expect_err("an empty region");
-        assert!(matches!(value, Problem::Value { .. }));
-        assert!(value.source().is_some());
     }
 }

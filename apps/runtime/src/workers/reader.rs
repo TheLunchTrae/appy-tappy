@@ -44,9 +44,6 @@ pub(crate) const CHECK_AGAIN: Duration = Duration::from_secs(2);
 /// How many frames in a row may fail before the capture starts again.
 const RESTART_AFTER: u32 = 5;
 
-/// The longest wait before a capture whose frames keep failing starts again.
-const RESTART_WAIT_MAX: Duration = Duration::from_secs(30);
-
 /// What a reader reads.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Job {
@@ -122,7 +119,7 @@ struct Lost {
 }
 
 /// How the reader recovers from captures that end because they fail.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Recovery {
     /// Why the last capture ended, until a capture reads a frame.
     problem: Option<String>,
@@ -134,14 +131,6 @@ struct Recovery {
 }
 
 impl Recovery {
-    const fn new() -> Self {
-        Self {
-            problem: None,
-            frame_error: None,
-            backoff: None,
-        }
-    }
-
     /// Notes that a capture ended at `now` for `problem`, after frames that
     /// failed with `frame_error`, if any. Returns the wait before the next
     /// capture, and whether `problem` is new, so it is logged.
@@ -157,7 +146,7 @@ impl Recovery {
                 backoff.failed_again(now);
                 *backoff
             },
-            None => *self.backoff.insert(Backoff::up_to(now, RESTART_WAIT_MAX)),
+            None => *self.backoff.insert(Backoff::new(now)),
         };
         self.problem = Some(problem);
         self.frame_error = frame_error;
@@ -166,7 +155,7 @@ impl Recovery {
 
     /// Notes that a capture read a frame again.
     fn recovered(&mut self) {
-        *self = Self::new();
+        *self = Self::default();
     }
 }
 
@@ -321,7 +310,7 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
         )
     };
     let wait = |trace: &mut Trace| pause(control, FIND_AGAIN, trace);
-    let mut recovery = Recovery::new();
+    let mut recovery = Recovery::default();
     // The window the last capture read, which the next one keeps while it
     // shows and fits best, as `moved_on` does while it captures.
     let mut reading: Option<u64> = None;
@@ -643,7 +632,7 @@ fn find_window<S: System>(
     let shown = |handle| shows(system.window_place(handle));
     let window = &job.plan.runs.window;
     Ok(
-        match session_window(window, pick(job, reading), processes, windows, shown) {
+        match session_window(window, pick(job, reading), &processes, &windows, shown) {
             Some(SessionWindow { entry, shown: true }) => Ok(entry.handle),
             Some(SessionWindow { shown: false, .. }) => {
                 Err("its window is minimized or hidden".to_owned())
@@ -700,7 +689,7 @@ mod tests {
 
     #[test]
     fn recovery_waits_longer_after_each_failure_until_a_frame_is_read() {
-        let mut recovery = Recovery::new();
+        let mut recovery = Recovery::default();
         let now = Instant::now();
         let failed =
             |recovery: &mut Recovery, problem: &str| recovery.failed(problem.to_owned(), None, now);
@@ -719,7 +708,10 @@ mod tests {
         for _ in 0..10 {
             failed(&mut recovery, "gone");
         }
-        assert_eq!(failed(&mut recovery, "gone"), (RESTART_WAIT_MAX, false));
+        assert_eq!(
+            failed(&mut recovery, "gone"),
+            (Duration::from_secs(30), false)
+        );
         recovery.recovered();
         assert_eq!(
             failed(&mut recovery, "gone"),
@@ -1396,7 +1388,7 @@ mod tests {
             })
         };
         let mut said = vec![Vec::new()];
-        let mut recovery = Recovery::new();
+        let mut recovery = Recovery::default();
         let mut trace = Trace::OFF;
         let now = Instant::now();
         recovery.failed("closed".to_owned(), None, now);

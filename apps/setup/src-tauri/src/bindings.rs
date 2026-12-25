@@ -827,7 +827,7 @@ fn parse_cases() -> serde_json::Value {
                 .map(|file| file.path().to_str().expect("read from text").to_owned())
         }),
         "keys": cases(&keys, |text| KeyChord::parse(text).ok().map(|keys| keys.to_string())),
-        "appName": cases(&app, |text| AppName::new(text).ok().map(|name| name.as_str().to_owned())),
+        "appName": cases(&app, |text| AppName::new(text).map(|name| name.as_str().to_owned())),
         "screenshotShortcut": cases(&shortcut, |text| {
             SettingsFile {
                 screenshot_shortcut: text.to_owned(),

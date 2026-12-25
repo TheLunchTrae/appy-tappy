@@ -105,7 +105,7 @@ pub(crate) fn find(
     Ok(match rule {
         MatchRule::BarFill { filled, empty } => {
             let bar = BarFill::new(filled.into(), empty.into())
-                .map_err(|_same| SpecError::Check(CheckDefError::SameColors))?;
+                .ok_or(SpecError::Check(CheckDefError::SameColors))?;
             let [filled, empty] = layers(pixels.map(|pixel| match bar.classify(pixel) {
                 BarPixel::Filled => Some(0),
                 BarPixel::Empty => Some(1),

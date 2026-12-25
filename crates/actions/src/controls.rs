@@ -124,52 +124,44 @@ impl NoControls {
 // `NoControls` holds `Infallible`, so no value exists and none of these
 // bodies ever runs. No test can call them, so mutating them cannot be
 // caught.
+#[mutants::skip]
 impl Controls for NoControls {
     type Media = ();
     type Volume = ();
     type Input = crate::Unsupported;
 
-    #[mutants::skip]
     fn input(&mut self) -> &mut crate::Unsupported {
         match self.0 {}
     }
 
-    #[mutants::skip]
     fn current_media(&mut self) -> io::Result<Option<MediaSession<()>>> {
         match self.0 {}
     }
 
-    #[mutants::skip]
     fn media_sessions(&mut self) -> io::Result<Vec<MediaSession<()>>> {
         match self.0 {}
     }
 
-    #[mutants::skip]
     fn media_command(&mut self, (): &(), _command: MediaCommand) -> io::Result<bool> {
         match self.0 {}
     }
 
-    #[mutants::skip]
     fn system_volume(&mut self) -> io::Result<Option<Volume<()>>> {
         match self.0 {}
     }
 
-    #[mutants::skip]
     fn app_volumes(&mut self) -> io::Result<Vec<(String, Volume<()>)>> {
         match self.0 {}
     }
 
-    #[mutants::skip]
     fn set_volume(&mut self, (): &(), _level: VolumeLevel) -> io::Result<bool> {
         match self.0 {}
     }
 
-    #[mutants::skip]
     fn open(&mut self, _target: &OpenTarget) -> io::Result<()> {
         match self.0 {}
     }
 
-    #[mutants::skip]
     fn play_sound(&mut self, _file: &Path) -> io::Result<bool> {
         match self.0 {}
     }
@@ -223,51 +215,30 @@ pub(crate) fn named_sessions<T>(
         .collect()
 }
 
-/// Opens one program, file, or link at a time. An open runs on a thread of
-/// its own, `T`; one that timed out may still be waiting on the shell, and
-/// the next open is skipped until it finishes, so a target that never
-/// answers leaves one waiting thread rather than one for each try.
-#[derive(Debug)]
-pub(crate) struct OneOpen<T> {
-    /// The open that timed out, if it may still be running.
-    waiting: Option<T>,
-}
-
-impl<T> Default for OneOpen<T> {
-    fn default() -> Self {
-        Self { waiting: None }
-    }
-}
-
+/// Lets a new open start, one program, file, or link at a time. An open runs
+/// on a thread of its own; `waiting` holds one that timed out and may still be
+/// waiting on the shell, and the next open is skipped until it has
+/// `finished`, so a target that never answers leaves one waiting thread
+/// rather than one for each try.
+///
+/// Answers the open that has since finished, for the caller to wait out.
 #[cfg_attr(
     all(not(windows), not(test)),
     expect(dead_code, reason = "only the Windows adapter opens targets")
 )]
-impl<T> OneOpen<T> {
-    /// Lets a new open start, given whether an open `finished`. Answers the
-    /// open that timed out and has since finished, for the caller to wait
-    /// out, or a [`io::ErrorKind::WouldBlock`] error while it still runs.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`io::ErrorKind::WouldBlock`] while the open that timed out
-    /// is still running.
-    pub(crate) fn start(&mut self, finished: impl Fn(&T) -> bool) -> io::Result<Option<T>> {
-        match self.waiting.take() {
-            Some(last) if !finished(&last) => {
-                self.waiting = Some(last);
-                Err(io::Error::new(
-                    io::ErrorKind::WouldBlock,
-                    "the last program, file, or link is still opening, so this one was skipped",
-                ))
-            },
-            last => Ok(last),
-        }
-    }
-
-    /// Keeps `open`, which timed out and may still be running.
-    pub(crate) fn timed_out(&mut self, open: T) {
-        self.waiting = Some(open);
+pub(crate) fn start_open<T>(
+    waiting: &mut Option<T>,
+    finished: impl Fn(&T) -> bool,
+) -> io::Result<Option<T>> {
+    match waiting.take() {
+        Some(last) if !finished(&last) => {
+            *waiting = Some(last);
+            Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "the last program, file, or link is still opening, so this one was skipped",
+            ))
+        },
+        last => Ok(last),
     }
 }
 
@@ -322,20 +293,20 @@ mod tests {
 
     #[test]
     fn an_open_is_skipped_while_one_that_timed_out_still_runs() {
-        let mut opens = OneOpen::default();
+        let mut waiting = None;
         assert_eq!(
-            opens.start(|_: &u8| true).unwrap(),
+            start_open(&mut waiting, |_: &u8| true).unwrap(),
             None,
             "nothing waits at first"
         );
-        opens.timed_out(1);
-        let skipped = opens.start(|_| false).unwrap_err();
+        waiting = Some(1);
+        let skipped = start_open(&mut waiting, |_| false).unwrap_err();
         assert_eq!(skipped.kind(), io::ErrorKind::WouldBlock);
         assert_eq!(
-            opens.start(|_| true).unwrap(),
+            start_open(&mut waiting, |_| true).unwrap(),
             Some(1),
             "the finished open is waited out"
         );
-        assert_eq!(opens.start(|_| false).unwrap(), None, "and is not kept");
+        assert_eq!(waiting, None, "and is not kept");
     }
 }

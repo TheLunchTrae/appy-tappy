@@ -602,7 +602,7 @@ impl<H: Host> Owner<H> {
         let (processes, windows) = self.desktop()?;
         let read = self
             .host
-            .read_window(&window.to_match(), processes.clone(), windows.clone())
+            .read_window(&window.to_match(), &processes, &windows)
             .map(|read| read.entry.handle);
         Ok((
             window_list::list(windows, &processes, self.own_process).windows,
@@ -616,7 +616,7 @@ impl<H: Host> Owner<H> {
         let (processes, windows) = self.desktop()?;
         Ok(self
             .host
-            .read_window(&window.to_match(), processes, windows)
+            .read_window(&window.to_match(), &processes, &windows)
             .map(|read| read.entry.handle))
     }
 }

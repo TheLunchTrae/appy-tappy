@@ -170,7 +170,7 @@ impl Reloads {
                 notes.extend(plan.problems.iter().cloned());
                 notes.push(loaded_line(&plan));
                 self.had_files = true;
-                watchlist = Some(Watchlist::new(plan.windows()));
+                watchlist = Some(plan.windows().collect());
                 apps = Some(plan.apps);
             },
             Some(Err(error)) => {

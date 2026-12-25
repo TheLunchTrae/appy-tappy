@@ -45,7 +45,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     TrackPopupMenu, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_ENDSESSION,
     WM_NULL, WM_QUERYENDSESSION, WNDCLASSW, WS_OVERLAPPED,
 };
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::{HSTRING, Owned, PCWSTR, w};
 
 use crate::{MenuItem, TrayEvent, TrayMenu};
 
@@ -643,7 +643,7 @@ fn taskbar_created() -> u32 {
 /// action the user picked, if any. The anchor is the pointer for a click and
 /// the icon for the keyboard.
 fn pick(window: HWND, items: &[MenuItem], anchor: WPARAM) -> io::Result<Option<NonZeroU16>> {
-    let menu = PopupMenu::new(items)?;
+    let menu = popup_menu(items)?;
     let x = signed_word(anchor.0);
     let y = signed_word(anchor.0 >> 16);
     // The menu closes when the user clicks elsewhere only while its window
@@ -661,7 +661,7 @@ fn pick(window: HWND, items: &[MenuItem], anchor: WPARAM) -> io::Result<Option<N
     // call, which returns once the menu closes.
     let chosen = unsafe {
         TrackPopupMenu(
-            menu.0,
+            *menu,
             TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
             x,
             y,
@@ -690,20 +690,17 @@ fn signed_word(value: usize) -> i32 {
     i32::from(i16::from_ne_bytes(word.to_ne_bytes()))
 }
 
-/// A menu built from [`MenuItem`]s, destroyed on drop with its submenus.
-struct PopupMenu(HMENU);
-
-impl PopupMenu {
-    fn new(items: &[MenuItem]) -> io::Result<Self> {
-        #[expect(unsafe_code, reason = "a Win32 call")]
-        // SAFETY: the call takes no arguments.
-        let menu = Self(unsafe { CreatePopupMenu() }?);
-        fill(menu.0, items)?;
-        Ok(menu)
-    }
+/// A menu built from `items`, destroyed on drop with its submenus.
+fn popup_menu(items: &[MenuItem]) -> io::Result<Owned<HMENU>> {
+    #[expect(unsafe_code, reason = "a Win32 call")]
+    // SAFETY: the call takes no arguments, and nothing else destroys the menu,
+    // which is not attached to another one.
+    let menu = unsafe { Owned::new(CreatePopupMenu()?) };
+    fill(*menu, items)?;
+    Ok(menu)
 }
 
-/// Appends `items` to `menu`, which a [`PopupMenu`] owns, directly or as an
+/// Appends `items` to `menu`, which [`popup_menu`] made, directly or as an
 /// attached submenu, so it is destroyed even when this fails halfway.
 fn fill(menu: HMENU, items: &[MenuItem]) -> io::Result<()> {
     for item in items {
@@ -752,20 +749,6 @@ fn append(menu: HMENU, flags: MENU_ITEM_FLAGS, id: usize, label: Option<&str>) -
     appended.map_err(io::Error::from)
 }
 
-impl Drop for PopupMenu {
-    fn drop(&mut self) {
-        #[expect(unsafe_code, reason = "a Win32 call")]
-        // SAFETY: the menu came from CreatePopupMenu, is not attached to another
-        // menu, and is destroyed once.
-        let destroyed = unsafe { DestroyMenu(self.0) };
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "destroying a menu this value owns cannot be retried, and Drop has no caller to report to"
-        )]
-        let _ = destroyed;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -799,19 +782,19 @@ mod tests {
 
     #[test]
     fn the_menu_has_a_line_for_each_item() {
-        let menu = PopupMenu::new(&sample_menu().items).expect("build the menu");
+        let menu = popup_menu(&sample_menu().items).expect("build the menu");
         #[expect(unsafe_code, reason = "Win32 calls")]
         // SAFETY: the menu belongs to `menu`, which outlives all the calls.
         let (lines, nested, action_id, action, note, inactive, separator) = unsafe {
-            let submenu = GetSubMenu(menu.0, 1);
+            let submenu = GetSubMenu(*menu, 1);
             (
-                GetMenuItemCount(Some(menu.0)),
+                GetMenuItemCount(Some(*menu)),
                 GetMenuItemCount(Some(submenu)),
-                GetMenuItemID(menu.0, 0),
-                GetMenuState(menu.0, 0, MF_BYPOSITION),
+                GetMenuItemID(*menu, 0),
+                GetMenuState(*menu, 0, MF_BYPOSITION),
                 GetMenuState(submenu, 0, MF_BYPOSITION),
                 GetMenuState(submenu, 1, MF_BYPOSITION),
-                GetMenuState(menu.0, 2, MF_BYPOSITION),
+                GetMenuState(*menu, 2, MF_BYPOSITION),
             )
         };
         assert_eq!((lines, nested), (3, 2));

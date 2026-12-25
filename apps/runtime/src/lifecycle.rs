@@ -43,8 +43,7 @@ const OWNER_GRACE: Duration = RESCAN;
 /// The apps to watch: each app's ID and how to find its window, whose
 /// executable pattern names its processes, such as `Example.exe` or
 /// `Example*.exe`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Watchlist(BTreeMap<String, WindowMatch>);
+pub(crate) type Watchlist = BTreeMap<String, WindowMatch>;
 
 /// Whether a process that fits `old` stays attached once its app's window
 /// match is `new`: only while the executable pattern stays the same. A
@@ -52,17 +51,6 @@ pub(crate) struct Watchlist(BTreeMap<String, WindowMatch>);
 /// detection confirms a process again.
 pub(crate) fn keeps_process(old: &WindowMatch, new: &WindowMatch) -> bool {
     old.executable == new.executable
-}
-
-impl Watchlist {
-    /// Watches `apps`, each an app's ID and its window match.
-    pub(crate) fn new(apps: impl IntoIterator<Item = (String, WindowMatch)>) -> Self {
-        Self(apps.into_iter().collect())
-    }
-
-    fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
 }
 
 /// What reaches the lifecycle thread.
@@ -181,9 +169,8 @@ impl Lifecycle {
         self.running.retain(|app, watched| {
             let kept = self
                 .watchlist
-                .0
                 .get(app)
-                .zip(watchlist.0.get(app))
+                .zip(watchlist.get(app))
                 .is_some_and(|(old, new)| keeps_process(old, new));
             if !kept {
                 changes.push(Change::Exited {
@@ -260,7 +247,7 @@ impl Lifecycle {
         // processes alone, and the reader reports why it cannot find the
         // window.
         let mut listed: Option<Vec<WindowEntry>> = None;
-        for (app, window) in &self.watchlist.0 {
+        for (app, window) in &self.watchlist {
             let fitting: Vec<&ProcessEntry> = processes
                 .iter()
                 .filter(|entry| window.executable.matches(&entry.executable))
@@ -291,8 +278,7 @@ impl Lifecycle {
                     Some(process) => Pick::Prefer(process),
                     None => Pick::Any,
                 };
-                let candidates = fitting.iter().map(|&entry| entry.clone()).collect();
-                session_window(window, pick, candidates, all.clone(), &mut shown)
+                session_window(window, pick, processes, all, &mut shown)
                     .map(|picked| picked.entry.process)
             } else {
                 None
@@ -518,10 +504,9 @@ pub(crate) mod tests {
     }
 
     fn watching(apps: &[(&str, &str)]) -> Watchlist {
-        Watchlist::new(
-            apps.iter()
-                .map(|&(app, executable)| (app.to_owned(), matching(executable))),
-        )
+        apps.iter()
+            .map(|&(app, executable)| (app.to_owned(), matching(executable)))
+            .collect()
     }
 
     fn example_app() -> Watchlist {

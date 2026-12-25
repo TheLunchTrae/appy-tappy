@@ -188,11 +188,8 @@ impl<H: Host> Owner<H> {
             |name| found.picture(name),
         )
         .map_err(|error| format!("{} can't be read: {error}.", saved.name))?;
-        let (processes, windows) = self.desktop()?;
         let window = self
-            .host
-            .read_window(&file.window.to_match(), processes, windows)
-            .map(|read| read.entry.handle)
+            .read_window(&file.window)?
             .ok_or_else(|| format!("Open {} to see what {} reads.", file.name, saved.name))?;
         // A value reads where it was first drawn, at the size it was drawn
         // at, until frames settle at another size.

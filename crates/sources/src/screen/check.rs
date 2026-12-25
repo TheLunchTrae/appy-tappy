@@ -5,7 +5,6 @@
 //! allocates as it reads: a byte for each pixel, for which of them are ink.
 //! `wiki/Screen-regions.md` explains when to use which.
 
-use std::error::Error;
 use std::fmt;
 
 use appytappy_config::signal::{Number, StateName, Value};
@@ -57,7 +56,10 @@ impl Check {
 /// The squared distance between two colors. It is at most 3 * 255², so it
 /// never overflows a `u32`.
 pub(super) fn distance(one: Rgb, other: Rgb) -> u32 {
-    let square = |a: u8, b: u8| u32::from(a.abs_diff(b)).wrapping_mul(u32::from(a.abs_diff(b)));
+    let square = |a: u8, b: u8| {
+        let apart = u32::from(a).wrapping_sub(u32::from(b));
+        apart.wrapping_mul(apart)
+    };
     square(one.blue, other.blue)
         .wrapping_add(square(one.green, other.green))
         .wrapping_add(square(one.red, other.red))
@@ -79,16 +81,11 @@ pub struct BarFill {
 
 impl BarFill {
     /// A bar whose filled part has the color `filled` and whose empty part
-    /// has the color `empty`, as the user picks them on a screenshot.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SameColors`] when the two colors are equal.
-    pub fn new(filled: Rgb, empty: Rgb) -> Result<Self, SameColors> {
-        if filled == empty {
-            return Err(SameColors);
-        }
-        Ok(Self { filled, empty })
+    /// has the color `empty`, as the user picks them on a screenshot, or
+    /// `None` when the two are equal.
+    #[must_use]
+    pub fn new(filled: Rgb, empty: Rgb) -> Option<Self> {
+        (filled != empty).then_some(Self { filled, empty })
     }
 
     /// The color of the filled part.
@@ -147,7 +144,8 @@ impl BarFill {
 
     /// How many of `image`'s pixels count as filled, and how many count at
     /// all.
-    pub(super) fn count(self, image: &Image) -> (u64, u64) {
+    #[must_use]
+    pub fn count(self, image: &Image) -> (u64, u64) {
         let mut filled = 0_u64;
         let mut counted = 0_u64;
         for &pixel in image.pixels() {
@@ -170,18 +168,6 @@ pub enum BarPixel {
     /// Far from both colors, such as a border or a label, and left out.
     Neither,
 }
-
-/// A bar's filled and empty colors were the same.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SameColors;
-
-impl fmt::Display for SameColors {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a bar's filled and empty colors must differ")
-    }
-}
-
-impl Error for SameColors {}
 
 /// Whether a region's average color is within a tolerance of a color, such
 /// as a panel turning red.
@@ -232,7 +218,9 @@ pub fn average(image: &Image) -> Rgb {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageMatch {
     picture: MaskedPicture,
-    pub(super) tolerance: u8,
+    /// How far, on average, each compared pixel's red, green, and blue may
+    /// be from the picture's.
+    pub tolerance: u8,
 }
 
 impl ImageMatch {
@@ -300,7 +288,11 @@ impl ImageMatch {
     }
 
     /// How far `image` is from the picture over the compared pixels.
-    pub(super) fn difference(&self, image: &Image) -> Result<Difference, CheckError> {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CheckError::SizeMismatch`] when the sizes differ.
+    pub fn difference(&self, image: &Image) -> Result<Difference, CheckError> {
         self.same_size(image)?;
         Ok(Difference {
             // An image of the picture's size holds every compared pixel,
@@ -328,14 +320,17 @@ impl ImageMatch {
 /// How far a region is from a picture: the summed difference of the
 /// compared red, green, and blue channels, and how many there were.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Difference {
-    pub(super) total: u64,
-    pub(super) channels: u64,
+pub struct Difference {
+    /// The summed difference of the compared channels.
+    pub total: u64,
+    /// How many channels were compared.
+    pub channels: u64,
 }
 
 impl Difference {
     /// Whether the average difference per channel is at most `tolerance`.
-    pub(super) const fn within(self, tolerance: u8) -> bool {
+    #[must_use]
+    pub const fn within(self, tolerance: u8) -> bool {
         self.total <= most_within(self.channels, tolerance)
     }
 
@@ -356,7 +351,8 @@ impl Difference {
 /// them. A tie goes to the earlier state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateMatch {
-    pub(super) states: Box<[(StateName, ImageMatch)]>,
+    /// Each state's name and picture.
+    pub states: Box<[(StateName, ImageMatch)]>,
     none: StateName,
 }
 
@@ -453,10 +449,6 @@ mod tests {
     fn errors_explain_themselves() {
         let size = Size::new(2, 1);
         assert_eq!(
-            SameColors.to_string(),
-            "a bar's filled and empty colors must differ"
-        );
-        assert_eq!(
             CheckError::NoBar.to_string(),
             "no pixel in the region is near the bar's filled or empty color"
         );
@@ -535,7 +527,7 @@ mod tests {
 
     #[test]
     fn a_bar_needs_two_colors() {
-        assert_eq!(BarFill::new(GREEN, GREEN), Err(SameColors));
+        assert_eq!(BarFill::new(GREEN, GREEN), None);
     }
 
     #[test]

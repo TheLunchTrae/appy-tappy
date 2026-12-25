@@ -77,8 +77,8 @@ pub(crate) trait Host: 'static {
     fn read_window(
         &self,
         window: &WindowMatch,
-        processes: Vec<ProcessEntry>,
-        windows: Vec<WindowEntry>,
+        processes: &[ProcessEntry],
+        windows: &[WindowEntry],
     ) -> Option<SessionWindow> {
         session_window(window, Pick::Any, processes, windows, |handle| {
             shows(self.window_place(handle))
