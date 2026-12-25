@@ -152,12 +152,7 @@ enum VolumeControl {
 
 impl PartialEq for VolumeKey {
     fn eq(&self, other: &Self) -> bool {
-        let same_kind = matches!(
-            (&self.control, &other.control),
-            (VolumeControl::Device(_), VolumeControl::Device(_))
-                | (VolumeControl::Session(..), VolumeControl::Session(..))
-        );
-        same_kind && self.id == other.id
+        self.id == other.id
     }
 }
 
