@@ -55,8 +55,6 @@ describe('search areas', () => {
 
   test('narrow to hold at most 160000 pixels, and refuse a picture larger than that', () => {
     const area = searchArea({ x: 200, y: 200, width: 380, height: 380 }, window);
-    expect(area).not.toBeNull();
-    expect((area?.width ?? 0) * (area?.height ?? 0)).toBeLessThanOrEqual(LIMITS.maxSearchPixels);
     expect(area).toEqual({ x: 190, y: 190, width: 400, height: 400 });
     expect(searchArea({ x: 0, y: 0, width: 401, height: 400 }, window)).toBeNull();
   });

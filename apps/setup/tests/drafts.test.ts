@@ -102,25 +102,6 @@ describe('what a draft keeps', () => {
     expect(isKept(null, 'application')).toBe(false);
   });
 
-  test('a capture keeps its boxes and drops the recording readings', () => {
-    const region = { x: 1, y: 2, width: 3, height: 4 };
-    const setup: CaptureSetup = {
-      ...EMPTY_SETUP,
-      valueName: 'Score',
-      step: 'how',
-      draft: { ...EMPTY_DRAFT, boxes: [{ id: 0, screenshot: 0, region, text: '12' }], recorded: new Map([[3, '45']]) },
-    };
-    // The draft goes through JSON, as the file keeps it.
-    const kept: unknown = JSON.parse(JSON.stringify(keep('value', storeSetup(setup))));
-    const back = keptSetup(def('value', kept));
-    expect(back?.valueName).toBe('Score');
-    expect(back?.step).toBe('how');
-    expect(back?.draft.boxes).toEqual([{ id: 0, screenshot: 0, region, text: '12' }]);
-    expect(back?.draft.recorded.size).toBe(0);
-    expect(keptSetup(def('reference', kept))).toBeNull();
-    expect(restoreSetup(storeSetup(setup)).draft.boxes).toEqual(setup.draft.boxes);
-  });
-
   test('a capture comes back with everything it set up, but for what belongs to a recording', () => {
     const region = { x: 3, y: 4, width: 20, height: 10 };
     // Every field of the check's draft, each away from what a new value starts with.
@@ -178,6 +159,7 @@ describe('what a draft keeps', () => {
     }
     const kept: unknown = JSON.parse(JSON.stringify(keep('value', storeSetup(setup))));
     expect(keptSetup(def('value', kept))).toEqual({ ...setup, draft: { ...draft, recorded: new Map(), dropped: [] } });
+    expect(keptSetup(def('reference', kept))).toBeNull();
   });
 });
 
