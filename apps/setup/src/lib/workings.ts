@@ -1,6 +1,6 @@
 /** The words and numbers the debug details under a live reading show. */
 
-import type { GlyphView, ReadingColor, StateView } from './bindings.ts';
+import type { ColorDef, GlyphView, StateView } from './bindings.ts';
 
 /** How far a character's shape is from a glyph's, in the number a read decides with: 0 for the same shape, to 1000. */
 export function distanceText(glyph: GlyphView): string {
@@ -13,12 +13,12 @@ export function percentOf(part: number, whole: number): number | null {
 }
 
 /** A color as CSS reads it. */
-export function cssColor(color: ReadingColor): string {
+export function cssColor(color: ColorDef): string {
   return `rgb(${color.red}, ${color.green}, ${color.blue})`;
 }
 
 /** A color's channels, as `R 200 G 40 B 40`. */
-export function channelsText(color: ReadingColor): string {
+export function channelsText(color: ColorDef): string {
   return `R ${color.red} G ${color.green} B ${color.blue}`;
 }
 

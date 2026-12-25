@@ -1,6 +1,6 @@
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react';
 
-import type { RecordingScope, ReferenceRef, SampleDef, SavedReference } from './bindings.ts';
+import type { RecordingScope, ReferenceRef, SampleDef } from './bindings.ts';
 import { errorText, saveReference, saveReferenceSettings } from './api.ts';
 import { boxOf } from './boxes.ts';
 import type { Editing } from './captureDraft.ts';
@@ -53,7 +53,7 @@ interface TeachingSetup {
   readonly stopPicking: () => void;
   readonly onSaving: (saving: boolean) => void;
   /** Hears what a save made. What it throws shows as why the reference was not saved. */
-  readonly onSaved: (saved: SavedReference) => Promise<void>;
+  readonly onSaved: (saved: ReferenceRef) => Promise<void>;
 }
 
 /**

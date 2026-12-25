@@ -15,7 +15,7 @@ use crate::stores::SavedApp;
 use super::fixes::free_picture_number;
 use super::host::Host;
 use super::references::and_list;
-use super::values::{SavedValue, named_apart, read_back};
+use super::values::{SavedValue, named_apart, read_back, value_at};
 use super::{Changed, Edit, Owner};
 
 /// A saved value changed in place, as the UI describes it. The value keeps
@@ -191,12 +191,7 @@ impl<H: Host> Owner<H> {
             return Err("Name the value first.".to_owned());
         }
         let file = &found.file;
-        let (position, saved) = file
-            .values
-            .iter()
-            .enumerate()
-            .find(|(_, saved)| saved.id == spec.value)
-            .ok_or_else(|| format!("{} no longer has that value.", file.name))?;
+        let (position, saved) = value_at(file, &spec.value)?;
         named_apart(file, Some(&saved.id), name)?;
         let drawn = saved.screen.window_size;
         let (region, check, pictures, origin) = match &spec.drawing {

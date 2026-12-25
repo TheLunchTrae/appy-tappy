@@ -958,12 +958,7 @@ impl AppFile {
     /// The file as pretty JSON, ending with a newline.
     #[must_use]
     pub fn to_json(&self) -> String {
-        // The format holds only strings, numbers, and lists, all of which
-        // JSON can write, so serializing cannot fail; an empty object stands
-        // in should that ever change.
-        let mut json = serde_json::to_string_pretty(self).unwrap_or_else(|_error| "{}".to_owned());
-        json.push('\n');
-        json
+        crate::pretty_json(self)
     }
 
     /// The file names of every picture the file names: its references'

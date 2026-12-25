@@ -20,3 +20,12 @@ pub mod settings_file;
 pub mod signal;
 pub mod store;
 pub mod window_match;
+
+/// `file` as pretty JSON, ending with a newline.
+fn pretty_json(file: &impl serde::Serialize) -> String {
+    // Serializing fails only for a map whose keys are not text, and no saved
+    // file holds one.
+    let mut json = serde_json::to_string_pretty(file).unwrap_or_else(|_error| "{}".to_owned());
+    json.push('\n');
+    json
+}

@@ -12,7 +12,6 @@ use crate::debug::trace_file::{self, TraceFile, TraceTail};
 use crate::debug::trace_view::{RowFilter, TraceMetrics, TraceRange, TraceRows, TraceView};
 use crate::debug::{DebugOverview, LogName, log_tail};
 use crate::settings;
-use crate::stores::Stores;
 
 use super::Owner;
 use super::host::Host;
@@ -23,7 +22,7 @@ impl<H: Host> Owner<H> {
     /// seconds reads only the rows added since.
     pub(crate) fn debug_overview(&mut self) -> Result<DebugOverview, String> {
         let runtime = self.runtime_runs();
-        let traces = self.debug_stores()?.traces.clone();
+        let traces = self.stores()?.traces.clone();
         // A trace folder that cannot be listed still leaves the runtime's state
         // to show.
         let newest = trace_file::newest(&traces);
@@ -58,7 +57,7 @@ impl<H: Host> Owner<H> {
 
     /// The trace files, newest first.
     pub(crate) fn trace_files(&self) -> Result<Vec<TraceFile>, String> {
-        trace_file::list(&self.debug_stores()?.traces)
+        trace_file::list(&self.stores()?.traces)
             .map_err(|error| format!("AppyTappy cannot list the trace files: {error}."))
     }
 
@@ -94,7 +93,7 @@ impl<H: Host> Owner<H> {
         if !trace_file::is_trace_name(file) {
             return Err(format!("{file} is not a trace file."));
         }
-        let path = self.debug_stores()?.traces.join(file);
+        let path = self.stores()?.traces.join(file);
         let view = match self.trace_view.take() {
             Some(view) if view.path() == path => view,
             _ => TraceView::new(path),
@@ -107,14 +106,14 @@ impl<H: Host> Owner<H> {
 
     /// The newest lines of `log`, or nothing before anything was logged.
     pub(crate) fn read_log(&self, log: LogName) -> Result<String, String> {
-        let path = self.debug_stores()?.logs.join(log.file());
+        let path = self.stores()?.logs.join(log.file());
         log_tail(&path).map_err(|error| format!("AppyTappy cannot read {}: {error}.", log.file()))
     }
 
     /// Opens the logs folder in File Explorer.
     #[mutants::skip] // Opens a window, checked by hand on Windows.
     pub(crate) fn open_logs_folder(&self) -> Result<(), String> {
-        let logs = &self.debug_stores()?.logs;
+        let logs = &self.stores()?.logs;
         std::fs::create_dir_all(logs)
             .and_then(|()| settings::open_folder(logs))
             .map_err(|error| format!("AppyTappy cannot open the logs folder: {error}."))
@@ -122,7 +121,7 @@ impl<H: Host> Owner<H> {
 
     /// The debug bundle `spec` asks for, to make away from this thread.
     pub(crate) fn debug_bundle(&self, spec: BundleSpec) -> Result<BundleJob, String> {
-        Ok(BundleJob::new(self.debug_stores()?.clone(), spec))
+        Ok(BundleJob::new(self.stores()?.clone(), spec))
     }
 
     /// What the runtime copies out of each frame of the saved application
@@ -154,13 +153,6 @@ impl<H: Host> Owner<H> {
         failure: Option<&String>,
     ) {
         self.setup_log.record(command, took, failure);
-    }
-
-    /// Where the files are, or why that is unknown, as the user reads it.
-    fn debug_stores(&self) -> Result<&Stores, String> {
-        self.stores
-            .as_ref()
-            .map_err(|reason| format!("AppyTappy cannot find its files: {reason}."))
     }
 }
 
@@ -409,7 +401,7 @@ mod tests {
             harness_with(false, Err("APPDATA is not set".to_owned()))
                 .owner
                 .read_log(LogName::Setup),
-            Err("AppyTappy cannot find its files: APPDATA is not set.".to_owned())
+            Err("AppyTappy cannot find where its files are kept: APPDATA is not set.".to_owned())
         );
         fs::remove_dir_all(root).expect("clean up");
     }

@@ -519,10 +519,6 @@ fn covers(part: usize, whole: usize, percent: usize) -> bool {
     part.saturating_mul(100) >= whole.saturating_mul(percent)
 }
 
-fn color([blue, green, red, _]: [u8; 4]) -> Rgb {
-    Rgb { red, green, blue }
-}
-
 /// A region's pixels along its long side: columns count from the left of a
 /// wide region or from the bottom of a tall one, and lanes run across them.
 #[derive(Clone, Copy)]
@@ -552,26 +548,15 @@ impl<'a> Strip<'a> {
         usize::try_from(lanes).unwrap_or(usize::MAX)
     }
 
-    /// Where the pixel at column `column` of lane `lane`, both inside the
-    /// strip, is in the image's pixels.
-    fn index(self, column: usize, lane: usize) -> Option<usize> {
-        let width = if self.tall {
-            self.lanes()
-        } else {
-            self.length()
-        };
-        let (x, y) = if self.tall {
-            (lane, self.length().checked_sub(1)?.checked_sub(column)?)
-        } else {
-            (column, lane)
-        };
-        y.checked_mul(width)?.checked_add(x)
-    }
-
     /// The color at column `column` of lane `lane`.
     fn at(self, column: usize, lane: usize) -> Option<Rgb> {
-        let pixel = self.image.pixels().get(self.index(column, lane)?)?;
-        Some(color(*pixel))
+        let (column, lane) = (u32::try_from(column).ok()?, u32::try_from(lane).ok()?);
+        if self.tall {
+            let bottom = self.image.size().height.checked_sub(1)?;
+            self.image.pixel(lane, bottom.checked_sub(column)?)
+        } else {
+            self.image.pixel(column, lane)
+        }
     }
 
     /// Each column's median color over the `kept` lanes, from the start.

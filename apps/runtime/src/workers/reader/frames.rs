@@ -17,7 +17,7 @@ use appytappy_sources::screen::saved::Unread;
 use appytappy_sources::screen::{Frame, FrameMeaning, NextFrame, Placed, Size};
 
 use super::guesses::{Guesses, Start};
-use super::{Control, Job, RESTART_AFTER, Reading, Recovery, send};
+use super::{Control, Job, Lost, RESTART_AFTER, Reading, Recovery, send};
 use crate::model::{ReaderNumber, SessionId};
 use crate::plan::AppPlan;
 use crate::trace::{Record, Trace, What};
@@ -183,9 +183,12 @@ impl<E: From<Reading>> FrameReader<E> {
                 next
             },
             Err(payload) => {
-                let reason = crate::workers::panic_reason(payload.as_ref()).to_owned();
+                let reason = appytappy_platform::panic_reason(payload.as_ref());
                 self.unseen();
-                self.tell(Control::Panicked(reason));
+                self.lost(
+                    format!("reading a frame panicked, so its capture starts again: {reason}"),
+                    None,
+                );
                 NextFrame::Never
             },
         }
@@ -219,7 +222,7 @@ impl<E: From<Reading>> FrameReader<E> {
             },
             Err(error) if error.kind() == io::ErrorKind::NotConnected => {
                 self.unseen();
-                self.tell(Control::Lost(format!("its capture ended: {error}")));
+                self.lost(format!("its capture ended: {error}"), None);
                 NextFrame::Never
             },
             Err(error) => {
@@ -230,7 +233,13 @@ impl<E: From<Reading>> FrameReader<E> {
                 }
                 self.failures = 0;
                 self.unseen();
-                self.tell(Control::Failing(error.to_string()));
+                self.lost(
+                    format!(
+                        "{RESTART_AFTER} frames in a row cannot be read, so its capture starts \
+                         again: {error}"
+                    ),
+                    Some(error.to_string()),
+                );
                 NextFrame::Never
             },
         }
@@ -447,6 +456,13 @@ impl<E: From<Reading>> FrameReader<E> {
         }
     }
 
+    fn lost(&self, problem: String, frame_error: Option<String>) {
+        self.tell(Control::Lost(Lost {
+            problem,
+            frame_error,
+        }));
+    }
+
     fn tell(&self, control: Control) {
         #[expect(
             clippy::let_underscore_must_use,
@@ -497,7 +513,7 @@ mod tests {
     use super::*;
 
     use super::super::examples::*;
-    use super::super::guesses::{Ask, FIRST_WAIT};
+    use super::super::guesses::Ask;
     use super::super::*;
 
     fn no_text() -> Start {
@@ -939,12 +955,12 @@ mod tests {
         assert_eq!(problems(&readings), ["value 0 cannot guess: no model"]);
         assert_eq!(asked.try_iter().count(), 0, "it waits before it asks again");
         // The same failure again is not said again.
-        frames.handle(Ok(at(FIRST_WAIT)));
+        frames.handle(Ok(at(Duration::from_secs(1))));
         reply(
             asked.try_recv().expect("it asks again"),
             Err("cannot guess: no model"),
         );
-        frames.handle(Ok(at(FIRST_WAIT)));
+        frames.handle(Ok(at(Duration::from_secs(1))));
         assert_eq!(problems(&readings), [] as [&str; 0]);
     }
 
@@ -1003,9 +1019,10 @@ mod tests {
         assert_eq!(frames.handle(Err(closed)), NextFrame::Never);
         assert_eq!(
             told.try_recv(),
-            Ok(Control::Lost(
-                "its capture ended: the captured window closed".to_owned()
-            ))
+            Ok(Control::Lost(Lost {
+                problem: "its capture ended: the captured window closed".to_owned(),
+                frame_error: None,
+            }))
         );
         assert_eq!(
             readings.try_recv(),

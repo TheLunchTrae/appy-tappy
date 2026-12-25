@@ -6,6 +6,8 @@
 use std::error::Error;
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::app_file::RegionDef;
 use crate::names::{is_app_id, is_image_name};
 
@@ -74,7 +76,9 @@ pub enum ClickDelivery {
 }
 
 /// Which mouse button a click presses, and how many times.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "ClickButtonDef"))]
+#[serde(rename_all = "camelCase")]
 pub enum ClickButton {
     /// One press of the left button.
     Left,
@@ -85,7 +89,9 @@ pub enum ClickButton {
 }
 
 /// A corner of a window, which a spot is measured from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "CornerDef"))]
+#[serde(rename_all = "camelCase")]
 pub enum Corner {
     /// The top-left corner: a spot is right of and below it.
     TopLeft,

@@ -632,7 +632,7 @@ impl Recording {
                 .map(|kept| ReadingView {
                     first_ms: millis(kept.first),
                     seen: kept.seen,
-                    size: kept.size.map(SizeTaken::of),
+                    size: kept.size,
                     text: kept.text.clone(),
                     shapes: kept.shapes.clone(),
                     width: kept.image.size().width,
@@ -737,7 +737,7 @@ pub(crate) struct ReadingView {
     pub(crate) seen: u32,
     /// The size of text a recording of the whole window took it for when
     /// it first showed. `None` for a reading of the region itself.
-    pub(crate) size: Option<SizeTaken>,
+    pub(crate) size: Option<TextSize>,
     pub(crate) text: Text,
     /// Each of its characters' shapes, left to right, as an index into the
     /// recording's shapes.
@@ -748,30 +748,6 @@ pub(crate) struct ReadingView {
     /// a name for its shape that a find's character of the same shape
     /// shares.
     pub(crate) characters: Vec<CharacterView>,
-}
-
-/// The size of text a reading was taken for, as the UI shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(rename = "RecordedSize"))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SizeTaken {
-    /// How tall its characters are in its picture, in pixels: about as
-    /// tall as the look searched for at the window's size then.
-    pub(crate) height: u32,
-    /// The one of the recording's sizes it is: how tall the characters of
-    /// that example were on the screenshot it was drawn on. It differs
-    /// from `height` when the window had another size.
-    pub(crate) example: u32,
-}
-
-impl SizeTaken {
-    const fn of(size: TextSize) -> Self {
-        Self {
-            height: size.height,
-            example: size.example,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -1772,7 +1748,7 @@ mod tests {
         assert_eq!(new.len(), 1);
         assert_eq!(
             recording.view(after(start, 1250)).readings[1].size,
-            Some(SizeTaken {
+            Some(TextSize {
                 height: 16,
                 example: 8
             })

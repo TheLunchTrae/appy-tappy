@@ -19,7 +19,6 @@ use std::fmt;
 use std::io;
 use std::marker::PhantomData;
 use std::mem::size_of;
-use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -71,7 +70,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, SM_SWAPBUTTON, SMTO_ABORTIFHUNG, SMTO_BLOCK, SW_SHOWNOACTIVATE,
     SendMessageTimeoutW, SetCursorPos, SetForegroundWindow, WM_NCHITTEST, WindowFromPoint,
 };
-use windows::core::{GUID, IUnknown, Interface, PCWSTR, PWSTR, RuntimeType};
+use windows::core::{GUID, HSTRING, IUnknown, Interface, PCWSTR, PWSTR, RuntimeType};
 use windows_future::{AsyncStatus, IAsyncOperation};
 
 use crate::controls::{OneOpen, named_sessions, set_or_find_again};
@@ -412,29 +411,12 @@ impl Input for WindowsInput {
     fn held_modifiers(&mut self) -> io::Result<Vec<Modifier>> {
         Ok(Modifier::ALL
             .into_iter()
-            .filter(|&modifier| {
-                held_keys(modifier).iter().any(|key| {
-                    #[expect(unsafe_code, reason = "a Win32 call")]
-                    // SAFETY: the call takes one integer and reads no memory.
-                    let state = unsafe { GetAsyncKeyState(i32::from(key.0)) };
-                    // The high bit is set while the key is down.
-                    state < 0
-                })
-            })
+            .filter(|&modifier| held_keys(modifier).iter().copied().any(is_down))
             .collect())
     }
 
     fn send_strokes(&mut self, strokes: &[Stroke]) -> io::Result<usize> {
-        if strokes.is_empty() {
-            return Ok(0);
-        }
-        let inputs: Vec<INPUT> = strokes.iter().copied().map(input).collect();
-        let size = i32::try_from(size_of::<INPUT>()).map_err(io::Error::other)?;
-        #[expect(unsafe_code, reason = "a Win32 call")]
-        // SAFETY: the slice holds initialized keyboard inputs, and `size` is
-        // the size of one, as the call requires.
-        let sent = unsafe { SendInput(&inputs, size) };
-        Ok(usize::try_from(sent).unwrap_or(0))
+        send(&strokes.iter().copied().map(input).collect::<Vec<_>>())
     }
 
     fn front_window(&mut self) -> io::Result<Option<u64>> {
@@ -506,19 +488,10 @@ impl Input for WindowsInput {
     fn buttons_held(&mut self) -> io::Result<bool> {
         Ok([VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
             .into_iter()
-            .any(|button| {
-                #[expect(unsafe_code, reason = "a Win32 call")]
-                // SAFETY: the call takes one integer and reads no memory.
-                let state = unsafe { GetAsyncKeyState(i32::from(button.0)) };
-                // The high bit is set while the button is down.
-                state < 0
-            }))
+            .any(is_down))
     }
 
     fn send_presses(&mut self, presses: &[Press]) -> io::Result<usize> {
-        if presses.is_empty() {
-            return Ok(0);
-        }
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: the call takes one integer and reads no memory.
         let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
@@ -526,12 +499,7 @@ impl Input for WindowsInput {
             .iter()
             .map(|&press| mouse_input(press, swapped))
             .collect();
-        let size = i32::try_from(size_of::<INPUT>()).map_err(io::Error::other)?;
-        #[expect(unsafe_code, reason = "a Win32 call")]
-        // SAFETY: the slice holds initialized mouse inputs, and `size` is the
-        // size of one, as the call requires.
-        let sent = unsafe { SendInput(&inputs, size) };
-        Ok(usize::try_from(sent).unwrap_or(0))
+        send(&inputs)
     }
 
     fn hold(&mut self, time: Duration) {
@@ -711,8 +679,8 @@ impl Opener {
         if let Some(last) = self.waiting.start(JoinHandle::is_finished)? {
             wait_out(last);
         }
-        let file = wide(target.as_str().encode_utf16());
-        let folder = target.folder().map(|folder| wide(folder.encode_utf16()));
+        let file = HSTRING::from(target.as_str());
+        let folder = target.folder().map(HSTRING::from);
         let (done, outcome) = mpsc::channel();
         let thread = thread::Builder::new()
             .name("open".to_owned())
@@ -721,7 +689,7 @@ impl Opener {
                     clippy::let_underscore_must_use,
                     reason = "after a timeout nobody waits for the answer"
                 )]
-                let _ = done.send(shell_open(&file, folder.as_deref()));
+                let _ = done.send(shell_open(&file, folder.as_ref()));
             })?;
         match outcome.recv_timeout(OPEN_TIMEOUT) {
             Ok(opened) => {
@@ -765,14 +733,13 @@ fn play_file(file: &Path) -> bool {
     if !file.is_file() {
         return false;
     }
-    let name = wide(file.as_os_str().encode_wide());
     #[expect(unsafe_code, reason = "a Win32 call")]
-    // SAFETY: `name` is a nul-terminated UTF-16 path that lives through
-    // the call. For a file name, PlaySoundW copies the name before it
+    // SAFETY: the path is nul-terminated UTF-16 that lives through the
+    // call. For a file name, PlaySoundW copies the name before it
     // returns; only a sound in memory must outlive an asynchronous call.
     let started = unsafe {
         PlaySoundW(
-            PCWSTR(name.as_ptr()),
+            &HSTRING::from(file),
             None,
             SND_FILENAME | SND_ASYNC | SND_NODEFAULT,
         )
@@ -780,18 +747,12 @@ fn play_file(file: &Path) -> bool {
     started.as_bool()
 }
 
-/// UTF-16 `units` with the nul that ends a Windows string.
-fn wide(units: impl Iterator<Item = u16>) -> Vec<u16> {
-    units.chain([0]).collect()
-}
-
-/// Opens `file`, a nul-terminated UTF-16 path or link, with its default
-/// action and no arguments, showing no error dialog. A program starts in
-/// `folder`, a nul-terminated UTF-16 path, when one is given. It asks the
-/// opened window not to take the keyboard focus, though a program may take
-/// it anyway. It runs on a thread of its own in a single-threaded apartment,
-/// as the shell asks of its callers.
-fn shell_open(file: &[u16], folder: Option<&[u16]>) -> io::Result<()> {
+/// Opens `file`, a path or link, with its default action and no arguments,
+/// showing no error dialog. A program starts in `folder` when one is given.
+/// It asks the opened window not to take the keyboard focus, though a
+/// program may take it anyway. It runs on a thread of its own in a
+/// single-threaded apartment, as the shell asks of its callers.
+fn shell_open(file: &HSTRING, folder: Option<&HSTRING>) -> io::Result<()> {
     let _apartment = Apartment::join(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)?;
     let mut info = SHELLEXECUTEINFOW {
         cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).map_err(io::Error::other)?,
@@ -819,6 +780,25 @@ const fn held_keys(modifier: Modifier) -> &'static [VIRTUAL_KEY] {
         Modifier::Shift => &[VK_SHIFT],
         Modifier::Win => &[VK_LWIN, VK_RWIN],
     }
+}
+
+/// Whether the key or the mouse button `key` is down.
+fn is_down(key: VIRTUAL_KEY) -> bool {
+    #[expect(unsafe_code, reason = "a Win32 call")]
+    // SAFETY: the call takes one integer and reads no memory.
+    let state = unsafe { GetAsyncKeyState(i32::from(key.0)) };
+    // The high bit is set while the key is down.
+    state < 0
+}
+
+/// Sends `inputs` and answers how many of them Windows took.
+fn send(inputs: &[INPUT]) -> io::Result<usize> {
+    let size = i32::try_from(size_of::<INPUT>()).map_err(io::Error::other)?;
+    #[expect(unsafe_code, reason = "a Win32 call")]
+    // SAFETY: the slice holds initialized inputs, and `size` is the size of
+    // one, as the call requires.
+    let sent = unsafe { SendInput(inputs, size) };
+    Ok(usize::try_from(sent).unwrap_or(0))
 }
 
 /// The keyboard input for one stroke. It names the key both by its virtual

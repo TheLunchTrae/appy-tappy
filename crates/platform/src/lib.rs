@@ -55,11 +55,8 @@ pub enum WindowEvent {
 pub struct ReloadRequest;
 
 /// The message a panicking thread left, for the error that reports it.
-#[cfg_attr(
-    all(not(windows), not(test)),
-    expect(dead_code, reason = "only the Windows adapter runs threads of its own")
-)]
-pub(crate) fn panic_reason(payload: &(dyn Any + Send)) -> &str {
+#[must_use]
+pub fn panic_reason(payload: &(dyn Any + Send)) -> &str {
     payload
         .downcast_ref::<&str>()
         .copied()

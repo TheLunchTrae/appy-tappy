@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 
 use appytappy_config::app_file::{ColorDef, RegionDef, SizeDef};
 
-use super::mask::{self, Mask, MaskError};
+use super::mask::{Mask, MaskError};
 
 /// The widest or tallest picture AppyTappy reads or writes, in pixels.
 const MAX_PNG_SIDE: u32 = 8192;
@@ -55,6 +55,12 @@ impl Size {
         (self.width as u64).saturating_mul(self.height as u64)
     }
 
+    /// The number of pixels, if as many fit in memory.
+    #[must_use]
+    pub fn pixels_in_memory(self) -> Option<usize> {
+        usize::try_from(self.pixels()).ok()
+    }
+
     /// Whether AppyTappy reads and writes a picture of this size: no wider
     /// or taller than 8192 pixels, and with no more pixels than
     /// [`LARGEST_PICTURE`]. A larger one is [`ImageError::TooLarge`].
@@ -70,10 +76,7 @@ impl Size {
 
     /// The number of bytes an image of this size holds, if it fits in memory.
     fn bytes(self) -> Option<usize> {
-        usize::try_from(self.width)
-            .ok()?
-            .checked_mul(usize::try_from(self.height).ok()?)?
-            .checked_mul(BYTES_PER_PIXEL)
+        self.pixels_in_memory()?.checked_mul(BYTES_PER_PIXEL)
     }
 }
 
@@ -414,7 +417,7 @@ impl Image {
             png::ColorType::Rgba => 4,
         };
         let mut bgra = Vec::with_capacity(size.bytes().ok_or(ImageError::TooLarge { size })?);
-        let mut alpha = Vec::with_capacity(mask::pixels(size).unwrap_or_default());
+        let mut alpha = Vec::with_capacity(size.pixels_in_memory().unwrap_or_default());
         let width = usize::try_from(size.width)
             .ok()
             .ok_or(ImageError::TooLarge { size })?;
@@ -975,7 +978,7 @@ mod tests {
             picture.encode_png(),
             Err(ImageError::TooLarge { size: refused }) if refused == size
         ));
-        let mut kept = vec![false; mask::pixels(size).unwrap()];
+        let mut kept = vec![false; size.pixels_in_memory().unwrap()];
         kept[0] = true;
         let mask = Mask::new(size, kept).unwrap();
         assert!(matches!(

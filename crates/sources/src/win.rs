@@ -10,7 +10,7 @@ use std::ptr;
 
 use appytappy_config::app_file::BuildDef;
 use appytappy_config::process::ProcessId;
-use windows::Win32::Foundation::{CloseHandle, ERROR_NO_MORE_FILES, HANDLE, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{ERROR_NO_MORE_FILES, HANDLE, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -22,7 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetWindowInfo, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WINDOWINFO,
 };
-use windows::core::BOOL;
+use windows::core::{BOOL, Owned};
 
 use crate::screen::content_on_screen;
 use crate::system::{Bounds, ProcessEntry, System, WindowEntry, WindowPlace};
@@ -56,22 +56,6 @@ impl WindowsSystem {
 impl Default for WindowsSystem {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-/// An owned kernel handle, closed on drop.
-#[derive(Debug)]
-struct OwnedHandle(HANDLE);
-
-impl Drop for OwnedHandle {
-    fn drop(&mut self) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "closing a handle this value owns cannot be retried, and Drop has no caller to report to"
-        )]
-        #[expect(unsafe_code, reason = "a Win32 call")]
-        // SAFETY: the handle came from a successful snapshot call and is closed once.
-        let _ = unsafe { CloseHandle(self.0) };
     }
 }
 
@@ -139,11 +123,12 @@ const fn bounds_of(rect: RECT) -> Bounds {
     }
 }
 
-fn process_snapshot() -> io::Result<OwnedHandle> {
+fn process_snapshot() -> io::Result<Owned<HANDLE>> {
     #[expect(unsafe_code, reason = "a Win32 call")]
-    // SAFETY: the call takes flags and a process ID and returns a new handle.
-    let handle = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }?;
-    Ok(OwnedHandle(handle))
+    // SAFETY: the call takes flags and a process ID and returns a new handle,
+    // which nothing else owns.
+    let snapshot = unsafe { Owned::new(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?) };
+    Ok(snapshot)
 }
 
 /// Ends a Toolhelp walk: running out of entries is the normal end, and any
@@ -210,7 +195,7 @@ impl System for WindowsSystem {
         let mut processes = Vec::new();
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: `entry` is a PROCESSENTRY32W whose dwSize is set, as the call requires.
-        let mut found = walk_end(unsafe { Process32FirstW(snapshot.0, &raw mut entry) })?;
+        let mut found = walk_end(unsafe { Process32FirstW(*snapshot, &raw mut entry) })?;
         while found {
             processes.push(ProcessEntry {
                 id: ProcessId::new(entry.th32ProcessID),
@@ -218,7 +203,7 @@ impl System for WindowsSystem {
             });
             #[expect(unsafe_code, reason = "a Win32 call")]
             // SAFETY: as for Process32FirstW.
-            let next = unsafe { Process32NextW(snapshot.0, &raw mut entry) };
+            let next = unsafe { Process32NextW(*snapshot, &raw mut entry) };
             found = walk_end(next)?;
         }
         Ok(processes)

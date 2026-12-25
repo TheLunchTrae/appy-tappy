@@ -8,6 +8,7 @@ use appytappy_config::settings_file::ReadInterval;
 use crate::lifecycle::Change;
 use crate::model::{Model, Order};
 use crate::plan;
+use crate::workers::{act, reader};
 
 pub(super) fn describe(model: &Model, change: &Change) -> Option<String> {
     let line = match change {
@@ -82,10 +83,12 @@ pub(super) fn interval_line(interval: ReadInterval) -> String {
 
 pub(super) fn order_line(order: &Order) -> Option<String> {
     match order {
-        Order::Read { plan, .. } => Some(format!("{}: reading its values", plan.labels.name)),
+        Order::Read(reader::Job { plan, .. }) => {
+            Some(format!("{}: reading its values", plan.labels.name))
+        },
         Order::StopReading(..) | Order::Held(..) => None,
-        Order::Run { automation, .. } => Some(format!("{automation}: runs")),
-        Order::Undo { automation, .. } => Some(format!("{automation}: undone")),
+        Order::Act(act::Job::Run { automation, .. }) => Some(format!("{automation}: runs")),
+        Order::Act(act::Job::Undo { automation, .. }) => Some(format!("{automation}: undone")),
     }
 }
 
@@ -229,15 +232,15 @@ mod tests {
             executable: "Example.exe".to_owned(),
         };
         let orders = [
-            Order::Read {
+            Order::Read(reader::Job {
                 session: SessionId(1),
                 reader: ReaderNumber(0),
                 plan,
                 watched: watched.clone(),
                 interval: ReadInterval::DEFAULT,
-            },
+            }),
             Order::StopReading(SessionId(1), "Example App".to_owned()),
-            Order::Run {
+            Order::Act(act::Job::Run {
                 owner,
                 automation: "Mute".to_owned(),
                 watched: watched.clone(),
@@ -245,15 +248,15 @@ mod tests {
                 clicks: Arc::default(),
                 keeps: appytappy_actions::Keeps::ForRelease,
                 cause: None,
-            },
-            Order::Undo {
+            }),
+            Order::Act(act::Job::Undo {
                 owner,
                 automation: "Mute".to_owned(),
                 watched,
                 steps: Box::new([appytappy_config::rule::UndoStep::PutBack]),
                 clicks: Arc::default(),
                 cause: None,
-            },
+            }),
             Order::Held(owner, None),
         ];
         assert_eq!(

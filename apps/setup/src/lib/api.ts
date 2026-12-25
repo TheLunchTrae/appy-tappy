@@ -52,7 +52,6 @@ import type {
   RegionDef,
   RowFilter,
   SaveSpec,
-  SavedReference,
   SavedValue,
   SelectionSpec,
   SelectionView,
@@ -523,16 +522,16 @@ export async function deleteValue(application: string, value: string): Promise<v
 }
 
 /** Saves a reference, over the one `spec.check.reference` names when it names one. */
-export async function saveReference(spec: ReferenceSaveSpec): Promise<SavedReference> {
-  return invoke<SavedReference>('save_reference', { spec });
+export async function saveReference(spec: ReferenceSaveSpec): Promise<ReferenceRef> {
+  return invoke<ReferenceRef>('save_reference', { spec });
 }
 
 /**
  * Saves a saved reference's name, with its samples as they are but for those it leaves
  * out, so it needs no screenshot.
  */
-export async function saveReferenceSettings(spec: ReferenceSettingsSpec): Promise<SavedReference> {
-  return invoke<SavedReference>('save_reference_settings', { spec });
+export async function saveReferenceSettings(spec: ReferenceSettingsSpec): Promise<ReferenceRef> {
+  return invoke<ReferenceRef>('save_reference_settings', { spec });
 }
 
 /**

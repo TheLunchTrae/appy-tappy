@@ -330,17 +330,8 @@ impl<H: Host> Owner<H> {
         let placed = self
             .readings_mut()
             .is_some_and(|recording| recording.settled(now));
-        let newest = self
-            .capture
-            .picked_mut()
-            .and_then(|picked| picked.latest.take());
-        if let Some((frame, arrived)) = newest {
-            if placed {
-                self.record(&frame, now);
-            }
-            if let Some(picked) = self.capture.picked_mut() {
-                picked.latest = Some((frame, arrived));
-            }
+        if placed {
+            self.record_newest();
         }
         self.look_over_skipped();
         self.readings()

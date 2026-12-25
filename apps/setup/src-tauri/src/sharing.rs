@@ -1496,8 +1496,9 @@ mod tests {
     /// shows `Shown`.
     fn clicking_automation(app: &str, image: &str) -> AutomationDef {
         use appytappy_config::automation_file::{
-            ClickAtDef, ClickButtonDef, ClickDeliveryDef, PointDef, TargetDef, WhenDef,
+            ClickAtDef, ClickDeliveryDef, PointDef, TargetDef, WhenDef,
         };
+        use appytappy_config::click::ClickButton;
         use appytappy_config::rule::Comparison;
         AutomationDef {
             id: "press".to_owned(),
@@ -1515,7 +1516,7 @@ mod tests {
                 },
                 ActionDef::Click {
                     app: app.to_owned(),
-                    button: ClickButtonDef::Left,
+                    button: ClickButton::Left,
                     delivery: ClickDeliveryDef::Cursor,
                     return_focus: true,
                     at: ClickAtDef::Picture {

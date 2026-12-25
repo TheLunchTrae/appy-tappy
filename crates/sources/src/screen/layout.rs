@@ -53,7 +53,7 @@ impl Layout {
         let bounds = regions.iter().flatten().copied().reduce(union)?;
         Some(
             Self::stacked(&regions)
-                .filter(|stacked| area(stacked.size) < area(bounds.size()))
+                .filter(|stacked| stacked.size.pixels() < bounds.size().pixels())
                 .unwrap_or_else(|| Self::bounded(&regions, bounds)),
         )
     }
@@ -145,11 +145,6 @@ fn within(region: Region, bounds: Region) -> Option<Region> {
         size.width,
         size.height,
     )
-}
-
-/// The pixels in an image of `size`.
-fn area(size: Size) -> u64 {
-    u64::from(size.width).saturating_mul(u64::from(size.height))
 }
 
 #[cfg(test)]
