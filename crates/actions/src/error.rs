@@ -13,8 +13,8 @@ pub enum ActionError {
     Refused,
     /// The volume target had no audio session.
     NoAudio,
-    /// A key press did not press its keys, because the named executable's
-    /// window did not have the keyboard focus.
+    /// The executable whose window did not have the keyboard focus for a key
+    /// press.
     NotInFront(String),
     /// The operating system took only `sent` of `of` key events.
     KeysDropped {
@@ -25,16 +25,14 @@ pub enum ActionError {
     },
     /// Windows did not start playing the sound file.
     SoundNotPlayed,
-    /// A click did not click, because neither the watched application nor
-    /// the one it clicks in had the keyboard focus.
+    /// Neither application of a click had the keyboard focus.
     ClickNotInFront {
         /// The watched application's executable.
         watched: String,
         /// The application it clicks in.
         target: String,
     },
-    /// A click did not click, because another window covers its place in
-    /// the named application's window.
+    /// Another window covers a click's place in this application's window.
     Covered(String),
     /// The operating system took only `sent` of `of` mouse button events.
     ButtonsDropped {
@@ -43,38 +41,26 @@ pub enum ActionError {
         /// How many there were.
         of: usize,
     },
-    /// A click did not click, because a mouse button or a modifier key was
-    /// held down.
+    /// A mouse button or a modifier key was held down at a click.
     HeldDown,
     /// Keys were not pressed, because the user held a modifier key that is
     /// not part of the shortcut.
     OtherModifierHeld,
-    /// A click did not click, because Windows did not bring the named
-    /// application's window to the front.
+    /// Windows did not bring this application's window to the front.
     NotBroughtToFront(String),
-    /// A click did not click, because the cursor could not reach its place
-    /// in the named application's window, such as while another window
-    /// confines the cursor.
+    /// The cursor could not reach a click's place in this application's
+    /// window, usually because another window confines the cursor.
     CursorBlocked(String),
-    /// A click sent as messages was not sent, because its place in the
-    /// named application's window is not in a window's client area, such as
-    /// on a title bar, a border, or a scroll bar, or is too far in for a
-    /// mouse message to name.
+    /// The place of a click sent as messages is not in a client area of this
+    /// application, or is too far in for a mouse message to name.
     Unreachable(String),
-    /// A click sent as messages was not sent, because the named
-    /// application's window is disabled and takes no input, as while it
-    /// shows a dialog.
+    /// This application's window is disabled, as while it shows a dialog.
     WindowDisabled(String),
-    /// A click sent as messages was not sent, because the named
-    /// application's windows took too long to answer where its place is on
-    /// them.
+    /// This application's windows took too long to say where a place is.
     TooSlow(String),
-    /// A click sent as messages was not sent, because Windows blocks
-    /// messages to the named application's window: its program runs with
-    /// more rights than AppyTappy, as one started as administrator does.
+    /// Windows blocks messages to this application's window.
     MessageBlocked(String),
-    /// The click landed, but the window that was in front did not get the
-    /// focus back.
+    /// The click landed, but the focus did not go back.
     FocusNotReturned,
     /// The operating system failed.
     Os(io::Error),

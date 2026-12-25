@@ -33,6 +33,10 @@ pub struct Volume<K> {
 
 /// The operating system controls that actions use. Each method lists what
 /// exists or acts on one thing it listed, and makes no choices.
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "every method returns the operating system's error"
+)]
 pub trait Controls {
     /// A media session. Two keys are equal when they name the same session.
     type Media: PartialEq;
@@ -46,17 +50,9 @@ pub trait Controls {
     fn input(&mut self) -> &mut Self::Input;
 
     /// The session Windows considers current, if any.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn current_media(&mut self) -> io::Result<Option<MediaSession<Self::Media>>>;
 
     /// Every media session.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn media_sessions(&mut self) -> io::Result<Vec<MediaSession<Self::Media>>>;
 
     /// Sends `command` to `session`. Returns whether the session took it.
@@ -68,18 +64,10 @@ pub trait Controls {
     fn media_command(&mut self, session: &Self::Media, command: MediaCommand) -> io::Result<bool>;
 
     /// The default playback device's volume, or `None` with no device.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn system_volume(&mut self) -> io::Result<Option<Volume<Self::Volume>>>;
 
     /// Every audio session on the default playback device, each with the
     /// executable name of the process that owns it, such as `Player.exe`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn app_volumes(&mut self) -> io::Result<Vec<(String, Volume<Self::Volume>)>>;
 
     /// Sets `control` to `level`. Returns `false` when the control is gone
@@ -106,10 +94,6 @@ pub trait Controls {
     /// it to end. A sound that is still playing stops. Returns whether it
     /// started: it does not for a file that is missing or is not a WAV
     /// file, or with no playback device.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
     fn play_sound(&mut self, file: &Path) -> io::Result<bool>;
 }
 

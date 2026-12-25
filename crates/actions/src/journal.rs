@@ -209,14 +209,9 @@ struct Entry<O, M, V> {
 /// session that was already paused, still holds its target, but releasing
 /// it sends nothing unless it took over another rule's "before" state.
 ///
-/// A restore that fails is kept pending rather than forgotten:
-/// [`Actions::retry_restores`] tries a volume restore again until it works,
-/// such as once a disconnected headset returns, at least every
-/// [`VOLUME_RETRY`], and a media restore once more, [`MEDIA_RETRY`] after it
-/// failed. [`Actions::next_retry`] says when the next try is due. A volume restore of an audio
-/// session that ended is dropped, because there is nothing left to put
-/// back. A later change of the same target takes over a pending restore's
-/// "before" state, as a later journal entry would, and a permanent change
+/// A restore that fails is kept pending, as [`Actions::retry_restores`]
+/// describes, until a later change of the same target takes over its
+/// "before" state, as a later journal entry would, or a permanent change
 /// drops it.
 ///
 /// `O` names a rule: the runtime passes the watched app and the rule's
@@ -255,17 +250,12 @@ impl<O: Copy + PartialEq, C: Controls> Actions<O, C> {
 
     /// Runs `action` for `owner`.
     ///
-    /// `keeps` says what the journal keeps of what it changed, as [`Keeps`]
-    /// describes.
-    ///
     /// A media action on an app picks its sessions here: pause pauses every
     /// playing session of the app and holds every session, including those
     /// an earlier rule paused; play
     /// starts the first session unless one is already playing; and a skip
     /// goes to the first playing session, or else the first session. A volume action on an app sets every audio
     /// session of its executable.
-    ///
-    /// # Errors
     ///
     /// A key press presses its keys only while a window of `watched`'s
     /// process has the keyboard focus, because that is the application whose
@@ -373,10 +363,6 @@ impl<O: Copy + PartialEq, C: Controls> Actions<O, C> {
 
     /// Undoes what `owner` changed, newest first, and forgets it.
     /// A restore that fails is kept pending for [`Actions::retry_restores`].
-    /// Undoing a target merges in its pending restore, which a newer rule's
-    /// failed release left: the undo puts back this rule's earlier state
-    /// from the state the newer rule left, so the pending restore is not
-    /// sent after it.
     ///
     /// # Errors
     ///
@@ -855,7 +841,6 @@ mod tests {
         Performable::try_from(action).expect("not a click")
     }
 
-    /// A media player as session 1, current, and playing or not.
     fn watched() -> Watched {
         Watched {
             process: ProcessId::new(7),
@@ -863,6 +848,7 @@ mod tests {
         }
     }
 
+    /// A media player as session 1, current, and playing or not.
     fn player(playing: bool) -> Actions<char, Fake> {
         Actions::new(Fake {
             sessions: vec![session(1, "Player.exe", playing)],

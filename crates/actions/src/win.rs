@@ -6,33 +6,14 @@
 //! Volumes come from Core Audio on the default playback device. Naming an
 //! audio session's app takes the process lister the caller hands the
 //! controls, which must not open a process, so no action opens a watched
-//! app's process. Key presses go through `SendInput`, which types into
-//! whichever window has the keyboard focus, after asking which process that
-//! window belongs to. A click with the cursor moves it with `SetCursorPos`
-//! and presses through `SendInput` too, after `WindowFromPoint` says which
-//! top-level window shows there; giving the focus back goes through
-//! `SetForegroundWindow`. A click sent as messages goes through
-//! `PostMessageW`, after the window's own answers say which window a real
-//! click at its place would reach: its child windows from `GetWindow`,
-//! their styles and bounds, and where the place is on one from
-//! `WM_NCHITTEST`. Those answers come in the pixels the window's program
-//! counts in, because the calls run in that window's DPI awareness
-//! context. Opening a program,
-//! file, or link goes through `ShellExecuteExW`, the call behind File
-//! Explorer's open, on a short-lived thread of its own, so a slow program
-//! cannot hold up the action worker for longer than 2 seconds; while an open
-//! that timed out is still running, the next is skipped, so a program that
-//! never answers leaves one waiting thread at most. A sound plays through
-//! `PlaySoundW`, which returns once the sound is queued, after the adapter
-//! checks that its file is there, because the call does not report a
-//! missing file when it plays asynchronously.
+//! app's process.
 //!
-//! The media session manager may not be ready yet, such as right after
-//! sign-in, so the controls start without it and ask for it again when a
-//! media action needs it, waiting longer after each failure. A volume
-//! control that stops working, such as after its device was unplugged and
-//! plugged back in, is found again by its ID; an audio session that is not
-//! found again ended for good.
+//! A click sent as messages goes through `PostMessageW`, after the window's
+//! own answers say which window a real click at its place would reach: its
+//! child windows from `GetWindow`, their styles and bounds, and where the
+//! place is on one from `WM_NCHITTEST`. Those answers come in the pixels the
+//! window's program counts in, because the calls run in that window's DPI
+//! awareness context.
 
 use std::fmt;
 use std::io;
@@ -643,15 +624,10 @@ impl Input for WindowsInput {
         forget_last_error();
         // While it waits, this thread handles no message that another thread
         // sends it (`SMTO_BLOCK`). Without the flag, Windows lets such a
-        // message run during the wait, and so in the middle of a click.
-        // Nothing sends the clicking threads a message today: neither the
-        // action thread nor the setup app's owner thread has a window, and
-        // the action thread is in COM's multithreaded apartment, whose calls
-        // arrive on other threads and not as window messages, as a
-        // single-threaded apartment's do. The flag keeps a click whole on
-        // any thread that makes this call. Its cost is that a window which
-        // sends this thread a message while it answers waits for nothing,
-        // so the wait runs out and the click is not sent.
+        // message run during the wait, and so in the middle of a click. The
+        // cost is that a window which sends this thread a message while it
+        // answers waits for nothing, so the wait runs out and the click is
+        // not sent.
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: `answer` is a live local the call writes before it
         // returns. The call hands the window two integers, waits no longer
@@ -915,11 +891,7 @@ fn mouse_input(press: Press, swapped: bool) -> INPUT {
 /// window's procedure in the DPI awareness context the window was made in,
 /// and that a thread's API calls run in the context the thread has taken
 /// ("Mixed-Mode DPI Scaling and DPI-aware APIs",
-/// learn.microsoft.com/windows/win32/hidpi). So while this thread has the
-/// window's context, each call answers what the window's own code would
-/// get, with no scaling of ours. `PhysicalToLogicalPointForPerMonitorDPI`
-/// is the documented way to put a screen place in the window's pixels
-/// first. None of this is checked yet on a window that is stretched.
+/// learn.microsoft.com/windows/win32/hidpi).
 #[derive(Debug)]
 struct CountsAs(DPI_AWARENESS_CONTEXT);
 

@@ -1,14 +1,5 @@
 //! Clicks: where on the screen the runtime placed one, and the two ways it
 //! reaches its window.
-//!
-//! A click with the cursor brings its window to the front, moves the real
-//! cursor there, and presses through the system's input, so it works
-//! wherever a person can click. A click sent as messages posts mouse
-//! messages to the window that a real click at its place would reach, and
-//! itself moves neither the cursor nor the focus, but an application may
-//! ignore it, and nothing reports whether one acted on it. [`click`] runs
-//! either; every choice is made here, and [`Input`] only reads or sends
-//! one thing.
 
 use std::io;
 use std::time::{Duration, Instant};
@@ -254,21 +245,12 @@ pub struct PlacedClick {
 /// in front that holds the mouse, such as a game that keeps the cursor
 /// inside it, does not get the press. It clicks only when the click's
 /// window is the one showing at its place, so it never lands in a window
-/// that covers it, and only when the cursor reached the place. It presses,
-/// holding each button down a moment, waits, and moves the cursor back.
-/// When the click asks for it, the window that was in front gets the focus
-/// back. A button that went down goes up again, even when Windows drops a
-/// press.
+/// that covers it.
 ///
-/// As messages, it finds the window that a real click at the place would
-/// reach, among the click's window and its child windows, and posts that
-/// window the pointer arriving and the button going down and up, a moment
-/// apart. It brings nothing to the front and leaves the cursor where it
-/// is, so it needs neither the focus nor a place that shows: a posted
-/// message reaches only its window, whatever is in front or covers it. The
-/// messages name no modifier key. `Ok` says the messages were posted, not
-/// that the application acted on them: many applications ignore posted
-/// mouse messages, and nothing reports which.
+/// As messages, it posts to the window that a real click at the place would
+/// reach, whatever is in front or covers it. `Ok` says the messages were
+/// posted, not that the application acted on them: many applications ignore
+/// posted mouse messages, and nothing reports which.
 ///
 /// # Errors
 ///
@@ -293,8 +275,6 @@ pub fn click<I: Input>(
     }
 }
 
-/// Clicks `click` with the real cursor, and gives the focus back after when
-/// `return_focus` says so.
 fn click_with_cursor<I: Input>(
     input: &mut I,
     click: &PlacedClick,
@@ -329,7 +309,6 @@ fn click_with_cursor<I: Input>(
     }
 }
 
-/// Clicks `click` once its window is in front, and puts the cursor back.
 fn click_in_front<I: Input>(input: &mut I, click: &PlacedClick) -> Result<(), ActionError> {
     let (x, y) = click.at;
     if input.window_at(x, y)? != Some(click.window) {
@@ -353,10 +332,8 @@ fn click_in_front<I: Input>(input: &mut I, click: &PlacedClick) -> Result<(), Ac
     Ok(())
 }
 
-/// Sends `presses` one at a time, holding each button down [`PRESS_HOLD`],
-/// since an application that reads the buttons once a frame would miss a
-/// press that goes down and up at once. A button that went down goes up
-/// again when Windows drops or fails the next press.
+/// Sends `presses` one at a time. A button that went down goes up again when
+/// a later press fails.
 fn press_buttons<I: Input>(input: &mut I, presses: &[Press]) -> Result<(), ActionError> {
     let mut last: Option<Press> = None;
     for (sent, &press) in presses.iter().enumerate() {
@@ -366,8 +343,6 @@ fn press_buttons<I: Input>(input: &mut I, presses: &[Press]) -> Result<(), Actio
                 of: presses.len(),
             },
             Ok(_) => {
-                // Each press stays a moment before the next, so a double
-                // click's second press is seen as a second one.
                 if press.down || sent < presses.len().saturating_sub(1) {
                     input.hold(PRESS_HOLD);
                 }
@@ -400,14 +375,6 @@ struct Landing {
 }
 
 /// The window that gets `click` as messages, and its place there.
-///
-/// It is the window a real click at the place would reach, which Windows
-/// finds by asking the windows themselves, so this asks them the same way.
-/// A window that is disabled takes no click at all, as while it shows a
-/// dialog. The place is first put in the pixels the window's program
-/// counts the screen in, which are not the screen's own for a window that
-/// Windows stretches. The windows asked have [`WALK_TIME`] in all to
-/// answer.
 fn landing<I: Input>(input: &mut I, click: &PlacedClick) -> Result<Landing, ActionError> {
     if disabled(input.style(click.window)?) {
         return Err(ActionError::WindowDisabled(click.app.clone()));
@@ -508,23 +475,18 @@ fn under<I: Input>(
     }
 }
 
-/// Whether a window with `style` is hidden.
 const fn hidden(style: u32) -> bool {
     style & STYLE_VISIBLE == 0
 }
 
-/// Whether a window with `style` is disabled, so it takes no input.
 const fn disabled(style: u32) -> bool {
     style & STYLE_DISABLED != 0
 }
 
-/// Whether Windows tells a window whose class has `class_style` about
-/// double clicks.
 const fn reports_double_clicks(class_style: u32) -> bool {
     class_style & CLASS_DOUBLE_CLICKS != 0
 }
 
-/// Whether `point` lies in a client area of `size`.
 fn inside((x, y): (i32, i32), (width, height): (i32, i32)) -> bool {
     (0..width).contains(&x) && (0..height).contains(&y)
 }
@@ -559,10 +521,8 @@ fn refused(error: io::Error, app: &str) -> ActionError {
     }
 }
 
-/// Posts `messages` to `window` one at a time, [`PRESS_HOLD`] apart, since
-/// an application that reads its messages once a frame would miss a button
-/// that goes down and up at once. A button that went down goes up again
-/// when Windows refuses the next message.
+/// Posts `messages` to `window` one at a time. A button that went down goes
+/// up again when a later message is refused.
 fn post<I: Input>(
     input: &mut I,
     window: u64,
@@ -619,11 +579,10 @@ mod tests {
     struct Pane {
         /// The screen place of its client area's top-left corner.
         origin: (i32, i32),
-        /// Its client area's size.
         size: (i32, i32),
         /// How far its border reaches around its client area.
         border: i32,
-        /// Its child windows, topmost first.
+        /// Topmost first.
         children: Vec<u64>,
         hidden: bool,
         disabled: bool,
@@ -674,9 +633,7 @@ mod tests {
         /// How many presses each next send takes, first first; once it runs
         /// out, a send takes them all.
         takes: Vec<usize>,
-        /// Whether sending presses fails.
         mouse_broken: bool,
-        /// The window in front.
         front: Option<u64>,
         /// The window that shows at every place.
         under: Option<u64>,
@@ -685,12 +642,10 @@ mod tests {
         cursor: (i32, i32),
         /// Where a window that confines the cursor stops every move.
         confined: Option<(i32, i32)>,
-        /// Whether a mouse button is held down.
         button_down: bool,
         /// Whether each next cursor move fails, first first; once it runs
         /// out, a move works.
         moves_fail: Vec<bool>,
-        /// Each window's client area, by window.
         panes: BTreeMap<u64, Pane>,
         /// How far the windows' own pixels start from the screen's.
         own: (i32, i32),
@@ -934,12 +889,10 @@ mod tests {
         }
     }
 
-    /// A click with the cursor.
     fn placed(button: ClickButton, return_focus: bool) -> PlacedClick {
         click_at(button, ClickDelivery::Cursor { return_focus })
     }
 
-    /// A click sent as messages.
     fn posted(button: ClickButton) -> PlacedClick {
         click_at(button, ClickDelivery::Message)
     }
