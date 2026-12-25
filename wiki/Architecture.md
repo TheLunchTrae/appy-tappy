@@ -156,6 +156,12 @@ Each thread below is a plain `std::thread`, and each channel is a
   ([Window sizes](Screen-regions.md#window-sizes)). A reader sends only changed
   readings, and reads less often while nothing changes.
 
+  A reader also keeps the pixels each value last showed, so on a frame that
+  shows the same ones it keeps the reading and runs no check. One changing
+  value then costs one check a frame, not a check of every value. It keeps at
+  most 1 MB a value (`LARGEST_KEPT`), checks a larger region on every frame,
+  and frees the pixels when its capture ends.
+
   When the window closes or changes size, the reader sends `Unseen`, and the
   owner forgets the application's values, so no rule acts on a value nobody can
   see. Each rule stays as it was, run or not, until the values read next

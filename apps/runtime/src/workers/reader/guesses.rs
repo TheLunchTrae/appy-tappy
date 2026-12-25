@@ -104,6 +104,12 @@ struct Guess {
     asking: Asking,
 }
 
+impl Guess {
+    const fn awaits_answer(&self) -> bool {
+        matches!(self.asking, Asking::Asked { .. })
+    }
+}
+
 /// The guesses of one frame reader's values.
 pub(super) struct Guesses {
     values: Vec<Guess>,
@@ -139,6 +145,12 @@ impl Guesses {
     /// The reader `value` reads with once a guess was taken for it.
     pub(super) fn reader(&self, value: usize) -> Option<&DigitReader> {
         self.values.get(value)?.reader.as_ref()
+    }
+
+    /// Whether `value` waits for an answer, which can change the reader it
+    /// reads with.
+    pub(super) fn awaits_answer(&self, value: usize) -> bool {
+        self.values.get(value).is_some_and(Guess::awaits_answer)
     }
 
     /// Asks the text reader what `image` says, the region of `value`,
@@ -198,8 +210,7 @@ impl Guesses {
     /// the frame reader has to hear of it though the window shows nothing
     /// new.
     pub(super) fn asked(&self) -> bool {
-        let asked = |guess: &Guess| matches!(guess.asking, Asking::Asked { .. });
-        !self.unasked.is_empty() || self.values.iter().any(asked)
+        !self.unasked.is_empty() || self.values.iter().any(Guess::awaits_answer)
     }
 
     /// Takes the answers that came since the last frame. A value whose
@@ -419,8 +430,10 @@ mod tests {
         let (mut guesses, asked, starts) = guesses();
         let now = Instant::now();
         assert!(!guesses.asked());
+        assert!(!guesses.awaits_answer(0));
         guesses.ask(0, &knowing(), &mark(), now);
         assert!(guesses.asked());
+        assert!(guesses.awaits_answer(0));
         guesses.ask(0, &knowing(), &mark(), now + Duration::from_secs(29));
         assert_eq!(asked.try_iter().count(), 1);
         assert_eq!(starts.try_iter().count(), 1);
