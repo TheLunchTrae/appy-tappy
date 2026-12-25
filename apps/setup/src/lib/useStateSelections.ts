@@ -56,6 +56,7 @@ export function useStateSelections(
     }
     const stale = states.filter((state) => state.steps.length > 0 && madeFor(selections, state, colorMatch) === null);
     if (stale.length === 0) {
+      setError(null);
       return undefined;
     }
     return ask(
