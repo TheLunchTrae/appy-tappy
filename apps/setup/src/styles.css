@@ -275,12 +275,6 @@ select {
   opacity: 0.8;
 }
 
-.toggle-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-
 .pill {
   white-space: nowrap;
   display: inline-flex;
@@ -1367,6 +1361,8 @@ div.match-answer {
   display: flex;
   align-items: center;
   gap: 10px;
+  font-size: 13px;
+  color: var(--text);
   cursor: pointer;
 }
 
@@ -2507,14 +2503,6 @@ div.match-answer {
   color: var(--muted);
 }
 
-.field > label.toggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--text);
-}
-
 .range .input {
   flex: none;
   width: 72px;
@@ -2715,11 +2703,6 @@ div.match-answer {
   box-shadow: 0 0 0 2px rgb(0 0 0 / 85%);
   outline: 1px dashed var(--outline);
   background: rgb(242 179 61 / 10%);
-}
-
-.name > .toggle {
-  font-size: 13px;
-  color: var(--text);
 }
 
 /* The notice under a side chosen by hand stays in the page while it has nothing to say, and takes no room then. */

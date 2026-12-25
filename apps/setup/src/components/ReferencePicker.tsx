@@ -5,6 +5,7 @@ import { REFERENCE_HINT } from '../lib/hints.ts';
 import { CharacterChips, MissingNote } from './CharacterChips.tsx';
 import { ExpectedCharacters } from './ExpectedCharacters.tsx';
 import { Hint } from './Hint.tsx';
+import { Toggle } from './Toggle.tsx';
 
 interface Props {
   readonly appName: string;
@@ -99,17 +100,9 @@ export function ReferencePicker(props: Props) {
         ) : null}
       </div>
       <div className="field">
-        <label className="toggle">
-          <input
-            type="checkbox"
-            className="switch"
-            checked={whole}
-            onChange={(event) => {
-              props.onWhole(event.target.checked);
-            }}
-          />
+        <Toggle checked={whole} onChange={props.onWhole}>
           Whole number only
-        </label>
+        </Toggle>
         <span className="note">
           Reads 87.5% as 87. Every digit after the decimal point is ignored, though the reference still has to know the
           point.

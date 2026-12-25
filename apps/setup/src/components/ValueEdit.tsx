@@ -7,6 +7,7 @@ import { ToleranceField } from './Fields.tsx';
 import { Hint } from './Hint.tsx';
 import { Problem } from './Problem.tsx';
 import { StateNameInput } from './StatesField.tsx';
+import { Toggle } from './Toggle.tsx';
 
 /**
  * Says that this edits the value itself, not one size's fix, and what a window of another size than the value was
@@ -135,18 +136,15 @@ export function EditOutcome({ preview, agreed, onAgree }: OutcomeProps) {
           <p className="warn" id="dropped-fixes">
             {droppedFixesText(droppedFixes)}
           </p>
-          <label className="toggle">
-            <input
-              type="checkbox"
-              className="switch"
-              aria-describedby="dropped-fixes"
-              checked={agreed}
-              onChange={(event) => {
-                onAgree(event.target.checked ? droppedFixes : []);
-              }}
-            />
+          <Toggle
+            checked={agreed}
+            describedBy="dropped-fixes"
+            onChange={(agrees) => {
+              onAgree(agrees ? droppedFixes : []);
+            }}
+          >
             {droppedFixes.length === 1 ? 'Remove its fix' : 'Remove its fixes'}
-          </label>
+          </Toggle>
         </div>
       )}
     </>

@@ -3,6 +3,7 @@
 
 import { MOVING_HINT, type MovingContent } from '../lib/moving.ts';
 import { Hint } from './Hint.tsx';
+import { Toggle } from './Toggle.tsx';
 
 interface Props {
   /** What the option comes to for the check's kind. */
@@ -16,18 +17,9 @@ export function MovingContentField({ moving, appName, onMayMove }: Props) {
   return (
     <div className="field">
       <span className="name">
-        <label className="toggle">
-          <input
-            type="checkbox"
-            className="switch"
-            aria-describedby="hint-may-move"
-            checked={moving.kind !== 'fixed'}
-            onChange={(event) => {
-              onMayMove(event.target.checked);
-            }}
-          />
+        <Toggle checked={moving.kind !== 'fixed'} describedBy="hint-may-move" onChange={onMayMove}>
           This content may move
-        </label>
+        </Toggle>
         <Hint topic="This content may move" id="hint-may-move">
           {MOVING_HINT}
         </Hint>
