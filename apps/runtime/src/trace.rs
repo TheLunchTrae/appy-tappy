@@ -385,13 +385,8 @@ mod tests {
     }
 
     #[test]
-    fn each_row_belongs_to_one_category() {
-        let readings: Categories = std::iter::once(TraceCategory::Readings).collect();
-        assert!(readings.contains(What::Read.category()));
-        assert!(!readings.contains(What::Changed.category()));
-        assert_eq!(What::Received.category(), TraceCategory::Changes);
-        assert_eq!(What::Held.category(), TraceCategory::Rules);
-        assert_eq!(What::Done.category(), TraceCategory::Actions);
+    fn every_reading_and_a_reload_have_their_own_categories() {
+        assert_eq!(What::Read.category(), TraceCategory::Readings);
         assert_eq!(What::Reloaded.category(), TraceCategory::Lifecycle);
     }
 

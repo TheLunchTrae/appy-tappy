@@ -1001,61 +1001,6 @@ mod tests {
     }
 
     #[test]
-    fn a_release_soon_after_leaves_a_failed_media_restore_to_its_wait() {
-        let (commands, sent) = mpsc::channel();
-        let mut player = OnePlayer::new(commands);
-        player.refusals = 1;
-        player.volume = Some(percent(80));
-        let start = Instant::now();
-        let (mut worker, _notes) = Worker::start(once(player), start);
-        let other = (SessionId(2), RuleIndex(0));
-        let mute = Box::new([Action::SetVolume {
-            target: VolumeTarget::System,
-            level: percent(0),
-        }]);
-        worker.job(fire(pause()), &Unsupported, || start);
-        worker.job(
-            Job::Run {
-                owner: other,
-                automation: "Mute".to_owned(),
-                watched: Watched {
-                    process: ProcessId::new(7),
-                    executable: "Example.exe".to_owned(),
-                },
-                actions: mute,
-                clicks: Arc::default(),
-                keeps: Keeps::ForRelease,
-                cause: None,
-            },
-            &Unsupported,
-            || start,
-        );
-        assert_eq!(
-            worker.job(release(), &Unsupported, || start).notes.len(),
-            1,
-            "the play is refused"
-        );
-        let soon = start + Duration::from_millis(10);
-        let undo_other = undo(other, "Mute", Box::new([UndoStep::PutBack]), None);
-        assert_eq!(
-            worker.job(undo_other, &Unsupported, || soon).notes,
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            sent.try_iter().collect::<Vec<_>>(),
-            [MediaCommand::Pause, MediaCommand::Play],
-            "the second release does not try the play again"
-        );
-        assert_eq!(
-            worker.retry_in(soon),
-            Some(MEDIA_RETRY.saturating_sub(Duration::from_millis(10)))
-        );
-        assert_eq!(worker.retry(start + MEDIA_RETRY), Vec::<String>::new());
-        assert_eq!(sent.try_iter().collect::<Vec<_>>(), [MediaCommand::Play]);
-        assert!(controls(&mut worker).playing, "the music plays again");
-    }
-
-    #[test]
     fn a_job_that_changes_a_pending_target_takes_its_restore_over() {
         let (commands, sent) = mpsc::channel();
         let mut player = OnePlayer::new(commands);

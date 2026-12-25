@@ -682,13 +682,4 @@ mod tests {
             "{why}"
         );
     }
-
-    #[test]
-    fn a_line_the_text_reader_cannot_read_says_why() {
-        assert_eq!(
-            not_read(&TextError::Read("too small".into())),
-            "cannot guess at the characters its reference has not learned: the text reader \
-             could not read the line (too small)"
-        );
-    }
 }

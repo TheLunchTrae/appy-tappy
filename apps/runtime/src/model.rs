@@ -707,8 +707,8 @@ mod tests {
     use appytappy_engine::RuleIndex;
 
     use super::*;
-    use crate::plan::examples::{number, pause, plan, plan_with_cooldown, signal, value};
     use crate::plan::Runs;
+    use crate::plan::examples::{number, pause, plan, plan_with_cooldown, signal, value};
 
     fn plans(apps: &[(&str, &Arc<AppPlan>)]) -> BTreeMap<String, Arc<AppPlan>> {
         apps.iter()
