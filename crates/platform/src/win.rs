@@ -2,7 +2,8 @@
 //! value or an error and makes no decisions of its own.
 //!
 //! Each host service has its own module here. The services that run a thread
-//! of their own start it with [`wait_for_start`] and end it with [`join`].
+//! of their own start it with [`wait_for_start`]. The tray and the window watch
+//! end theirs with [`join`]; the reload thread runs until the program ends.
 
 use std::io;
 use std::sync::mpsc::Receiver;
