@@ -158,11 +158,12 @@ mod tests {
             crate::enable_autostart(Path::new("runtime.exe")),
             crate::disable_autostart(),
             crate::autostart_state().map(drop),
+            autostart_registered("AppyTappy").map(drop),
             startup_approval("AppyTappy").map(drop),
             crate::lower_thread_priority(),
         ]
         .map(|result| result.expect_err("unsupported").kind());
-        assert_eq!(kinds, [io::ErrorKind::Unsupported; 11]);
+        assert_eq!(kinds, [io::ErrorKind::Unsupported; 12]);
         assert_eq!(LocalTime::now(), None);
     }
 }
