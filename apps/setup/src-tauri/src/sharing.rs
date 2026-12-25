@@ -19,7 +19,6 @@
 //! [`LARGEST_PICTURE`], and holds it to what the runtime asks of a saved file.
 
 use std::collections::BTreeMap;
-use std::error::Error;
 use std::fmt;
 use std::io::{self, Cursor, Read as _};
 
@@ -834,29 +833,6 @@ impl fmt::Display for ShareError {
     }
 }
 
-impl Error for ShareError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Zip(error) => Some(error),
-            Self::File(error) => Some(error),
-            Self::Read(error) | Self::Pack(error) => Some(error),
-            Self::Value { source, .. } | Self::Reference { source, .. } => Some(source),
-            Self::Automations(error) => Some(error),
-            Self::Automation { problem, .. } => Some(&**problem),
-            Self::ClickPicture { source, .. } => Some(source),
-            Self::TooLarge
-            | Self::SameName
-            | Self::NotShared
-            | Self::About(_)
-            | Self::Format(_)
-            | Self::Empty
-            | Self::NoAppFile(_)
-            | Self::NoPicture(_)
-            | Self::TooManyPixels => None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
@@ -1074,10 +1050,6 @@ mod tests {
                  file it can read",
                 "{read}"
             );
-            assert!(
-                unread.source().is_some_and(<dyn Error>::is::<SavedError>),
-                "the cause is kept"
-            );
         }
         let mut taught = app("Example App");
         taught.references.push(digits(1));
@@ -1091,10 +1063,6 @@ mod tests {
                 unread.to_string(),
                 "the reference Digits cannot be read: its picture ref-digits-1.png is not a PNG \
                  file it can read"
-            );
-            assert!(
-                unread.source().is_some_and(<dyn Error>::is::<SavedError>),
-                "the cause is kept"
             );
         }
         let other_size = png(3, 2, [0, 0, 255, 255]);

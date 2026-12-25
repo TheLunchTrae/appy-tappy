@@ -1,7 +1,6 @@
 //! Tests of turning the checks and characters the UI describes into their
 //! saved form, and of the words for what cannot be saved or read.
 
-use std::error::Error as _;
 use std::io;
 
 use crate::ticket::Ticket;
@@ -588,7 +587,6 @@ fn a_saved_sample_the_reference_leaves_out_is_not_learned_or_saved() {
         "Can't learn from its saved picture of \"12\": it shows 1 character but the text has \
          2. Characters that touch count as one. Remove it under Saved pictures it can't learn."
     );
-    assert!(error.source().is_some());
     let dropped = CharactersSpec {
         dropped: vec![picture.clone()],
         ..kept.clone()
@@ -945,7 +943,6 @@ fn a_label_the_reference_cannot_learn_names_the_text() {
         "Can't learn from the box with the text \"12\": it shows 1 character but the text has \
          2. Characters that touch count as one."
     );
-    assert!(error.source().is_some());
     // A kept reading comes before the boxes, and the words say which it is.
     let recording = recording_of(&page());
     let kept = vec![RecordedLabel {
