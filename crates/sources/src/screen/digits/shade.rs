@@ -47,6 +47,10 @@ const DARKEST: u32 = 51;
 /// lighter color's, and the color still be the lighter one under a shade.
 const OFF: u8 = 12;
 
+/// How far red, green, and blue may each be apart in two pixels of a
+/// background with no shade over either.
+const UNSHADED: u8 = 6;
+
 /// How light a pixel is at least, in the lightest of its red, green, and
 /// blue, for it to tell how much of a color a shade leaves there.
 const FAINT: u8 = 48;
@@ -99,6 +103,40 @@ pub(super) fn lit(
             let lit = |(at, &pixel)| whole(pixel, shade.left(at, width));
             Some((0..).zip(pixels).map(lit).collect())
         })
+}
+
+/// What lies behind a column of an image where it is darker than behind the
+/// image's text, as under a shade.
+///
+/// Under a dark enough shade, text and the background beside the shade are
+/// one color to a reader, and no layer holds the text.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Darker {
+    /// The background outside the shade.
+    lit: Rgb,
+    /// What the column shows at its top and at its bottom.
+    ends: [Rgb; 2],
+}
+
+impl Darker {
+    /// The column that shows `ends` at its top and at its bottom, or `None`
+    /// where one of them is about `lit`.
+    pub(super) fn than(lit: Rgb, ends: [Rgb; 2]) -> Option<Self> {
+        let darker = ends.into_iter().all(|end| !end.near(lit, UNSHADED));
+        darker.then_some(Self { lit, ends })
+    }
+
+    /// Whether `pixel` of the column is `color` under a shade that leaves
+    /// as much of the background, and stands out from it.
+    pub(super) fn shows(self, color: Rgb, pixel: Rgb) -> bool {
+        let Some(part) = part(color, pixel) else {
+            return false;
+        };
+        let behind = shaded(self.lit, part);
+        self.ends
+            .into_iter()
+            .all(|end| end.near(behind, OFF) && !pixel.near(end, OFF))
+    }
 }
 
 /// How many of `pixels` have each of `colors` colors, by its place, and
@@ -198,6 +236,16 @@ fn shaded(color: Rgb, part: u32) -> Rgb {
     }
 }
 
+/// Whether `pixel` is lighter than a black sheet that leaves `part` of a
+/// color shows white, by more than [`OFF`], so that it lies under no such
+/// sheet.
+fn lighter(pixel: Rgb, part: u32) -> bool {
+    channels(pixel)
+        .into_iter()
+        .zip(channels(shaded(WHITE, part)))
+        .any(|(shows, most)| shows > most.saturating_add(OFF))
+}
+
 /// The color that shows as `color` under a shade that leaves `part` of
 /// it, as near as a color can be: no lighter than white.
 fn whole(color: Rgb, part: u32) -> Rgb {
@@ -246,7 +294,8 @@ impl Shade {
     /// 3. The pair's pixels leave the edge several places it may lie in,
     ///    as where it runs between two characters. It lies where the
     ///    fewest pixels there show a color of the wrong side
-    ///    ([`Tally::settled`]).
+    ///    ([`Tally::settled`]), with every pixel lighter than the shade
+    ///    leaves white outside it.
     /// 4. A shade's edge can be soft, and may lie a row off. So the row
     ///    on each side of it keeps as much as it shows of the row beyond
     ///    it, further from the edge ([`kept`]).
@@ -276,7 +325,7 @@ impl Shade {
             (None, Some(_)) => true,
             (_, None) => false,
         };
-        let (edge, lines) = if is_down {
+        let (mut edge, lines) = if is_down {
             (down?, lines.1)
         } else {
             (across?, lines.0)
@@ -339,6 +388,9 @@ impl Shade {
             if !(places.start..last).contains(&line) {
                 continue;
             }
+            if lighter(pixel, part) {
+                edge.beside(line);
+            }
             match (shows(&light, pixel), shows(&dark, pixel)) {
                 (true, false) => told.count(line, Side::Light),
                 (false, true) => told.count(line, Side::Dark),
@@ -392,20 +444,11 @@ impl Shade {
                     .clamp(part, WHOLE);
             }
         }
-        // A black sheet leaves white no lighter than its part of it, so a
-        // pixel lighter than that lies under no such sheet. Beside the
-        // shade, that part is the whole, and no pixel is lighter. Made light
-        // again, it would be white whatever it showed, and text that
-        // light would be gone.
-        let lighter = |(at, pixel): (usize, &Rgb)| {
-            let left = left.get(line(at)).copied().unwrap_or(WHOLE);
-            let most = channels(shaded(WHITE, left)).map(|most| most.saturating_add(OFF));
-            channels(*pixel)
-                .into_iter()
-                .zip(most)
-                .any(|(shows, most)| shows > most)
-        };
-        if (0..).zip(pixels).any(lighter) {
+        // Made light again, a pixel lighter than the shade leaves white
+        // would be white whatever it showed, and text that light would be
+        // gone. Beside the shade, no pixel is lighter.
+        let mut lights = (0..).zip(pixels);
+        if lights.any(|(at, &pixel)| lighter(pixel, left.get(line(at)).copied().unwrap_or(WHOLE))) {
             return None;
         }
         Some(Self {
@@ -471,6 +514,18 @@ struct Edge {
     places: Range<usize>,
     /// How many pixels are on the wrong side.
     wrong: u32,
+}
+
+impl Edge {
+    /// Leaves out the places that would have row or column `line`, one
+    /// between the first of them and the last, under the shade.
+    fn beside(&mut self, line: usize) {
+        let next = line.saturating_add(1);
+        match self.shade {
+            Lies::Before => self.places.end = self.places.end.min(next),
+            Lies::After => self.places.start = self.places.start.max(next),
+        }
+    }
 }
 
 /// Which side of its edge a shade lies on.
@@ -926,6 +981,80 @@ mod tests {
         assert_eq!(lit(gray(139)), None);
         assert_eq!(lit(rgb(0, 139, 0)), None);
         assert_eq!(lit(WHITE), None);
+    }
+
+    #[test]
+    fn a_shade_s_edge_lies_past_a_pixel_lighter_than_it_leaves_white() {
+        // White on the left and gray text on the right on black, half as
+        // light. A column between the two has more pixels as light as the
+        // dark text than it has white ones, as the edge of a stroke does,
+        // and lies beside the shade all the same.
+        let picture = |mirrored: bool| -> Vec<Rgb> {
+            (0..256_usize)
+                .map(|at| {
+                    let across = at.rem_euclid(16);
+                    let x = if mirrored { 15 - across } else { across };
+                    match (x, at.div_euclid(16)) {
+                        (2..4, _) => WHITE,
+                        (7, 3) => gray(200),
+                        (7, 4..8) | (12..14, _) => gray(127),
+                        _ => gray(0),
+                    }
+                })
+                .collect()
+        };
+        for mirrored in [false, true] {
+            let pixels = picture(mirrored);
+            let mut own: Vec<Option<u8>> = pixels
+                .iter()
+                .map(|&pixel| {
+                    let place = match pixel {
+                        WHITE => 1,
+                        _ if pixel == gray(127) => 2,
+                        _ => 0,
+                    };
+                    Some(place)
+                })
+                .collect();
+            // The column between is a blend along an edge.
+            for (own, &pixel) in own.iter_mut().zip(&pixels).skip(3 * 16).take(5 * 16) {
+                if pixel != WHITE {
+                    *own = None;
+                }
+            }
+            let lit = lit(&pixels, SIZE, &[gray(0), WHITE, gray(127)], &own).unwrap();
+            let at = |x: usize, y: usize| {
+                let x = if mirrored { 15 - x } else { x };
+                lit[y * 16 + x]
+            };
+            assert_eq!([at(7, 3), at(7, 5)], [gray(200), gray(127)]);
+            assert_eq!(at(12, 0), WHITE);
+        }
+    }
+
+    #[test]
+    fn a_pixel_shows_a_color_under_the_shade_that_lies_over_the_ground_too() {
+        // A quarter of the ground, and a quarter of white on it.
+        let ends = [gray(5), gray(5)];
+        let column = Darker::than(gray(20), ends).unwrap();
+        assert!(column.shows(WHITE, gray(63)));
+        // It stands out from the ground by more than 12.
+        assert!(column.shows(gray(90), gray(18)));
+        assert!(!column.shows(gray(80), gray(17)));
+        // As bright on the ground as it is beside the shade, it is a
+        // color of its own.
+        let ends = [gray(5), gray(20)];
+        assert!(Darker::than(gray(20), ends).is_none());
+        // Ground more than 6 darker is under a shade.
+        assert!(Darker::than(gray(20), [gray(14); 2]).is_none());
+        assert!(Darker::than(gray(20), [gray(13); 2]).is_some());
+        // The shade leaves as much of the ground as of the color, within
+        // 12, at the column's top and bottom.
+        let column = |ends| Darker::than(gray(40), ends).unwrap();
+        assert!(column([gray(22), gray(22)]).shows(WHITE, gray(64)));
+        assert!(!column([gray(22), gray(23)]).shows(WHITE, gray(64)));
+        // A color the shade can't leave.
+        assert!(!column([gray(10), gray(10)]).shows(rgb(255, 0, 0), gray(64)));
     }
 
     #[test]

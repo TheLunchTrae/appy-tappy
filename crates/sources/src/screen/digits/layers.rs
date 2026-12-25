@@ -36,7 +36,7 @@ use std::ops::{BitOr, Range};
 
 use super::super::{Image, Rgb, Size};
 use super::ink::{Ink, index};
-use super::shade;
+use super::shade::{self, Darker};
 
 /// The most colors an image is split into.
 const MAX_COLORS: usize = 12;
@@ -77,6 +77,13 @@ const MEETS: u32 = 2;
 /// How many pixels that touch one another the smallest piece of a color
 /// has that can be a character: a point two pixels wide.
 const SPECK: usize = 4;
+
+/// The darkest color.
+const BLACK: Rgb = Rgb {
+    red: 0,
+    green: 0,
+    blue: 0,
+};
 
 /// One layer of an image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -529,15 +536,65 @@ impl Layers {
     /// colors close in: what else the image shows that could be a
     /// character, such as text in another color. A color that reaches the
     /// image's edge is the scene behind the text, and none of its pixels
-    /// there count.
+    /// there count, but for those that show one of the image's colors under
+    /// a shade ([`Darker::shows`]): text so dark that it is the background's
+    /// color to a reader.
     pub(super) fn others(&self, own: Layer) -> Ink {
-        let inked = self
+        let mut inked: Vec<bool> = self
             .color
             .iter()
             .zip(&self.open)
             .map(|(&color, &open)| !open && Layer::Color(color) != own)
             .collect();
+        let dimmed = |behind: Darker, pixel: Rgb| {
+            self.colors
+                .iter()
+                .any(|&color| Some(color) != self.background() && behind.shows(color, pixel))
+        };
+        let columns = self.columns_under_shade(own);
+        let pixels = self.pixels.iter().zip(&self.color).zip(&self.open);
+        for ((inked, ((&pixel, &color), &open)), behind) in
+            inked.iter_mut().zip(pixels).zip(columns.iter().cycle())
+        {
+            if let &Some(behind) = behind
+                && open
+                && color == self.background
+            {
+                *inked = dimmed(behind, pixel);
+            }
+        }
         Ink::new(inked, self.size)
+    }
+
+    /// What lies behind each column that shows darker at its top and at its
+    /// bottom than most of the columns with ink of `own` do, or `None` for
+    /// one that does not. It is empty where none does.
+    fn columns_under_shade(&self, own: Layer) -> Vec<Option<Darker>> {
+        let width = index(self.size.width).max(1);
+        let last = self.pixels.len().saturating_sub(width);
+        let behind = || {
+            let bottom = self.pixels.iter().skip(last);
+            let ends = self.pixels.iter().zip(bottom).take(width);
+            ends.map(|(&top, &bottom)| [top, bottom])
+        };
+        let mut with_text = vec![false; width];
+        for row in self.inked.chunks(width) {
+            for (with_text, &layer) in with_text.iter_mut().zip(row) {
+                *with_text |= Layer::Color(layer) == own;
+            }
+        }
+        let mut lit: Vec<Rgb> = behind()
+            .zip(with_text)
+            .filter(|&(_, with_text)| with_text)
+            .flat_map(|(ends, _)| ends)
+            .collect();
+        lit.sort_unstable_by_key(|&color| apart(color, BLACK));
+        let lit = lit.get(lit.len().div_euclid(2)).copied();
+        let columns: Vec<Option<Darker>> = behind().map(|ends| Darker::than(lit?, ends)).collect();
+        if columns.iter().all(Option::is_none) {
+            return Vec::new();
+        }
+        columns
     }
 }
 

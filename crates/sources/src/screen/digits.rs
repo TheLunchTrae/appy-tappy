@@ -3757,6 +3757,42 @@ mod tests {
         assert_eq!(shade_sweep(40), (70, 72));
     }
 
+    #[test]
+    fn a_number_reads_as_no_other_wherever_a_dark_shade_s_edge_crosses_it() {
+        // On near black, a shade that leaves a quarter of each color or less
+        // makes the red text about as dark as the background beside it. On
+        // the lighter gray and with most of the picture under the shade,
+        // the background it leaves is the more common.
+        let [.., near_black, _, _, black_on_black] = SCHEMES;
+        let on_gray = Colors {
+            background: [40, 40, 40],
+            ..near_black
+        };
+        let reader = taught(28, &LABELS);
+        // At how many of `edges` "74.05%" reads.
+        let reads = |colors, height, part, right: bool, edges: Range<u32>| {
+            let pen = Pen {
+                colors,
+                ..pen(height, 0.3)
+            };
+            let plain = draw_text("74.05%", pen, canvas(height));
+            edges
+                .filter(|&edge| {
+                    let image = shaded(&plain, part, |x, _| (x >= edge) == right);
+                    let said = reader.read(&image, false);
+                    let wrong = said.as_ref().is_ok_and(|said| *said != number(74.05));
+                    assert!(!wrong, "{edge} of {height} in {colors:?}: {said:?}");
+                    said.is_ok()
+                })
+                .count()
+        };
+        assert_eq!(reads(near_black, 20, 64, false, 0..180), 75);
+        assert_eq!(reads(on_gray, 20, 56, true, 0..180), 71);
+        // Black in a white outline on black: the shade's edge lies right
+        // before the point, whose own edge is as light as either side.
+        assert_eq!(reads(black_on_black, 28, 64, true, 56..72), 16);
+    }
+
     /// The columns of `left` before `edge`, and those of `right` from it:
     /// two pictures of one size.
     fn side_by_side(left: &Image, right: &Image, edge: u32) -> Image {

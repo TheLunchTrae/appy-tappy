@@ -82,7 +82,9 @@ without it.
 
 Small text under a shade reads less often: in the reader's tests, about
 four in five pictures of digits 20 pixels tall with a shade over a part
-read, and nearly all at 28 and 40. None reads as another number.
+read, and nearly all at 28 and 40. None reads as another number. Under a
+shade so dark that text in it is the background's color to a reader, the
+read fails rather than leave that text out.
 
 Each color is a layer, and the characters are in one of them. The typed text
 chooses the layer a lesson learns from, so a box whose text is typed as it
