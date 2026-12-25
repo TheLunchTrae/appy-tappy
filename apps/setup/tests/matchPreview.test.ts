@@ -10,7 +10,6 @@ import {
   SELECTED_TINT,
   awaited,
   barLegend,
-  layersOf,
   nearLine,
   paint,
   paintedOf,
@@ -312,12 +311,6 @@ describe('tints', () => {
       { color: magenta, striped: true },
     ]);
   });
-
-  test('pair with the layers of each kind of answer in order', () => {
-    const [filled, empty, near] = [layer([[0, 1]]), layer([[1, 2]]), layer([[2, 3]])];
-    expect(layersOf({ kind: 'barFill', filled, empty })).toEqual([filled, empty]);
-    expect(layersOf({ kind: 'color', near, average: WHITE, distance: 0, matches: true })).toEqual([near]);
-  });
 });
 
 describe('paint', () => {
@@ -355,12 +348,6 @@ describe('paint', () => {
     expect(pixel(pixels, 2)).toEqual([0, 0, 0, 0]);
   });
 
-  test('shows no matches as a clear rectangle and every match as a full one', () => {
-    expect(paint({ area: box(3, 2), layers: [layer([])], tints: [magenta] }).every((byte) => byte === 0)).toBe(true);
-    const all = paint({ area: box(3, 2), layers: [layer([[0, 6]])], tints: [magenta] });
-    expect([0, 1, 2, 3, 4, 5].every((index) => (pixel(all, index)[3] ?? 0) > 0)).toBe(true);
-  });
-
   test('leaves a layer with too many runs to draw clear', () => {
     const pixels = paint({ area: box(3, 2), layers: [layer(null, 5)], tints: [magenta] });
     expect(pixels.every((byte) => byte === 0)).toBe(true);
@@ -374,6 +361,9 @@ describe('paint', () => {
       layers: [filled, empty],
       tints: tintsFor(bar.rule),
     });
+    const color: PreviewRequest = { ...bar, rule: { kind: 'color', color: GREEN, tolerance: 0 } };
+    const view: MatchView = { kind: 'color', near: filled, average: WHITE, distance: 0, matches: true };
+    expect(paintedOf({ request: color, view }).layers).toEqual([filled]);
   });
 });
 

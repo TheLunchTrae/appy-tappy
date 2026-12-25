@@ -20,13 +20,10 @@ pub struct Ink {
 }
 
 impl Ink {
-    /// The ink of an image of `size`: whether each of its pixels is, row
-    /// by row from the top.
     pub(super) const fn new(inked: Vec<bool>, size: Size) -> Self {
         Self { inked, size }
     }
 
-    /// No ink in an image of `size`.
     pub(super) fn none(size: Size) -> Self {
         let pixels = index(size.width).saturating_mul(index(size.height));
         Self::new(vec![false; pixels], size)
@@ -42,11 +39,7 @@ impl Ink {
     /// is.
     #[must_use]
     pub fn at(&self, x: u32, y: u32) -> bool {
-        x < self.size.width
-            && index(y)
-                .checked_mul(index(self.size.width))
-                .and_then(|start| self.inked.get(start.checked_add(index(x))?))
-                .is_some_and(|&inked| inked)
+        self.row(y).get(index(x)).is_some_and(|&inked| inked)
     }
 
     /// How many pixels of row `y` in `columns` are ink. The columns and
@@ -69,7 +62,6 @@ impl Ink {
             .unwrap_or_default()
     }
 
-    /// Which columns hold ink in `rows`.
     pub(super) fn columns(&self, rows: Range<u32>) -> Vec<bool> {
         let mut columns = vec![false; index(self.size.width)];
         for y in rows {
@@ -130,7 +122,7 @@ mod tests {
                 .flat_map(|row| row.bytes())
                 .map(|cell| cell == b'#')
                 .collect(),
-            size: Size { width, height },
+            size: Size::new(width, height),
         }
     }
 

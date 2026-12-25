@@ -51,27 +51,12 @@ export function held(saving: boolean, start: unknown, now: unknown): Held {
   return sameContent(start, now) ? 'nothing' : 'unsaved';
 }
 
-/** What a press that leaves a flow does: leave at once, ask first, or wait for the save. */
-export type Leave = 'leave' | 'ask' | 'wait';
-
-/** What a press that leaves a flow holding `now` does: work not saved is lost only once the user agrees. */
-export function onLeave(now: Held): Leave {
-  switch (now) {
-    case 'nothing':
-      return 'leave';
-    case 'unsaved':
-      return 'ask';
-    case 'saving':
-      return 'wait';
-  }
-}
-
 /**
- * What closing the window does while the flows hold `now`, with `keeping` while leaving saves their drafts: it waits
- * for any save, as a press does, since the window would go before the save ends.
+ * What closing the window meets while the flows hold `now`: with `keeping`, while leaving saves their drafts, a save,
+ * which closing waits for since the window would go before it ends.
  */
-export function onClose(now: Held, keeping: boolean): Leave {
-  return keeping ? 'wait' : onLeave(now);
+export function onClose(now: Held, keeping: boolean): Held {
+  return keeping ? 'saving' : now;
 }
 
 /** Tells `report` what the flow holds whenever that changes, and that it holds nothing once the flow goes. */

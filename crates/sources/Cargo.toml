@@ -60,6 +60,7 @@ windows = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+appytappy-config = { workspace = true, features = ["examples"] }
 # Generates images for the reference-image round trip, a trust boundary.
 proptest.workspace = true
 

@@ -1,15 +1,4 @@
 //! Which running window belongs to an app.
-//!
-//! An app is found by a [`WindowMatch`] rather than an exact executable
-//! name: patterns on the window's title, class, and executable. The
-//! executable always has to match, since the runtime watches an app's
-//! process; the title and class may be required too, and a fallback says
-//! whether any window of the executable will do when none matches everything
-//! required. The setup app fills one in from the window the user picked, the
-//! user may loosen it with wildcards, and the runtime finds the app's window
-//! with the same rules.
-
-use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
@@ -19,13 +8,8 @@ use serde::{Deserialize, Serialize};
 /// A pattern made from a text always matches that text, because a `*` or `?`
 /// in the text also matches itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pattern {
-    /// The pattern as written.
-    text: String,
-    matcher: Matcher,
-}
+pub struct Pattern(Matcher);
 
-/// The forms used by process detection and window matching.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Matcher {
     Any,
@@ -37,51 +21,43 @@ impl Pattern {
     /// The pattern `text`.
     #[must_use]
     pub fn new(text: &str) -> Self {
-        let matcher = match text {
+        Self(match text {
             "*" => Matcher::Any,
-            _ if text.contains(['*', '?']) => {
-                Matcher::Wildcard(text.to_lowercase().chars().collect())
-            },
-            _ => Matcher::Literal(text.to_lowercase()),
-        };
-        Self {
-            text: text.to_owned(),
-            matcher,
-        }
-    }
-
-    /// The pattern as written.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.text
+            _ if text.contains(['*', '?']) => Matcher::Wildcard(folded(text).collect()),
+            _ => Matcher::Literal(folded(text).collect()),
+        })
     }
 
     /// Whether `candidate` matches, ignoring case.
     #[must_use]
     pub fn matches(&self, candidate: &str) -> bool {
-        match &self.matcher {
+        match &self.0 {
             Matcher::Any => true,
             // Executables generally have ASCII names. Snapshot scans compare
             // each name against every watched application.
             Matcher::Literal(text) => {
                 text.eq_ignore_ascii_case(candidate)
-                    || (!candidate.is_ascii() && *text == candidate.to_lowercase())
+                    || (!candidate.is_ascii() && text.chars().eq(folded(candidate)))
             },
-            Matcher::Wildcard(pattern) => glob(pattern, candidate.to_lowercase().chars()),
+            Matcher::Wildcard(pattern) => glob(pattern, folded(candidate)),
         }
     }
 }
 
-impl fmt::Display for Pattern {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.text)
-    }
+/// `text` with its case ignored, one character at a time:
+/// [`str::to_lowercase`] writes a capital sigma one way at the end of a word
+/// and another inside it, so a pattern that stops partway through a word
+/// would not match.
+fn folded(text: &str) -> impl Iterator<Item = char> + Clone {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|character| if character == 'ς' { 'σ' } else { character })
 }
 
 /// Whether `text` matches `pattern`. On a mismatch after a `*`, the `*` takes
 /// one more character and matching resumes, so the work stays near the
 /// product of the two lengths at worst.
-fn glob(mut pattern: &[char], mut text: std::str::Chars<'_>) -> bool {
+fn glob(mut pattern: &[char], mut text: impl Iterator<Item = char> + Clone) -> bool {
     // The pattern after the last star and where it stops in the folded text.
     let mut star = None;
     loop {
@@ -129,7 +105,6 @@ pub struct MustMatch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Fit {
     fallback: bool,
-    misses: usize,
     /// Whether the title and the class missed, in that order, so a tie goes
     /// to the window matching the title.
     missed: [bool; 2],
@@ -171,23 +146,6 @@ pub struct WindowMatch {
 }
 
 impl WindowMatch {
-    /// A match for `window` that requires only its executable, which suits
-    /// the many apps whose title changes as they run; the title and class
-    /// still pick between the executable's windows.
-    #[must_use]
-    pub fn exact(window: WindowFacts<'_>) -> Self {
-        Self {
-            title: Pattern::new(window.title),
-            class: Pattern::new(window.class),
-            executable: Pattern::new(window.executable),
-            must_match: MustMatch {
-                title: false,
-                class: false,
-            },
-            fallback: false,
-        }
-    }
-
     /// How well `window` fits, or `None` when its executable differs, or it
     /// neither qualifies nor may be taken as the fallback.
     #[must_use]
@@ -198,13 +156,9 @@ impl WindowMatch {
         let title = self.title.matches(window.title);
         let class = self.class.matches(window.class);
         let qualifies = (title || !self.must_match.title) && (class || !self.must_match.class);
-        (qualifies || self.fallback).then(|| {
-            let missed = [!title, !class];
-            Fit {
-                fallback: !qualifies,
-                misses: missed.iter().filter(|&&miss| miss).count(),
-                missed,
-            }
+        (qualifies || self.fallback).then_some(Fit {
+            fallback: !qualifies,
+            missed: [!title, !class],
         })
     }
 
@@ -234,6 +188,7 @@ impl WindowMatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_file::WindowDef;
 
     #[test]
     fn wildcards_match_runs_and_single_characters() {
@@ -244,6 +199,10 @@ mod tests {
             ("keeper.exe", "\u{212a}eeper.EXE", true),
             ("MÜNCHEN", "München", true),
             ("MÜNCHEN", "Zürich", false),
+            ("ΑΣ*", "ΑΣΑ", true),
+            ("ΑΣ*", "ασα", true),
+            ("ΑΣ", "ας", true),
+            ("ας", "ΑΣ", true),
             ("?Ü*", "München", true),
             ("*🌗?", "a🌗🌗x", true),
             ("*🌗?", "a🌗xy", false),
@@ -273,12 +232,9 @@ mod tests {
     }
 
     #[test]
-    fn a_pattern_keeps_its_text_and_matches_it() {
+    fn a_pattern_made_from_a_text_matches_it() {
         for text in ["Page 3 * draft", "What? Me?", "Media Player", ""] {
-            let pattern = Pattern::new(text);
-            assert_eq!(pattern.as_str(), text);
-            assert_eq!(pattern.to_string(), text);
-            assert!(pattern.matches(text), "{text:?}");
+            assert!(Pattern::new(text).matches(text), "{text:?}");
         }
     }
 
@@ -303,7 +259,7 @@ mod tests {
     fn requiring(title: bool, class: bool) -> WindowMatch {
         WindowMatch {
             must_match: MustMatch { title, class },
-            ..WindowMatch::exact(WINDOW)
+            ..WindowDef::exact(WINDOW).to_match()
         }
     }
 
@@ -332,19 +288,6 @@ mod tests {
                 [WINDOW, renamed, dialog, other].map(|window| matcher.fit(window).is_some());
             assert_eq!(found, expected, "requiring {title} {class}");
         }
-    }
-
-    #[test]
-    fn a_new_match_requires_only_the_executable() {
-        let matcher = WindowMatch::exact(WINDOW);
-        assert_eq!(
-            matcher.must_match,
-            MustMatch {
-                title: false,
-                class: false
-            }
-        );
-        assert!(!matcher.fallback);
     }
 
     #[test]
@@ -377,7 +320,7 @@ mod tests {
 
     #[test]
     fn ranking_prefers_more_fields_then_the_title() {
-        let matcher = WindowMatch::exact(WINDOW);
+        let matcher = WindowDef::exact(WINDOW).to_match();
         let windows = [
             with("Settings", "#32770", "Example.exe"),
             with("Media Player", "PlayerWindow", "Player.exe"),

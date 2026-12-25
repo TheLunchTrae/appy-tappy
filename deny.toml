@@ -1,13 +1,11 @@
-# Agents add dependencies autonomously, so the supply-chain gate is strict:
-# vulnerabilities and unmaintained advisories deny (the pinned default), and
-# yanked crates are promoted to deny. Duplicate versions surface as warnings,
-# not failures.
 # AppyTappy ships for Windows only, so the checks read the dependency graph
 # for that target. On Linux and macOS, Tauri and its plugins pull in crates,
 # such as the unmaintained zvariant, that the shipped program never builds.
 [graph]
 targets = ["x86_64-pc-windows-msvc"]
 
+# Agents add dependencies on their own, so an unmaintained crate fails the
+# check at any depth, not only as a direct dependency.
 [advisories]
 unmaintained = "all"
 yanked = "deny"
@@ -44,10 +42,8 @@ confidence-threshold = 0.8
 ignore = true
 
 [bans]
-multiple-versions = "warn"
 wildcards = "deny"
 
 [sources]
-allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 unknown-git = "deny"
 unknown-registry = "deny"

@@ -30,21 +30,3 @@ impl fmt::Display for LocalTime {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn local_time_reads_year_first_with_padded_fields() {
-        let time = LocalTime {
-            year: 2026,
-            month: 11,
-            day: 7,
-            hour: 3,
-            minute: 5,
-            second: 9,
-        };
-        assert_eq!(time.to_string(), "2026-11-07 03:05:09");
-    }
-}

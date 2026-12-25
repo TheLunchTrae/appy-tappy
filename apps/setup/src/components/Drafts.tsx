@@ -1,9 +1,8 @@
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 
-import { Question, useQuestion } from './Question.tsx';
+import { Question, useAskFirst } from './Question.tsx';
 import { type CaptureSetup, keptSetup } from '../lib/captureDraft.ts';
 import { type Resumed, unfinishedText } from '../lib/drafts.ts';
-import { background } from '../lib/repeat.ts';
 
 /** The mark on a draft's row: Draft for a new item, Draft changes for a saved one that has a draft. */
 export function DraftPill({ changes = false }: { readonly changes?: boolean }) {
@@ -27,60 +26,31 @@ export function DraftNote({
 }
 
 interface ActionsProps {
-  /** The draft's name, which the buttons name for screen readers. */
   readonly name: string;
-  /** Why it cannot be finished, which leaves only Delete, or null. */
-  readonly problem: string | null;
-  readonly onFinish: () => void;
+  /** Opens the draft's flow, or null for a draft that can only be deleted. */
+  readonly onFinish: (() => void) | null;
   /** Deletes the draft; the page shows why when it fails. */
   readonly onDelete: () => Promise<void>;
 }
 
 /** A draft row's buttons: Finish, which opens its flow, and Delete, which asks first in the buttons' place. */
-export function DraftActions({ name, problem, onFinish, onDelete }: ActionsProps) {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const { control, refs } = useQuestion<HTMLButtonElement>(confirming);
-  if (confirming) {
+export function DraftActions({ name, onFinish, onDelete }: ActionsProps) {
+  const { asking, ask, control, answers } = useAskFirst(onDelete);
+  if (asking) {
     return (
-      <Question
-        refs={refs}
-        label={`Delete the draft ${name}?`}
-        keepLabel="Keep"
-        actLabel="Delete draft"
-        busy={busy}
-        onKeep={() => {
-          setConfirming(false);
-        }}
-        onAct={() => {
-          setBusy(true);
-          background(
-            onDelete().finally(() => {
-              setBusy(false);
-              setConfirming(false);
-            }),
-          );
-        }}
-      >
+      <Question {...answers} label={`Delete the draft ${name}?`} keepLabel="Keep" actLabel="Delete draft">
         Delete the draft {name}? What it has set up is lost.
       </Question>
     );
   }
   return (
     <span className="confirm">
-      {problem === null ? (
+      {onFinish === null ? null : (
         <button type="button" className="btn small primary" onClick={onFinish}>
           Finish<span className="visually-hidden"> {name}</span>
         </button>
-      ) : null}
-      <button
-        ref={control}
-        type="button"
-        className="btn small"
-        onClick={() => {
-          setConfirming(true);
-        }}
-      >
+      )}
+      <button ref={control} type="button" className="btn small" onClick={ask}>
         Delete<span className="visually-hidden"> the draft {name}</span>
       </button>
     </span>
@@ -88,40 +58,21 @@ export function DraftActions({ name, problem, onFinish, onDelete }: ActionsProps
 }
 
 interface DeleteProps {
+  /** The saved item the draft changes, which the button names for screen readers in a list, or null in a flow. */
+  readonly of?: string | null;
   /** Whether the draft changes a saved item, which deleting it leaves as it was. */
   readonly changes: boolean;
-  /** Whether the flow is saving, which holds the button. */
   readonly disabled: boolean;
   /** Deletes the draft and closes the flow; the flow shows why when it fails. */
   readonly onDelete: () => Promise<void>;
 }
 
-/** A flow's Delete draft button, for the draft it finishes, which asks first in its place. */
-export function DeleteDraft({ changes, disabled, onDelete }: DeleteProps) {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const { control, refs } = useQuestion<HTMLButtonElement>(confirming);
-  if (confirming) {
+/** The Delete draft button of a flow that finishes a draft, or of a saved item's row, which asks first in its place. */
+export function DeleteDraft({ of = null, changes, disabled, onDelete }: DeleteProps) {
+  const { asking, ask, control, answers } = useAskFirst(onDelete);
+  if (asking) {
     return (
-      <Question
-        refs={refs}
-        label="Delete this draft?"
-        keepLabel="Keep"
-        actLabel="Delete draft"
-        busy={busy}
-        onKeep={() => {
-          setConfirming(false);
-        }}
-        onAct={() => {
-          setBusy(true);
-          background(
-            onDelete().finally(() => {
-              setBusy(false);
-              setConfirming(false);
-            }),
-          );
-        }}
-      >
+      <Question {...answers} label="Delete this draft?" keepLabel="Keep" actLabel="Delete draft">
         {changes
           ? 'Delete this draft? Its changes are lost, and the saved one stays as it was.'
           : 'Delete this draft? What it has set up is lost.'}
@@ -129,17 +80,42 @@ export function DeleteDraft({ changes, disabled, onDelete }: DeleteProps) {
     );
   }
   return (
-    <button
-      ref={control}
-      type="button"
-      className="btn"
-      disabled={disabled}
-      onClick={() => {
-        setConfirming(true);
-      }}
-    >
-      Delete draft
+    <button ref={control} type="button" className={of === null ? 'btn' : 'btn small'} disabled={disabled} onClick={ask}>
+      Delete draft{of === null ? null : <span className="visually-hidden"> of {of}</span>}
     </button>
+  );
+}
+
+/** The mark of a saved item's draft of changes beside its name, with `problem`, why it cannot be finished, if any. */
+export function DraftChanges({ problem }: { readonly problem: string | null }) {
+  return (
+    <>
+      {' '}
+      <DraftPill changes />
+      {problem === null ? null : <DraftNote missing={[]} problem={problem} />}
+    </>
+  );
+}
+
+interface ChangesActionProps {
+  /** The saved item's name. */
+  readonly name: string;
+  readonly problem: string | null;
+  readonly onFinish: () => void;
+  readonly onDelete: () => Promise<void>;
+}
+
+/**
+ * What takes Edit's place on a saved item that has a draft of changes, since the draft holds the changes: Finish
+ * draft, or Delete draft for one that cannot be finished.
+ */
+export function DraftChangesAction({ name, problem, onFinish, onDelete }: ChangesActionProps) {
+  return problem === null ? (
+    <button type="button" className="btn small" onClick={onFinish}>
+      Finish draft<span className="visually-hidden"> of {name}</span>
+    </button>
+  ) : (
+    <DeleteDraft of={name} changes disabled={false} onDelete={onDelete} />
   );
 }
 
@@ -167,7 +143,7 @@ export function CaptureDraftRow({ resumed, problem, ready = null, cells, onFinis
       </td>
       {cells(keptSetup(def))}
       <td className="end">
-        <DraftActions name={name} problem={problem} onFinish={onFinish} onDelete={onDelete} />
+        <DraftActions name={name} onFinish={problem === null ? onFinish : null} onDelete={onDelete} />
       </td>
     </tr>
   );

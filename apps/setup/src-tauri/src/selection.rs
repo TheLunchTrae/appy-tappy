@@ -16,12 +16,11 @@ mod select;
 use select::{Selection, grow, snap};
 
 /// How a step's pick combines with the selection before it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Combine {
     /// The pick becomes the selection.
-    #[default]
     Replace,
     /// The pick joins the selection.
     Add,
@@ -35,18 +34,9 @@ pub(crate) enum Combine {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum SelectStep {
     /// Dragged a rough box, which snaps to the thing inside it.
-    Snap {
-        region: RegionDef,
-        #[serde(default)]
-        combine: Combine,
-    },
+    Snap { region: RegionDef, combine: Combine },
     /// Clicked a point, which grows over the colors like it.
-    Click {
-        x: u32,
-        y: u32,
-        #[serde(default)]
-        combine: Combine,
-    },
+    Click { x: u32, y: u32, combine: Combine },
 }
 
 /// What the user selected, as the steps they took.
@@ -61,7 +51,6 @@ pub(crate) struct SelectionSpec {
 
 /// The selection `spec`'s steps make on `image`, or `None` when they leave
 /// nothing selected.
-#[must_use]
 pub(crate) fn select(image: &Image, spec: &SelectionSpec) -> Option<Selection> {
     spec.steps.iter().fold(None, |current, step| {
         let (picked, combine) = match *step {
@@ -136,32 +125,7 @@ mod tests {
                 bytes.extend_from_slice(&[value, value, value, 0]);
             }
         }
-        Image::new(
-            Size {
-                width: 6,
-                height: 4,
-            },
-            bytes,
-        )
-        .unwrap()
-    }
-
-    fn region(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
-    fn saved(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
+        Image::new(Size::new(6, 4), bytes).unwrap()
     }
 
     fn view(steps: Vec<SelectStep>) -> Option<SelectionView> {
@@ -182,10 +146,7 @@ mod tests {
 
     #[test]
     fn spans_cover_each_run_of_kept_pixels() {
-        let size = Size {
-            width: 3,
-            height: 2,
-        };
+        let size = Size::new(3, 2);
         let mask = |kept: [bool; 6]| Mask::new(size, kept.to_vec()).expect("keeps one");
         assert_eq!(
             spans(&mask([true, false, true, true, false, true])),
@@ -200,12 +161,12 @@ mod tests {
     #[test]
     fn a_snap_or_a_click_selects_the_thing() {
         let square = Some(SelectionView {
-            region: saved(1, 1, 2, 2),
+            region: RegionDef::new(1, 1, 2, 2),
             spans: vec![[0, 4]],
         });
         assert_eq!(
             view(vec![SelectStep::Snap {
-                region: region(0, 0, 4, 4),
+                region: RegionDef::new(0, 0, 4, 4),
                 combine: Combine::Replace,
             }]),
             square
@@ -222,7 +183,7 @@ mod tests {
                 click(4, 3, Combine::Replace)
             ]),
             Some(SelectionView {
-                region: saved(4, 3, 1, 1),
+                region: RegionDef::new(4, 3, 1, 1),
                 spans: vec![[0, 1]],
             })
         );
@@ -232,7 +193,7 @@ mod tests {
                 click(4, 3, Combine::Add)
             ]),
             Some(SelectionView {
-                region: saved(1, 1, 4, 3),
+                region: RegionDef::new(1, 1, 4, 3),
                 spans: vec![[0, 2], [4, 6], [11, 12]],
             })
         );
@@ -243,7 +204,7 @@ mod tests {
                 click(2, 1, Combine::Remove),
             ]),
             Some(SelectionView {
-                region: saved(4, 3, 1, 1),
+                region: RegionDef::new(4, 3, 1, 1),
                 spans: vec![[0, 1]],
             })
         );
@@ -291,39 +252,10 @@ mod tests {
                 click(4, 3, Combine::Add)
             ]),
             Some(SelectionView {
-                region: saved(4, 3, 1, 1),
+                region: RegionDef::new(4, 3, 1, 1),
                 spans: vec![[0, 1]],
             }),
             "adding to nothing is the pick"
-        );
-    }
-
-    #[test]
-    fn steps_read_from_the_ui() {
-        let spec: SelectionSpec = serde_json::from_str(
-            r#"{"tolerance":12,"steps":[
-                {"kind":"snap","region":{"x":0,"y":0,"width":4,"height":4}},
-                {"kind":"click","x":4,"y":3,"combine":"add"},
-                {"kind":"click","x":1,"y":1,"combine":"remove"}]}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            spec,
-            SelectionSpec {
-                tolerance: 12,
-                steps: vec![
-                    SelectStep::Snap {
-                        region: region(0, 0, 4, 4),
-                        combine: Combine::Replace,
-                    },
-                    click(4, 3, Combine::Add),
-                    click(1, 1, Combine::Remove),
-                ],
-            }
-        );
-        assert_eq!(
-            serde_json::to_string(&view(vec![click(4, 3, Combine::Replace)])).unwrap(),
-            r#"{"region":{"x":4,"y":3,"width":1,"height":1},"spans":[[0,1]]}"#
         );
     }
 }

@@ -15,17 +15,6 @@ pub enum Stroke {
     Key(Key, bool),
 }
 
-impl Stroke {
-    /// The same key going the other way: up for down, down for up.
-    #[must_use]
-    pub const fn reversed(self) -> Self {
-        match self {
-            Self::Modifier(modifier, down) => Self::Modifier(modifier, !down),
-            Self::Key(key, down) => Self::Key(key, !down),
-        }
-    }
-}
-
 /// How long a key press holds its keys down, so an application that checks
 /// the keyboard once a frame still sees them.
 pub(crate) const HOLD: Duration = Duration::from_millis(40);
@@ -61,6 +50,9 @@ pub(crate) fn strokes(keys: &KeyChord, held: &[Modifier]) -> (Vec<Stroke>, Vec<S
 
 /// Presses `keys` into `watched`'s window, if it has the keyboard focus.
 /// Every key that went down goes up again, even when Windows drops some.
+///
+/// It presses nothing while the user holds a modifier that `keys` does not
+/// name, since the application would take the two for another shortcut.
 pub(crate) fn press<I: Input>(
     input: &mut I,
     keys: &KeyChord,
@@ -70,21 +62,21 @@ pub(crate) fn press<I: Input>(
         return Err(ActionError::NotInFront(watched.executable.clone()));
     }
     let held = input.held_modifiers()?;
+    let named = keys.modifiers();
+    if held.iter().any(|modifier| !named.contains(modifier)) {
+        return Err(ActionError::OtherModifierHeld);
+    }
     let (down, up) = strokes(keys, &held);
     let sent = input.send_strokes(&down)?;
     if sent < down.len() {
-        let pressed = down.get(..sent).unwrap_or_default();
-        if !pressed.is_empty() {
-            let release: Vec<Stroke> = pressed
-                .iter()
-                .rev()
-                .map(|stroke| stroke.reversed())
-                .collect();
+        // The keys go up in reverse, so the last ones are those that went down.
+        let release = up.get(up.len().saturating_sub(sent)..).unwrap_or_default();
+        if !release.is_empty() {
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the press already failed, and its error says why"
             )]
-            let _ = input.send_strokes(&release);
+            let _ = input.send_strokes(release);
         }
         return Err(ActionError::KeysDropped {
             sent,
@@ -156,14 +148,6 @@ mod tests {
                 vec![Stroke::Key(Key::Function(9), true)],
                 vec![Stroke::Key(Key::Function(9), false)]
             )
-        );
-        assert_eq!(
-            Stroke::Modifier(Modifier::Win, true).reversed(),
-            Stroke::Modifier(Modifier::Win, false)
-        );
-        assert_eq!(
-            Stroke::Key(Key::Enter, false).reversed(),
-            Stroke::Key(Key::Enter, true)
         );
     }
 }

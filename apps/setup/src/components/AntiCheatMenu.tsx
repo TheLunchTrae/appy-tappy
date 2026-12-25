@@ -3,17 +3,13 @@ import { ANTI_CHEAT_CHOICES, ANTI_CHEAT_NAMES } from '../lib/antiCheat.ts';
 import { Question, useQuestion } from './Question.tsx';
 
 interface Props {
-  /** The application's name, which the question about None says. */
   readonly name: string;
   readonly antiCheat: AntiCheatClass;
   readonly confirming: boolean;
   readonly onConfirm: (confirming: boolean) => void;
   readonly onSet: (antiCheat: AntiCheatClass) => void;
-  /** Whether a change is saving, which locks the question's answers. */
   readonly busy: boolean;
-  /** The menu's ID, for a label beside it. */
   readonly id?: string;
-  /** What a screen reader calls the menu when no label names it. */
   readonly label?: string;
 }
 

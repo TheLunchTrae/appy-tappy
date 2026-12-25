@@ -28,19 +28,15 @@ pub(crate) struct Selection {
 
 impl Selection {
     /// The box around the selected pixels, in the screenshot's pixels.
-    #[must_use]
     pub(crate) const fn region(&self) -> Region {
         self.region
     }
 
-    /// Which pixels of [`Selection::region`] are selected.
-    #[must_use]
     pub(crate) const fn mask(&self) -> &Mask {
         &self.mask
     }
 
     /// Whether the pixel at (`x`, `y`) of the screenshot is selected.
-    #[must_use]
     pub(crate) fn contains(&self, x: u32, y: u32) -> bool {
         let (Some(column), Some(row)) = (
             x.checked_sub(self.region.x()),
@@ -58,7 +54,6 @@ impl Selection {
     }
 
     /// The pixels selected here or in `other`.
-    #[must_use]
     pub(crate) fn union(&self, other: &Self) -> Self {
         let left = self.region.x().min(other.region.x());
         let top = self.region.y().min(other.region.y());
@@ -77,7 +72,6 @@ impl Selection {
 
     /// The pixels selected here but not in `other`, or `None` when `other`
     /// covers them all.
-    #[must_use]
     pub(crate) fn without(&self, other: &Self) -> Option<Self> {
         trim(self.region, |x, y| {
             self.contains(x, y) && !other.contains(x, y)
@@ -87,7 +81,6 @@ impl Selection {
     /// The selected pixels of `region`, which may differ from the
     /// selection's own box, as after the user adjusts the box by hand. It is
     /// `None` when no pixel of `region` is selected.
-    #[must_use]
     pub(crate) fn mask_in(&self, region: Region) -> Option<Mask> {
         let kept = points(region).map(|(x, y)| self.contains(x, y)).collect();
         Mask::new(region.size(), kept).ok()
@@ -102,7 +95,6 @@ impl Selection {
 /// out, including background showing between and inside the thing's parts,
 /// such as inside the letter O. It is `None` when `rough` reaches past the
 /// image or holds only background.
-#[must_use]
 pub(crate) fn snap(image: &Image, rough: Region, tolerance: u8) -> Option<Selection> {
     if !rough.fits(image.size()) {
         return None;
@@ -139,76 +131,70 @@ pub(crate) fn snap(image: &Image, rough: Region, tolerance: u8) -> Option<Select
 /// It takes the pixels connected to the point, side by side, whose colors
 /// are within `tolerance` of its color, and fills any holes they enclose. It
 /// is `None` when the point is outside the image.
-#[must_use]
 pub(crate) fn grow(image: &Image, x: u32, y: u32, tolerance: u8) -> Option<Selection> {
     let size = image.size();
     let seed = image.pixel(x, y)?;
-    let mut filled = vec![false; pixels(size)?];
-    let start = index(x, y, size)?;
-    *filled.get_mut(start)? = true;
-    let mut pending = vec![(x, y)];
-    while let Some((x, y)) = pending.pop() {
-        for (x, y) in neighbors(x, y, size) {
-            let Some(at) = index(x, y, size) else {
-                continue;
-            };
-            let near = image
-                .pixel(x, y)
-                .is_some_and(|color| seed.near(color, tolerance));
-            // A pattern, not a test of the slot, keeps each pixel from being
-            // pushed twice, so no mutant of the test can make this fill
-            // loop until memory runs out.
-            if near && let Some(slot @ &mut false) = filled.get_mut(at) {
-                *slot = true;
-                pending.push((x, y));
-            }
-        }
-    }
+    let filled = flood(size, [(x, y)], |x, y| {
+        image
+            .pixel(x, y)
+            .is_some_and(|color| seed.near(color, tolerance))
+    })?;
     let whole = Region::whole(size)?;
     let grown = trim(whole, |x, y| {
         index(x, y, size)
             .and_then(|at| filled.get(at))
             .is_some_and(|&kept| kept)
     })?;
-    Some(fill_holes(&grown))
+    fill_holes(&grown)
 }
 
 /// `selection` with every unselected pixel that cannot reach the edge of
 /// its box through other unselected pixels selected too.
-fn fill_holes(selection: &Selection) -> Selection {
+fn fill_holes(selection: &Selection) -> Option<Selection> {
     let region = selection.region;
-    let size = region.size();
-    let mut outside = vec![false; pixels(size).unwrap_or_default()];
-    let mut pending = Vec::new();
-    for (x, y) in edge(region) {
-        let (column, row) = (x.saturating_sub(region.x()), y.saturating_sub(region.y()));
-        if !selection.contains(x, y)
-            && let Some(slot) = index(column, row, size).and_then(|at| outside.get_mut(at))
-            && !*slot
+    let edge =
+        edge(region).filter_map(|(x, y)| x.checked_sub(region.x()).zip(y.checked_sub(region.y())));
+    let outside = flood(region.size(), edge, |column, row| {
+        !selection.contains(
+            region.x().saturating_add(column),
+            region.y().saturating_add(row),
+        )
+    })?;
+    let kept = outside.iter().map(|&outside| !outside).collect();
+    let mask = Mask::new(region.size(), kept).ok()?;
+    Some(Selection { region, mask })
+}
+
+/// Which pixels of a picture of `size` connect to one of `seeds`, side by
+/// side, through pixels that `spreads` takes, the seed among them.
+fn flood(
+    size: Size,
+    seeds: impl IntoIterator<Item = (u32, u32)>,
+    spreads: impl Fn(u32, u32) -> bool,
+) -> Option<Vec<bool>> {
+    let mut filled = vec![false; size.pixels_in_memory()?];
+    let mut pending: Vec<(u32, u32)> = Vec::new();
+    // A pixel is marked before it is listed, so a large plain picture lists
+    // each one once. A pattern, not a test of the slot, finds the unmarked
+    // ones, so no mutant of the test can make this fill loop until memory
+    // runs out.
+    let mut reach = |(x, y): (u32, u32), pending: &mut Vec<(u32, u32)>| {
+        if let Some(slot @ &mut false) = index(x, y, size).and_then(|at| filled.get_mut(at))
+            && spreads(x, y)
         {
             *slot = true;
-            pending.push((column, row));
+            pending.push((x, y));
+        }
+    };
+    for seed in seeds {
+        reach(seed, &mut pending);
+    }
+    while let Some((x, y)) = pending.pop() {
+        for neighbor in neighbors(x, y, size) {
+            reach(neighbor, &mut pending);
         }
     }
-    while let Some((column, row)) = pending.pop() {
-        for (column, row) in neighbors(column, row, size) {
-            let x = region.x().saturating_add(column);
-            let y = region.y().saturating_add(row);
-            // As in `grow`, a pattern keeps each pixel from being pushed twice.
-            if !selection.contains(x, y)
-                && let Some(slot @ &mut false) =
-                    index(column, row, size).and_then(|at| outside.get_mut(at))
-            {
-                *slot = true;
-                pending.push((column, row));
-            }
-        }
-    }
-    let kept = outside.iter().map(|&outside| !outside).collect();
-    Mask::new(size, kept).map_or_else(
-        |_error| selection.clone(),
-        |mask| Selection { region, mask },
-    )
+    Some(filled)
 }
 
 /// The smallest selection holding the pixels of `region` that `selected`
@@ -261,12 +247,6 @@ fn neighbors(x: u32, y: u32, size: Size) -> impl Iterator<Item = (u32, u32)> {
     .flatten()
 }
 
-/// The number of pixels in a picture of `size`, if it fits in memory.
-fn pixels(size: Size) -> Option<usize> {
-    usize::try_from(size.pixels()).ok()
-}
-
-/// The index of pixel (`x`, `y`) in a picture of `size`, row by row.
 fn index(x: u32, y: u32, size: Size) -> Option<usize> {
     usize::try_from(y)
         .ok()?
@@ -300,7 +280,7 @@ mod tests {
                 [blue, green, red, 255]
             })
             .collect();
-        Image::new(Size { width, height }, bgra).unwrap()
+        Image::new(Size::new(width, height), bgra).unwrap()
     }
 
     /// The selection as rows of `#` for selected and `.` for not, over its
@@ -378,7 +358,7 @@ mod tests {
                 bgra.extend_from_slice(&[blue, green, red, 255]);
             }
         }
-        let image = Image::new(Size { width, height }, bgra).unwrap();
+        let image = Image::new(Size::new(width, height), bgra).unwrap();
         let selection = snap(&image, Region::whole(image.size()).unwrap(), 0).unwrap();
         // Colors past the first 256 are the thing, on the edge or inside;
         // the 201st is background.
@@ -391,10 +371,7 @@ mod tests {
 
     #[test]
     fn neighbors_stay_inside_the_picture() {
-        let size = Size {
-            width: 3,
-            height: 2,
-        };
+        let size = Size::new(3, 2);
         assert_eq!(
             neighbors(1, 0, size).collect::<Vec<_>>(),
             [(0, 0), (2, 0), (1, 1)]

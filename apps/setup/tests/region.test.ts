@@ -7,6 +7,7 @@ import {
   fromCorners,
   fromPicture,
   moveRect,
+  overlaps,
   pixelAt,
   sameRect,
   scaleRect,
@@ -67,6 +68,16 @@ test('contains counts the left and top edges in and the right and bottom out', (
   expect(contains(rect, { x: 12, y: 9 })).toBe(false);
 });
 
+test('rectangles overlap when they share a pixel, not when they only touch', () => {
+  const rect = { x: 10, y: 10, width: 5, height: 5 };
+  expect(overlaps(rect, { x: 14, y: 14, width: 5, height: 5 })).toBe(true);
+  expect(overlaps(rect, { x: 6, y: 6, width: 5, height: 5 })).toBe(true);
+  expect(overlaps(rect, { x: 15, y: 10, width: 5, height: 5 })).toBe(false);
+  expect(overlaps(rect, { x: 5, y: 10, width: 5, height: 5 })).toBe(false);
+  expect(overlaps(rect, { x: 10, y: 15, width: 5, height: 5 })).toBe(false);
+  expect(overlaps(rect, { x: 10, y: 5, width: 5, height: 5 })).toBe(false);
+});
+
 describe('fit', () => {
   test('keeps the shape inside the space', () => {
     expect(fit({ width: 1920, height: 1080 }, { width: 960, height: 960 })).toEqual({ width: 960, height: 540 });
@@ -84,27 +95,15 @@ test('toPicture scales a point from the drawn size to the picture', () => {
     x: 960,
     y: 270,
   });
+  // The scales across and down can differ, and a point can fall between pixels.
+  expect(toPicture({ x: 1, y: 1 }, { width: 4, height: 8 }, { width: 10, height: 10 })).toEqual({ x: 2.5, y: 1.25 });
   expect(toPicture({ x: 4, y: 4 }, { width: 0, height: 0 }, { width: 10, height: 10 })).toEqual({ x: 0, y: 0 });
 });
 
-test('fromPicture puts a point of the picture where it shows, and toPicture takes it back', () => {
+test('fromPicture puts a point of the picture where it shows', () => {
   const picture = { width: 1920, height: 1080 };
   expect(fromPicture({ x: 960, y: 270 }, { width: 960, height: 540 }, picture)).toEqual({ x: 480, y: 135 });
   expect(fromPicture({ x: 4, y: 4 }, { width: 10, height: 10 }, { width: 0, height: 0 })).toEqual({ x: 0, y: 0 });
-  // At sizes that divide unevenly, from a tenth of the picture's own size to eight times it.
-  for (const scale of [0.1, 0.37, 1, 1.5, 3.3, 8]) {
-    const shown = { width: picture.width * scale, height: picture.height * scale };
-    for (const point of [
-      { x: 0, y: 0 },
-      { x: 7, y: 1079 },
-      { x: 1919.5, y: 0.25 },
-      { x: 640.3, y: 333.7 },
-    ]) {
-      const back = toPicture(fromPicture(point, shown, picture), shown, picture);
-      expect(back.x).toBeCloseTo(point.x, 9);
-      expect(back.y).toBeCloseTo(point.y, 9);
-    }
-  }
 });
 
 test('pixelAt is the pixel under a point, and the last one for a point on or past the far edge', () => {

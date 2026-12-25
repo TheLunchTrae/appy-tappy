@@ -410,9 +410,7 @@ under the reference, and **Edit** opens the reference to add it.
   them with the number, such as the `Lv` in `Lv.5`.
 - **Other characters** takes anything else: type each character the region
   shows, such as `/` or `°`. Delete a character there to stop needing it.
-  Spaces do not count. A value with more characters than it can need waits
-  with **A value needs at most 128 characters. Remove some.** until you
-  remove some.
+  Spaces do not count.
 
 A choice that holds only some of its characters, such as **Digits** with `0`
 to `5`, shows as partly on with how many it holds, and its characters show
@@ -686,7 +684,8 @@ positions on the grid. The control then shows it as chosen, such as
 region. If the region ends up nearest another side, the control says so, such
 as **Chosen by hand: top right. The region is now nearest the bottom left.**
 Select **Back to automatic** to follow the region again. Drawing a new region
-goes back to automatic too.
+goes back to automatic too, and so does selecting something elsewhere with
+**Snap** or **Click**.
 
 While the application's window changes size **rarely**, the side isn't used.
 The Values page shows each value's size and side under **Region**, such as

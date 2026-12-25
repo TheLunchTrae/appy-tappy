@@ -1,7 +1,7 @@
 // How a value reads as its application's window changes size: the question each application answers, the side of
 // the window each value stays at, and the fixes that draw a value again at one size.
 
-import type { FixDef, PinDef, RegionDef, ScreenDef, SizeChangesDef, SizeDef } from './bindings.ts';
+import type { PinDef, RegionDef, ScreenDef, SizeChangesDef, SizeDef } from './bindings.ts';
 
 /** The answers to how often an application's window changes size, the recommended one first. */
 export const SIZE_CHANGES: readonly SizeChangesDef[] = ['often', 'rarely'];
@@ -23,19 +23,16 @@ export const SIZE_CHANGE_TEXT: Readonly<
   },
 };
 
-/** The hint beside the size-change question. */
 export const SIZE_CHANGES_HINT =
   'Windowed applications are often resized, and their interface grows with the window. Pick Rarely for one that ' +
   'always runs full screen at one size.';
 
-/** The hint beside Stays at. */
 export const PIN_HINT =
   'The side of the window this value keeps its distance from as the window changes size. AppyTappy picks it from ' +
   'where the region is, the third of the window its center is in, so a health bar in the bottom left stays at the ' +
   'bottom left. Choose it yourself when the value belongs to another side, such as a wide panel that hangs from ' +
   'the right edge.';
 
-/** The hint beside Fix at this size. */
 export const FIX_HINT =
   "Draw the value again at the window's size now. It is read there exactly, instead of scaled from its first drawing.";
 
@@ -45,12 +42,10 @@ export const NOW_HINT =
   'that reads wrong here can be fixed at this size, unless it was first drawn at this size. Edit that one ' +
   'instead.';
 
-/** The hint beside Remove fix. */
 export const REMOVE_FIX_HINT =
   "Forget the value's drawing at this size. It then reads here the way the application's window size question " +
   'says.';
 
-/** The hint beside Read with, in the fix flow of a number. */
 export const READ_WITH_HINT =
   'Characters often look different at another size. If the shared reference misreads here, teach a reference on the References page from screenshots at this size, then pick it here.';
 
@@ -67,7 +62,6 @@ export const PINS: readonly PinDef[] = [
   'bottomRight',
 ];
 
-/** Each side's name, in sentence case. */
 export const PIN_NAMES: Readonly<Record<PinDef, string>> = {
   topLeft: 'Top left',
   topCenter: 'Top center',
@@ -116,14 +110,8 @@ export function regionText(screen: ScreenDef): string {
   return `${drawn} at ${sizeText(screen.windowSize)}, pinned ${PIN_NAMES[pinOf(screen)].toLowerCase()}${fixes}`;
 }
 
-/** The two sizes are the same. */
 export function sameSize(one: SizeDef, other: SizeDef): boolean {
   return one.width === other.width && one.height === other.height;
-}
-
-/** `screen`'s fix at `size`, if it has one. */
-export function fixAt(screen: ScreenDef, size: SizeDef): FixDef | null {
-  return screen.fixes.find((fix) => sameSize(fix.windowSize, size)) ?? null;
 }
 
 /** How a value reads on a window of `size`: where it was drawn, at its fix, scaled from its first drawing, or not at
@@ -135,7 +123,7 @@ export function placement(screen: ScreenDef, sizeChanges: SizeChangesDef, size: 
   if (sameSize(screen.windowSize, size)) {
     return 'drawn';
   }
-  if (fixAt(screen, size) !== null) {
+  if (screen.fixes.some((fix) => sameSize(fix.windowSize, size))) {
     return 'fixed';
   }
   return sizeChanges === 'often' ? 'scaled' : 'notDrawn';
@@ -147,7 +135,6 @@ export type ReadFrom = Exclude<Placement, 'notDrawn'>;
 /** What a value's cell in the Values page's column for the window's size now shows. Each but `waiting` and
  * `notDrawn` says where it reads from, since a fix at this size can only be made where it was not first drawn. */
 export type NowCell =
-  /** Its reading. */
   | { readonly kind: 'reading'; readonly text: string; readonly from: ReadFrom }
   /** No frame has been read yet. */
   | { readonly kind: 'waiting' }

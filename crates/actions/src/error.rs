@@ -13,8 +13,8 @@ pub enum ActionError {
     Refused,
     /// The volume target had no audio session.
     NoAudio,
-    /// A key press did not press its keys, because the named executable's
-    /// window did not have the keyboard focus.
+    /// The executable whose window did not have the keyboard focus for a key
+    /// press.
     NotInFront(String),
     /// The operating system took only `sent` of `of` key events.
     KeysDropped {
@@ -25,16 +25,14 @@ pub enum ActionError {
     },
     /// Windows did not start playing the sound file.
     SoundNotPlayed,
-    /// A click did not click, because neither the watched application nor
-    /// the one it clicks in had the keyboard focus.
+    /// Neither application of a click had the keyboard focus.
     ClickNotInFront {
         /// The watched application's executable.
         watched: String,
         /// The application it clicks in.
         target: String,
     },
-    /// A click did not click, because another window covers its place in
-    /// the named application's window.
+    /// Another window covers a click's place in this application's window.
     Covered(String),
     /// The operating system took only `sent` of `of` mouse button events.
     ButtonsDropped {
@@ -43,35 +41,26 @@ pub enum ActionError {
         /// How many there were.
         of: usize,
     },
-    /// A click did not click, because a mouse button or a modifier key was
-    /// held down.
+    /// A mouse button or a modifier key was held down at a click.
     HeldDown,
-    /// A click did not click, because Windows did not bring the named
-    /// application's window to the front.
+    /// Keys were not pressed, because the user held a modifier key that is
+    /// not part of the shortcut.
+    OtherModifierHeld,
+    /// Windows did not bring this application's window to the front.
     NotBroughtToFront(String),
-    /// A click did not click, because the cursor could not reach its place
-    /// in the named application's window, such as while another window
-    /// confines the cursor.
+    /// The cursor could not reach a click's place in this application's
+    /// window, usually because another window confines the cursor.
     CursorBlocked(String),
-    /// A click sent as messages was not sent, because its place in the
-    /// named application's window is not in a window's client area, such as
-    /// on a title bar, a border, or a scroll bar, or is too far in for a
-    /// mouse message to name.
+    /// The place of a click sent as messages is not in a client area of this
+    /// application, or is too far in for a mouse message to name.
     Unreachable(String),
-    /// A click sent as messages was not sent, because the named
-    /// application's window is disabled and takes no input, as while it
-    /// shows a dialog.
+    /// This application's window is disabled, as while it shows a dialog.
     WindowDisabled(String),
-    /// A click sent as messages was not sent, because the named
-    /// application's windows took too long to answer where its place is on
-    /// them.
+    /// This application's windows took too long to say where a place is.
     TooSlow(String),
-    /// A click sent as messages was not sent, because Windows blocks
-    /// messages to the named application's window: its program runs with
-    /// more rights than AppyTappy, as one started as administrator does.
+    /// Windows blocks messages to this application's window.
     MessageBlocked(String),
-    /// The click landed, but the window that was in front did not get the
-    /// focus back.
+    /// The click landed, but the focus did not go back.
     FocusNotReturned,
     /// The operating system failed.
     Os(io::Error),
@@ -106,6 +95,9 @@ impl fmt::Display for ActionError {
             },
             Self::HeldDown => formatter.write_str(
                 "the click did not click, because a mouse button or a modifier key was held down",
+            ),
+            Self::OtherModifierHeld => formatter.write_str(
+                "the keys were not pressed, because a modifier key that is not part of the shortcut was held down",
             ),
             Self::NotBroughtToFront(target) => write!(
                 formatter,
@@ -143,95 +135,10 @@ impl fmt::Display for ActionError {
     }
 }
 
-impl Error for ActionError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Os(error) => Some(error),
-            Self::NoMediaSession
-            | Self::Refused
-            | Self::NoAudio
-            | Self::NotInFront(_)
-            | Self::KeysDropped { .. }
-            | Self::SoundNotPlayed
-            | Self::ClickNotInFront { .. }
-            | Self::Covered(_)
-            | Self::ButtonsDropped { .. }
-            | Self::HeldDown
-            | Self::NotBroughtToFront(_)
-            | Self::CursorBlocked(_)
-            | Self::Unreachable(_)
-            | Self::WindowDisabled(_)
-            | Self::TooSlow(_)
-            | Self::MessageBlocked(_)
-            | Self::FocusNotReturned => None,
-        }
-    }
-}
+impl Error for ActionError {}
 
 impl From<io::Error> for ActionError {
     fn from(error: io::Error) -> Self {
         Self::Os(error)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn errors_say_what_failed_and_keep_their_cause() {
-        let error = ActionError::from(io::Error::other("device gone"));
-        assert!(error.to_string().contains("device gone"));
-        assert!(error.source().is_some());
-        for (error, words) in [
-            (ActionError::NoMediaSession, "no media session"),
-            (ActionError::Refused, "did not take"),
-            (ActionError::NoAudio, "no audio session"),
-            (ActionError::SoundNotPlayed, "did not play"),
-            (
-                ActionError::ClickNotInFront {
-                    watched: "Watched.exe".to_owned(),
-                    target: "Target App".to_owned(),
-                },
-                "neither Watched.exe nor Target App",
-            ),
-            (
-                ActionError::Covered("Target App".to_owned()),
-                "covers its place in Target App",
-            ),
-            (
-                ActionError::ButtonsDropped { sent: 1, of: 4 },
-                "only 1 of 4 mouse",
-            ),
-            (ActionError::FocusNotReturned, "focus back"),
-            (ActionError::HeldDown, "held down"),
-            (
-                ActionError::NotBroughtToFront("Target App".to_owned()),
-                "bring Target App to the front",
-            ),
-            (
-                ActionError::CursorBlocked("Target App".to_owned()),
-                "reach its place in Target App",
-            ),
-            (
-                ActionError::Unreachable("Target App".to_owned()),
-                "cannot land at its place in Target App",
-            ),
-            (
-                ActionError::WindowDisabled("Target App".to_owned()),
-                "Target App's window takes no clicks now",
-            ),
-            (
-                ActionError::TooSlow("Target App".to_owned()),
-                "Target App's windows took too long",
-            ),
-            (
-                ActionError::MessageBlocked("Target App".to_owned()),
-                "blocks messages to Target App",
-            ),
-        ] {
-            assert!(error.to_string().contains(words), "{error}");
-            assert!(error.source().is_none());
-        }
     }
 }

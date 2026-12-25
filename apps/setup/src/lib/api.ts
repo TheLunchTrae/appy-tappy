@@ -5,7 +5,6 @@ import { invoke } from '@tauri-apps/api/core';
 
 import type {
   AntiCheatClass,
-  AppFile,
   AppSpec,
   AppSummary,
   AppWindows,
@@ -42,7 +41,6 @@ import type {
   OverlayView,
   Reading,
   ReadingDetails,
-  ReadingRisks,
   RecordSpec,
   RecordingView,
   ReferenceRef,
@@ -52,7 +50,6 @@ import type {
   RegionDef,
   RowFilter,
   SaveSpec,
-  SavedReference,
   SavedValue,
   SelectionSpec,
   SelectionView,
@@ -61,6 +58,7 @@ import type {
   SharedView,
   ShownCharacter,
   SizeDef,
+  StartsWithWindows,
   TraceFile,
   TraceMetrics,
   TraceRange,
@@ -70,7 +68,6 @@ import type {
   UpdateOffer,
   WhenDef,
   WindowDef,
-  WindowFit,
   WindowList,
   WindowScore,
 } from './bindings.ts';
@@ -82,6 +79,7 @@ export function errorText(error: unknown): string {
   return typeof error === 'string' ? error : 'Something went wrong in AppyTappy Setup.';
 }
 
+/** The windows the user can pick, with the anti-cheat products running now. */
 export async function listWindows(): Promise<WindowList> {
   return invoke<WindowList>('list_windows');
 }
@@ -256,16 +254,16 @@ export async function captureOutline(application: string, width: number, height:
  * learned shapes match each other. Null for a reference that can't learn one of its lessons, which its live
  * check says.
  */
-export async function readingRisks(spec: CharactersSpec): Promise<ReadingRisks | null> {
-  return invoke<ReadingRisks | null>('reading_risks', { spec });
+export async function readingRisks(spec: CharactersSpec): Promise<ReadonlyArray<[string, string]> | null> {
+  return invoke<ReadonlyArray<[string, string]> | null>('reading_risks', { spec });
 }
 
 /**
  * What may keep the saved reference `reference` from reading as its samples do, as `readingRisks` answers
  * for one being taught. Rejects with why when the reference cannot learn its saved pictures.
  */
-export async function savedReadingRisks(reference: ReferenceRef): Promise<ReadingRisks> {
-  return invoke<ReadingRisks>('saved_reading_risks', { reference });
+export async function savedReadingRisks(reference: ReferenceRef): Promise<ReadonlyArray<[string, string]>> {
+  return invoke<ReadonlyArray<[string, string]>>('saved_reading_risks', { reference });
 }
 
 /**
@@ -287,7 +285,6 @@ export async function foundPicture(search: number, index: number, maxWidth: numb
   return decodePicture(await invoke<ArrayBuffer>('found_picture', { search, index, maxWidth }));
 }
 
-/** Forgets the search. */
 export async function forgetFound(): Promise<void> {
   await invoke('forget_found');
 }
@@ -335,11 +332,6 @@ export async function stopWatching(watch: number): Promise<void> {
   await invoke('stop_watching', { watch });
 }
 
-/** The running windows `window` takes, the one a new session would read first. */
-export async function matchWindows(window: WindowDef): Promise<ReadonlyArray<WindowFit>> {
-  return invoke<ReadonlyArray<WindowFit>>('match_windows', { window });
-}
-
 /** How each open window compares with `window`: which fields match, and how the match takes it. */
 export async function windowScores(window: WindowDef): Promise<ReadonlyArray<WindowScore>> {
   return invoke<ReadonlyArray<WindowScore>>('window_scores', { window });
@@ -364,7 +356,6 @@ export async function forgetUnsavedClickPictures(): Promise<void> {
   await invoke('forget_unsaved_click_pictures');
 }
 
-/** The click picture `image`, at most `maxWidth` wide. */
 export async function clickPicture(image: string, maxWidth: number): Promise<Picture | null> {
   return decodePicture(await invoke<ArrayBuffer>('click_picture', { image, maxWidth }));
 }
@@ -387,14 +378,6 @@ export async function clickNow(click: ClickSpec): Promise<ClickSent> {
 
 export async function listApps(): Promise<ReadonlyArray<AppSummary>> {
   return invoke<ReadonlyArray<AppSummary>>('list_apps');
-}
-
-/**
- * The file of the saved application `application`, read without the other applications or the open
- * windows, or null when it is no longer saved. Rejects with why when its file cannot be read.
- */
-export async function appFile(application: string): Promise<AppFile | null> {
-  return invoke<AppFile | null>('app_file', { application });
 }
 
 /**
@@ -493,12 +476,11 @@ export async function placeValue(application: string, value: string, width: numb
   return invoke<RegionDef | null>('place_value', { application, value, width, height });
 }
 
-/** Saves a fix of a saved value at the size of the screenshot `spec` names. */
+/** Saves a fix of a saved value at the size of the screenshot `spec` names, in place of its fix at that size. */
 export async function saveFix(spec: FixSpec): Promise<SavedValue> {
   return invoke<SavedValue>('save_fix', { spec });
 }
 
-/** Removes the saved value's fix at `width` by `height`. */
 export async function removeFix(application: string, value: string, width: number, height: number): Promise<void> {
   await invoke('remove_fix', { application, value, width, height });
 }
@@ -523,17 +505,17 @@ export async function deleteValue(application: string, value: string): Promise<v
   await invoke('delete_value', { application, value });
 }
 
-/** Saves a reference, over the one `spec.check.reference` names when it names one. */
-export async function saveReference(spec: ReferenceSaveSpec): Promise<SavedReference> {
-  return invoke<SavedReference>('save_reference', { spec });
+/** Saves a reference, over the one `spec.characters.reference` names when it names one. */
+export async function saveReference(spec: ReferenceSaveSpec): Promise<ReferenceRef> {
+  return invoke<ReferenceRef>('save_reference', { spec });
 }
 
 /**
  * Saves a saved reference's name, with its samples as they are but for those it leaves
  * out, so it needs no screenshot.
  */
-export async function saveReferenceSettings(spec: ReferenceSettingsSpec): Promise<SavedReference> {
-  return invoke<SavedReference>('save_reference_settings', { spec });
+export async function saveReferenceSettings(spec: ReferenceSettingsSpec): Promise<ReferenceRef> {
+  return invoke<ReferenceRef>('save_reference_settings', { spec });
 }
 
 /**
@@ -557,7 +539,6 @@ export async function deleteReference(application: string, reference: string): P
   await invoke('delete_reference', { application, reference });
 }
 
-/** Sets how the application `application` protects itself from other programs. */
 export async function setAntiCheat(application: string, antiCheat: AntiCheatClass): Promise<void> {
   await invoke('set_anti_cheat', { application, antiCheat });
 }
@@ -567,6 +548,7 @@ export async function markChecked(application: string): Promise<void> {
   await invoke('mark_checked', { application });
 }
 
+/** The saved automations, each with what stops it. */
 export async function listAutomations(): Promise<ReadonlyArray<AutomationSummary>> {
   return invoke<ReadonlyArray<AutomationSummary>>('list_automations');
 }
@@ -646,7 +628,6 @@ export async function setOverlay(application: string, enabled: boolean): Promise
   return invoke<string | null>('set_overlay', { application, enabled });
 }
 
-/** What an application's picture-in-picture panel shows now. */
 export async function overlayState(application: string): Promise<OverlayView> {
   return invoke<OverlayView>('overlay_state', { application });
 }
@@ -661,21 +642,19 @@ export async function saveSettings(settings: SettingsFile): Promise<void> {
   await invoke('save_settings', { settings });
 }
 
-/** Whether the runtime starts when the user signs in to Windows. */
-export async function startsWithWindows(): Promise<boolean> {
-  return invoke<boolean>('starts_with_windows');
+export async function startsWithWindows(): Promise<StartsWithWindows> {
+  return invoke<StartsWithWindows>('starts_with_windows');
 }
 
-export async function setStartsWithWindows(on: boolean): Promise<void> {
-  await invoke('set_starts_with_windows', { on });
+/** Answers whether the runtime starts now. */
+export async function setStartsWithWindows(on: boolean): Promise<StartsWithWindows> {
+  return invoke<StartsWithWindows>('set_starts_with_windows', { on });
 }
 
-/** The folder the runtime writes its trace files to. */
 export async function traceFolder(): Promise<string> {
   return invoke<string>('trace_folder');
 }
 
-/** Opens the trace folder in File Explorer. */
 export async function openTraceFolder(): Promise<void> {
   await invoke('open_trace_folder');
 }
@@ -704,7 +683,6 @@ export async function traceRows(file: string, filter: RowFilter): Promise<TraceR
   return invoke<TraceRows>('trace_rows', { file, filter });
 }
 
-/** Lets go of the trace file the metrics and rows read. */
 export async function closeTrace(): Promise<void> {
   await invoke('close_trace');
 }
@@ -714,7 +692,6 @@ export async function readLog(log: LogName): Promise<string> {
   return invoke<string>('read_log', { log });
 }
 
-/** Opens the logs folder in File Explorer. */
 export async function openLogsFolder(): Promise<void> {
   await invoke('open_logs_folder');
 }

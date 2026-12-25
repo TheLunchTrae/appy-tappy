@@ -4,11 +4,9 @@ import {
   LETTER_PRESETS,
   NUMBER_PRESETS,
   type Preset,
-  TOO_MANY,
   otherCharacters,
   presetCount,
   presetState,
-  tooMany,
   withOther,
   withPreset,
 } from '../lib/expected.ts';
@@ -89,7 +87,7 @@ export function ExpectedCharacters({
   onExpected,
   owner = 'value',
 }: Props & {
-  /** Whose characters these are, which decides what the chooser says and whether it holds them to a most. */
+  /** Whose characters these are, which decides what the chooser says. */
   readonly owner?: keyof typeof WORDS;
 }) {
   // The field's text as typed, and the set it started from, while it is being typed in. Outside that, the field
@@ -127,11 +125,6 @@ export function ExpectedCharacters({
           setTyping(null);
         }}
       />
-      {owner === 'value' && tooMany(expected) ? (
-        <span className="warn" role="alert">
-          {TOO_MANY}
-        </span>
-      ) : null}
     </div>
   );
 }

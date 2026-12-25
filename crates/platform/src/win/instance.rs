@@ -2,13 +2,13 @@
 
 use std::io;
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
 use windows::Win32::System::RemoteDesktop::{
     ProcessIdToSessionId, WTS_PROCESS_INFOW, WTSEnumerateProcessesExW, WTSFreeMemoryExW,
     WTSTypeProcessInfoLevel0,
 };
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::core::{HSTRING, PWSTR};
+use windows::core::{HSTRING, Owned, PWSTR};
 
 /// Whether `executable` runs in this Windows session.
 ///
@@ -65,7 +65,10 @@ const RUNTIME: &str = r"Local\AppyTappy.Runtime";
 /// Proof that this is the only running runtime in the user's session: a
 /// named mutex that lasts until the value is dropped or the process ends.
 #[derive(Debug)]
-pub struct InstanceGuard(HANDLE);
+pub struct InstanceGuard {
+    // Closed on drop.
+    _mutex: Owned<HANDLE>,
+}
 
 impl InstanceGuard {
     /// Takes the runtime's guard, or returns `None` when another runtime
@@ -78,8 +81,6 @@ impl InstanceGuard {
         Self::acquire_named(RUNTIME)
     }
 
-    /// Takes the guard called `name`, or returns `None` when another holder
-    /// has it.
     fn acquire_named(name: &str) -> io::Result<Option<Self>> {
         let name = HSTRING::from(name);
         #[expect(unsafe_code, reason = "a Win32 call")]
@@ -90,21 +91,11 @@ impl InstanceGuard {
         // SAFETY: the call takes no arguments and reads this thread's last error,
         // which CreateMutexW set on success.
         let existed = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
-        let guard = Self(handle);
-        Ok((!existed).then_some(guard))
-    }
-}
-
-impl Drop for InstanceGuard {
-    fn drop(&mut self) {
-        #[expect(unsafe_code, reason = "a Win32 call")]
-        // SAFETY: the handle came from a successful CreateMutexW and is closed once.
-        let closed = unsafe { CloseHandle(self.0) };
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "closing a handle this value owns cannot be retried, and Drop has no caller to report to"
-        )]
-        let _ = closed;
+        #[expect(unsafe_code, reason = "takes ownership of a handle")]
+        // SAFETY: the handle came from a successful CreateMutexW, and nothing else
+        // closes it.
+        let mutex = unsafe { Owned::new(handle) };
+        Ok((!existed).then_some(Self { _mutex: mutex }))
     }
 }
 

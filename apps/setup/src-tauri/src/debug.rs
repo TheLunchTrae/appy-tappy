@@ -33,19 +33,15 @@ pub(crate) struct DebugOverview {
     pub(crate) trace_problem: Option<String>,
 }
 
-/// One of the two logs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum LogName {
-    /// The runtime's log, `runtime.log`.
     Runtime,
-    /// The setup app's log, `setup.log`.
     Setup,
 }
 
 impl LogName {
-    /// The log's file name.
     pub(crate) const fn file(self) -> &'static str {
         match self {
             Self::Runtime => "runtime.log",
@@ -56,10 +52,6 @@ impl LogName {
 
 /// The end of the log file `path`, whole lines only, or nothing when there
 /// is no file yet.
-///
-/// # Errors
-///
-/// Returns the error from reading the file.
 pub(crate) fn log_tail(path: &Path) -> io::Result<String> {
     let mut file = match File::open(path) {
         Ok(file) => file,
@@ -86,14 +78,15 @@ pub(crate) fn log_tail(path: &Path) -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, process};
+    use std::fs;
+
+    use crate::stores::scratch_folder;
 
     use super::*;
 
     #[test]
     fn a_log_tail_keeps_whole_lines_and_a_missing_log_is_empty() {
-        let folder = env::temp_dir().join(format!("appytappy-log-tail-{}", process::id()));
-        fs::create_dir_all(&folder).expect("folder");
+        let folder = scratch_folder("log-tail");
         let path = folder.join("runtime.log");
         assert_eq!(log_tail(&path).expect("missing"), "");
         fs::write(&path, "first\nsecond\n").expect("write");

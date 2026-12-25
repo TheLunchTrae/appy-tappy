@@ -10,14 +10,12 @@ export type SelectTool = 'box' | 'snap' | 'click';
 /** The tools, in the order the capture screen offers them. */
 export const SELECT_TOOLS: readonly SelectTool[] = ['box', 'snap', 'click'];
 
-/** What each tool is called on screen, and a few words on how it works. */
 export const TOOL_NAMES: Readonly<Record<SelectTool, { readonly name: string; readonly hint: string }>> = {
   box: { name: 'Box', hint: 'Draw it exactly' },
   snap: { name: 'Snap', hint: 'Rough box' },
   click: { name: 'Click', hint: 'Click the thing' },
 };
 
-/** A selection made for a state's steps, at a color match. */
 export interface Selection {
   readonly steps: readonly SelectStep[];
   readonly colorMatch: number;
@@ -26,7 +24,6 @@ export interface Selection {
 
 /** What a state's selection leaves of the region. */
 export interface Masking {
-  /** Whether its last steps selected anything. */
   readonly found: boolean;
   /** How many of the region's pixels are compared, or null until its selection is made. */
   readonly kept: number | null;
@@ -48,10 +45,16 @@ export function madeFor(
   return made !== undefined && made.steps === state.steps && made.colorMatch === colorMatch ? made : null;
 }
 
-/** The box the region was last fitted to, and the steps it came from. */
 export interface Fitted {
   readonly steps: ReadonlySet<readonly SelectStep[]>;
-  readonly region: Rect;
+  /** Null until the steps a draft kept are selected again, since the draft keeps only the region. */
+  readonly region: Rect | null;
+}
+
+/** The fit a draft opens with: a region it kept stays when the steps it kept are selected again. */
+export function openingFit(region: Rect | null, states: readonly Pick<Selecting, 'steps'>[]): Fitted | null {
+  const steps = states.map((state) => state.steps).filter((taken) => taken.length > 0);
+  return region === null || steps.length === 0 ? null : { steps: new Set(steps), region: null };
 }
 
 /**
@@ -75,13 +78,12 @@ export function refit(
   }
   // The region stays, but these steps are no longer new to it.
   const steps = new Set([...last.steps, ...made.map((selection) => selection.steps)]);
-  return { fitted: { steps, region: last.region }, region: null };
+  return { fitted: { steps, region: last.region ?? region }, region: null };
 }
 
 /** The color match a selection starts with. */
 export const DEFAULT_COLOR_MATCH = 24;
 
-/** The combine a pointer press asks for: Shift adds, Alt takes away, and a plain press starts over. */
 export function combineOf(keys: { readonly shiftKey: boolean; readonly altKey: boolean }): Combine {
   if (keys.altKey) {
     return 'remove';
@@ -90,28 +92,17 @@ export function combineOf(keys: { readonly shiftKey: boolean; readonly altKey: b
 }
 
 /**
- * The steps after `step`, taken on screenshot `on`, when the earlier ones
- * were taken on `before`. A step that starts over, or one on another
- * screenshot, begins a new selection. Taking away from nothing changes
- * nothing, so it is `null`.
+ * The steps after `step`, which begins a new selection when it starts over or there are none. Taking away from
+ * nothing changes nothing, so it is `null`.
  */
-export function withStep(
-  steps: readonly SelectStep[],
-  before: number | null,
-  on: number,
-  step: SelectStep,
-): readonly SelectStep[] | null {
-  const fresh = steps.length === 0 || before !== on;
+export function withStep(steps: readonly SelectStep[], step: SelectStep): readonly SelectStep[] | null {
+  const fresh = steps.length === 0;
   if (step.combine === 'remove' && fresh) {
     return null;
   }
-  if (step.combine === 'replace' || fresh) {
-    return [{ ...step, combine: 'replace' }];
-  }
-  return [...steps, step];
+  return step.combine === 'replace' || fresh ? [{ ...step, combine: 'replace' }] : [...steps, step];
 }
 
-/** Which pixels of the selection's own box it selects, one entry for each, row by row. */
 function selected(view: SelectionView): Uint8Array {
   const kept = new Uint8Array(view.region.width * view.region.height);
   for (const [start, end] of view.spans) {
@@ -144,7 +135,6 @@ export function ignoredPixels(view: SelectionView, region: Rect): Uint8Array {
   return ignored;
 }
 
-/** How many pixels `ignored` keeps. */
 export function keptCount(ignored: Uint8Array): number {
   return ignored.reduce((count, left) => count + (left === 1 ? 0 : 1), 0);
 }

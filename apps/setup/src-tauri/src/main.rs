@@ -64,10 +64,7 @@ fn main() -> ExitCode {
     // The text reader reads recorded readings on a thread of its own, and
     // ends once the owner drops its sender.
     let (jobs, inbox) = mpsc::channel();
-    let model = env::current_exe().map_or_else(
-        |_unknown| text::model_path(text::MODEL_FILE.as_ref()),
-        |program| text::model_path(&program),
-    );
+    let model = text::model_path(&env::current_exe().unwrap_or_default());
     let reader_messages = sender.clone();
     let Ok(reader_thread) = thread::Builder::new()
         .name("text reader".to_owned())
@@ -118,8 +115,7 @@ fn main() -> ExitCode {
     // The owner stops its capture before it ends, so the join waits for it.
     // The owner's sender to the text reader goes with it, so the reader
     // ends after the reading it is on.
-    let stopped = sender.send(Message::Shutdown).is_ok()
-        && owner_thread.join().is_ok_and(|closed| closed.is_ok());
+    let stopped = sender.send(Message::Shutdown).is_ok() && owner_thread.join().is_ok();
     let read = reader_thread.join().is_ok();
     let looked = look_thread.join().is_ok();
     if code == 0 && stopped && read && looked {

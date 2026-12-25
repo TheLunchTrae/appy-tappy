@@ -2,21 +2,12 @@
 // case and length, and what a typed path, link, key press or app name comes to. `PARSE_CASES` holds what the Rust
 // side makes of samples of those, and `tests/parse-cases.test.ts` keeps the page's reading of them the same.
 
-import { KEY_NAMES, LIMITS } from './bindings.ts';
-
-const LEADING_SPACE = /^\p{White_Space}+/u;
-const SPACE = /^\p{White_Space}$/u;
+import { KEY_NAMES } from './bindings.ts';
 
 /** `text` without the white space around it, as Rust's `str::trim` takes it off: a byte order mark is not white space. */
 export function trimmed(text: string): string {
-  const rest = text.replace(LEADING_SPACE, '');
-  // Walked back by hand, because a pattern anchored at the end tries again at each space of a long run inside the
-  // text. Every White_Space character is one UTF-16 code unit, so a unit at a time is a character at a time.
-  let end = rest.length;
-  while (end > 0 && SPACE.test(rest.charAt(end - 1))) {
-    end -= 1;
-  }
-  return rest.slice(0, end);
+  // Matches what is kept, since a pattern for the space at the end tries again at each space of a long run inside.
+  return /\P{White_Space}(?:.*\P{White_Space})?/su.exec(text)?.[0] ?? '';
 }
 
 /**
@@ -69,11 +60,6 @@ function isFullPath(text: string): boolean {
   return /^[A-Za-z]:[\\/]/u.test(text);
 }
 
-/** Whether `text` fits in an open or sound action: not empty, not too long, and no control characters. */
-function fitsTarget(text: string): boolean {
-  return text !== '' && !hasControl(text) && utf8Bytes(text) <= LIMITS.maxTargetBytes;
-}
-
 /** Whether `text` is a web link: `http` or `https` only, as the runtime opens no other kind. */
 function isWebLink(text: string): boolean {
   return /^https?:\/\/\P{White_Space}+$/u.test(asciiLower(text));
@@ -81,22 +67,17 @@ function isWebLink(text: string): boolean {
 
 /**
  * What an open action keeps of `text`, as the Rust side reads it: a full path or a web link without the spaces
- * around it, or null when it is neither.
+ * around it, or null when it is neither. Its length and control characters are the caller's to check.
  */
 export function openTarget(text: string): string | null {
   const target = trimmed(text);
-  return fitsTarget(target) && (isFullPath(target) || isWebLink(target)) ? target : null;
+  return isFullPath(target) || isWebLink(target) ? target : null;
 }
 
-/** What a sound action keeps of `text`, as the Rust side reads it: a WAV file's full path, or null. */
+/** What a sound action keeps of `text`, read as {@link openTarget} reads it: a WAV file's full path, or null. */
 export function soundFile(text: string): string | null {
   const file = trimmed(text);
-  return fitsTarget(file) && isFullPath(file) && asciiLower(file).endsWith('.wav') ? file : null;
-}
-
-/** `text` as a media or volume action's app name, as the Rust side reads it, or null when it can't be one. */
-export function appName(text: string): string | null {
-  return text !== '' && !hasControl(text) && utf8Bytes(text) <= LIMITS.maxActionAppBytes ? text : null;
+  return isFullPath(file) && asciiLower(file).endsWith('.wav') ? file : null;
 }
 
 const MODIFIERS = KEY_NAMES.modifiers;

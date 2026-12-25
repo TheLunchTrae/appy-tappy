@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { type Draft, EMPTY_DRAFT, withState } from '../src/lib/check.ts';
 import {
   keptSummary,
-  keptText,
   listedKept,
   lookBlocked,
   lookTolerance,
@@ -28,10 +27,6 @@ describe('recording looks', () => {
     // A bar's own tolerance is 0 and a color's compares colors, so neither is how alike two looks are.
     expect(lookTolerance({ ...drawn, kind: 'barFill', tolerance: 0 })).toBe(16);
     expect(lookTolerance({ ...drawn, kind: 'color', tolerance: 60 })).toBe(16);
-  });
-
-  test('counts what it kept', () => {
-    expect([keptText(0), keptText(1), keptText(2)]).toEqual(['0 screenshots', '1 screenshot', '2 screenshots']);
   });
 
   test('reviews the kept screenshots the strip still lists, the first one first', () => {

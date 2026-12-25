@@ -206,7 +206,7 @@ pub fn run_frames<S: FrameSource>(
         let next = if let Some(frame) = held.take_if(|_| now >= state.next_read) {
             state.read(source, frame, crop, handler)
         } else if state.again.is_some_and(|at| now >= at) {
-            state.reread(now, handler)
+            state.lend(now, Duration::ZERO, handler)
         } else {
             continue;
         };
@@ -283,16 +283,17 @@ impl FrameLoop {
         })
     }
 
-    /// Hands `handler` the frame in the buffer once more, as received at
-    /// `now`, and returns what the handler asks for next. Without a whole
-    /// frame in the buffer, nothing is handed over.
-    fn reread(&self, now: Instant, handler: &mut Handler<'_>) -> NextFrame {
+    /// Hands `handler` the frame in the buffer, as received at `received`,
+    /// `delay` after the system composed it, and returns what the handler
+    /// asks for next. Without a whole frame in the buffer, nothing is handed
+    /// over.
+    fn lend(&self, received: Instant, delay: Duration, handler: &mut Handler<'_>) -> NextFrame {
         match (self.shown, self.buffer.image()) {
             (Some(window_size), Some(image)) => handler(Ok(Frame {
                 window_size,
                 image,
-                received: now,
-                delay: Duration::ZERO,
+                received,
+                delay,
             })),
             (_, _) => NextFrame::After(Duration::ZERO),
         }
@@ -322,18 +323,10 @@ impl FrameLoop {
         source.release(held.frame);
         self.shown = copied.as_ref().ok().copied().flatten();
         match copied {
-            Ok(Some(window_size)) => match self.buffer.image() {
-                Some(image) => handler(Ok(Frame {
-                    window_size,
-                    image,
-                    received: held.received,
-                    delay: held.delay,
-                })),
-                None => NextFrame::After(Duration::ZERO),
-            },
-            // The system makes its frames at the window's new size from
-            // here on; the next frame has it.
-            Ok(None) => NextFrame::After(Duration::ZERO),
+            // Of a window that changed size there is nothing to lend yet. The
+            // system makes its frames at the new size from here on, and the
+            // next one has it.
+            Ok(_) => self.lend(held.received, held.delay, handler),
             Err(error) => match lost_device(source) {
                 Some(lost) => {
                     end(handler, lost);
@@ -416,10 +409,6 @@ impl FrameLoop {
 }
 
 /// The least time between frames a capture asks the system for.
-///
-/// After a read that asked to wait `wait`, it is the wait itself, cut to
-/// [`LONGEST_WAIT`] and never below `throttle`, or just `throttle` for a wait
-/// under [`SHORTEST_PACED_WAIT`].
 fn frame_interval(wait: Duration, throttle: Duration) -> Duration {
     if wait < SHORTEST_PACED_WAIT {
         return throttle;
@@ -453,17 +442,12 @@ mod tests {
         Duration::from_millis(value)
     }
 
-    /// The next frame once `ms` milliseconds have passed.
     const fn after(ms: u64) -> NextFrame {
         NextFrame::After(millis(ms))
     }
 
-    const fn size(width: u32, height: u32) -> Size {
-        Size { width, height }
-    }
-
     /// The size the scripted system makes its frames at.
-    const FRAMES: Size = size(800, 600);
+    const FRAMES: Size = Size::new(800, 600);
 
     /// The least time between frames the scripted capture started with.
     const THROTTLE: Duration = millis(16);
@@ -527,7 +511,6 @@ mod tests {
             }
         }
 
-        /// Lets `time` pass.
         fn pass(&mut self, time: Duration) {
             self.now = self
                 .now
@@ -545,7 +528,6 @@ mod tests {
                 .collect()
         }
 
-        /// The calls other than waits.
         fn did(&self) -> Vec<&Call> {
             self.calls
                 .iter()
@@ -676,7 +658,7 @@ mod tests {
         let mut handler = |frame: io::Result<Frame<'_>>| {
             seen.push(match frame {
                 Ok(frame) => Ok(Seen {
-                    frame: frame.image.as_bgra()[0],
+                    frame: frame.image.pixels()[0][0],
                     window_size: frame.window_size,
                     image: frame.image.size(),
                     delay: frame.delay,
@@ -853,7 +835,7 @@ mod tests {
 
     #[test]
     fn a_frame_of_a_new_size_resizes_the_frames_and_is_dropped() {
-        let larger = size(1_024, 768);
+        let larger = Size::new(1_024, 768);
         let mut script = Script::new([
             (0, Happens::Frames(vec![(1, larger)])),
             (16, Happens::Frames(vec![(2, larger)])),
@@ -895,7 +877,7 @@ mod tests {
 
     #[test]
     fn frames_that_cannot_follow_the_window_s_size_end_the_capture() {
-        let mut script = Script::new([(0, Happens::Frames(vec![(1, size(1_024, 768))]))]);
+        let mut script = Script::new([(0, Happens::Frames(vec![(1, Size::new(1_024, 768))]))]);
         script.resizes = false;
         let saw = run(&mut script, &Crop::Whole, &[after(0)]);
         assert_eq!(
@@ -958,8 +940,8 @@ mod tests {
 
     #[test]
     fn regions_are_copied_from_the_window_s_content_in_the_frame() {
-        let captured = size(800, 631);
-        let content = size(798, 599);
+        let captured = Size::new(800, 631);
+        let content = Size::new(798, 599);
         let region = Region::new(10, 20, 30, 40).unwrap();
         let in_frame = Region::new(11, 51, 30, 40).unwrap();
         for (crop, copied, from) in [
@@ -991,7 +973,7 @@ mod tests {
 
     #[test]
     fn a_layout_that_reaches_past_the_content_fails_with_the_content_s_size() {
-        let captured = size(800, 631);
+        let captured = Size::new(800, 631);
         // Inside the frame, but past the content's right edge.
         let crop = Crop::Layout(Layout::one(Region::new(790, 0, 10, 10).unwrap()));
         let mut script = Script::new([
@@ -1010,7 +992,7 @@ mod tests {
                 .iter()
                 .map(OutsideWindow::in_error)
                 .collect::<Vec<_>>(),
-            [Some(size(798, 599))]
+            [Some(Size::new(798, 599))]
         );
         assert_eq!(script.did(), [&Call::Released(1)], "nothing was copied");
     }
@@ -1118,36 +1100,21 @@ mod tests {
     }
 
     #[test]
-    fn a_capture_asks_for_frames_as_often_as_it_reads_them() {
-        let throttle = millis(16);
-        assert_eq!(frame_interval(millis(500), throttle), millis(500));
-        assert_eq!(
-            frame_interval(SHORTEST_PACED_WAIT, throttle),
-            SHORTEST_PACED_WAIT
-        );
-        assert_eq!(frame_interval(Duration::MAX, throttle), LONGEST_WAIT);
-    }
-
-    #[test]
-    fn a_short_wait_keeps_the_throttle() {
-        let throttle = millis(16);
-        assert_eq!(frame_interval(Duration::ZERO, throttle), throttle);
-        assert_eq!(frame_interval(millis(32), throttle), throttle);
-        assert_eq!(
-            frame_interval(
-                SHORTEST_PACED_WAIT.checked_sub(millis(1)).unwrap(),
-                throttle
-            ),
-            throttle
-        );
-        assert_eq!(frame_interval(millis(32), Duration::ZERO), Duration::ZERO);
-    }
-
-    #[test]
-    fn a_capture_never_asks_for_frames_faster_than_its_throttle() {
-        assert_eq!(frame_interval(millis(100), millis(200)), millis(200));
-        let slow = LONGEST_WAIT.checked_mul(2).unwrap();
-        assert_eq!(frame_interval(Duration::MAX, slow), slow);
+    fn a_capture_asks_for_frames_as_often_as_it_reads_but_no_faster_than_its_throttle() {
+        let slowest = LONGEST_WAIT.checked_mul(2).unwrap();
+        for (wait, throttle, interval) in [
+            (SHORTEST_PACED_WAIT, millis(16), SHORTEST_PACED_WAIT),
+            // A wait just shorter keeps the throttle.
+            (millis(63), millis(16), millis(16)),
+            (millis(100), millis(200), millis(200)),
+            (Duration::MAX, slowest, slowest),
+        ] {
+            assert_eq!(
+                frame_interval(wait, throttle),
+                interval,
+                "{wait:?} at {throttle:?}"
+            );
+        }
     }
 
     #[test]

@@ -29,7 +29,6 @@ use std::ops::Range;
 /// one, and centered.
 const GRID: u32 = 32;
 
-/// The grid's cells.
 const CELLS: usize = (GRID * GRID) as usize;
 
 /// How much of a cell is ink when all of it is.
@@ -230,7 +229,6 @@ impl Sample {
         self.look
     }
 
-    /// The cells that are at least half ink.
     pub(super) fn shape(&self) -> Shape {
         let mut shape = Shape::default();
         for (cells, row) in shape.iter_mut().zip(self.cover.chunks(GRID as usize)) {
@@ -330,7 +328,7 @@ const SMALLEST: u64 = 2;
 /// A pixel's length in the units a character's bounds are held in.
 const PIXEL: u64 = 256;
 
-/// The whole of a pixel's share along one side, in the units [`shares`]
+/// The whole of a pixel's share along one side, in the units [`shared`]
 /// gives it in.
 const WHOLE: u64 = 1 << 13;
 

@@ -1,13 +1,13 @@
 // The saved pictures a reference being edited can't learn, which a save would refuse. The editor shows each with its picture, since no box and no screenshot shows it, so the user can
 // leave it out.
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import type { ReferenceRef, SampleDef, UnlearnedSample } from './bindings.ts';
 import { samplePicture, unlearnedSamples } from './api.ts';
 import type { ReferenceSaving } from './check.ts';
 import type { Picture } from './pixels.ts';
-import { ask } from './request.ts';
+import { useAnswer } from './request.ts';
 import { background } from './repeat.ts';
 
 /** The widest a saved picture is fetched, which the row's crop scales down. */
@@ -17,68 +17,23 @@ const CROP_WIDTH = 240;
 interface Asked {
   readonly reference: ReferenceRef;
   readonly dropped: readonly string[];
+  /** The file names of its saved pictures, which are asked about again when they change. */
+  readonly saved: readonly string[];
 }
 
-/** What `saving` asks about its saved reference's pictures, or null when it saves a new reference or nothing. */
-export function unlearnedAsk(saving: ReferenceSaving | null): Asked | null {
+/**
+ * What `saving` asks about the pictures `samples` of its saved reference, or null when it saves a new reference or
+ * nothing. The boxes and readings a reference adds are not in it: its saved pictures are learned before them.
+ */
+export function unlearnedAsk(saving: ReferenceSaving | null, samples: readonly SampleDef[]): Asked | null {
   if (saving === null) {
     return null;
   }
   const { reference, dropped } = saving.kind === 'settings' ? saving : saving.characters;
-  return reference === null ? null : { reference, dropped };
-}
-
-/**
- * A name for what `asked` asks about the saved pictures `samples`, which stays while nothing the answer depends on
- * changes, or null when it asks nothing. The boxes and readings a reference adds are not in it: its saved pictures
- * are learned before them.
- */
-export function unlearnedKey(asked: Asked | null, samples: readonly SampleDef[]): string | null {
-  return asked === null ? null : JSON.stringify([asked, samples.map((sample) => sample.image)]);
-}
-
-/** An answer of the setup app, and the key it was asked under. */
-interface Answer {
-  readonly key: string;
-  readonly samples: readonly UnlearnedSample[];
+  return reference === null ? null : { reference, dropped, saved: samples.map((sample) => sample.image) };
 }
 
 const NONE: readonly UnlearnedSample[] = [];
-
-const NO_PICTURES: ReadonlyMap<string, Picture> = new Map();
-
-/**
- * The pictures to show while the editor asks under `wanted`: those of `answer` when it was asked under that key, and
- * none otherwise, so an answer for saved pictures since changed is dropped.
- */
-export function unlearnedArrived(answer: Answer, wanted: string | null): readonly UnlearnedSample[] {
-  return answer.key === wanted ? answer.samples : NONE;
-}
-
-/** The pixels fetched for an answer, by picture file name, and the key the answer was asked under. */
-interface Crops {
-  readonly key: string;
-  readonly pictures: ReadonlyMap<string, Picture>;
-}
-
-/**
- * `crops` with the pixels `picture` of the saved picture `image`, fetched for the answer asked under `asked`, while
- * the editor still asks under that key, `wanted`. Pixels that arrive for another key are dropped, so a slow fetch for
- * settings since changed never replaces the pictures of the rows that show now.
- */
-export function cropArrived(
-  crops: Crops,
-  asked: string,
-  wanted: string | null,
-  image: string,
-  picture: Picture,
-): Crops {
-  if (asked !== wanted) {
-    return crops;
-  }
-  const pictures = crops.key === asked ? new Map(crops.pictures) : new Map<string, Picture>();
-  return { key: asked, pictures: pictures.set(image, picture) };
-}
 
 /** The saved pictures a reference can't learn, and the pixels of those that have arrived, by file name. */
 export interface Unlearned {
@@ -93,39 +48,19 @@ export interface Unlearned {
  * says what is wrong.
  */
 export function useUnlearned(saving: ReferenceSaving | null, samples: readonly SampleDef[]): Unlearned {
-  const asked = unlearnedAsk(saving);
-  const key = unlearnedKey(asked, samples);
-  const latest = useRef({ asked, key });
-  latest.current = { asked, key };
-  const [answer, setAnswer] = useState<Answer>({ key: '', samples: NONE });
-  const [crops, setCrops] = useState<Crops>({ key: '', pictures: NO_PICTURES });
-  useEffect(() => {
-    const now = latest.current.asked;
-    if (now === null || key === null) {
-      return undefined;
+  const [pictures, setPictures] = useState<ReadonlyMap<string, Picture>>(new Map());
+  const fetchPicture = async (reference: ReferenceRef, image: string): Promise<void> => {
+    const picture = await samplePicture(reference, image, CROP_WIDTH);
+    if (picture !== null) {
+      setPictures((current) => new Map(current).set(image, picture));
     }
-    return ask(
-      () => unlearnedSamples(now.reference, now.dropped),
-      (unlearned) => {
-        setAnswer({ key, samples: unlearned });
-        for (const { image } of unlearned) {
-          background(
-            samplePicture(now.reference, image, CROP_WIDTH).then((picture) => {
-              if (picture === null) {
-                return;
-              }
-              setCrops((current) => cropArrived(current, key, latest.current.key, image, picture));
-            }),
-          );
-        }
-      },
-      (error) => {
-        console.error(error);
-      },
-    );
-  }, [key]);
-  return {
-    samples: unlearnedArrived(answer, key),
-    pictures: crops.key === key ? crops.pictures : NO_PICTURES,
   };
+  const { answer } = useAnswer(unlearnedAsk(saving, samples), async ({ reference, dropped }) => {
+    const unlearned = await unlearnedSamples(reference, dropped);
+    for (const { image } of unlearned) {
+      background(fetchPicture(reference, image));
+    }
+    return unlearned;
+  });
+  return { samples: answer ?? NONE, pictures };
 }

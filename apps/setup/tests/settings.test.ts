@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { DEFAULT_SETTINGS } from '../src/lib/bindings.ts';
-import { readWhole, sameSettings, traceEnd, traceRecords, withCategory, withWait } from '../src/lib/settings.ts';
+import { readWhole, traceEnd, traceRecords, withCategory, withWait } from '../src/lib/settings.ts';
 
 describe('withWait', () => {
   const interval = { fastestMs: 16, slowestMs: 500 };
@@ -15,42 +15,6 @@ describe('withWait', () => {
     const problem = { problem: 'The fastest read cannot wait longer than the slowest.' };
     expect(withWait(interval, 'fastestMs', 501)).toEqual(problem);
     expect(withWait(interval, 'slowestMs', 15)).toEqual(problem);
-  });
-});
-
-describe('sameSettings', () => {
-  test('compares each setting, whatever order the keys are in', () => {
-    const reordered = {
-      screenshotShortcut: DEFAULT_SETTINGS.screenshotShortcut,
-      readInterval: {
-        slowestMs: DEFAULT_SETTINGS.readInterval.slowestMs,
-        fastestMs: DEFAULT_SETTINGS.readInterval.fastestMs,
-      },
-      format: DEFAULT_SETTINGS.format,
-      trace: { ...DEFAULT_SETTINGS.trace, record: [...DEFAULT_SETTINGS.trace.record].reverse() },
-      rememberEnabled: DEFAULT_SETTINGS.rememberEnabled,
-      showDebug: DEFAULT_SETTINGS.showDebug,
-    };
-    expect(sameSettings(DEFAULT_SETTINGS, reordered)).toBe(true);
-    expect(sameSettings(DEFAULT_SETTINGS, { ...DEFAULT_SETTINGS, format: 2 })).toBe(false);
-    expect(sameSettings(DEFAULT_SETTINGS, { ...DEFAULT_SETTINGS, screenshotShortcut: 'F8' })).toBe(false);
-    expect(sameSettings(DEFAULT_SETTINGS, { ...DEFAULT_SETTINGS, rememberEnabled: true })).toBe(false);
-    expect(sameSettings(DEFAULT_SETTINGS, { ...DEFAULT_SETTINGS, showDebug: true })).toBe(false);
-    for (const which of ['fastestMs', 'slowestMs'] as const) {
-      const readInterval = { ...DEFAULT_SETTINGS.readInterval, [which]: 1 };
-      expect(sameSettings(DEFAULT_SETTINGS, { ...DEFAULT_SETTINGS, readInterval })).toBe(false);
-    }
-    const trace = DEFAULT_SETTINGS.trace;
-    for (const changed of [
-      { ...trace, on: true },
-      { ...trace, until: 5 },
-      { ...trace, fileLimitMb: 51 },
-      { ...trace, keepFiles: 6 },
-      { ...trace, record: [...trace.record, 'readings' as const] },
-      { ...trace, record: trace.record.slice(1) },
-    ]) {
-      expect(sameSettings(DEFAULT_SETTINGS, { ...DEFAULT_SETTINGS, trace: changed })).toBe(false);
-    }
   });
 });
 

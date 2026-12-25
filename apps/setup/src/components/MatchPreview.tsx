@@ -15,6 +15,7 @@ import {
 import { hex } from '../lib/pixels.ts';
 import type { Size } from '../lib/region.ts';
 import type { MatchPreview, SelectedPreview } from '../lib/useMatchPreview.ts';
+import { Toggle } from './Toggle.tsx';
 
 /** What each target's switch is called, and what its tint means. */
 const SWITCHES = {
@@ -28,10 +29,9 @@ const SWITCHES = {
   },
 } as const;
 
-/** A tint as its legend shows it. */
 function Key({ tint }: { readonly tint: Tint | null }) {
   if (tint === null) {
-    return <span className="swatch match-key clear" />;
+    return <span className="swatch" />;
   }
   return (
     <span
@@ -115,7 +115,6 @@ function Results({ updating, children }: { readonly updating: boolean; readonly 
   );
 }
 
-/** The preview's switch, and under it what the tint shows or why there is none. */
 export function MatchPreviewField({ preview }: { readonly preview: MatchPreview }) {
   const { target, on, plan, tint, updating, error } = preview;
   if (target === null) {
@@ -124,20 +123,9 @@ export function MatchPreviewField({ preview }: { readonly preview: MatchPreview 
   const { name, help } = SWITCHES[target];
   return (
     <div className="field">
-      <label className="toggle-row">
-        <input
-          type="checkbox"
-          role="switch"
-          className="switch"
-          aria-checked={on}
-          aria-describedby="match-preview-help"
-          checked={on}
-          onChange={(event) => {
-            preview.setOn(event.target.checked);
-          }}
-        />
+      <Toggle checked={on} describedBy="match-preview-help" onChange={preview.setOn}>
         {name}
-      </label>
+      </Toggle>
       <span id="match-preview-help" className="note">
         {help}
       </span>
@@ -167,20 +155,9 @@ export function SelectedPixelsField({ preview }: { readonly preview: SelectedPre
   const { ignoresBackground, on, selected } = preview;
   return (
     <div className="field">
-      <label className="toggle-row">
-        <input
-          type="checkbox"
-          role="switch"
-          className="switch"
-          aria-checked={on}
-          aria-describedby="selected-pixels-help"
-          checked={on}
-          onChange={(event) => {
-            preview.setOn(event.target.checked);
-          }}
-        />
+      <Toggle checked={on} describedBy="selected-pixels-help" onChange={preview.setOn}>
         Show selected pixels
-      </label>
+      </Toggle>
       <span id="selected-pixels-help" className="note">
         Tints the pixels the selection takes on the screenshot shown. It follows Color match once the slider rests.{' '}
         {ignoresBackground

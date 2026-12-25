@@ -12,7 +12,7 @@ import type {
   StateDef,
   ValueDef,
 } from './bindings.ts';
-import { type Built, type Draft, buildSpec, fixDraft, savedNeeds, stateNamesNext } from './check.ts';
+import { type Built, type Draft, buildSpec, fixDraft, missing, stateNamesNext } from './check.ts';
 import { AUTOMATIC, type PinChoice } from './pin.ts';
 import { andList } from './reference.ts';
 import { sameRect } from './region.ts';
@@ -46,10 +46,6 @@ export function placedOn(draft: Draft, saved: ScreenDef, shot: number, size: Siz
   return draft.drawnOn === null && sameSize(size, saved.windowSize) ? { ...draft, drawnOn: shot } : draft;
 }
 
-/**
- * What the capture shows of `value` when an edit of it opens, which leaving the edit loses nothing of: its name,
- * whether its region was drawn as a reading area, for content that may move, and its draft, which has its pin.
- */
 export function editStart(value: ValueDef): {
   readonly valueName: string;
   readonly mayMove: boolean;
@@ -79,14 +75,11 @@ export function keptStateNames(draft: Draft, states: readonly StateDef[]): reado
   return states.map((state, index) => draft.stateNames[index] ?? state.name);
 }
 
-/** Says that `value` was drawn at another window size than `shown`, the size of the screenshot the region would
- * show over, where its region cannot be moved. */
 export function otherSizeText(value: ValueDef, shown: SizeDef): string {
   const drawn = sizeText(value.screen.windowSize);
   return `${value.name} was drawn at ${drawn}, and the window is ${sizeText(shown)} on this screenshot.`;
 }
 
-/** What saving an edit does to the fixes at the window sizes `dropped`, which no longer suit the value. */
 export function droppedFixesText(dropped: readonly SizeDef[]): string {
   const fixes = dropped.length === 1 ? 'fix' : 'fixes';
   return (
@@ -110,15 +103,11 @@ export function saveable(preview: EditPreview | null, lost: readonly SizeDef[]):
   return preview?.refused === null && agreedFixes(preview, lost).length === preview.droppedFixes.length;
 }
 
-function missing(next: string): { readonly ok: false; readonly next: string } {
-  return { ok: false, next };
-}
-
 /** `spec` as the file spells it, when it names no screenshot; null for a check that takes pictures. */
 function fileCheck(spec: CheckSpec): CheckDef | null {
   switch (spec.kind) {
     case 'number': {
-      const check = { kind: 'number', reference: spec.reference.id, whole: spec.whole } as const;
+      const check = { kind: 'number', reference: spec.reference, whole: spec.whole } as const;
       return spec.characters === undefined ? check : { ...check, characters: spec.characters };
     }
     case 'barFill':
@@ -130,8 +119,7 @@ function fileCheck(spec: CheckSpec): CheckDef | null {
   }
 }
 
-/** Where and how `draft` reads `saved`, or the next thing it needs. */
-function editDrawing(draft: Draft, saved: ValueDef, app: string): Built<EditDrawing> {
+function editDrawing(draft: Draft, saved: ValueDef): Built<EditDrawing> {
   const { screen } = saved;
   if (screen.check.kind === 'state' && keepsStates(draft, screen)) {
     const names = keptStateNames(draft, screen.check.states);
@@ -154,7 +142,7 @@ function editDrawing(draft: Draft, saved: ValueDef, app: string): Built<EditDraw
   const shot = missing(
     `Take a screenshot while the window is ${sizeText(screen.windowSize)}, the size ${saved.name} was drawn at.`,
   );
-  const built = drawnOn === null && draft.kind === 'state' ? shot : buildSpec(draft, app, savedNeeds(screen.check));
+  const built = drawnOn === null && draft.kind === 'state' ? shot : buildSpec(draft);
   if (!built.ok) {
     return built;
   }
@@ -186,7 +174,7 @@ export function buildEdit(
   if (pin === null) {
     return missing('Draw a region on a screenshot.');
   }
-  const drawing = editDrawing(draft, saved, app);
+  const drawing = editDrawing(draft, saved);
   return drawing.ok
     ? { ok: true, spec: { app, value: saved.id, valueName, pin, readingArea, drawing: drawing.spec } }
     : drawing;

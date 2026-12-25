@@ -37,23 +37,6 @@ use serde::Serialize;
 /// is.
 pub(super) const MAX_SHAPES: usize = MAX_GLYPHS;
 
-/// The most different readings one recording counts. A fingerprint costs
-/// about 16 bytes in the set, so the bound is about 16 MB. A timer that
-/// shows hundredths of a second, and so another reading every frame,
-/// reaches it in about ten hours.
-const MAX_READINGS: usize = 1 << 20;
-
-/// Why a recording keeps and counts no more.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Full {
-    /// A frame showed more shapes than fit beside the ones it holds, of
-    /// [`MAX_SHAPES`] in all.
-    Shapes,
-    /// A frame showed another reading than the [`MAX_READINGS`] it
-    /// counted.
-    Readings,
-}
-
 /// One shape and how often it showed.
 #[derive(Debug)]
 struct Sighted {
@@ -71,8 +54,8 @@ pub(super) struct Sightings {
     /// one fingerprint would count as one, which 64 bits make unlikely
     /// enough to ignore for a count the user reads as evidence.
     readings: BTreeSet<u64>,
-    /// Why it takes no more, once a frame did not fit.
-    full: Option<Full>,
+    /// Whether a frame did not fit, after which it takes no more.
+    full: bool,
 }
 
 impl Sightings {
@@ -80,12 +63,12 @@ impl Sightings {
         Self {
             shapes: Vec::new(),
             readings: BTreeSet::new(),
-            full: None,
+            full: false,
         }
     }
 
-    /// Why it takes no more, once it is full.
-    pub(super) const fn full(&self) -> Option<Full> {
+    /// Whether it takes no more.
+    pub(super) const fn is_full(&self) -> bool {
         self.full
     }
 
@@ -95,11 +78,10 @@ impl Sightings {
     /// answers are equal.
     ///
     /// Answers `None`, and counts nothing, for a frame that does not fit:
-    /// one with more new shapes than [`MAX_SHAPES`] leaves room for, or
-    /// with another reading than the [`MAX_READINGS`] counted. That frame
-    /// makes it full, and it counts no frame after it.
+    /// one with more new shapes than [`MAX_SHAPES`] leaves room for. That
+    /// frame makes it full, and it counts no frame after it.
     pub(super) fn count(&mut self, reading: &[Shape]) -> Option<Vec<usize>> {
-        if self.full.is_some() {
+        if self.full {
             return None;
         }
         // Each character's index once the new shapes have joined, in the
@@ -121,12 +103,7 @@ impl Sightings {
             })
             .collect();
         if self.shapes.len().saturating_add(new.len()) > MAX_SHAPES {
-            self.full = Some(Full::Shapes);
-            return None;
-        }
-        let fingerprint = fingerprint(&characters);
-        if !self.readings.contains(&fingerprint) && self.readings.len() >= MAX_READINGS {
-            self.full = Some(Full::Readings);
+            self.full = true;
             return None;
         }
         self.shapes.extend(new.into_iter().map(|shape| Sighted {
@@ -134,7 +111,7 @@ impl Sightings {
             frames: 0,
             readings: 0,
         }));
-        let first = self.readings.insert(fingerprint);
+        let first = self.readings.insert(fingerprint(&characters));
         // A reading that shows a shape twice, as `11` does, is one frame
         // and one reading of it.
         let shown: BTreeSet<usize> = characters.iter().copied().collect();
@@ -340,9 +317,9 @@ mod tests {
         let before = counts(&sightings);
         assert_eq!(before.len(), MAX_SHAPES.checked_sub(2).expect("not zero"));
         count(&mut sightings, &[shape(0)]);
-        assert_eq!(sightings.full(), None);
+        assert!(!sightings.is_full());
         assert_eq!(sightings.count(&[shape(most), shape(1)]), None);
-        assert_eq!(sightings.full(), Some(Full::Shapes));
+        assert!(sightings.is_full());
         assert_eq!(sightings.view().len(), MAX_SHAPES.saturating_sub(1));
         // Full, it counts no frame, not even one of shapes it has.
         assert_eq!(sightings.count(&[shape(2)]), None);
@@ -359,27 +336,10 @@ mod tests {
         // The same new shape twice in a frame is one shape, so two fit.
         count(&mut sightings, &[shape(0), shape(1), shape(0)]);
         assert_eq!(sightings.view().len(), MAX_SHAPES);
-        assert_eq!(sightings.full(), None);
+        assert!(!sightings.is_full());
         count(&mut sightings, &[shape(5), shape(1)]);
         assert_eq!(sightings.count(&[shape(most)]), None);
-        assert_eq!(sightings.full(), Some(Full::Shapes));
+        assert!(sightings.is_full());
         assert_eq!(sightings.view().len(), MAX_SHAPES);
-    }
-
-    #[test]
-    fn another_reading_than_the_most_it_counts_makes_it_full() {
-        let mut sightings = Sightings::new();
-        // The fingerprints of every reading but one.
-        sightings
-            .readings
-            .extend((1_u64..).take(MAX_READINGS.checked_sub(1).expect("not zero")));
-        count(&mut sightings, &[shape(1)]);
-        assert_eq!(sightings.full(), None);
-        // A reading it counted still counts at the bound.
-        count(&mut sightings, &[shape(1)]);
-        assert_eq!(sightings.full(), None);
-        assert_eq!(sightings.count(&[shape(2)]), None);
-        assert_eq!(sightings.full(), Some(Full::Readings));
-        assert_eq!(counts(&sightings), [(2, 1)], "the frame added no shape");
     }
 }

@@ -3,13 +3,11 @@
 import { type Draft, CHECKS, stateOn } from './check.ts';
 import { clock } from './review.ts';
 
-/** A screenshot in the strip: its index in the session, and whether a recording kept it. */
 interface Listed {
   readonly index: number;
   readonly recorded: boolean;
 }
 
-/** Why `draft`'s region cannot be recorded for its looks yet, or null when it can. */
 export function lookBlocked(draft: Draft): string | null {
   return draft.region === null || draft.drawnOn === null ? 'Draw the region on a screenshot to record it.' : null;
 }
@@ -25,10 +23,8 @@ export function lookTolerance(draft: Draft): number {
 }
 
 /**
- * Why screenshot `index` cannot be removed, or null when it can. None can while a recording of looks records, as
- * `recording` says: the recording knows each look it kept and would not keep a removed one again. Otherwise one
- * can when nothing set up uses it: `draft`'s region is not drawn on it, no state is taken from it, and no box is on
- * it.
+ * Why screenshot `index` cannot be removed, or null when it can. A recording knows each look it kept, so it would not
+ * keep a removed one again.
  */
 export function removeBlocked(draft: Draft, index: number, recording: boolean): string | null {
   if (recording) {
@@ -75,15 +71,10 @@ export function withShot<Shot extends Listed>(shots: readonly Shot[], shot: Shot
   return [...shots, shot].toSorted((left, right) => left.index - right.index);
 }
 
-/** How many screenshots a recording kept, such as "1 screenshot". */
 export function keptText(count: number): string {
   return count === 1 ? '1 screenshot' : `${count} screenshots`;
 }
 
-/**
- * What the stopped recording that kept `kept` screenshots in `elapsedMs` left: how many it kept, or once some are
- * removed how many of them the strip still lists, `listed`.
- */
 export function keptSummary(kept: number, listed: number, elapsedMs: number): string {
   return listed === kept
     ? `The last recording kept ${keptText(kept)} in ${clock(elapsedMs)}.`

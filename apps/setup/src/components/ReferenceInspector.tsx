@@ -9,11 +9,12 @@ import type { Picture } from '../lib/pixels.ts';
 import { readers, readersLose, readersNeed } from '../lib/reference.ts';
 import { neededPairs } from '../lib/useReadingRisks.ts';
 import { background } from '../lib/repeat.ts';
-import { checkBackLabel, referenceSave } from '../lib/teaching.ts';
+import { referenceSave } from '../lib/teaching.ts';
 import type { useBoxes } from '../lib/useBoxes.ts';
 import type { LiveCheck } from '../lib/useLiveCheck.ts';
 import type { Teaching } from '../lib/useReferenceTeaching.ts';
 import { BoxList } from './BoxList.tsx';
+import { Problem } from './Problem.tsx';
 import { ReviewActions } from './capture/StageBar.tsx';
 import { CharacterCheckSheet } from './CharacterCheck.tsx';
 import { CHECK_OFFER_ID, CheckOffer } from './CheckOffer.tsx';
@@ -28,7 +29,6 @@ import { UnlearnedPictures } from './UnlearnedPictures.tsx';
 const SETTINGS_ONLY =
   'Saving keeps its samples as they are. Draw a box around some characters on a screenshot to teach it more and see what it reads.';
 
-/** The id of the note that says why Save reference waits, which the button points at. */
 const SAVE_WAITS_ID = 'save-reference-waits';
 
 /** What shows in place of the window's picture while a reference is taught, with its buttons, or null. */
@@ -38,7 +38,7 @@ export function teachingSheet(teaching: Teaching): { readonly actions: ReactNode
     return {
       actions: (
         <button type="button" className="btn" onClick={guided.close}>
-          {checkBackLabel(reviewed !== null)}
+          {reviewed === null ? 'Back to the screenshot' : 'Back to review'}
         </button>
       ),
       content: (
@@ -95,7 +95,6 @@ export function teachingSheet(teaching: Teaching): { readonly actions: ReactNode
 
 interface Props {
   readonly teaching: Teaching;
-  /** The reference the editor teaches. */
   readonly editing: Editing;
   readonly setEditing: Dispatch<SetStateAction<Editing | null>>;
   readonly draft: Draft;
@@ -106,22 +105,18 @@ interface Props {
   readonly file: AppFile | null;
   /** Each screenshot's pixels, and where each sits in the strip. */
   readonly full: ReadonlyMap<number, Picture>;
-  readonly position: (index: number) => number;
   readonly setSelected: (index: number | null) => void;
   /** What saving the reference sends, or what it still needs. */
   readonly saving: Built<ReferenceSaving>;
-  /** The try of the characters on the live window. */
   readonly check: LiveCheck;
   /** Why there is no live window to read, or null while one is captured. */
   readonly windowless: string | null;
   readonly busy: boolean;
   readonly draftError: ReactNode;
   readonly draftButton: ReactNode;
-  /** Leaves the editor without saving. */
   readonly onDiscard: () => void;
 }
 
-/** The capture screen's inspector while a reference is taught: its editor, what it reads now, and its save. */
 export function ReferenceInspector({
   teaching,
   editing,
@@ -132,7 +127,6 @@ export function ReferenceInspector({
   appName,
   file,
   full,
-  position,
   setSelected,
   saving,
   check,
@@ -195,7 +189,6 @@ export function ReferenceInspector({
             boxes={draft.boxes}
             selected={boxes.selectedId}
             full={full}
-            position={position}
             blocked={teaching.boxBlock}
             onSelect={(id) => {
               const box = boxOf(draft.boxes, id);
@@ -277,11 +270,7 @@ export function ReferenceInspector({
       {/* Scores are of the characters alone here, so they need no key by the check's kind. */}
       <ReadingDetailsBox ask={check.state.kind === 'set' ? explainReading : null} />
       <div className="sep" />
-      {teaching.error === null ? null : (
-        <p className="warn" role="alert">
-          {teaching.error}
-        </p>
-      )}
+      <Problem text={teaching.error} />
       {refSave.waits === null ? null : (
         <p id={SAVE_WAITS_ID} className="note">
           {refSave.waits}

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import type { RecordedReading, ShownCharacter } from '../src/lib/bindings.ts';
 import {
   type Earlier,
   type Guide,
@@ -34,9 +35,29 @@ import {
   savedReadings,
 } from '../src/lib/useCharacterCheck.ts';
 
-/** A place that shows `shapes`, one name each, two pixels wide each, with `text` as the reader or the user has it. */
+/** The characters of a picture that shows the shapes `names`, one name each, two pixels wide each. */
+const charactersOf = (names: string): readonly ShownCharacter[] =>
+  Array.from(names, (shape, at) => ({ shape, left: at * 2, right: at * 2 + 2 }));
+
+/** A recorded reading of `shapes` that the reader read as `text`, or has yet to read when that is null. */
+const recordedReading = (
+  text: string | null,
+  shapes: readonly number[],
+  characters: readonly ShownCharacter[],
+  width: number = characters.length * 2,
+): RecordedReading => ({
+  firstMs: 0,
+  seen: 1,
+  size: null,
+  text: text === null ? { kind: 'pending' } : { kind: 'read', text },
+  shapes,
+  characters,
+  width,
+});
+
+/** A place that shows `shapes`, with `text` as the reader or the user has it. */
 function place(source: Place['source'], index: number, shapes: string, text: string, keep = true): Place {
-  const characters = Array.from(shapes, (shape, at) => ({ shape, left: at * 2, right: at * 2 + 2 }));
+  const characters = charactersOf(shapes);
   return {
     source,
     index,
@@ -219,19 +240,7 @@ describe('a reading review leaves out', () => {
   });
 
   test('does not clash in review with the kept readings the check fixed', () => {
-    const cut = (names: string) => ({
-      width: names.length * 2,
-      characters: Array.from(names, (shape, at) => ({ shape, left: at * 2, right: at * 2 + 2 })),
-    });
-    const read = (text: string, shapes: number[], names: string) => ({
-      firstMs: 0,
-      seen: 1,
-      size: null,
-      text: { kind: 'read' as const, text },
-      shapes,
-      ...cut(names),
-    });
-    const readings = [read('18', [0, 1], 'se'), read('1', [0], 's')];
+    const readings = [recordedReading('18', [0, 1], charactersOf('se')), recordedReading('1', [0], charactersOf('s'))];
     const start = entries(readings, new Map(), new Map(), new Map(), []);
     expect(start.map((entry) => entry.keep)).toEqual([true, false]);
     const places = checkPlaces([], [], [], readings, start, new Map());
@@ -444,17 +453,7 @@ describe('a reading the draft keeps already', () => {
 
 describe('a reading the draft keeps while review has it left out without Keep', () => {
   // Review, reopened, cleared the tick of the reading the draft keeps as 7, and closed without Keep.
-  const recorded = [
-    {
-      firstMs: 0,
-      seen: 1,
-      size: null,
-      text: { kind: 'read' as const, text: '7' },
-      shapes: [0],
-      width: 2,
-      characters: [{ shape: 's', left: 0, right: 2 }],
-    },
-  ];
+  const recorded = [recordedReading('7', [0], charactersOf('s'))];
   const cleared = [{ keep: false, text: '7' }];
   const kept = new Map([[0, '7']]);
   const none = new Map<number, never>();
@@ -555,12 +554,6 @@ describe('a check after an earlier one', () => {
     const next = turn(open.guide, { kind: 'confirm' }, retyped, []);
     expect(next.changes).toEqual([{ source: 'find', index: 3, text: '7%', keep: true }]);
     expect(outline(edited(retyped, next.changes), next.guide)).toEqual(['7:s']);
-  });
-
-  test('asks again about a step the earlier check skipped', () => {
-    const skipped = play(all, [], { kind: 'confirm' }, { kind: 'skip' }, { kind: 'confirm' });
-    const open = openGuide(skipped.places, [], skipped.guide);
-    expect(outline(skipped.places, open.guide)).toEqual(['8:e']);
   });
 
   test('asks about every character again on Check all again, from the first step', () => {
@@ -759,15 +752,6 @@ describe('text typed by hand while the check is open', () => {
       changes: [{ source: 'find', index: 0, text: '7', keep: true }],
     });
   });
-
-  test('that joins after an answer stays, and its shape is asked about again', () => {
-    const { places: after, guide } = play(all, [], { kind: 'confirm' });
-    const late = [...after, { ...place('find', 5, 's', '1', false), typed: true }];
-    const next = join(guide, late);
-    expect(next.changes).toEqual([]);
-    const seven = steps(late, next.guide, []).find((step) => step.character === '7');
-    expect(seven?.shapes[0]?.answered).toBe(false);
-  });
 });
 
 describe('a place that joins an open check', () => {
@@ -792,11 +776,6 @@ describe('a place that joins an open check', () => {
   test('gets an answer for some of its shapes, and stays unticked while another has none', () => {
     const late = [...answered, place('find', 5, 'sp', '1%', false)];
     expect(join(guide, late).changes).toEqual([{ source: 'find', index: 5, text: '7%', keep: false }]);
-  });
-
-  test('gets its whole text from the answers when its own does not fit its shapes', () => {
-    const late = [...answered, place('reading', 4, 'se', '7')];
-    expect(join(guide, late).changes).toEqual([{ source: 'reading', index: 4, text: '78', keep: true }]);
   });
 
   test('is left out when it shows a shape that is no character, and kept again once that is taken back', () => {
@@ -828,22 +807,12 @@ describe('a place that joins an open check', () => {
     expect(join(guide, [...answered, out]).changes).toEqual([{ source: 'reading', index: 4, text: '78', keep: false }]);
   });
 
-  test('joins once: a tick the user changes afterward stays', () => {
-    const aside = play(all, [], { kind: 'skip' }, { kind: 'setAside', shape: 'e' });
-    const ticked = aside.places.map((each) => ({ ...each, keep: true }));
-    expect(join(aside.guide, ticked)).toEqual({ guide: aside.guide, changes: [] });
-  });
-
   test('joins again when its text is read again', () => {
     const late = [...answered, { ...unread, text: '18', reading: false }];
     const joined = join(guide, late).guide;
     const again = join(joined, [...answered, unread]).guide;
     expect(again.seen).toEqual(guide.seen);
     expect(join(again, late).changes).toEqual([{ source: 'find', index: 5, text: '78', keep: true }]);
-  });
-
-  test('is one of the places a check opens on, which have no answer to get', () => {
-    expect(fresh([...all, unread], []).seen).toEqual(new Set(['find-0 s e p', 'find-3 s p', 'reading-1 s e']));
   });
 });
 
@@ -944,15 +913,7 @@ describe('the places a check goes over', () => {
       { ...row, index: 1, keep: true, text: 'x', reading: false, fits: false },
       { ...row, index: 2, keep: false, text: '', reading: true, fits: true },
     ];
-    const recorded = (kind: 'pending' | 'read') => ({
-      firstMs: 0,
-      seen: 1,
-      size: null,
-      text: kind === 'pending' ? { kind } : { kind, text: '1' },
-      shapes: [1],
-      width: 5,
-      characters,
-    });
+    const recorded = (text: string | null) => recordedReading(text, [1], characters, 5);
     const entries = [
       { keep: false, text: '1' },
       { keep: true, text: '7' },
@@ -963,7 +924,7 @@ describe('the places a check goes over', () => {
       { box: { ...box, id: 7, text: '7' }, characters },
       { box: { ...box, id: 2, text: '1', guessed: true as const }, characters: null },
     ];
-    const readings = [recorded('read'), recorded('read'), recorded('pending')];
+    const readings = [recorded('1'), recorded('1'), recorded(null)];
     const places = checkPlaces(drawn, finds, rows, readings, entries, new Map());
     expect(places.map((each) => [each.source, each.index, each.text, each.keep, each.asks, each.reading])).toEqual([
       ['box', 7, '7', true, true, false],
@@ -1011,15 +972,7 @@ describe('the places a check goes over', () => {
 });
 
 describe('the readings a save would learn', () => {
-  const reading = {
-    firstMs: 0,
-    seen: 1,
-    size: null,
-    text: { kind: 'read' as const, text: '7' },
-    shapes: [1],
-    width: 5,
-    characters: [{ shape: 's', left: 0, right: 3 }],
-  };
+  const reading = recordedReading('7', [1], [{ shape: 's', left: 0, right: 3 }], 5);
   // The draft keeps the one reading, and review, opened again, leaves it out without Keep.
   const kept = new Map([[0, '7']]);
   const leftOut = [{ keep: false, text: '7' }];

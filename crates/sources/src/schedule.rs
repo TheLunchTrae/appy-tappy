@@ -1,12 +1,5 @@
 //! How often a source reads: as often as the minimum interval allows while
 //! its value moves, backing off toward the maximum while it holds still.
-//!
-//! A screen capture reads only when the window has drawn a new frame, so a
-//! window that does not change is not read at all, whatever the maximum.
-//!
-//! Reading less often saves CPU; reading more often cuts the time between a
-//! change on screen and the rule that acts on it. The interval bounds, which
-//! the user sets in the settings, choose that trade.
 
 #![forbid(unsafe_code)]
 
@@ -24,10 +17,6 @@ pub enum Activity {
 }
 
 /// The adaptive wait between reads within a [`ReadInterval`].
-///
-/// After a change, the wait drops to the minimum. Each steady read doubles
-/// it, up to the maximum, so a value that holds still for a while is read
-/// rarely and a moving one at full speed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadSchedule {
     interval: ReadInterval,

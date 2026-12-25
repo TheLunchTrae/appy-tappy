@@ -66,7 +66,6 @@ The repository is one Cargo workspace. `apps/` holds the two programs and
 ```text
 Cargo.toml       workspace root; hosts the standards policy tests
 apps/
-  mcp/           appytappy-mcp: the local MCP investigation server
   runtime/       appytappy-runtime: the always-on binary
   setup/         the Tauri setup app; its Rust side is in src-tauri/
 crates/
@@ -89,9 +88,7 @@ itself lives in the setup app, such as selecting the thing a state check
 looks for (`apps/setup/src-tauri/src/selection/select.rs`). A setup-only
 item stays in `sources` when it is the other half of something the runtime
 uses: writing the PNG files the runtime decodes, and the shapes and ink a
-number read decides with. Its crate documentation lists them. Reading a
-pixel of the screen serves only the MCP server, so it is the `ScreenPixels`
-trait, apart from the `System` trait that every fake implements.
+number read decides with.
 
 The design uses the [`windows`](https://github.com/microsoft/windows-rs) crate
 rather than `windows-sys`. Media sessions and Core Audio are WinRT and COM
@@ -189,8 +186,9 @@ Each thread below is a plain `std::thread`, and each channel is a
   [Actions](Actions.md#clicks)).
 - **Reload watch.** Waits on the named event `Local\AppyTappy.Reload`, which
   the setup app sets after each save that changes what the runtime runs, and
-  sends `Reload`. The owner reads the settings, then the saved applications
-  and automations, again. An application starts over, undoing what its
+  sends `Reload`. Nothing stops this worker: it ends with the program.
+  The owner reads the settings, then the saved applications and automations,
+  again. An application starts over, undoing what its
   automations changed first, only when what it runs changed: its window
   match, its values' checks or its automations' rules. Renaming the
   application, a value or an automation, or marking its values as checked,
@@ -336,14 +334,19 @@ which starts the runtime at sign-in without elevation. A scheduled task can
 also do that, but it takes more setup for no gain here.
 The runtime's `--autostart on` and `--autostart off` options write and remove
 the value, then exit without starting the runtime. The [installer](Installer.md)
-runs `--autostart on`, and its uninstaller removes the value itself; the
-runtime never turns autostart on by itself. The setup app's Settings page turns
-the same value on and off. Autostart is not in the settings file, because
-Windows reads the registry and the uninstaller cleans it up.
+runs `--autostart on` at a first install, and its uninstaller removes the value
+itself; the runtime never turns autostart on by itself. The setup app's
+Settings page turns the same value on and off. Turning AppyTappy off in Task
+Manager or Windows Settings leaves that value alone and records the choice
+under `Explorer\StartupApproved\Run` beside it. The Settings page reads that
+record to show the switch off, and never writes it, because it is Windows' own.
+Autostart is not in the settings file, because Windows reads the registry and
+the uninstaller cleans it up.
 
 The runtime's log is its only output, so when rotating or opening the file
 fails, such as while another program holds it open, it keeps writing to the
-file it has and tries again with the next line. Only the copy that holds the
+file it has and tries again with the next line. When the log cannot be opened
+as the runtime starts, the runtime works without one. Only the copy that holds the
 single-instance guard rotates it. `Log` in `appytappy-platform` writes and
 rotates both programs' logs; the setup app writes `setup.log` only while
 **Show debug details** is on.
@@ -386,9 +389,9 @@ session's end off, so a later end that something else holds does not name the
 runtime. A critical shutdown, or a user who ends the session anyway, can still
 end the runtime before the wait is over. The restore journal lives only in memory: a forced
 end, a crash, or a wait that runs out loses what it had not undone.
-Without the tray window, such as when it cannot be made or someone destroys
-it, nothing hears the end of the session, and Windows ends the runtime
-without an undo.
+Without the tray window, such as when it cannot be made or another program
+ends its message loop, nothing hears the end of the session, and Windows ends
+the runtime without an undo.
 
 The Enabled item names what a pick does, enable or disable, rather than
 flipping the current setting, so a pick from a menu that was out of date
@@ -683,5 +686,5 @@ first `unsafe` Windows call, in `sources`. `unsafe` may appear only in the
 `win.rs` modules of `sources`, `actions`, and `platform`, and widening that
 scope needs the owner's approval. Each block carries a reasoned expectation and
 a `SAFETY` comment. The library and binary roots of every other package,
-including `config`, `engine`, the runtime, the MCP server, and the setup app,
-keep `#![forbid(unsafe_code)]`.
+including `config`, `engine`, the runtime, and the setup app, keep
+`#![forbid(unsafe_code)]`.

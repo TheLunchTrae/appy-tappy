@@ -1,15 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import type { CharactersSpec } from '../src/lib/bindings.ts';
-import {
-  lookalikeWarning,
-  neededPairs,
-  riskKey,
-  riskMark,
-  risksAnswered,
-  risksArrived,
-  risksFailed,
-} from '../src/lib/useReadingRisks.ts';
+import { lookalikeWarning, neededPairs, riskMark, shownRisks } from '../src/lib/useReadingRisks.ts';
 
 const pairs = [
   ['8', '6'],
@@ -38,54 +29,25 @@ test('the warning names the pairs and says to check the text typed for them', ()
   );
 });
 
-test('an answer shows only while the reference asks under the key it was asked under', () => {
-  const spec: CharactersSpec = {
-    region: { x: 0, y: 0, width: 10, height: 10 },
-    screenshot: 0,
-    reference: null,
-    labels: [{ screenshot: 0, region: { x: 0, y: 0, width: 10, height: 10 }, text: '86' }],
-    recorded: [],
-    dropped: [],
-    guesses: false,
-  };
-  const asked = riskKey(spec) ?? '';
-  const risks = { lookalikes: [['8', '6']], problem: null } as const;
-  const answer = { key: asked, risks };
+test('a reference that cannot be taught shows no risks and no problem, and a failed check says so', () => {
   const none = { lookalikes: [], problem: null };
-  expect(riskKey(null)).toBeNull();
-  expect(riskKey({ ...spec })).toBe(asked);
-  expect(risksArrived(answer, asked)).toEqual(risks);
-  const relabeled = riskKey({ ...spec, labels: [{ ...spec.labels[0]!, text: '88' }] });
-  expect(relabeled).not.toBe(asked);
-  expect(risksArrived(answer, relabeled)).toEqual(none);
-  expect(risksArrived(answer, null)).toEqual(none);
-});
-
-test('a check that failed says so under the key it was asked under, unlike a check that found nothing', () => {
-  const failed = risksFailed('That screenshot is gone. Take a new one and try again.');
-  expect(failed).toEqual({
+  expect(shownRisks({ answer: null, error: null })).toEqual(none);
+  expect(shownRisks({ answer: [['8', '6']], error: null })).toEqual({
+    lookalikes: [['8', '6']],
+    problem: null,
+  });
+  expect(shownRisks({ answer: null, error: 'That screenshot is gone. Take a new one and try again.' })).toEqual({
     lookalikes: [],
     problem: "Can't check for characters that look alike. That screenshot is gone. Take a new one and try again.",
   });
-  expect(risksArrived({ key: 'asked', risks: failed }, 'asked')).toEqual(failed);
-  // A change to what it asks about drops the failure with the answer, and the next answer replaces it.
-  expect(risksArrived({ key: 'asked', risks: failed }, 'changed').problem).toBeNull();
-});
-
-test('a reference that cannot be taught is answered no risks and no problem, since its check says why', () => {
-  const none = { lookalikes: [], problem: null };
-  expect(risksAnswered(null)).toEqual(none);
-  expect(risksAnswered({ lookalikes: [['8', '6']] })).toEqual({ lookalikes: [['8', '6']], problem: null });
 });
 
 test('a saved reference is marked for the pairs its values cannot tell apart', () => {
-  expect(riskMark({ lookalikes: [] }, [])).toBeNull();
-  expect(riskMark({ lookalikes: [['8', '6']] }, [])).toBe(
-    '8 and 6 have the same shape in what it learned. Edit it to see what to do.',
-  );
+  expect(riskMark([], [])).toBeNull();
+  expect(riskMark([['8', '6']], [])).toBe('8 and 6 have the same shape in what it learned. Edit it to see what to do.');
   // No value that reads with it needs either character.
-  expect(riskMark({ lookalikes: [['8', '6']] }, ['1', '2'])).toBeNull();
-  expect(riskMark({ lookalikes: pairs }, ['0'])).toBe(
+  expect(riskMark([['8', '6']], ['1', '2'])).toBeNull();
+  expect(riskMark(pairs, ['0'])).toBe(
     'Some characters have the same shape in what it learned. Edit it to see what to do.',
   );
 });

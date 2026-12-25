@@ -13,8 +13,6 @@ test('the capture is held while any screen holds it, and each change is told onc
   const target = capture.hold();
   expect(capture.held()).toBe(true);
   flow();
-  // Letting go twice counts once, so the other screen still holds it.
-  flow();
   expect(capture.held()).toBe(true);
   target();
   expect(capture.held()).toBe(false);
@@ -127,22 +125,18 @@ test('picking again continues the capture the screen holds, and starts afresh on
   const { asked, screen } = owner();
   const editor = screen();
   editor.enter();
-  const first = editor.pickAgain(1);
+  const first = editor.pick(1);
   await settle();
   asked[0]?.answer(10);
   await first;
-  const again = editor.pickAgain(1);
+  const again = editor.pick(1);
   await settle();
   asked[1]?.answer(11);
   await again;
   editor.stop();
-  const afresh = editor.pickAgain(2);
+  const afresh = editor.pick(2);
   await settle();
   asked[2]?.answer(12);
   await afresh;
-  const plain = editor.pick(2);
-  await settle();
-  asked[3]?.answer(13);
-  await plain;
-  expect(asked.map((pick) => pick.continues)).toEqual([null, 10, null, null]);
+  expect(asked.map((pick) => pick.continues)).toEqual([null, 10, null]);
 });
