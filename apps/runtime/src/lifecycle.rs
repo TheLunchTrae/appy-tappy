@@ -1300,18 +1300,34 @@ pub(crate) mod tests {
         lifecycle.scan(Ok(copies()), || Ok(both_windows()), all_shown, now);
         lifecycle.windows_changed(&destroyed(now), unnamed);
         let lost = later(now, SETTLE);
-        let mut at = lost;
-        while at < later(lost, OWNER_GRACE) {
+        for after in [0, 500, 1500, 3500] {
+            let at = later(lost, Duration::from_millis(after));
+            assert_eq!(lifecycle.deadline(), Some(at));
             assert!(lifecycle.scan_due(at, |_| Ok(false)));
             assert_eq!(
                 lifecycle.scan(Ok(copies()), || Ok(only_42()), all_shown, at),
                 []
             );
-            at = lifecycle.deadline().expect("a backstop");
         }
-        assert_eq!(at, later(lost, OWNER_GRACE));
-        assert!(lifecycle.scan_due(at, |_| Ok(false)));
-        let changes = lifecycle.scan(Ok(copies()), || Ok(only_42()), all_shown, at);
+        let grace_ends = later(lost, OWNER_GRACE);
+        assert_eq!(lifecycle.deadline(), Some(grace_ends));
+        assert!(lifecycle.scan_due(grace_ends, |_| Ok(false)));
+        let changes = lifecycle.scan(Ok(copies()), || Ok(only_42()), all_shown, grace_ends);
         assert_eq!(changes, [exited(40), started(42)]);
+    }
+
+    #[test]
+    fn a_grace_that_ended_with_no_window_open_leads_to_no_snapshot_of_its_own() {
+        let now = Instant::now();
+        let mut lifecycle = Lifecycle::new(example_app(), now);
+        lifecycle.scan(Ok(copies()), || Ok(both_windows()), all_shown, now);
+        let lost = later(now, RESCAN);
+        for at in [lost, later(lost, OWNER_GRACE)] {
+            assert_eq!(
+                lifecycle.scan(Ok(copies()), || Ok(vec![]), all_shown, at),
+                []
+            );
+            assert_eq!(lifecycle.deadline(), Some(later(at, RESCAN)));
+        }
     }
 }
