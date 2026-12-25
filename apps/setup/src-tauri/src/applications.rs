@@ -49,8 +49,7 @@ pub(crate) fn apply(
     if name.is_empty() {
         return Err("Name the application first.".to_owned());
     }
-    // A space at either end shows nowhere in the field, and no executable
-    // would match it.
+    // A space at either end shows nowhere in the field.
     spec.window.executable = String::from(spec.window.executable.trim());
     spec.window.check().map_err(|error| {
         match error {

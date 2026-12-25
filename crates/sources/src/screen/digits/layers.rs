@@ -530,30 +530,29 @@ impl Layers {
             .zip(&self.open)
             .map(|(&color, &open)| !open && Layer::Color(color) != own)
             .collect();
-        let dimmed = |behind: Darker, pixel: Rgb| {
-            self.colors
-                .iter()
-                .any(|&color| Some(color) != self.background() && behind.shows(color, pixel))
-        };
-        let columns = self.columns_under_shade(own);
-        let pixels = self.pixels.iter().zip(&self.color).zip(&self.open);
-        for ((inked, ((&pixel, &color), &open)), behind) in
-            inked.iter_mut().zip(pixels).zip(columns.iter().cycle())
-        {
-            if let &Some(behind) = behind
-                && open
-                && color == self.background
-            {
-                *inked = dimmed(behind, pixel);
+        let width = index(self.size.width).max(1);
+        let foreground = self
+            .colors
+            .iter()
+            .copied()
+            .filter(|&color| Some(color) != self.background());
+        for (column, behind) in self.columns_under_shade(own) {
+            let inked = inked.iter_mut().skip(column).step_by(width);
+            let pixels = down(&self.pixels, width, column);
+            let places = down(&self.color, width, column).zip(down(&self.open, width, column));
+            for (inked, (&pixel, (&color, &open))) in inked.zip(pixels.zip(places)) {
+                if open && color == self.background {
+                    *inked = behind.shows(foreground.clone(), pixel);
+                }
             }
         }
         Ink::new(inked, self.size)
     }
 
-    /// What lies behind each column that shows darker at its top and at its
-    /// bottom than most of the columns with ink of `own` do, or `None` for
-    /// one that does not. It is empty where none does.
-    fn columns_under_shade(&self, own: Layer) -> Vec<Option<Darker>> {
+    /// The columns that show darker at their top and at their bottom than
+    /// most of the columns with ink of `own` do, each with what lies behind
+    /// it.
+    fn columns_under_shade(&self, own: Layer) -> Vec<(usize, Darker)> {
         let width = index(self.size.width).max(1);
         let last = self.pixels.len().saturating_sub(width);
         let behind = || {
@@ -567,19 +566,26 @@ impl Layers {
                 *with_text |= Layer::Color(layer) == own;
             }
         }
-        let mut lit: Vec<Rgb> = behind()
+        let mut lit: Vec<[Rgb; 2]> = behind()
             .zip(with_text)
             .filter(|&(_, with_text)| with_text)
-            .flat_map(|(ends, _)| ends)
+            .map(|(ends, _)| ends)
             .collect();
+        let lit = lit.as_flattened_mut();
         lit.sort_unstable_by_key(|&color| apart(color, BLACK));
-        let lit = lit.get(lit.len().div_euclid(2)).copied();
-        let columns: Vec<Option<Darker>> = behind().map(|ends| Darker::than(lit?, ends)).collect();
-        if columns.iter().all(Option::is_none) {
+        let Some(&lit) = lit.get(lit.len().div_euclid(2)) else {
             return Vec::new();
-        }
-        columns
+        };
+        (0..)
+            .zip(behind())
+            .filter_map(|(column, ends)| Some((column, Darker::than(lit, ends)?)))
+            .collect()
     }
+}
+
+/// The values in `column` of `all`, which holds rows `width` long.
+fn down<T>(all: &[T], width: usize, column: usize) -> impl Iterator<Item = &T> {
+    all.iter().skip(column).step_by(width)
 }
 
 /// The bit that stands for the color at `place` among those found.
@@ -953,13 +959,8 @@ fn outermost(size: Size) -> impl Iterator<Item = usize> {
 /// Whether each pixel of an image of `size` reaches its outermost pixels
 /// through pixels of its own `color`: up, down, left, or right.
 fn open(size: Size, color: &[u8]) -> Vec<bool> {
-    let mut edge = vec![false; color.len()];
-    for at in outermost(size) {
-        if let Some(edge) = edge.get_mut(at) {
-            *edge = true;
-        }
-    }
-    reached(index(size.width).max(1), &edge, |from, to| {
+    let width = index(size.width).max(1);
+    reached(width, color.len(), outermost(size), |from, to| {
         color.get(from) == color.get(to)
     })
 }
@@ -972,12 +973,25 @@ fn open(size: Size, color: &[u8]) -> Vec<bool> {
 /// long.
 fn closed_in(width: usize, color: &[u8], open: &[bool], background: u8) -> Vec<bool> {
     let other = |at: usize| color.get(at).is_some_and(|&color| color != background);
-    let outside = reached(width, open, |_, to| other(to));
-    reached(width, &outside, |_, to| !other(to))
-        .into_iter()
-        .zip(outside)
-        .map(|(reached, outside)| reached && !outside)
-        .collect()
+    let beside_open = (0..color.len()).filter(|&at| other(at) && touches(width, open, at));
+    let outside = reached(width, color.len(), beside_open, |_, to| other(to));
+    let beside_outside = (0..)
+        .zip(open)
+        .filter(|&(at, &open)| !open && !other(at) && touches(width, &outside, at))
+        .map(|(at, _)| at);
+    reached(width, color.len(), beside_outside, |_, to| !other(to))
+}
+
+/// Whether the pixel at `at`, or one above, below, left, or right of it, is
+/// one of `held`, which holds whether each pixel is, in rows `width` long.
+fn touches(width: usize, held: &[bool], at: usize) -> bool {
+    let mut touches = false;
+    visit(width, at, |near| {
+        if held.get(near) == Some(&true) {
+            touches = true;
+        }
+    });
+    touches
 }
 
 /// Calls `visit` with `at` and with the places above, below, left, and
@@ -998,19 +1012,22 @@ fn visit(width: usize, at: usize, mut visit: impl FnMut(usize)) {
     visit(at.saturating_add(width));
 }
 
-/// Which pixels those of `from` reach, themselves included, step by step to
-/// a neighbor that `passes(from, to)`.
+/// Which of an image's `pixels` pixels those of `from` reach, step by step
+/// to a neighbor that `passes(from, to)`. A step visits the pixel it is
+/// taken from too, so each of `from` that passes to itself is reached.
 ///
 /// Only a pixel not reached yet is stepped from, so the loop ends. A pattern
 /// says so rather than a test of the slot, which mutation testing could
 /// invert into a loop that never ends and grows `next` until the machine
 /// runs out of memory.
-fn reached(width: usize, from: &[bool], passes: impl Fn(usize, usize) -> bool) -> Vec<bool> {
-    let mut reached = from.to_vec();
-    let mut next: Vec<usize> = (0..)
-        .zip(from)
-        .filter_map(|(at, &from)| from.then_some(at))
-        .collect();
+fn reached(
+    width: usize,
+    pixels: usize,
+    from: impl Iterator<Item = usize>,
+    passes: impl Fn(usize, usize) -> bool,
+) -> Vec<bool> {
+    let mut reached = vec![false; pixels];
+    let mut next: Vec<usize> = from.collect();
     while let Some(at) = next.pop() {
         visit(width, at, |to| {
             if let Some(slot @ &mut false) = reached.get_mut(to)
@@ -1029,6 +1046,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_picture_of_many_colors_keeps_the_most_common_ones() {
+        let colors = MAX_COLORS * 2 + 1;
+        let pixels: Vec<Rgb> = (0..colors)
+            .flat_map(|color| {
+                let level = |step: usize| u8::try_from(color / step % 4 * 80).unwrap();
+                std::iter::repeat_n(Rgb::new(level(1), level(4), level(16)), colors - color)
+            })
+            .collect();
+        let palette = Palette::of(&pixels, Size::new(u32::try_from(pixels.len()).unwrap(), 1));
+        assert_eq!(palette.found.len(), MAX_COLORS * 2);
+        assert_eq!(palette.placed.last(), Some(&NO_LAYER));
+    }
+
+    #[test]
     fn a_pixel_at_a_rows_end_has_no_neighbor_in_the_next_row() {
         let neighbors = |at| {
             let mut all = Vec::new();
@@ -1038,6 +1069,72 @@ mod tests {
         // The first and the last pixel of the middle row of three.
         assert_eq!(neighbors(3), [3, 4, 0, 6]);
         assert_eq!(neighbors(5), [5, 4, 2, 8]);
+    }
+
+    #[test]
+    fn only_what_reaches_the_open_background_closes_in_pixels_of_its_color() {
+        // The background as `.` and `x`, another color as `#`: the `x` are
+        // the pixels closed in.
+        let closes_in = |rows: &[&str]| {
+            let width = rows[0].len();
+            let drawn: Vec<char> = rows.iter().flat_map(|row| row.chars()).collect();
+            let color: Vec<u8> = drawn.iter().map(|&pixel| u8::from(pixel == '#')).collect();
+            let size = Size::new(
+                u32::try_from(width).unwrap(),
+                u32::try_from(rows.len()).unwrap(),
+            );
+            let closed = closed_in(width, &color, &open(size, &color), 0);
+            let wanted: Vec<bool> = drawn.iter().map(|&pixel| pixel == 'x').collect();
+            assert_eq!(closed, wanted, "{rows:?}");
+        };
+        // A `0` in the background's color with an outline: the outline in
+        // its hole touches the `0` alone, and closes in nothing.
+        closes_in(&[
+            ".........",
+            ".#######.",
+            ".#xxxxx#.",
+            ".#x###x#.",
+            ".#x#.#x#.",
+            ".#x###x#.",
+            ".#xxxxx#.",
+            ".#######.",
+            ".........",
+        ]);
+        // An outline along the image's edge, and one with a gap.
+        closes_in(&["####", "#xx#", "####"]);
+        closes_in(&["#.##", "#..#", "####"]);
+        // One pixel, which reaches no other.
+        closes_in(&["###", "#x#", "###"]);
+    }
+
+    #[test]
+    fn a_character_beside_the_text_counts_whole_over_darker_ground_too() {
+        // Red text, and a white `0` on the right, where the ground is half
+        // as light. The ground inside the `0` shows no color under a shade,
+        // and counts because the `0` closes it in.
+        let size = Size::new(20, 9);
+        let bgra = (0..size.height)
+            .flat_map(|y| (0..size.width).map(move |x| (x, y)))
+            .flat_map(|(x, y)| match (x, y) {
+                (2..6, 2..7) => [0, 0, 220, 255],
+                (14..16, 4) => [20, 20, 20, 255],
+                (12..18, 2..7) => [255; 4],
+                (10.., _) => [20, 20, 20, 255],
+                _ => [40, 40, 40, 255],
+            })
+            .collect();
+        let layers = Layers::new(&Image::new(size, bgra).unwrap());
+        let red = layers.all().into_iter().find(|&layer| {
+            let color = layers.color(layer);
+            color.is_some_and(|color| color.near(Rgb::new(220, 0, 0), PURE))
+        });
+        let others = layers.others(red.unwrap());
+        for y in 0..size.height {
+            for x in 0..size.width {
+                let zero = (12..18).contains(&x) && (2..7).contains(&y);
+                assert_eq!(others.at(x, y), zero, "{x}, {y}");
+            }
+        }
     }
 
     #[test]

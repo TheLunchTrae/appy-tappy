@@ -185,11 +185,11 @@ pub fn sample_name(reference: &str, number: usize) -> String {
 /// The file name of the picture of a value's `state`th state, counted from
 /// 1.
 ///
-/// It is `{value}-{state}.png` for a new value's drawing, such as
-/// `status-2.png`, and `{value}-{set}-{state}.png` for its picture in the
-/// set numbered `set`, such as `status-1-2.png`: a fix's pictures, or the
-/// drawing's once an edit took its states again. A value's ID has no hyphen,
-/// so neither name is another value's.
+/// It is `{value}-{set}-{state}.png` for its picture in the set numbered
+/// `set`, such as `status-1-2.png`: the value's drawing is one set, and so
+/// is each of its fixes. Without a set it is `{value}-{state}.png`, such as
+/// `status-2.png`, as an import names a drawing's pictures. A value's ID has
+/// no hyphen, so neither name is another value's.
 #[must_use]
 pub fn state_image_name(value: &str, set: Option<usize>, state: usize) -> String {
     match set {
@@ -202,7 +202,7 @@ pub fn state_image_name(value: &str, set: Option<usize>, state: usize) -> String
 /// application's folder.
 ///
 /// That is a reference's sample as [`sample_name`] names it, or a state's
-/// picture as [`state_image_name`] names it, for a first drawing or a fix.
+/// picture as [`state_image_name`] names it, with a set or without.
 /// A file with any other name, such as one the user put in the folder, is
 /// not AppyTappy's to remove.
 #[must_use]
@@ -215,7 +215,7 @@ pub(crate) fn is_own_image_name(name: &str) -> bool {
     match (parts.next(), parts.next(), parts.next(), parts.next()) {
         (Some(value), Some(state), None, None) => id(value) && is_number(state),
         // A sample's middle part is an ID, which starts with a letter, and a
-        // fix's is a number, so a name is one or the other.
+        // state's set is a number, so a name is one or the other.
         (Some(first), Some(middle), Some(last), None) => {
             is_number(last) && ((first == "ref" && id(middle)) || (id(first) && is_number(middle)))
         },

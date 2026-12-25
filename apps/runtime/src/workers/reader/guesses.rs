@@ -24,6 +24,11 @@ pub(super) const ANSWER_WITHIN: Duration = Duration::from_secs(30);
 /// and its model with it.
 const IDLE: Duration = Duration::from_secs(30);
 
+/// The longest a value waits after a guess it could not take. It is longer
+/// than [`IDLE`], so between the questions of a value whose guess is never
+/// taken the model leaves memory.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
 /// A question for the text reader: what a value's region says.
 #[derive(Debug)]
 pub(super) struct Ask {
@@ -68,7 +73,7 @@ impl Guess {
         self.asked = None;
         match &mut self.backoff {
             Some(backoff) => backoff.failed_again(now),
-            None => self.backoff = Some(Backoff::new(now)),
+            None => self.backoff = Some(Backoff::up_to(now, LONGEST_WAIT)),
         }
     }
 }
@@ -357,7 +362,7 @@ mod tests {
         let (mut guesses, asked, _starts) = guesses();
         let reader = knowing();
         let mut now = Instant::now();
-        for wait in [1, 2, 4, 8, 16, 30, 30].map(Duration::from_secs) {
+        for wait in [1, 2, 4, 8, 16, 32, 60, 60].map(Duration::from_secs) {
             guesses.ask(0, &reader, &bar(true), now);
             // One character for the two marks.
             reply(asked.try_recv().expect("it asks"), Ok("1"));
@@ -391,7 +396,10 @@ mod tests {
         );
         assert_eq!(guesses.hear(now, |_| None), []);
         assert_eq!(guesses.reader(0), Some(&taught));
-        assert_eq!(state(&guesses), (None, Some(Backoff::new(now))));
+        assert_eq!(
+            state(&guesses),
+            (None, Some(Backoff::up_to(now, LONGEST_WAIT)))
+        );
     }
 
     #[test]
@@ -450,7 +458,10 @@ mod tests {
         guesses.reply.send(good(again)).expect("the guesses listen");
         assert_eq!(guesses.hear(again, |_| Some(&reader)), []);
         assert!(guesses.reader(0).is_none());
-        assert_eq!(state(&guesses), (None, Some(Backoff::new(again))));
+        assert_eq!(
+            state(&guesses),
+            (None, Some(Backoff::up_to(again, LONGEST_WAIT)))
+        );
     }
 
     #[test]
@@ -469,7 +480,10 @@ mod tests {
         drop(asked);
         let later = now + ANSWER_WITHIN;
         guesses.ask(0, &reader, &bar(true), later);
-        assert_eq!(state(&guesses), (None, Some(Backoff::new(later))));
+        assert_eq!(
+            state(&guesses),
+            (None, Some(Backoff::up_to(later, LONGEST_WAIT)))
+        );
         assert!(guesses.asked(), "the frame reader has a problem to hear");
         assert_eq!(
             guesses.hear(later, |_| Some(&reader)),

@@ -1284,6 +1284,13 @@ mod tests {
                  more than the value, draw it around the value alone and record again."
             )
         );
+        let window = recording.across_window(RED, 16).view(start);
+        assert!(
+            window
+                .full
+                .is_some_and(|full| full.contains("record this place alone instead")),
+            "a region drawn closer does not narrow a whole window"
+        );
     }
 
     #[test]
