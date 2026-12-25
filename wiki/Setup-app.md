@@ -362,9 +362,8 @@ a `.` are shapes alike.
   shapes, so no frame is kept to count it. These are counts of what the
   recording saw. They are not a match score and say nothing of whether a label
   is right, so the UI shows them as counts and never as a percentage.
-- **Bounds.** Recording runs until the user stops it. The shapes it holds and
-  the readings it counts are bounded, the shapes by the glyphs a reference
-  learns. A frame that does not fit is not counted and makes the recording
+- **Bounds.** Recording runs until the user stops it. The shapes it holds are
+  bounded by the glyphs a reference learns. A frame that does not fit is not counted and makes the recording
   full: it keeps and counts no more, and its view says why in words. What the
   kept readings hold is not bounded by a number: a kept reading holds its crop
   at four bytes a pixel, so it grows with the region the user draws, to
