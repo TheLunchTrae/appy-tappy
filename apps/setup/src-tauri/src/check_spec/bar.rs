@@ -126,13 +126,12 @@ fn left_out_note(left_out: usize) -> String {
 /// `region` of the screenshots looked at, each with its index, in the
 /// order they were taken, and how many were left out: of `screenshots`
 /// with the window size of screenshot `drawn_on`, that one and the newest
-/// `most` others. `screenshots` holds `None` where one was removed, so the
+/// [`MAX_OTHERS`] others. `screenshots` holds `None` where one was removed, so the
 /// others keep their indexes.
 fn frames(
     screenshots: &[Option<Image>],
     region: Region,
     drawn_on: usize,
-    most: usize,
 ) -> Result<(Vec<(usize, Image)>, usize), SpecError> {
     let kept = |index: usize| screenshots.get(index).and_then(Option::as_ref);
     let size = kept(drawn_on).ok_or(SpecError::NoScreenshot)?.size();
@@ -144,7 +143,7 @@ fn frames(
             index != drawn_on && kept(index).is_some_and(|screenshot| screenshot.size() == size)
         })
         .collect();
-    let left_out = others.len().saturating_sub(most);
+    let left_out = others.len().saturating_sub(MAX_OTHERS);
     let mut looked_at: Vec<usize> = others.into_iter().skip(left_out).collect();
     looked_at.push(drawn_on);
     looked_at.sort_unstable();
@@ -162,7 +161,7 @@ pub(crate) fn detect(
     region: RegionDef,
     drawn_on: usize,
 ) -> Result<BarDetection, SpecError> {
-    let (frames, left_out) = frames(screenshots, to_region(region)?, drawn_on, MAX_OTHERS)?;
+    let (frames, left_out) = frames(screenshots, to_region(region)?, drawn_on)?;
     let (drawn, others): (Vec<_>, Vec<_>) = frames
         .into_iter()
         .partition(|&(index, _)| index == drawn_on);
@@ -213,7 +212,7 @@ pub(crate) fn measure(
 ) -> Result<BarMeasure, SpecError> {
     let bar = BarFill::new(filled.into(), empty.into())
         .map_err(|_same| SpecError::Check(CheckDefError::SameColors))?;
-    let (frames, left_out) = frames(screenshots, to_region(region)?, drawn_on, MAX_OTHERS)?;
+    let (frames, left_out) = frames(screenshots, to_region(region)?, drawn_on)?;
     let readings = frames
         .iter()
         .map(|(screenshot, image)| BarReading {
@@ -471,13 +470,8 @@ mod tests {
         // another size among them.
         let mut screenshots: Vec<_> = (5..15).map(|filled| screenshot(30, filled)).collect();
         screenshots.insert(4, screenshot(40, 10));
-        let (frames, left_out) = frames(
-            &screenshots,
-            to_region(BAR).expect("a region"),
-            1,
-            MAX_OTHERS,
-        )
-        .expect("a region on the screenshot");
+        let (frames, left_out) = frames(&screenshots, to_region(BAR).expect("a region"), 1)
+            .expect("a region on the screenshot");
         let looked_at: Vec<usize> = frames.iter().map(|&(index, _)| index).collect();
         assert_eq!(looked_at, [1, 6, 7, 8, 9, 10]);
         assert_eq!(left_out, 4);
