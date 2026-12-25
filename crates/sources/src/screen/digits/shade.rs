@@ -114,22 +114,31 @@ pub(super) struct Darker {
 
 impl Darker {
     /// The column that shows `ends` at its top and at its bottom, or `None`
-    /// where one of them is about `lit`.
+    /// where one of them is about `lit`, or lighter than a shade over `lit`
+    /// can show.
     pub(super) fn than(lit: Rgb, ends: [Rgb; 2]) -> Option<Self> {
-        let darker = ends.into_iter().all(|end| !end.near(lit, UNSHADED));
-        darker.then_some(Self { lit, ends })
+        let darker = |end: Rgb| {
+            !end.near(lit, UNSHADED)
+                && channels(end)
+                    .into_iter()
+                    .zip(channels(lit))
+                    .all(|(end, lit)| end <= lit.saturating_add(OFF))
+        };
+        ends.into_iter().all(darker).then_some(Self { lit, ends })
     }
 
-    /// Whether `pixel` of the column is `color` under a shade that leaves
-    /// as much of the background, and stands out from it.
-    pub(super) fn shows(self, color: Rgb, pixel: Rgb) -> bool {
-        let Some(part) = part(color, pixel) else {
+    /// Whether `pixel` of the column stands out from the background there,
+    /// and is one of `colors` under a shade that leaves as much of the
+    /// background.
+    pub(super) fn shows(self, colors: impl IntoIterator<Item = Rgb>, pixel: Rgb) -> bool {
+        if self.ends.into_iter().any(|end| pixel.near(end, OFF)) {
             return false;
-        };
-        let behind = shaded(self.lit, part);
-        self.ends
+        }
+        colors
             .into_iter()
-            .all(|end| end.near(behind, OFF) && !pixel.near(end, OFF))
+            .filter_map(|color| part(color, pixel))
+            .map(|part| shaded(self.lit, part))
+            .any(|behind| self.ends.into_iter().all(|end| end.near(behind, OFF)))
     }
 }
 
@@ -986,10 +995,10 @@ mod tests {
         // A quarter of the ground, and a quarter of white on it.
         let ends = [gray(5), gray(5)];
         let column = Darker::than(gray(20), ends).unwrap();
-        assert!(column.shows(WHITE, gray(63)));
+        assert!(column.shows([WHITE], gray(63)));
         // It stands out from the ground by more than 12.
-        assert!(column.shows(gray(90), gray(18)));
-        assert!(!column.shows(gray(80), gray(17)));
+        assert!(column.shows([gray(90)], gray(18)));
+        assert!(!column.shows([gray(80)], gray(17)));
         // As bright on the ground as it is beside the shade, it is a
         // color of its own.
         let ends = [gray(5), gray(20)];
@@ -997,13 +1006,17 @@ mod tests {
         // Ground more than 6 darker is under a shade.
         assert!(Darker::than(gray(20), [gray(14); 2]).is_none());
         assert!(Darker::than(gray(20), [gray(13); 2]).is_some());
+        // No shade makes the ground lighter, by more than the 12 a color
+        // under it may be off.
+        assert!(Darker::than(gray(20), [gray(32); 2]).is_some());
+        assert!(Darker::than(gray(20), [gray(13), gray(33)]).is_none());
         // The shade leaves as much of the ground as of the color, within
         // 12, at the column's top and bottom.
         let column = |ends| Darker::than(gray(40), ends).unwrap();
-        assert!(column([gray(22), gray(22)]).shows(WHITE, gray(64)));
-        assert!(!column([gray(22), gray(23)]).shows(WHITE, gray(64)));
+        assert!(column([gray(22), gray(22)]).shows([WHITE], gray(64)));
+        assert!(!column([gray(22), gray(23)]).shows([WHITE], gray(64)));
         // A color the shade can't leave.
-        assert!(!column([gray(10), gray(10)]).shows(Rgb::new(255, 0, 0), gray(64)));
+        assert!(!column([gray(10), gray(10)]).shows([Rgb::new(255, 0, 0)], gray(64)));
     }
 
     #[test]

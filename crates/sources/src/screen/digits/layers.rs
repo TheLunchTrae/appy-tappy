@@ -530,30 +530,29 @@ impl Layers {
             .zip(&self.open)
             .map(|(&color, &open)| !open && Layer::Color(color) != own)
             .collect();
-        let dimmed = |behind: Darker, pixel: Rgb| {
-            self.colors
-                .iter()
-                .any(|&color| Some(color) != self.background() && behind.shows(color, pixel))
-        };
-        let columns = self.columns_under_shade(own);
-        let pixels = self.pixels.iter().zip(&self.color).zip(&self.open);
-        for ((inked, ((&pixel, &color), &open)), behind) in
-            inked.iter_mut().zip(pixels).zip(columns.iter().cycle())
-        {
-            if let &Some(behind) = behind
-                && open
-                && color == self.background
-            {
-                *inked = dimmed(behind, pixel);
+        let width = index(self.size.width).max(1);
+        let foreground = self
+            .colors
+            .iter()
+            .copied()
+            .filter(|&color| Some(color) != self.background());
+        for (column, behind) in self.columns_under_shade(own) {
+            let inked = inked.iter_mut().skip(column).step_by(width);
+            let pixels = down(&self.pixels, width, column);
+            let places = down(&self.color, width, column).zip(down(&self.open, width, column));
+            for (inked, (&pixel, (&color, &open))) in inked.zip(pixels.zip(places)) {
+                if open && color == self.background {
+                    *inked = behind.shows(foreground.clone(), pixel);
+                }
             }
         }
         Ink::new(inked, self.size)
     }
 
-    /// What lies behind each column that shows darker at its top and at its
-    /// bottom than most of the columns with ink of `own` do, or `None` for
-    /// one that does not. It is empty where none does.
-    fn columns_under_shade(&self, own: Layer) -> Vec<Option<Darker>> {
+    /// The columns that show darker at their top and at their bottom than
+    /// most of the columns with ink of `own` do, each with what lies behind
+    /// it.
+    fn columns_under_shade(&self, own: Layer) -> Vec<(usize, Darker)> {
         let width = index(self.size.width).max(1);
         let last = self.pixels.len().saturating_sub(width);
         let behind = || {
@@ -567,19 +566,26 @@ impl Layers {
                 *with_text |= Layer::Color(layer) == own;
             }
         }
-        let mut lit: Vec<Rgb> = behind()
+        let mut lit: Vec<[Rgb; 2]> = behind()
             .zip(with_text)
             .filter(|&(_, with_text)| with_text)
-            .flat_map(|(ends, _)| ends)
+            .map(|(ends, _)| ends)
             .collect();
+        let lit = lit.as_flattened_mut();
         lit.sort_unstable_by_key(|&color| apart(color, BLACK));
-        let lit = lit.get(lit.len().div_euclid(2)).copied();
-        let columns: Vec<Option<Darker>> = behind().map(|ends| Darker::than(lit?, ends)).collect();
-        if columns.iter().all(Option::is_none) {
+        let Some(&lit) = lit.get(lit.len().div_euclid(2)) else {
             return Vec::new();
-        }
-        columns
+        };
+        (0..)
+            .zip(behind())
+            .filter_map(|(column, ends)| Some((column, Darker::than(lit, ends)?)))
+            .collect()
     }
+}
+
+/// The values in `column` of `all`, which holds rows `width` long.
+fn down<T>(all: &[T], width: usize, column: usize) -> impl Iterator<Item = &T> {
+    all.iter().skip(column).step_by(width)
 }
 
 /// The bit that stands for the color at `place` among those found.
