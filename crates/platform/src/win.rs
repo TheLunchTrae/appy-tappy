@@ -26,7 +26,7 @@ pub(crate) use autostart::{
 pub use instance::{InstanceGuard, process_runs_in_session};
 pub use reload::{request_reload, watch_reload_requests};
 pub use tray::Tray;
-pub use window_watch::WindowWatch;
+pub use window_watch::{WindowFollower, WindowWatch};
 
 /// Waits for a new thread to report that it started and returns what it
 /// sent. When it could not start, waits for it to end and returns why.

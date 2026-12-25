@@ -1,15 +1,23 @@
 //! App detection: which watched apps are running, from window events and
 //! process snapshots.
 //!
-//! A window event only says that something changed on the desktop. A burst
-//! of events becomes one process snapshot [`SETTLE`] after the first event,
-//! and the snapshot decides which apps started and exited. A snapshot lists
+//! A process snapshot decides which apps started and exited. It lists
 //! executable names without opening any process, so detection is safe for
-//! every anti-cheat class. While no watched app runs, only a new top-level
-//! window leads to a snapshot, so nothing polls. While an app runs, a
-//! destroyed window leads to one too, and a backstop snapshot runs every
-//! [`RESCAN`] in case an app exits without an event, such as a process that
-//! never made a window.
+//! every anti-cheat class. It also takes milliseconds, so a window event,
+//! which only says that something changed on the desktop, leads to one only
+//! when it can matter, [`SETTLE`] after the first event of a burst:
+//!
+//! - A new top-level window, when its process runs an executable that fits a
+//!   watched app and is not the one process that app's session follows
+//!   already. A new window of any other process leads to one only [`STRAY`]
+//!   after the last, which finds an app that never makes a window.
+//! - A destroyed window of a process that a session follows, once the process
+//!   owns no window any more, as when it exits.
+//!
+//! So nothing polls while no watched app runs. While one does, a backstop
+//! snapshot runs every [`RESCAN`] in case it exits without an event, such as
+//! a process that never made a window, and sooner for a while after a
+//! process lost its last window ([`WINDOWLESS_RESCAN`]).
 
 use std::collections::BTreeMap;
 use std::io;
@@ -20,8 +28,8 @@ use appytappy_actions::Watched;
 use appytappy_config::app_file::BuildDef;
 use appytappy_config::process::ProcessId;
 use appytappy_config::window_match::WindowMatch;
-use appytappy_platform::WindowEvent;
-use appytappy_sources::system::{Pick, ProcessEntry, WindowEntry, session_window};
+use appytappy_platform::WindowChanges;
+use appytappy_sources::system::{Pick, ProcessEntry, System, WindowEntry, session_window, shows};
 
 use crate::trace::{Detail, Record, Trace, What};
 
@@ -31,13 +39,21 @@ const SETTLE: Duration = Duration::from_millis(250);
 /// How often a snapshot runs while an app runs or snapshots fail.
 const RESCAN: Duration = Duration::from_secs(5);
 
+/// How long after the snapshot that found a running app's process without
+/// a window the next one runs, and each later one waits twice as long as the
+/// one before, up to [`RESCAN`]. A process can take a while to exit after its
+/// last window closed.
+const WINDOWLESS_RESCAN: Duration = Duration::from_millis(500);
+
+/// How long after the last snapshot a new window of a process that no
+/// watched app fits leads to one.
+const STRAY: Duration = Duration::from_secs(30);
+
 /// How long a session keeps a process that owned one of the app's best
 /// windows after it owns none, while another process does. An app that
 /// goes full screen replaces its window, and the snapshot after the old
-/// one closed may not list the new one yet. It is one [`RESCAN`], so the
-/// grace lasts until the periodic snapshot that follows the one where the
-/// process owned no window, and a change to how often snapshots run moves
-/// it too.
+/// one closed may not list the new one yet. A backstop snapshot runs when it
+/// ends.
 const OWNER_GRACE: Duration = RESCAN;
 
 /// The apps to watch: each app's ID and how to find its window, whose
@@ -57,16 +73,16 @@ pub(crate) fn keeps_process(old: &WindowMatch, new: &WindowMatch) -> bool {
 #[derive(Debug)]
 pub(crate) enum Input {
     /// The desktop's windows changed.
-    Window(WindowEvent),
+    Windows(WindowChanges),
     /// The saved files changed, so these are the apps to watch now.
     Watch(Watchlist),
     /// Record each process snapshot to this trace from now on.
     Trace(Trace),
 }
 
-impl From<WindowEvent> for Input {
-    fn from(event: WindowEvent) -> Self {
-        Self::Window(event)
+impl From<WindowChanges> for Input {
+    fn from(changes: WindowChanges) -> Self {
+        Self::Windows(changes)
     }
 }
 
@@ -95,6 +111,28 @@ pub(crate) enum Change {
     ScanRestored,
 }
 
+/// Whose destroyed windows detection has to hear of. Each app's session
+/// starts and stops following on its own, so two apps can follow the same
+/// process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Follow {
+    /// A session follows this process now.
+    Start(ProcessId),
+    /// A session no longer follows this process.
+    Stop(ProcessId),
+}
+
+impl Follow {
+    /// What `change` means for the processes to follow.
+    const fn after(change: &Change) -> Option<Self> {
+        match change {
+            Change::Started { process, .. } => Some(Self::Start(*process)),
+            Change::Exited { process, .. } => Some(Self::Stop(*process)),
+            Change::Identified { .. } | Change::ScanFailed(_) | Change::ScanRestored => None,
+        }
+    }
+}
+
 /// Which watched apps run, and when the next snapshot is due.
 #[derive(Debug)]
 pub(crate) struct Lifecycle {
@@ -105,10 +143,20 @@ pub(crate) struct Lifecycle {
     /// windows, since when it owns none, or `None` while it owns one.
     owned: BTreeMap<String, Option<Instant>>,
     failing: bool,
+    /// Whether several processes fitted one app in the last snapshot, so
+    /// which windows they own decides whom its session follows.
+    several: bool,
+    /// When the last snapshot was taken, or detection started.
+    scanned_at: Instant,
     /// When the snapshot that window events asked for runs.
     scan_at: Option<Instant>,
+    /// When to check that the running apps' processes still own windows,
+    /// since one of their windows was destroyed.
+    check_at: Option<Instant>,
     /// When the backstop snapshot runs.
     rescan_at: Option<Instant>,
+    /// How long after the next snapshot the backstop runs.
+    rescan_after: Duration,
 }
 
 fn later(now: Instant, delay: Duration) -> Instant {
@@ -136,29 +184,97 @@ impl Lifecycle {
             running: BTreeMap::new(),
             owned: BTreeMap::new(),
             failing: false,
+            several: false,
+            scanned_at: now,
             scan_at,
+            check_at: None,
             rescan_at: None,
+            rescan_after: RESCAN,
         }
     }
 
-    /// Notes a window event at `now`, which may make a snapshot due.
-    pub(crate) fn window_event(&mut self, event: WindowEvent, now: Instant) {
-        let relevant = match event {
-            WindowEvent::Created => !self.watchlist.is_empty(),
-            WindowEvent::Destroyed => !self.running.is_empty(),
-        };
-        if relevant && self.scan_at.is_none() {
-            self.scan_at = Some(later(now, SETTLE));
+    /// Notes what changed among the desktop's windows, which may make a
+    /// snapshot due. `executable_name` gives the executable of a process, or
+    /// `None` once it is gone.
+    pub(crate) fn windows_changed(
+        &mut self,
+        changes: &WindowChanges,
+        mut executable_name: impl FnMut(ProcessId) -> io::Result<Option<String>>,
+    ) {
+        let settled = later(changes.since, SETTLE);
+        if changes.destroyed && !self.running.is_empty() {
+            self.check_at.get_or_insert(settled);
+        }
+        if self.scan_at.is_none()
+            && changes.creators.iter().any(|&process| {
+                let process = ProcessId::new(process);
+                self.new_window_matters(process, changes.since, &mut executable_name)
+            })
+        {
+            self.scan_at = Some(settled);
         }
     }
 
-    /// When the next snapshot is due, or `None` when only a window event can
-    /// make one due.
+    /// Whether a snapshot may find something new because `process` created a
+    /// window at `now`.
+    fn new_window_matters(
+        &self,
+        process: ProcessId,
+        now: Instant,
+        executable_name: &mut impl FnMut(ProcessId) -> io::Result<Option<String>>,
+    ) -> bool {
+        if self.watchlist.is_empty() {
+            return false;
+        }
+        if now >= later(self.scanned_at, STRAY) {
+            return true;
+        }
+        match executable_name(process) {
+            Ok(Some(executable)) => self.watchlist.iter().any(|(app, window)| {
+                let followed = self.running.get(app).map(|watched| watched.process);
+                window.executable.matches(&executable)
+                    && (self.several || followed != Some(process))
+            }),
+            Ok(None) => false,
+            Err(_unnamed) => true,
+        }
+    }
+
+    /// Whether a snapshot is due at `now`. After a window of a running app
+    /// was destroyed, this is also where detection looks whether each
+    /// running app's process still `owns_window`. One that does not makes a
+    /// snapshot due, and so does any such event while several processes fit
+    /// one app.
+    pub(crate) fn scan_due(
+        &mut self,
+        now: Instant,
+        mut owns_window: impl FnMut(ProcessId) -> io::Result<bool>,
+    ) -> bool {
+        if self.check_at.take_if(|at| *at <= now).is_some() {
+            let all_own_windows = self
+                .running
+                .values()
+                .all(|watched| owns_window(watched.process).unwrap_or(false));
+            if !all_own_windows {
+                self.rescan_after = WINDOWLESS_RESCAN;
+            }
+            if !all_own_windows || self.several {
+                self.scan_at = Some(now);
+            }
+        }
+        [self.scan_at, self.rescan_at]
+            .into_iter()
+            .flatten()
+            .any(|at| at <= now)
+    }
+
+    /// When a snapshot or a check of the running apps' windows is due next,
+    /// or `None` when only a window event can make one due.
     pub(crate) fn deadline(&self) -> Option<Instant> {
-        match (self.scan_at, self.rescan_at) {
-            (Some(scan), Some(rescan)) => Some(scan.min(rescan)),
-            (scan, rescan) => scan.or(rescan),
-        }
+        [self.scan_at, self.check_at, self.rescan_at]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Watches `watchlist` from `now` on. Each running app that it drops, or
@@ -201,6 +317,7 @@ impl Lifecycle {
         shown: impl FnMut(u64) -> bool,
         now: Instant,
     ) -> Vec<Change> {
+        self.scanned_at = now;
         self.scan_at = None;
         let mut changes = Vec::new();
         match snapshot {
@@ -218,7 +335,19 @@ impl Lifecycle {
                 self.reconcile(&processes, windows, shown, now, &mut changes);
             },
         }
-        self.rescan_at = (self.failing || !self.running.is_empty()).then(|| later(now, RESCAN));
+        if self.running.is_empty() {
+            self.rescan_after = RESCAN;
+        }
+        let backstop = later(now, self.rescan_after);
+        let grace_ends = self
+            .owned
+            .values()
+            .flatten()
+            .map(|since| later(*since, OWNER_GRACE))
+            .filter(|end| *end > now);
+        self.rescan_at = (self.failing || !self.running.is_empty())
+            .then(|| grace_ends.fold(backstop, Instant::min));
+        self.rescan_after = self.rescan_after.saturating_mul(2).min(RESCAN);
         changes
     }
 
@@ -247,6 +376,7 @@ impl Lifecycle {
         // processes alone, and the reader reports why it cannot find the
         // window.
         let mut listed: Option<Vec<WindowEntry>> = None;
+        self.several = false;
         for (app, window) in &self.watchlist {
             let fitting: Vec<&ProcessEntry> = processes
                 .iter()
@@ -263,6 +393,7 @@ impl Lifecycle {
                 })
                 .map(|watched| watched.process);
             let several = fitting.len() > 1;
+            self.several |= several;
             let owner = if several {
                 let all = listed.get_or_insert_with(|| {
                     windows
@@ -355,21 +486,23 @@ fn send_identified(
     true
 }
 
-/// The lifecycle thread: runs snapshots when they are due and sends what
-/// changed. `snapshot` lists the processes, `windows` the desktop's windows,
-/// `shown` says whether a window shows, and `identify` reads each started
-/// app's build. It ends when its input stops or nobody receives changes.
-pub(crate) fn run<E: From<Change>>(
+/// The lifecycle thread: takes snapshots of `system` when they are due and
+/// sends what changed, after telling `follow` which processes' destroyed
+/// windows it has to hear of from now on. It ends when its input stops or
+/// nobody receives changes.
+pub(crate) fn run<S: System, E: From<Change>>(
     mut lifecycle: Lifecycle,
     inputs: &Receiver<Input>,
     changes: &Sender<E>,
-    mut snapshot: impl FnMut() -> io::Result<Vec<ProcessEntry>>,
-    mut windows: impl FnMut() -> io::Result<Vec<WindowEntry>>,
-    mut shown: impl FnMut(u64) -> bool,
-    mut identify: impl FnMut(ProcessId) -> io::Result<BuildDef>,
+    system: &S,
+    mut follow: impl FnMut(Follow),
 ) {
+    let mut identify = |process| system.executable_build(process);
     let mut send = |found: Vec<Change>| {
         send_identified(found, &mut identify, |change| {
+            if let Some(process) = Follow::after(&change) {
+                follow(process);
+            }
             changes.send(E::from(change)).is_ok()
         })
     };
@@ -378,7 +511,10 @@ pub(crate) fn run<E: From<Change>>(
         let now = Instant::now();
         let input = match lifecycle.deadline() {
             Some(due) if due <= now => {
-                let processes = snapshot();
+                if !lifecycle.scan_due(now, |process| system.owns_window(process)) {
+                    continue;
+                }
+                let processes = system.processes();
                 if trace.wants(What::Snapshot.category()) {
                     let took = now.elapsed();
                     let count = processes.as_ref().map_or(0, Vec::len);
@@ -388,7 +524,9 @@ pub(crate) fn run<E: From<Change>>(
                         ..record
                     });
                 }
-                if !send(lifecycle.scan(processes, &mut windows, &mut shown, now)) {
+                let windows = || system.windows();
+                let shown = |window| shows(system.window_place(window));
+                if !send(lifecycle.scan(processes, windows, shown, now)) {
                     return;
                 }
                 continue;
@@ -404,7 +542,9 @@ pub(crate) fn run<E: From<Change>>(
             },
         };
         match input {
-            Input::Window(event) => lifecycle.window_event(event, Instant::now()),
+            Input::Windows(changes) => {
+                lifecycle.windows_changed(&changes, |process| system.executable_name(process));
+            },
             Input::Watch(watchlist) => {
                 if !send(lifecycle.watch(watchlist, Instant::now())) {
                     return;
@@ -417,12 +557,13 @@ pub(crate) fn run<E: From<Change>>(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::collections::BTreeSet;
     use std::sync::mpsc;
     use std::thread;
 
     use appytappy_config::settings_file::TraceCategory;
     use appytappy_config::window_match::{MustMatch, Pattern};
-    use appytappy_sources::system::Bounds;
+    use appytappy_sources::system::{Bounds, WindowPlace};
 
     use super::*;
 
@@ -443,6 +584,35 @@ pub(crate) mod tests {
 
     fn unasked(_: u64) -> bool {
         panic!("one process fits each app, so no window is checked")
+    }
+
+    fn created_by(process: u32, since: Instant) -> WindowChanges {
+        WindowChanges {
+            since,
+            creators: BTreeSet::from([process]),
+            destroyed: false,
+        }
+    }
+
+    fn destroyed(since: Instant) -> WindowChanges {
+        WindowChanges {
+            since,
+            creators: BTreeSet::new(),
+            destroyed: true,
+        }
+    }
+
+    fn unnamed(_: ProcessId) -> io::Result<Option<String>> {
+        panic!("no process's executable is needed")
+    }
+
+    /// A process that runs `executable`.
+    fn named(executable: &str) -> impl Fn(ProcessId) -> io::Result<Option<String>> {
+        move |_| Ok(Some(executable.to_owned()))
+    }
+
+    fn unlooked(_: ProcessId) -> io::Result<bool> {
+        panic!("no window was destroyed, so no process's windows are looked for")
     }
 
     fn all_shown(_: u64) -> bool {
@@ -558,40 +728,125 @@ pub(crate) mod tests {
     fn an_empty_watchlist_never_scans() {
         let now = Instant::now();
         let mut lifecycle = Lifecycle::new(watching(&[]), now);
-        lifecycle.window_event(WindowEvent::Created, now);
+        lifecycle.windows_changed(&created_by(9, later(now, STRAY)), unnamed);
         assert_eq!(lifecycle.deadline(), None);
     }
 
-    #[test]
-    fn while_idle_only_a_new_window_makes_a_snapshot_due() {
-        let now = Instant::now();
+    /// Detection of `Example.exe` after a snapshot at `now` that found the
+    /// processes `running` with that executable, with no window listed.
+    fn after_a_snapshot(running: &[u32], now: Instant) -> Lifecycle {
         let mut lifecycle = Lifecycle::new(example_app(), now);
-        assert_eq!(lifecycle.scan_unlisted(Ok(Vec::new()), now), []);
+        let processes = running.iter().map(|&id| entry(id, "Example.exe")).collect();
+        lifecycle.scan(Ok(processes), || Ok(Vec::new()), unasked, now);
+        lifecycle
+    }
+
+    #[test]
+    fn while_idle_only_a_new_window_of_a_watched_app_makes_a_snapshot_due() {
+        let now = Instant::now();
+        let mut lifecycle = after_a_snapshot(&[], now);
         assert_eq!(lifecycle.deadline(), None, "idle detection does not poll");
-        lifecycle.window_event(WindowEvent::Destroyed, now);
+        lifecycle.windows_changed(&destroyed(now), unnamed);
+        lifecycle.windows_changed(&created_by(9, now), named("Other.exe"));
+        lifecycle.windows_changed(&created_by(9, now), |_gone| Ok(None));
         assert_eq!(lifecycle.deadline(), None);
-        lifecycle.window_event(WindowEvent::Created, now);
+        lifecycle.windows_changed(&created_by(9, now), named("example.EXE"));
         assert_eq!(lifecycle.deadline(), Some(later(now, SETTLE)));
+        let mut lifecycle = after_a_snapshot(&[], now);
+        let unreadable = |_| Err(io::Error::other("denied"));
+        lifecycle.windows_changed(&created_by(9, now), unreadable);
+        assert_eq!(
+            lifecycle.deadline(),
+            Some(later(now, SETTLE)),
+            "a process that cannot be named may be the app"
+        );
+    }
+
+    #[test]
+    fn any_new_window_makes_a_snapshot_due_long_after_the_last() {
+        let now = Instant::now();
+        let mut lifecycle = after_a_snapshot(&[], now);
+        let almost = later(now, STRAY.saturating_sub(Duration::from_millis(1)));
+        lifecycle.windows_changed(&created_by(9, almost), named("Other.exe"));
+        assert_eq!(lifecycle.deadline(), None);
+        let long_after = later(now, STRAY);
+        lifecycle.windows_changed(&created_by(9, long_after), unnamed);
+        assert_eq!(lifecycle.deadline(), Some(later(long_after, SETTLE)));
+        let scanned = later(long_after, SETTLE);
+        assert!(lifecycle.scan_due(scanned, unlooked));
+        lifecycle.scan_unlisted(Ok(Vec::new()), scanned);
+        lifecycle.windows_changed(&created_by(9, scanned), named("Other.exe"));
+        assert_eq!(lifecycle.deadline(), None, "the wait starts again");
     }
 
     #[test]
     fn a_burst_of_events_keeps_the_first_events_deadline() {
         let now = Instant::now();
-        let mut lifecycle = Lifecycle::new(example_app(), now);
-        lifecycle.scan_unlisted(Ok(Vec::new()), now);
-        lifecycle.window_event(WindowEvent::Created, now);
-        lifecycle.window_event(WindowEvent::Created, later(now, Duration::from_millis(100)));
+        let soon = later(now, Duration::from_millis(100));
+        let mut lifecycle = after_a_snapshot(&[], now);
+        lifecycle.windows_changed(&created_by(9, now), named("Example.exe"));
+        lifecycle.windows_changed(&created_by(9, soon), unnamed);
+        assert_eq!(lifecycle.deadline(), Some(later(now, SETTLE)));
+        let mut lifecycle = after_a_snapshot(&[42], now);
+        lifecycle.windows_changed(&destroyed(now), unnamed);
+        lifecycle.windows_changed(&destroyed(soon), unnamed);
         assert_eq!(lifecycle.deadline(), Some(later(now, SETTLE)));
     }
 
     #[test]
-    fn a_running_app_is_rechecked_on_destroyed_windows_and_by_the_backstop() {
+    fn a_new_window_of_the_followed_process_changes_nothing_unless_another_copy_runs() {
         let now = Instant::now();
-        let mut lifecycle = Lifecycle::new(example_app(), now);
+        let due = |running: &[u32], creator| {
+            let mut lifecycle = after_a_snapshot(running, now);
+            lifecycle.windows_changed(&created_by(creator, now), named("Example.exe"));
+            lifecycle.deadline()
+        };
+        assert_eq!(due(&[42], 42), Some(later(now, RESCAN)));
+        assert_eq!(due(&[42], 50), Some(later(now, SETTLE)), "a second copy");
+        assert_eq!(due(&[42, 50], 42), Some(later(now, SETTLE)));
+    }
+
+    #[test]
+    fn a_running_app_is_looked_for_again_once_it_owns_no_window_and_by_the_backstop() {
+        let now = Instant::now();
+        let settled = later(now, SETTLE);
+        let backstop = later(now, RESCAN);
+        let mut lifecycle = after_a_snapshot(&[42], now);
+        assert_eq!(lifecycle.deadline(), Some(backstop));
+        lifecycle.windows_changed(&destroyed(now), unnamed);
+        assert_eq!(lifecycle.deadline(), Some(settled));
+        assert!(!lifecycle.scan_due(now, unlooked), "not before it settled");
+        assert!(!lifecycle.scan_due(settled, |process| Ok(process == ProcessId::new(42))));
+        assert_eq!(lifecycle.deadline(), Some(backstop), "it owns another");
+        assert!(lifecycle.scan_due(backstop, unlooked));
+
+        for no_window in [Ok(false), Err(io::Error::other("denied"))] {
+            let mut lifecycle = after_a_snapshot(&[42], now);
+            lifecycle.windows_changed(&destroyed(now), unnamed);
+            let mut answer = Some(no_window);
+            assert!(lifecycle.scan_due(settled, |_| answer.take().expect("asked once")));
+            lifecycle.scan_unlisted(Ok(vec![entry(42, "Example.exe")]), settled);
+            let mut last = settled;
+            for wait in [500, 1_000, 2_000, 4_000, 5_000, 5_000] {
+                let next = later(last, Duration::from_millis(wait));
+                assert_eq!(lifecycle.deadline(), Some(next), "it may still exit");
+                lifecycle.scan_unlisted(Ok(vec![entry(42, "Example.exe")]), next);
+                last = next;
+            }
+        }
+    }
+
+    #[test]
+    fn a_destroyed_window_of_one_of_several_copies_makes_a_snapshot_due() {
+        let now = Instant::now();
+        let mut lifecycle = after_a_snapshot(&[42, 50], now);
+        let owns = |_| Ok(true);
+        lifecycle.windows_changed(&destroyed(now), unnamed);
+        assert!(lifecycle.scan_due(later(now, SETTLE), owns));
         lifecycle.scan_unlisted(Ok(vec![entry(42, "Example.exe")]), now);
         assert_eq!(lifecycle.deadline(), Some(later(now, RESCAN)));
-        lifecycle.window_event(WindowEvent::Destroyed, now);
-        assert_eq!(lifecycle.deadline(), Some(later(now, SETTLE)));
+        lifecycle.windows_changed(&destroyed(now), unnamed);
+        assert!(!lifecycle.scan_due(later(now, SETTLE), owns), "one is left");
     }
 
     #[test]
@@ -677,30 +932,59 @@ pub(crate) mod tests {
         );
     }
 
+    /// A system that gives the next of its snapshots each time, and whose
+    /// processes own no windows.
+    struct Snapshots(Receiver<Vec<ProcessEntry>>);
+
+    impl System for Snapshots {
+        fn processes(&self) -> io::Result<Vec<ProcessEntry>> {
+            Ok(self.0.try_recv().unwrap_or_default())
+        }
+
+        fn windows(&self) -> io::Result<Vec<WindowEntry>> {
+            Ok(Vec::new())
+        }
+
+        fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>> {
+            panic!("no window {window} is listed")
+        }
+
+        fn executable_name(&self, process: ProcessId) -> io::Result<Option<String>> {
+            Ok((process == ProcessId::new(42)).then(|| "Example.exe".to_owned()))
+        }
+
+        fn executable_build(&self, process: ProcessId) -> io::Result<BuildDef> {
+            if process == ProcessId::new(42) {
+                Ok(build())
+            } else {
+                Err(io::Error::other("unreadable"))
+            }
+        }
+    }
+
     #[test]
     fn the_thread_follows_window_events_and_new_watchlists() {
         let (inputs, received) = mpsc::channel();
         let (sender, changes) = mpsc::channel::<Change>();
-        let mut snapshots = vec![
-            vec![entry(42, "Example.exe"), entry(7, "Other.exe")],
+        let (snapshots, system) = mpsc::channel();
+        for processes in [
+            vec![entry(42, "Example.exe")],
             Vec::new(),
             vec![entry(42, "Example.exe")],
-        ];
+            vec![entry(43, "Other.exe")],
+        ] {
+            snapshots.send(processes).expect("send");
+        }
+        let (follows, followed) = mpsc::channel();
         let lifecycle = Lifecycle::new(example_app(), Instant::now());
         let thread = thread::spawn(move || {
             run(
                 lifecycle,
                 &received,
                 &sender,
-                || Ok(snapshots.pop().unwrap_or_default()),
-                unlisted,
-                unasked,
-                |process| {
-                    if process == ProcessId::new(42) {
-                        Ok(build())
-                    } else {
-                        Err(io::Error::other("unreadable"))
-                    }
+                &Snapshots(system),
+                |follow| {
+                    follows.send(follow).expect("the test listens");
                 },
             );
         });
@@ -717,7 +1001,7 @@ pub(crate) mod tests {
         inputs.send(Input::Trace(trace)).expect("send");
         let destroyed_at = Instant::now();
         inputs
-            .send(Input::from(WindowEvent::Destroyed))
+            .send(Input::from(destroyed(destroyed_at)))
             .expect("send");
         assert_eq!(changes.recv_timeout(wait).expect("exit"), exited(42));
         let Ok(crate::trace::writer::Entry::Record(snapshot)) = entries.try_recv() else {
@@ -733,11 +1017,20 @@ pub(crate) mod tests {
             "the snapshot waited for the burst to settle"
         );
         inputs
+            .send(Input::from(created_by(42, Instant::now())))
+            .expect("send");
+        assert_eq!(changes.recv_timeout(wait).expect("start"), started(42));
+        assert!(matches!(
+            changes.recv_timeout(wait),
+            Ok(Change::Identified { .. })
+        ));
+        inputs
             .send(Input::Watch(watching(&[("other", "Other.exe")])))
             .expect("send");
+        assert_eq!(changes.recv_timeout(wait).expect("exit"), exited(42));
         assert_eq!(
             changes.recv_timeout(wait).expect("start"),
-            started_as("other", 7, "Other.exe")
+            started_as("other", 43, "Other.exe")
         );
         assert_eq!(
             changes.recv_timeout(wait).expect("identified"),
@@ -748,6 +1041,17 @@ pub(crate) mod tests {
         );
         drop(inputs);
         thread.join().expect("the thread ends when its input stops");
+        let [first, other] = [42, 43].map(ProcessId::new);
+        assert_eq!(
+            followed.try_iter().collect::<Vec<_>>(),
+            [
+                Follow::Start(first),
+                Follow::Stop(first),
+                Follow::Start(first),
+                Follow::Stop(first),
+                Follow::Start(other),
+            ]
+        );
     }
 
     #[test]
@@ -987,5 +1291,27 @@ pub(crate) mod tests {
             [exited(40), started(42)],
             "process 40 never owned the window, so it gets no grace"
         );
+    }
+
+    #[test]
+    fn a_copy_takes_over_as_soon_as_the_grace_of_a_process_without_windows_ends() {
+        let now = Instant::now();
+        let mut lifecycle = Lifecycle::new(example_app(), now);
+        lifecycle.scan(Ok(copies()), || Ok(both_windows()), all_shown, now);
+        lifecycle.windows_changed(&destroyed(now), unnamed);
+        let lost = later(now, SETTLE);
+        let mut at = lost;
+        while at < later(lost, OWNER_GRACE) {
+            assert!(lifecycle.scan_due(at, |_| Ok(false)));
+            assert_eq!(
+                lifecycle.scan(Ok(copies()), || Ok(only_42()), all_shown, at),
+                []
+            );
+            at = lifecycle.deadline().expect("a backstop");
+        }
+        assert_eq!(at, later(lost, OWNER_GRACE));
+        assert!(lifecycle.scan_due(at, |_| Ok(false)));
+        let changes = lifecycle.scan(Ok(copies()), || Ok(only_42()), all_shown, at);
+        assert_eq!(changes, [exited(40), started(42)]);
     }
 }
