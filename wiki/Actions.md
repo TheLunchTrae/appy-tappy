@@ -128,13 +128,12 @@ A click also says how it reaches the window, its delivery:
 
 The owner decided that the delivery is each click's own choice and that the
 cursor stays the default. `automations.json` keeps it on the click action as
-`delivery`, `cursor` or `message`, and a click that names none clicks with the
-cursor. Giving the focus back belongs to a click with the cursor alone:
-`ClickDelivery` in `appytappy-config` holds it only in its `Cursor` variant, so
-a click sent as messages cannot carry one, and the file's `returnFocus` is not
-read for it. The setup app calls the two **Move the cursor** and **Send to the
-window**, and shows **Go back to the window that was in front** only for the
-first.
+`delivery`, `cursor` or `message`. Giving the focus back belongs to a click
+with the cursor alone: `ClickDelivery` in `appytappy-config` holds it only in
+its `Cursor` variant, so a click sent as messages cannot carry one, and the
+file's `returnFocus` is not read for it. The setup app calls the two **Move the
+cursor** and **Send to the window**, and shows **Go back to the window that was
+in front** only for the first.
 
 The runtime places a click just before it runs, on the action thread, because
 where it lands depends on where the window is now. It takes the target's

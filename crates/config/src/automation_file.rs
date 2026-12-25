@@ -253,33 +253,24 @@ pub enum ActionDef {
         app: String,
         /// Which button, and how many times.
         button: ClickButton,
-        /// How it reaches the window: with the cursor when left out.
-        #[serde(default)]
+        /// How it reaches the window.
         delivery: ClickDeliveryDef,
         /// Whether the window that was in front gets the focus back after a
         /// click with the cursor. A click sent as messages moves no focus
         /// and does not read this.
-        #[serde(default = "yes")]
         return_focus: bool,
         /// Where it clicks.
         at: ClickAtDef,
     },
 }
 
-/// The default of [`ActionDef::Click`]'s `return_focus`.
-const fn yes() -> bool {
-    true
-}
-
-/// How a click reaches its window, as the file spells it: with the cursor
-/// when the file names none. A cursor click's return of the focus is the
-/// action's own field.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// How a click reaches its window, as the file spells it. A cursor click's
+/// return of the focus is the action's own field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum ClickDeliveryDef {
     /// [`ClickDelivery::Cursor`].
-    #[default]
     Cursor,
     /// [`ClickDelivery::Message`].
     Message,
@@ -1285,32 +1276,13 @@ mod tests {
             };
             assert_eq!(at.image(), image);
         }
-        let right: ActionDef = serde_json::from_str(
-            r#"{"kind":"click","app":"a","button":"right","at":{"kind":"spot","corner":"bottomLeft","x":1,"y":2}}"#,
-        )
-        .expect("valid");
-        assert_eq!(
-            right,
-            ActionDef::Click {
-                app: "a".to_owned(),
-                button: ClickButton::Right,
-                delivery: ClickDeliveryDef::Cursor,
-                return_focus: true,
-                at: ClickAtDef::Spot {
-                    corner: Corner::BottomLeft,
-                    x: 1,
-                    y: 2
-                },
-            },
-            "it clicks with the cursor and the focus goes back unless the file says otherwise"
-        );
     }
 
     #[test]
     fn a_click_sent_as_messages_keeps_no_return_of_the_focus() {
-        for return_focus in ["", r#""returnFocus":false,"#, r#""returnFocus":true,"#] {
+        for return_focus in [false, true] {
             let def: ActionDef = serde_json::from_str(&format!(
-                r#"{{"kind":"click","app":"a","button":"left","delivery":"message",{return_focus}"at":{{"kind":"spot","corner":"topLeft","x":1,"y":2}}}}"#
+                r#"{{"kind":"click","app":"a","button":"left","delivery":"message","returnFocus":{return_focus},"at":{{"kind":"spot","corner":"topLeft","x":1,"y":2}}}}"#
             ))
             .expect("valid");
             let Ok(Action::Click(click)) = def.to_action() else {
@@ -1320,7 +1292,7 @@ mod tests {
         }
         assert!(
             serde_json::from_str::<ActionDef>(
-                r#"{"kind":"click","app":"a","button":"left","delivery":"posted","at":{"kind":"spot","corner":"topLeft","x":1,"y":2}}"#
+                r#"{"kind":"click","app":"a","button":"left","delivery":"posted","returnFocus":true,"at":{"kind":"spot","corner":"topLeft","x":1,"y":2}}"#
             )
             .is_err(),
             "a delivery the file does not know is refused"
