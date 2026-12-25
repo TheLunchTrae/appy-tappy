@@ -134,7 +134,7 @@ afterEach(async () => {
 });
 
 // What the References page is answered for each reference's mark.
-const NO_RISKS = { lookalikes: [] };
+const NO_RISKS: readonly unknown[] = [];
 
 /** Answers `command` as `answer` does, and each reference's mark with no risks. */
 function mockCommands(answer: (command: string) => unknown = () => undefined): void {

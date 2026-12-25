@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import type { CharactersSpec, ReadingRisks, ReferenceDef } from './bindings.ts';
+import type { CharactersSpec, ReferenceDef } from './bindings.ts';
 import { errorText, readingRisks, savedReadingRisks } from './api.ts';
 import { ask } from './request.ts';
 
@@ -44,7 +44,9 @@ export function riskKey(spec: CharactersSpec | null): string | null {
 }
 
 /** What the editor shows of a reference's risks: the risks, or why they could not be checked. */
-export interface ShownRisks extends ReadingRisks {
+export interface ShownRisks {
+  /** The pairs of characters whose learned shapes match each other, so it may read one as the other. */
+  readonly lookalikes: readonly Pair[];
   /** Why the check failed, as a sentence, or null when it answered or has yet to. */
   readonly problem: string | null;
 }
@@ -62,11 +64,11 @@ const NO_RISKS: ShownRisks = { lookalikes: [], problem: null };
 const NO_ANSWER: Answer = { key: '', risks: NO_RISKS };
 
 /**
- * What the editor shows of the answer `risks`. Null is a reference that can't learn one of its lessons: it shows no
+ * What the editor shows of the answer `lookalikes`. Null is a reference that can't learn one of its lessons: it shows no
  * risks and no problem, since the reading says which lesson and why.
  */
-export function risksAnswered(risks: ReadingRisks | null): ShownRisks {
-  return risks === null ? NO_RISKS : { ...risks, problem: null };
+export function risksAnswered(lookalikes: readonly Pair[] | null): ShownRisks {
+  return lookalikes === null ? NO_RISKS : { lookalikes, problem: null };
 }
 
 /** What the editor says when the check for `error` failed: no risks, which is not the same as none found. */
@@ -100,8 +102,8 @@ export function useReadingRisks(spec: CharactersSpec | null): ShownRisks {
     }
     const cancel = ask(
       () => readingRisks(asked),
-      (risks) => {
-        setAnswer({ key, risks: risksAnswered(risks) });
+      (lookalikes) => {
+        setAnswer({ key, risks: risksAnswered(lookalikes) });
       },
       (error) => {
         console.error(error);
@@ -120,11 +122,11 @@ export function useReadingRisks(spec: CharactersSpec | null): ShownRisks {
 }
 
 /**
- * What the References page says of a saved reference that `risks` may keep from reading as its samples do, when a
+ * What the References page says of a saved reference that `lookalikes` may keep from reading as its samples do, when a
  * value that reads with it needs `needs`, or null for one with nothing to warn about. Its editor says what to do.
  */
-export function riskMark(risks: ReadingRisks, needs: readonly string[]): string | null {
-  const pairs = neededPairs(risks.lookalikes, needs);
+export function riskMark(lookalikes: readonly Pair[], needs: readonly string[]): string | null {
+  const pairs = neededPairs(lookalikes, needs);
   const [first] = pairs;
   if (first === undefined) {
     return null;
@@ -157,8 +159,8 @@ export function useSavedRiskMark(app: string, reference: ReferenceDef, needs: re
     const asked = latest.current;
     return ask(
       () => savedReadingRisks({ app: asked.app, id: asked.id }),
-      (risks) => {
-        setAnswer({ key, mark: riskMark(risks, asked.needs) });
+      (lookalikes) => {
+        setAnswer({ key, mark: riskMark(lookalikes, asked.needs) });
       },
       (error) => {
         console.error(error);

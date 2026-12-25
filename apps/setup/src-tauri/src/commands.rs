@@ -42,8 +42,8 @@ use crate::overlay::OverlayView;
 use crate::owner::{
     AppSummary, AppWindows, ClickPictureView, ClickSent, ClickSpec, Desktop, EditPreview, EditSpec,
     ExportScope, ExportView, FixSpec, FoundClick, FoundView, ImportSpec, Live, Message, Owner,
-    ReadingRisks, RecordSpec, ReferenceSaveSpec, ReferenceSettingsSpec, ReferenceTrial, Run,
-    SaveSpec, SavedValue, SharedView, TrialSpec,
+    RecordSpec, ReferenceSaveSpec, ReferenceSettingsSpec, ReferenceTrial, Run, SaveSpec,
+    SavedValue, SharedView, TrialSpec,
 };
 use crate::reading::Reading;
 use crate::recording::RecordingView;
@@ -244,9 +244,9 @@ commands! {
         |owner| pixels(owner.recorded_pixels(recording, index, max_width));
     try review_problems(spec: CharactersSpec) -> Vec<Option<String>> =
         |owner| owner.review_problems(&spec);
-    try reading_risks(spec: CharactersSpec) -> Option<ReadingRisks> =
+    try reading_risks(spec: CharactersSpec) -> Option<Vec<(char, char)>> =
         |owner| owner.reading_risks(&spec);
-    try saved_reading_risks(reference: ReferenceRef) -> ReadingRisks =
+    try saved_reading_risks(reference: ReferenceRef) -> Vec<(char, char)> =
         |owner| owner.saved_reading_risks(&reference);
     try find_like(
         screenshot: usize, region: RegionDef, added: Vec<RegionDef>, passed: Vec<RegionDef>

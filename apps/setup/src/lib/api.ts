@@ -42,7 +42,6 @@ import type {
   OverlayView,
   Reading,
   ReadingDetails,
-  ReadingRisks,
   RecordSpec,
   RecordingView,
   ReferenceRef,
@@ -255,16 +254,16 @@ export async function captureOutline(application: string, width: number, height:
  * learned shapes match each other. Null for a reference that can't learn one of its lessons, which its live
  * check says.
  */
-export async function readingRisks(spec: CharactersSpec): Promise<ReadingRisks | null> {
-  return invoke<ReadingRisks | null>('reading_risks', { spec });
+export async function readingRisks(spec: CharactersSpec): Promise<ReadonlyArray<[string, string]> | null> {
+  return invoke<ReadonlyArray<[string, string]> | null>('reading_risks', { spec });
 }
 
 /**
  * What may keep the saved reference `reference` from reading as its samples do, as `readingRisks` answers
  * for one being taught. Rejects with why when the reference cannot learn its saved pictures.
  */
-export async function savedReadingRisks(reference: ReferenceRef): Promise<ReadingRisks> {
-  return invoke<ReadingRisks>('saved_reading_risks', { reference });
+export async function savedReadingRisks(reference: ReferenceRef): Promise<ReadonlyArray<[string, string]>> {
+  return invoke<ReadonlyArray<[string, string]>>('saved_reading_risks', { reference });
 }
 
 /**

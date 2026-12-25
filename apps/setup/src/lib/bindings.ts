@@ -1341,18 +1341,6 @@ workings: WorkingsView | null,
 problem: string | null, }>;
 
 /**
- * What may keep a reference from reading as its samples do, for its
- * editor to warn about.
- */
-export type ReadingRisks = DeepReadonly<{
-/**
- * The pairs of characters whose learned shapes match each other, so
- * it may read one as the other: each pair once, in the order it
- * learned them.
- */
-lookalikes: Array<[string, string]>, }>;
-
-/**
  * What a recording of readings records, as the UI describes it.
  */
 export type RecordSpec = DeepReadonly<{
