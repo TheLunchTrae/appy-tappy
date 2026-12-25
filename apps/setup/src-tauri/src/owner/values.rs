@@ -142,16 +142,8 @@ impl<H: Host> Owner<H> {
     pub(crate) fn duplicate(&mut self, app: &str, value: &str) -> Result<SavedValue, String> {
         self.update_app(app, Changed::Values, |_, found| {
             let file = &mut found.file;
-            let position = file
-                .values
-                .iter()
-                .position(|saved| saved.id == value)
-                .ok_or_else(|| "That value is no longer saved.".to_owned())?;
-            let mut copy = file
-                .values
-                .get(position)
-                .cloned()
-                .ok_or_else(|| "That value is no longer saved.".to_owned())?;
+            let (position, saved) = value_at(file, value)?;
+            let mut copy = saved.clone();
             let names: Vec<&str> = file
                 .values
                 .iter()
@@ -161,12 +153,12 @@ impl<H: Host> Owner<H> {
             let place = after_copies(&names, position);
             let taken: Vec<&str> = file.values.iter().map(|saved| saved.id.as_str()).collect();
             copy.id = new_value_id(&copy.name, &taken);
-            let saved = SavedValue {
+            let answer = SavedValue {
                 app: app.to_owned(),
                 value: copy.id.clone(),
             };
             file.values.insert(place, copy);
-            Ok(Edit::Save(saved, Vec::new()))
+            Ok(Edit::Save(answer, Vec::new()))
         })
         .map(|saved| saved.answer)
     }
@@ -198,6 +190,18 @@ impl<H: Host> Owner<H> {
     }
 }
 
+/// The saved value `id` of `file` and its place in it.
+pub(super) fn value_at<'file>(
+    file: &'file AppFile,
+    id: &str,
+) -> Result<(usize, &'file ValueDef), String> {
+    file.values
+        .iter()
+        .enumerate()
+        .find(|(_, saved)| saved.id == id)
+        .ok_or_else(|| format!("{} no longer has that value.", file.name))
+}
+
 /// Fails when a value of `file` other than `own` already has `name`,
 /// ignoring spaces at either end and the capitals of ASCII letters, as
 /// automations and applications compare names. Two values with one name
@@ -227,6 +231,7 @@ pub(super) fn read_back(
     pictures: &Pictures,
 ) -> Result<saved::SavedValue, String> {
     let file = &app.file;
+    let name_of = |id: String| file.reference(&id).map_or(id, |saved| saved.name.clone());
     saved::build(screen, &mut readers, file.size_changes, |picture| {
         pictures
             .iter()
@@ -235,22 +240,16 @@ pub(super) fn read_back(
     })
     .map_err(|error| match error {
         SavedError::NoReference { .. } => format!("{} no longer has that reference.", file.name),
-        SavedError::NoCharacters { id, characters } => {
-            let saved = file.references.iter().find(|reference| reference.id == id);
-            SpecError::NoCharacters {
-                reference: saved.map_or(id, |reference| reference.name.clone()),
-                characters,
-            }
-            .to_string()
-        },
-        SavedError::NotRead { id, characters } => {
-            let saved = file.references.iter().find(|reference| reference.id == id);
-            SpecError::NotRead {
-                reference: saved.map_or(id, |reference| reference.name.clone()),
-                characters,
-            }
-            .to_string()
-        },
+        SavedError::NoCharacters { id, characters } => SpecError::NoCharacters {
+            reference: name_of(id),
+            characters,
+        }
+        .to_string(),
+        SavedError::NotRead { id, characters } => SpecError::NotRead {
+            reference: name_of(id),
+            characters,
+        }
+        .to_string(),
         error => file
             .references
             .iter()
@@ -359,7 +358,7 @@ mod tests {
         assert_eq!(copy(&mut harness, "icon"), Ok("icon_copy_2".to_owned()));
         assert_eq!(
             copy(&mut harness, "gone"),
-            Err("That value is no longer saved.".to_owned())
+            Err("Example App no longer has that value.".to_owned())
         );
         let file = stores.app("example").expect("saved").file;
         let listed: Vec<(&str, &str)> = file

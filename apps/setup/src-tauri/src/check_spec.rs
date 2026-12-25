@@ -20,7 +20,7 @@ use appytappy_config::app_file::{
 };
 use appytappy_config::names::state_image_name;
 use appytappy_sources::screen::{EmptyRegion, Image, Region, Size};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::screenshots::Shots;
 use crate::selection::{self, SelectionSpec};
@@ -35,7 +35,7 @@ pub(crate) use characters::{
 pub(crate) use error::{Cut, SpecError};
 
 /// A saved reference of a saved application.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct ReferenceRef {
     /// The application's ID.

@@ -364,7 +364,7 @@ export function Capture({
     onSaving: setSaving,
     onSaved: async (saved) => {
       await drafting.finished();
-      onSaved({ app: saved.app, value: null, reference: saved.reference });
+      onSaved({ app: saved.app, value: null, reference: saved.id });
     },
   });
   const { recording, finder, reviewed, sheeted, checking } = teaching;
