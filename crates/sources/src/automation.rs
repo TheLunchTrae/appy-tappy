@@ -244,51 +244,28 @@ mod tests {
     use appytappy_config::action::MediaCommand;
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::app_file::{
-        CheckDef, ColorDef, FORMAT as APP_FORMAT, FallbackDef, OriginDef, ReferenceDef, RegionDef,
-        SampleDef, ScreenDef, SizeChangesDef, SizeDef, StateDef, ValueDef, WindowDef,
+        CheckDef, ColorDef, OriginDef, ReferenceDef, RegionDef, SampleDef, SizeChangesDef, SizeDef,
+        StateDef,
     };
     use appytappy_config::automation_file::{
         ActionDef, ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef, PointDef, TargetDef,
         UndoDef, WhenDef,
     };
+    use appytappy_config::examples;
     use appytappy_config::rule::Comparison;
-    use appytappy_config::window_match::MustMatch;
 
     use super::*;
     use crate::screen::{Image, Size};
 
     fn app(name: &str, check: CheckDef) -> AppFile {
+        let mut value = examples::value("progress", check);
+        value.screen.region.width = 4;
+        value.screen.region.height = 2;
         AppFile {
-            format: APP_FORMAT,
             name: name.to_owned(),
-            window: WindowDef {
-                title: "*".to_owned(),
-                class: "*".to_owned(),
-                executable: "Example.exe".to_owned(),
-                must_match: MustMatch {
-                    title: false,
-                    class: false,
-                },
-                fallback: FallbackDef::None,
-            },
-            size_changes: SizeChangesDef::Often,
             anti_cheat: AntiCheatClass::None,
-            overlay: None,
-            checked: None,
-            values: vec![ValueDef {
-                id: "progress".to_owned(),
-                name: "The progress".to_owned(),
-                origin: OriginDef::ByHand,
-                screen: ScreenDef {
-                    window_size: SizeDef::new(800, 600),
-                    region: RegionDef::new(0, 0, 4, 2),
-                    check,
-                    pin: None,
-                    reading_area: false,
-                    fixes: Vec::new(),
-                },
-            }],
-            references: Vec::new(),
+            values: vec![value],
+            ..examples::app()
         }
     }
 

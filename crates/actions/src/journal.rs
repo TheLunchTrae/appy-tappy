@@ -836,6 +836,17 @@ mod tests {
         }
     }
 
+    fn level_of(key: &'static str, level: u8) -> Volume<&'static str> {
+        Volume {
+            key,
+            level: percent(level),
+        }
+    }
+
+    fn app_volume(app: &str, key: &'static str, level: u8) -> (String, Volume<&'static str>) {
+        (app.to_owned(), level_of(key, level))
+    }
+
     /// `action`, which is not a click.
     fn step(action: &Action) -> Performable<'_> {
         Performable::try_from(action).expect("not a click")
@@ -846,6 +857,14 @@ mod tests {
             process: ProcessId::new(7),
             executable: "Example.exe".to_owned(),
         }
+    }
+
+    /// Runs `action` for `owner`, which puts back what it changed.
+    #[track_caller]
+    fn change(actions: &mut Actions<char, Fake>, owner: char, action: &Action) {
+        actions
+            .perform(owner, step(action), Keeps::ForRelease, &watched())
+            .expect("performed");
     }
 
     /// A media player as session 1, current, and playing or not.
@@ -883,10 +902,7 @@ mod tests {
     /// Speakers at 80% as the system volume.
     fn speakers() -> Actions<char, Fake> {
         Actions::new(Fake {
-            system: Some(Volume {
-                key: "speakers",
-                level: percent(80),
-            }),
+            system: Some(level_of("speakers", 80)),
             ..Fake::default()
         })
     }
@@ -899,14 +915,7 @@ mod tests {
                 current: Some(1),
                 ..Fake::default()
             });
-            actions
-                .perform(
-                    'a',
-                    step(&current(MediaCommand::Pause)),
-                    Keeps::ForRelease,
-                    &watched(),
-                )
-                .expect("first session paused");
+            change(&mut actions, 'a', &current(MediaCommand::Pause));
             let pause_all = media(MediaTarget::App(app("Browser")), MediaCommand::Pause);
             actions
                 .perform('b', step(&pause_all), keeps, &watched())
@@ -931,18 +940,14 @@ mod tests {
     fn a_pause_is_undone_by_playing_and_a_play_by_pausing() {
         let mut actions = player(true);
         let pause = current(MediaCommand::Pause);
-        actions
-            .perform('a', step(&pause), Keeps::ForRelease, &watched())
-            .expect("paused");
+        change(&mut actions, 'a', &pause);
         assert!(!actions.controls().playing(1));
         actions.release('a', Instant::now).expect("resumed");
         assert!(actions.controls().playing(1));
 
         let mut actions = player(false);
         let play = current(MediaCommand::Play);
-        actions
-            .perform('a', step(&play), Keeps::ForRelease, &watched())
-            .expect("played");
+        change(&mut actions, 'a', &play);
         assert!(actions.controls().playing(1));
         actions.release('a', Instant::now).expect("paused");
         assert!(!actions.controls().playing(1));
@@ -954,17 +959,8 @@ mod tests {
         for order in [['a', 'b'], ['b', 'a']] {
             let mut actions = speakers();
             let system = || volume(VolumeTarget::System, 0);
-            actions
-                .perform(
-                    'a',
-                    step(&volume(VolumeTarget::System, 20)),
-                    Keeps::ForRelease,
-                    &watched(),
-                )
-                .expect("set");
-            actions
-                .perform('b', step(&system()), Keeps::ForRelease, &watched())
-                .expect("set");
+            change(&mut actions, 'a', &volume(VolumeTarget::System, 20));
+            change(&mut actions, 'b', &system());
             actions
                 .release(order[0], Instant::now)
                 .expect("first release");
@@ -986,44 +982,14 @@ mod tests {
         let mut actions = Actions::new(Fake {
             sessions: vec![session(1, "Player.exe", true)],
             current: Some(1),
-            system: Some(Volume {
-                key: "speakers",
-                level: percent(80),
-            }),
-            apps: vec![(
-                "Player.exe".to_owned(),
-                Volume {
-                    key: "music",
-                    level: percent(70),
-                },
-            )],
+            system: Some(level_of("speakers", 80)),
+            apps: vec![app_volume("Player.exe", "music", 70)],
             ..Fake::default()
         });
-        actions
-            .perform(
-                'a',
-                step(&volume(VolumeTarget::System, 20)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("set");
-        actions
-            .perform(
-                'a',
-                step(&current(MediaCommand::Pause)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("paused");
+        change(&mut actions, 'a', &volume(VolumeTarget::System, 20));
+        change(&mut actions, 'a', &current(MediaCommand::Pause));
         let player = VolumeTarget::App(app("Player.exe"));
-        actions
-            .perform(
-                'b',
-                step(&volume(player, 10)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("set");
+        change(&mut actions, 'b', &volume(player, 10));
         actions.release('a', Instant::now).expect("released");
         assert_eq!(actions.controls().level("speakers"), Some(percent(80)));
         assert!(actions.controls().playing(1));
@@ -1033,14 +999,7 @@ mod tests {
     #[test]
     fn a_volume_already_at_its_level_is_not_set_again_on_release() {
         let mut actions = speakers();
-        actions
-            .perform(
-                'a',
-                step(&volume(VolumeTarget::System, 80)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("set");
+        change(&mut actions, 'a', &volume(VolumeTarget::System, 80));
         actions.release('a', Instant::now).expect("nothing to undo");
         assert_eq!(actions.controls().log, ["speakers 0.8"]);
     }
@@ -1049,14 +1008,7 @@ mod tests {
     fn one_rule_undoes_its_actions_newest_first() {
         let mut actions = speakers();
         for level in [20, 10] {
-            actions
-                .perform(
-                    'a',
-                    step(&volume(VolumeTarget::System, level)),
-                    Keeps::ForRelease,
-                    &watched(),
-                )
-                .expect("set");
+            change(&mut actions, 'a', &volume(VolumeTarget::System, level));
         }
         actions.release('a', Instant::now).expect("released");
         assert_eq!(actions.controls().level("speakers"), Some(percent(80)));
@@ -1075,9 +1027,7 @@ mod tests {
     fn a_run_that_leaves_the_journal_untouched_keeps_an_earlier_rules_undo() {
         let mut actions = speakers();
         let quiet = volume(VolumeTarget::System, 20);
-        actions
-            .perform('a', step(&quiet), Keeps::ForRelease, &watched())
-            .expect("set");
+        change(&mut actions, 'a', &quiet);
         actions
             .perform(
                 'a',
@@ -1118,14 +1068,7 @@ mod tests {
         };
         let browser = || MediaTarget::App(app("browser"));
         let mut actions = Actions::new(tabs());
-        actions
-            .perform(
-                'a',
-                step(&media(browser(), MediaCommand::Pause)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("paused");
+        change(&mut actions, 'a', &media(browser(), MediaCommand::Pause));
         assert_eq!(actions.controls().log, ["Pause 3", "Pause 4"]);
         assert!(actions.controls().playing(1));
         actions.release('a', Instant::now).expect("resumed");
@@ -1168,12 +1111,8 @@ mod tests {
             ..Fake::default()
         });
         let pause = media(MediaTarget::App(app("Browser")), MediaCommand::Pause);
-        actions
-            .perform('a', step(&pause), Keeps::ForRelease, &watched())
-            .expect("paused");
-        actions
-            .perform('b', step(&pause), Keeps::ForRelease, &watched())
-            .expect("already paused");
+        change(&mut actions, 'a', &pause);
+        change(&mut actions, 'b', &pause);
         actions.release('a', Instant::now).expect("released");
         assert!(!actions.controls().playing(2));
         actions.release('b', Instant::now).expect("released");
@@ -1189,18 +1128,14 @@ mod tests {
             ..Fake::default()
         });
         let next = media(MediaTarget::App(app("Browser")), MediaCommand::Next);
-        actions
-            .perform('a', step(&next), Keeps::ForRelease, &watched())
-            .expect("skipped");
+        change(&mut actions, 'a', &next);
         actions
             .controls()
             .sessions
             .iter_mut()
             .for_each(|session| session.playing = false);
         let previous = media(MediaTarget::App(app("Browser")), MediaCommand::Previous);
-        actions
-            .perform('a', step(&previous), Keeps::ForRelease, &watched())
-            .expect("skipped");
+        change(&mut actions, 'a', &previous);
         actions.release('a', Instant::now).expect("nothing to undo");
         assert_eq!(actions.controls().log, ["Next 2", "Previous 1"]);
     }
@@ -1236,39 +1171,14 @@ mod tests {
     fn an_app_volume_restores_each_session_to_its_own_level() {
         let mut actions = Actions::new(Fake {
             apps: vec![
-                (
-                    "Chat.exe".to_owned(),
-                    Volume {
-                        key: "call",
-                        level: percent(100),
-                    },
-                ),
-                (
-                    "Player.exe".to_owned(),
-                    Volume {
-                        key: "music",
-                        level: percent(70),
-                    },
-                ),
-                (
-                    "chat.EXE".to_owned(),
-                    Volume {
-                        key: "ping",
-                        level: percent(40),
-                    },
-                ),
+                app_volume("Chat.exe", "call", 100),
+                app_volume("Player.exe", "music", 70),
+                app_volume("chat.EXE", "ping", 40),
             ],
             ..Fake::default()
         });
         let chat = || VolumeTarget::App(app("Chat.exe"));
-        actions
-            .perform(
-                'a',
-                step(&volume(chat(), 20)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("set");
+        change(&mut actions, 'a', &volume(chat(), 20));
         assert_eq!(actions.controls().level("call"), Some(percent(20)));
         assert_eq!(actions.controls().level("ping"), Some(percent(20)));
         assert_eq!(actions.controls().level("music"), Some(percent(70)));
@@ -1281,20 +1191,8 @@ mod tests {
     fn changes_made_before_a_failure_are_still_restored() {
         let mut actions = Actions::new(Fake {
             apps: vec![
-                (
-                    "Chat.exe".to_owned(),
-                    Volume {
-                        key: "call",
-                        level: percent(100),
-                    },
-                ),
-                (
-                    "Chat.exe".to_owned(),
-                    Volume {
-                        key: "ping",
-                        level: percent(40),
-                    },
-                ),
+                app_volume("Chat.exe", "call", 100),
+                app_volume("Chat.exe", "ping", 40),
             ],
             broken: Some("ping"),
             ..Fake::default()
@@ -1330,19 +1228,16 @@ mod tests {
 
     #[test]
     fn an_audio_session_that_ended_or_fails_does_not_stop_the_others() {
-        let chat = |key, level| {
-            let level = percent(level);
-            ("Chat.exe".to_owned(), Volume { key, level })
-        };
         let quiet = volume(VolumeTarget::App(app("Chat.exe")), 20);
         let mut actions = Actions::new(Fake {
-            apps: vec![chat("call", 100), chat("ping", 40)],
+            apps: vec![
+                app_volume("Chat.exe", "call", 100),
+                app_volume("Chat.exe", "ping", 40),
+            ],
             ended: Some("call"),
             ..Fake::default()
         });
-        actions
-            .perform('a', step(&quiet), Keeps::ForRelease, &watched())
-            .expect("one was set");
+        change(&mut actions, 'a', &quiet);
         assert_eq!(actions.controls().level("ping"), Some(percent(20)));
 
         actions.controls().ended = None;
@@ -1365,36 +1260,13 @@ mod tests {
     #[test]
     fn a_failed_restore_does_not_stop_the_others() {
         let mut actions = Actions::new(Fake {
-            system: Some(Volume {
-                key: "speakers",
-                level: percent(80),
-            }),
-            apps: vec![(
-                "Player.exe".to_owned(),
-                Volume {
-                    key: "music",
-                    level: percent(70),
-                },
-            )],
+            system: Some(level_of("speakers", 80)),
+            apps: vec![app_volume("Player.exe", "music", 70)],
             ..Fake::default()
         });
-        actions
-            .perform(
-                'a',
-                step(&volume(VolumeTarget::System, 20)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("set");
+        change(&mut actions, 'a', &volume(VolumeTarget::System, 20));
         let player = VolumeTarget::App(app("Player.exe"));
-        actions
-            .perform(
-                'a',
-                step(&volume(player, 10)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("set");
+        change(&mut actions, 'a', &volume(player, 10));
         actions.controls().broken = Some("music");
         assert!(matches!(
             actions.release('a', Instant::now),
@@ -1411,14 +1283,7 @@ mod tests {
     fn a_failed_volume_restore_is_tried_again_until_it_works() {
         let mut actions = speakers();
         let now = Instant::now();
-        actions
-            .perform(
-                'a',
-                step(&volume(VolumeTarget::System, 20)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("set");
+        change(&mut actions, 'a', &volume(VolumeTarget::System, 20));
         actions.controls().broken = Some("speakers");
         assert!(matches!(
             actions.release('a', || now),
@@ -1450,19 +1315,11 @@ mod tests {
     #[test]
     fn a_volume_restore_of_an_audio_session_that_ended_is_dropped() {
         let mut actions = Actions::new(Fake {
-            apps: vec![(
-                "Player.exe".to_owned(),
-                Volume {
-                    key: "music",
-                    level: percent(70),
-                },
-            )],
+            apps: vec![app_volume("Player.exe", "music", 70)],
             ..Fake::default()
         });
         let quiet = volume(VolumeTarget::App(app("Player.exe")), 10);
-        actions
-            .perform('a', step(&quiet), Keeps::ForRelease, &watched())
-            .expect("set");
+        change(&mut actions, 'a', &quiet);
         actions.controls().apps.clear();
         actions
             .release('a', Instant::now)
@@ -1475,9 +1332,7 @@ mod tests {
         let start = Instant::now();
         let mut actions = player(true);
         let pause = current(MediaCommand::Pause);
-        actions
-            .perform('a', step(&pause), Keeps::ForRelease, &watched())
-            .expect("paused");
+        change(&mut actions, 'a', &pause);
         actions.controls().refuse = true;
         assert!(matches!(
             actions.release('a', || start),
@@ -1500,9 +1355,7 @@ mod tests {
         assert_eq!(actions.controls().log, ["Pause 1", "Play 1", "Play 1"]);
 
         let mut actions = player(true);
-        actions
-            .perform('a', step(&pause), Keeps::ForRelease, &watched())
-            .expect("paused");
+        change(&mut actions, 'a', &pause);
         actions.controls().refuse = true;
         assert!(actions.release('a', || start).is_err());
         actions.controls().refuse = false;
@@ -1516,28 +1369,11 @@ mod tests {
         let mut actions = Actions::new(Fake {
             sessions: vec![session(1, "Player.exe", true)],
             current: Some(1),
-            system: Some(Volume {
-                key: "speakers",
-                level: percent(80),
-            }),
+            system: Some(level_of("speakers", 80)),
             ..Fake::default()
         });
-        actions
-            .perform(
-                'a',
-                step(&current(MediaCommand::Pause)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("paused");
-        actions
-            .perform(
-                'b',
-                step(&volume(VolumeTarget::System, 20)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("set");
+        change(&mut actions, 'a', &current(MediaCommand::Pause));
+        change(&mut actions, 'b', &volume(VolumeTarget::System, 20));
         actions.controls().refuse = true;
         assert!(actions.release('a', || start).is_err());
         let soon = start + Duration::from_millis(10);
@@ -1558,18 +1394,13 @@ mod tests {
         let mut actions = Actions::new(Fake {
             sessions: vec![session(1, "Player.exe", true)],
             current: Some(1),
-            system: Some(Volume {
-                key: "speakers",
-                level: percent(80),
-            }),
+            system: Some(level_of("speakers", 80)),
             ..Fake::default()
         });
         let pause = current(MediaCommand::Pause);
         let lower = volume(VolumeTarget::System, 20);
         for (owner, action) in [('a', &pause), ('b', &lower)] {
-            actions
-                .perform(owner, step(action), Keeps::ForRelease, &watched())
-                .expect("changed");
+            change(&mut actions, owner, action);
         }
         actions.controls().refuse = true;
         actions.controls().broken = Some("speakers");
@@ -1595,9 +1426,7 @@ mod tests {
             let mut actions = speakers();
             for (owner, level) in [('x', older), ('a', 20)] {
                 let lower = volume(VolumeTarget::System, level);
-                actions
-                    .perform(owner, step(&lower), Keeps::ForRelease, &watched())
-                    .expect("set");
+                change(&mut actions, owner, &lower);
             }
             actions.controls().broken = Some("speakers");
             assert!(actions.release('a', || start).is_err());
@@ -1613,14 +1442,7 @@ mod tests {
         for playing in [true, false] {
             let mut actions = player(playing);
             for (owner, command) in [('x', MediaCommand::Pause), ('a', MediaCommand::Play)] {
-                actions
-                    .perform(
-                        owner,
-                        step(&current(command)),
-                        Keeps::ForRelease,
-                        &watched(),
-                    )
-                    .expect("sent");
+                change(&mut actions, owner, &current(command));
             }
             actions.controls().refuse = true;
             assert!(actions.release('a', || start).is_err());
@@ -1641,9 +1463,7 @@ mod tests {
         let mut actions = speakers();
         let lower = |level| volume(VolumeTarget::System, level);
         for (owner, level) in [('x', 50), ('y', 30), ('a', 20)] {
-            actions
-                .perform(owner, step(&lower(level)), Keeps::ForRelease, &watched())
-                .expect("set");
+            change(&mut actions, owner, &lower(level));
         }
         actions.controls().broken = Some("speakers");
         assert!(actions.release('a', || start).is_err());
@@ -1663,15 +1483,11 @@ mod tests {
     fn a_later_change_takes_over_a_pending_restore() {
         let mut actions = speakers();
         let lower = |level| volume(VolumeTarget::System, level);
-        actions
-            .perform('a', step(&lower(20)), Keeps::ForRelease, &watched())
-            .expect("set");
+        change(&mut actions, 'a', &lower(20));
         actions.controls().broken = Some("speakers");
         assert!(actions.release('a', Instant::now).is_err());
         actions.controls().broken = None;
-        actions
-            .perform('b', step(&lower(10)), Keeps::ForRelease, &watched())
-            .expect("set");
+        change(&mut actions, 'b', &lower(10));
         actions
             .retry_restores(Instant::now())
             .expect("nothing pending");
@@ -1684,9 +1500,7 @@ mod tests {
         );
 
         let mut actions = speakers();
-        actions
-            .perform('a', step(&lower(20)), Keeps::ForRelease, &watched())
-            .expect("set");
+        change(&mut actions, 'a', &lower(20));
         actions.controls().broken = Some("speakers");
         assert!(actions.release('a', Instant::now).is_err());
         actions.controls().broken = None;
@@ -1708,17 +1522,8 @@ mod tests {
         let mut actions = player(true);
         actions.controls().focused = Some(7);
         let keys = Action::PressKeys(KeyChord::parse("Ctrl+M").expect("valid"));
-        actions
-            .perform(
-                'a',
-                step(&current(MediaCommand::Pause)),
-                Keeps::ForRelease,
-                &watched(),
-            )
-            .expect("paused");
-        actions
-            .perform('a', step(&keys), Keeps::ForRelease, &watched())
-            .expect("pressed");
+        change(&mut actions, 'a', &current(MediaCommand::Pause));
+        change(&mut actions, 'a', &keys);
         actions.release('a', Instant::now).expect("released");
         assert_eq!(
             actions.controls().log,
@@ -1846,9 +1651,7 @@ mod tests {
         let open = Action::Open(OpenTarget::parse("https://example.com").expect("valid"));
         let sound = Action::PlaySound(SoundFile::parse(r"C:\Ding.wav").expect("valid"));
         for action in [&current(MediaCommand::Pause), &open, &sound] {
-            actions
-                .perform('a', step(action), Keeps::ForRelease, &watched())
-                .expect("ran");
+            change(&mut actions, 'a', action);
         }
         actions.release('a', Instant::now).expect("released");
         assert_eq!(

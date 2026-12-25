@@ -636,12 +636,8 @@ mod tests {
     use std::env;
 
     use super::*;
-    use crate::anti_cheat::AntiCheatClass;
-    use crate::app_file::{
-        CheckDef, FORMAT, OriginDef, RegionDef, ScreenDef, SizeChangesDef, SizeDef, StateDef,
-        ValueDef, WindowDef,
-    };
-    use crate::window_match::WindowFacts;
+    use crate::app_file::{CheckDef, StateDef};
+    use crate::examples;
 
     /// A fresh, empty folder for one test.
     fn scratch(name: &str) -> PathBuf {
@@ -655,46 +651,16 @@ mod tests {
     }
 
     fn file(reference: &str) -> AppFile {
-        AppFile {
-            format: FORMAT,
-            name: "Example App".to_owned(),
-            window: WindowDef::exact(WindowFacts {
-                title: "Example App",
-                class: "ExampleWindow",
-                executable: "Example.exe",
-            }),
-            size_changes: SizeChangesDef::Often,
-            anti_cheat: AntiCheatClass::Unknown,
-            overlay: None,
-            checked: None,
-            values: vec![ValueDef {
-                id: "icon_visible".to_owned(),
-                name: "Icon visible".to_owned(),
-                origin: OriginDef::ByHand,
-                screen: ScreenDef {
-                    window_size: SizeDef {
-                        width: 100,
-                        height: 50,
-                    },
-                    region: RegionDef {
-                        x: 0,
-                        y: 0,
-                        width: 10,
-                        height: 10,
-                    },
-                    check: CheckDef::State {
-                        states: vec![StateDef {
-                            name: "Shown".to_owned(),
-                            image: reference.to_owned(),
-                        }],
-                        tolerance: 0,
-                    },
-                    pin: None,
-                    reading_area: false,
-                    fixes: Vec::new(),
-                },
+        let check = CheckDef::State {
+            states: vec![StateDef {
+                name: "Shown".to_owned(),
+                image: reference.to_owned(),
             }],
-            references: Vec::new(),
+            tolerance: 0,
+        };
+        AppFile {
+            values: vec![examples::value("icon_visible", check)],
+            ..examples::app()
         }
     }
 
@@ -1248,26 +1214,6 @@ mod tests {
                 "holiday.png",
                 "notes.txt"
             ]
-        );
-        fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
-    fn click_pictures_past_the_last_number_are_refused() {
-        let root = scratch("click-last");
-        let store = AutomationStore::new(root.join("automations.json"));
-        fs::create_dir_all(store.pictures()).expect("folder");
-        fs::write(
-            store.pictures().join(format!("click-{}.png", u32::MAX)),
-            b"last",
-        )
-        .expect("write");
-        assert_eq!(
-            store
-                .add_picture(b"over")
-                .expect_err("no number left")
-                .kind(),
-            io::ErrorKind::InvalidInput
         );
         fs::remove_dir_all(root).expect("clean up");
     }

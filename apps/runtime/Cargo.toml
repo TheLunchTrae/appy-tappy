@@ -20,6 +20,9 @@ appytappy-sources.workspace = true
 # nothing.
 mutants.workspace = true
 
+[dev-dependencies]
+appytappy-config = { workspace = true, features = ["examples"] }
+
 [build-dependencies]
 # Compiles runtime.rc, the program's icon, and links it into the program on
 # Windows.

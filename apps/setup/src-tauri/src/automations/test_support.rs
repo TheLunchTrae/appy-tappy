@@ -2,10 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use appytappy_config::app_file::{
-    AppFile, CheckDef, ColorDef, FORMAT, OriginDef, RegionDef, ScreenDef, SizeChangesDef, SizeDef,
-    ValueDef, WindowDef,
-};
+use appytappy_config::app_file::{AppFile, CheckDef, ColorDef, RegionDef, SizeDef, ValueDef};
 
 use appytappy_config::action::MediaCommand;
 use appytappy_config::anti_cheat::AntiCheatClass;
@@ -13,8 +10,8 @@ use appytappy_config::automation_file::{
     ActionDef, AutomationDef, ClickAtDef, ClickButtonDef, ClickDeliveryDef, PointDef, TargetDef,
     WhenDef,
 };
+use appytappy_config::examples;
 use appytappy_config::rule::Comparison;
-use appytappy_config::window_match::WindowFacts;
 use appytappy_sources::screen::{Image, Size};
 
 use crate::stores::{self, Stores};
@@ -29,39 +26,10 @@ pub(super) fn stores(name: &str) -> (Stores, PathBuf) {
         blue: 255,
     };
     let value = |id: &str, name: &str, check| ValueDef {
-        id: id.to_owned(),
         name: name.to_owned(),
-        origin: OriginDef::ByHand,
-        screen: ScreenDef {
-            window_size: SizeDef {
-                width: 100,
-                height: 50,
-            },
-            region: RegionDef {
-                x: 0,
-                y: 0,
-                width: 10,
-                height: 10,
-            },
-            check,
-            pin: None,
-            reading_area: false,
-            fixes: Vec::new(),
-        },
+        ..examples::value(id, check)
     };
     let app = AppFile {
-        format: FORMAT,
-        name: "Example App".to_owned(),
-        window: WindowDef::exact(WindowFacts {
-            title: "Example App",
-            class: "ExampleWindow",
-            executable: "Example.exe",
-        }),
-        size_changes: SizeChangesDef::Often,
-        anti_cheat: AntiCheatClass::Unknown,
-        overlay: None,
-        checked: None,
-        references: Vec::new(),
         values: vec![
             value(
                 "icon_visible",
@@ -84,6 +52,7 @@ pub(super) fn stores(name: &str) -> (Stores, PathBuf) {
                 },
             ),
         ],
+        ..examples::app()
     };
     stores.apps.save("example", &app, &[]).expect("saves");
     (stores, folder)

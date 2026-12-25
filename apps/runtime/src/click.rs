@@ -91,10 +91,10 @@ pub(crate) fn place<S: System + Capture>(
 pub(crate) mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::app_file::RegionDef;
-    use appytappy_config::app_file::{BuildDef, FORMAT, FallbackDef, SizeChangesDef, WindowDef};
+    use appytappy_config::app_file::{BuildDef, WindowDef};
     use appytappy_config::click::{ClickButton, ClickDelivery, Corner, Spot};
+    use appytappy_config::examples;
     use appytappy_config::process::ProcessId;
-    use appytappy_config::window_match::MustMatch;
     use appytappy_sources::screen::{
         CaptureSession, Crop, Frame, FrameHandler, Image, Region, Size,
     };
@@ -106,24 +106,15 @@ pub(crate) mod tests {
 
     fn app_file(name: &str) -> AppFile {
         AppFile {
-            format: FORMAT,
             name: name.to_owned(),
             window: WindowDef {
                 title: "*".to_owned(),
                 class: "*".to_owned(),
                 executable: "Target.exe".to_owned(),
-                must_match: MustMatch {
-                    title: false,
-                    class: false,
-                },
-                fallback: FallbackDef::None,
+                ..examples::app().window
             },
             anti_cheat: AntiCheatClass::None,
-            overlay: None,
-            checked: None,
-            values: Vec::new(),
-            references: Vec::new(),
-            size_changes: SizeChangesDef::Often,
+            ..examples::app()
         }
     }
 

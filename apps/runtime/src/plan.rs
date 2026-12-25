@@ -361,12 +361,12 @@ mod tests {
     use appytappy_config::action::MediaCommand;
     use appytappy_config::anti_cheat::AntiCheatClass;
     use appytappy_config::app_file::{
-        CheckDef, ColorDef, FORMAT as APP_FORMAT, FallbackDef, OriginDef, RegionDef, ScreenDef,
-        SizeChangesDef, SizeDef, ValueDef, WindowDef,
+        CheckDef, ColorDef, OriginDef, RegionDef, SizeDef, ValueDef,
     };
     use appytappy_config::automation_file::{ActionDef, AutomationDef, FORMAT, TargetDef, WhenDef};
+    use appytappy_config::examples as saved;
     use appytappy_config::rule::Comparison;
-    use appytappy_config::window_match::{MustMatch, Pattern};
+    use appytappy_config::window_match::Pattern;
     use appytappy_sources::screen::{Image, Size};
 
     use super::*;
@@ -378,52 +378,21 @@ mod tests {
     };
 
     fn value(id: &str, check: CheckDef) -> ValueDef {
+        let mut value = saved::value(id, check);
         // Setup guidance the plan never reads: each check that may have a
         // reading area has one here, and plans as it does without.
-        let reading_area = check.reads_anywhere();
-        ValueDef {
-            id: id.to_owned(),
-            name: format!("The {id}"),
-            origin: OriginDef::ByHand,
-            screen: ScreenDef {
-                window_size: SizeDef {
-                    width: 800,
-                    height: 600,
-                },
-                region: RegionDef {
-                    x: 0,
-                    y: 0,
-                    width: 4,
-                    height: 2,
-                },
-                check,
-                pin: None,
-                reading_area,
-                fixes: Vec::new(),
-            },
-        }
+        value.screen.reading_area = value.screen.check.reads_anywhere();
+        value.screen.region.width = 4;
+        value.screen.region.height = 2;
+        value
     }
 
     fn app(name: &str, values: Vec<ValueDef>) -> AppFile {
         AppFile {
-            format: APP_FORMAT,
             name: name.to_owned(),
-            window: WindowDef {
-                title: "*".to_owned(),
-                class: "*".to_owned(),
-                executable: "Example*.exe".to_owned(),
-                must_match: MustMatch {
-                    title: false,
-                    class: false,
-                },
-                fallback: FallbackDef::None,
-            },
-            size_changes: SizeChangesDef::Often,
             anti_cheat: AntiCheatClass::None,
-            overlay: None,
-            checked: None,
             values,
-            references: Vec::new(),
+            ..saved::app()
         }
     }
 
@@ -521,7 +490,7 @@ mod tests {
         assert_eq!(plan.apps.keys().collect::<Vec<_>>(), ["example"]);
         let example = plan.apps.get("example").expect("planned");
         assert_eq!(example.labels.name, "Example App");
-        assert_eq!(example.runs.window.executable, Pattern::new("Example*.exe"));
+        assert_eq!(example.runs.window.executable, Pattern::new("Example.exe"));
         assert_eq!(
             automation_names(example),
             ["Automation first", "Automation second"]

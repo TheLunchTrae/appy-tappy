@@ -1197,6 +1197,7 @@ mod tests {
     use windows::core::{PCWSTR, w};
 
     use super::{Opener, WindowsInput, handle, kind, number, play_file};
+    use crate::click::hit_code;
     use crate::{ActionError, Input, MouseEvent, MouseMessage, PlacedClick, Watched, click};
 
     #[test]
@@ -1416,12 +1417,6 @@ mod tests {
         }
     }
 
-    /// The low 32 bits of what a window answered to where a place is on it.
-    fn low(answer: usize) -> u32 {
-        let [first, second, third, fourth, ..] = answer.to_le_bytes();
-        u32::from_le_bytes([first, second, third, fourth])
-    }
-
     fn watched() -> Watched {
         Watched {
             process: ProcessId::new(std::process::id()),
@@ -1500,7 +1495,8 @@ mod tests {
         );
         let wait = Duration::from_millis(200);
         let asked = |input: &mut WindowsInput, window| {
-            low(input.hit_test(window, at, wait).expect("answered"))
+            let answer = input.hit_test(window, at, wait).expect("answered");
+            u32::from_ne_bytes(hit_code(answer).to_ne_bytes())
         };
         assert_eq!(asked(&mut input, lower), HTCLIENT);
         assert_eq!(asked(&mut input, top), HTCLIENT);

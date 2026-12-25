@@ -98,12 +98,8 @@ pub(crate) fn outline(
 
 #[cfg(test)]
 mod tests {
-    use appytappy_config::anti_cheat::AntiCheatClass;
-    use appytappy_config::app_file::{
-        CheckDef, ColorDef, FORMAT, OriginDef, ScreenDef, SizeChangesDef, SizeDef, ValueDef,
-        WindowDef,
-    };
-    use appytappy_config::window_match::WindowFacts;
+    use appytappy_config::app_file::{CheckDef, ColorDef, SizeChangesDef, ValueDef};
+    use appytappy_config::examples;
 
     use super::*;
 
@@ -122,46 +118,26 @@ mod tests {
     }
 
     fn value(id: &str, at: RegionDef) -> ValueDef {
-        ValueDef {
-            id: id.to_owned(),
-            name: id.to_uppercase(),
-            origin: OriginDef::ByHand,
-            screen: ScreenDef {
-                window_size: SizeDef {
-                    width: WINDOW.width,
-                    height: WINDOW.height,
-                },
-                region: at,
-                check: CheckDef::Color {
-                    color: ColorDef {
-                        red: 255,
-                        green: 255,
-                        blue: 255,
-                    },
-                    tolerance: 10,
-                },
-                pin: None,
-                reading_area: false,
-                fixes: Vec::new(),
-            },
-        }
+        let white = ColorDef {
+            red: 255,
+            green: 255,
+            blue: 255,
+        };
+        let check = CheckDef::Color {
+            color: white,
+            tolerance: 10,
+        };
+        let mut value = examples::value(id, check);
+        value.name = id.to_uppercase();
+        value.screen.region = at;
+        value
     }
 
     fn app(size_changes: SizeChangesDef, values: Vec<ValueDef>) -> AppFile {
         AppFile {
-            format: FORMAT,
-            name: "Example App".to_owned(),
-            window: WindowDef::exact(WindowFacts {
-                title: "Example App",
-                class: "ExampleWindow",
-                executable: "Example.exe",
-            }),
             size_changes,
-            anti_cheat: AntiCheatClass::Unknown,
-            overlay: None,
-            checked: None,
-            references: Vec::new(),
             values,
+            ..examples::app()
         }
     }
 
