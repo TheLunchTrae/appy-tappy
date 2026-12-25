@@ -233,6 +233,7 @@ mod tests {
     use appytappy_config::automation_file::{
         ActionDef, ClickAtDef, ClickDeliveryDef, PointDef, TargetDef, UndoDef, WhenDef,
     };
+    use appytappy_config::click::InvalidClick;
     use appytappy_config::click::{ClickButton, Corner};
     use appytappy_config::examples;
     use appytappy_config::rule::Comparison;
