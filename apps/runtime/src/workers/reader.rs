@@ -4,7 +4,7 @@
 //! window with the application's
 //! [`appytappy_config::window_match::WindowMatch`], among the windows of
 //! every running process whose executable fits it, and reads the one that
-//! [`session_window`] picks among the windows of the process the session
+//! [`session_window_among`] picks among the windows of the process the session
 //! follows, as detection does (see the Lifecycle section of
 //! `wiki/Architecture.md`). Then it
 //! captures the region of every value that reads at the window's current
@@ -15,8 +15,8 @@
 //! frame only when the window's content changes, so a still window is
 //! copied no more, and the
 //! [`ReadSchedule`](appytappy_sources::schedule::ReadSchedule) backs off
-//! while the values hold still. What a still window costs is the checks below: the reader lists
-//! the processes and windows every [`CHECK_AGAIN`], and the capture checks
+//! while the values hold still. What a still window costs is the checks below: the reader looks
+//! at its application's windows every [`CHECK_AGAIN`], and the capture checks
 //! its graphics device on a timer while no frame comes.
 //! A value is sent to the owner only when it reads differently from its last
 //! read.
@@ -46,7 +46,10 @@
 //! [`Backoff`] that starts at a second and doubles up to [`RESTART_WAIT_MAX`]
 //! while each new capture ends before it reads a frame, which a frame whose
 //! reading panicked is not, and logs why once
-//! until the reason changes. While capturing, the reader
+//! until the reason changes. A window that the system refuses to capture is
+//! asked for again with the same growing waits, while another window, or the
+//! same one after it did not show, is asked for at once. While capturing,
+//! the reader
 //! checks every [`CHECK_AGAIN`] that the window still shows and still fits
 //! the application best, because a hidden window sends no frames and no
 //! close, and the application may open a better window, such as its main
@@ -76,7 +79,7 @@ use appytappy_config::settings_file::ReadInterval;
 use appytappy_config::signal::Value;
 use appytappy_sources::screen::settle::Settle;
 use appytappy_sources::screen::{Capture, CaptureSession, Crop, Frame, Placed, Size};
-use appytappy_sources::system::{Bounds, Pick, SessionWindow, System, session_window, shows};
+use appytappy_sources::system::{Bounds, Pick, SessionWindow, System, session_window_among, shows};
 
 use crate::model::{ReaderNumber, SessionId};
 use crate::plan::AppPlan;
@@ -262,6 +265,37 @@ impl Recovery {
     }
 }
 
+/// The window that the system refused to capture last, and when to ask for
+/// it again.
+#[derive(Debug)]
+struct Refused {
+    window: u64,
+    backoff: Backoff,
+}
+
+impl Refused {
+    /// Notes at `now` that the system refused `window` after `last`, which
+    /// makes the wait longer only when that was the same window.
+    fn again(last: Option<Self>, window: u64, now: Instant) -> Self {
+        match last {
+            Some(mut last) if last.window == window => {
+                last.backoff.failed_again(now);
+                last
+            },
+            _ => Self {
+                window,
+                backoff: Backoff::up_to(now, RESTART_WAIT_MAX),
+            },
+        }
+    }
+
+    /// Whether it is too early at `now` to ask for `window`, which is never
+    /// so for a window that was not the one refused.
+    fn waits(&self, window: u64, now: Instant) -> bool {
+        self.window == window && !self.backoff.is_over(now)
+    }
+}
+
 /// A running reader thread.
 #[derive(Debug)]
 pub(crate) struct Reader {
@@ -427,16 +461,29 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
     // The window the last capture read, which the next one keeps while it
     // shows and fits best, as `moved_on` does while it captures.
     let mut reading: Option<u64> = None;
+    let mut refused: Option<Refused> = None;
     loop {
         let window = match find_window(system, job, reading) {
+            Ok(Found::Shown(window))
+                if refused
+                    .as_ref()
+                    .is_some_and(|refused| refused.waits(window, Instant::now())) =>
+            {
+                if !wait(&mut trace) {
+                    return;
+                }
+                continue;
+            },
             Ok(Found::Shown(window)) => window,
             Ok(Found::Minimized) => {
+                refused = None;
                 if !report(&mut reported, minimized()) || !wait(&mut trace) {
                     return;
                 }
                 continue;
             },
             Ok(Found::Nothing) => {
+                refused = None;
                 if !report(&mut reported, no_window(job)) || !wait(&mut trace) {
                     return;
                 }
@@ -484,6 +531,7 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
         let session = match system.start(window, crop, throttle, handler) {
             Ok(session) => session,
             Err(error) => {
+                refused = Some(Refused::again(refused.take(), window, Instant::now()));
                 let problem = format!("its window cannot be captured: {error}");
                 if !report(&mut reported, problem) || !wait(&mut trace) {
                     return;
@@ -492,6 +540,7 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
             },
         };
         reported = None;
+        refused = None;
         reading = Some(window);
         let next = watch(
             system,
@@ -789,25 +838,32 @@ fn pick(job: &Job, reading: Option<u64>) -> Pick {
     }
 }
 
-/// The window to read, which [`session_window`] picks, keeping `reading`,
+/// The window to read, which [`session_window_among`] picks, keeping `reading`,
 /// the window the last capture read, while it shows and fits best.
 fn find_window<S: System>(system: &S, job: &Job, reading: Option<u64>) -> io::Result<Found> {
-    let processes = system.processes()?;
-    let windows = system.windows()?;
+    Ok(match best_window(system, job, reading)? {
+        Some(SessionWindow { entry, shown: true }) => Found::Shown(entry.handle),
+        Some(SessionWindow { shown: false, .. }) => Found::Minimized,
+        None => Found::Nothing,
+    })
+}
+
+/// The window that [`session_window_among`] picks now for `job`, whose reader
+/// reads `reading`.
+fn best_window<S: System>(
+    system: &S,
+    job: &Job,
+    reading: Option<u64>,
+) -> io::Result<Option<SessionWindow>> {
+    let window = &job.plan.runs.window;
+    let candidates = system.windows_of(&|executable| window.executable.matches(executable))?;
     let shown = |handle| shows(system.window_place(handle));
-    Ok(
-        match session_window(
-            &job.plan.runs.window,
-            pick(job, reading),
-            processes,
-            windows,
-            shown,
-        ) {
-            Some(SessionWindow { entry, shown: true }) => Found::Shown(entry.handle),
-            Some(SessionWindow { shown: false, .. }) => Found::Minimized,
-            None => Found::Nothing,
-        },
-    )
+    Ok(session_window_among(
+        window,
+        pick(job, reading),
+        candidates,
+        shown,
+    ))
 }
 
 fn minimized() -> String {
@@ -822,22 +878,13 @@ fn no_window(job: &Job) -> String {
 }
 
 /// Why the reader should stop capturing `window` and look again, or `None`
-/// while [`session_window`] still picks it. A check that fails keeps the
+/// while [`session_window_among`] still picks it. A check that fails keeps the
 /// capture.
 fn moved_on<S: System>(system: &S, job: &Job, window: u64) -> Option<String> {
     if !shows(system.window_place(window)) {
         return Some(minimized());
     }
-    let processes = system.processes().ok()?;
-    let windows = system.windows().ok()?;
-    let shown = |handle| shows(system.window_place(handle));
-    match session_window(
-        &job.plan.runs.window,
-        pick(job, Some(window)),
-        processes,
-        windows,
-        shown,
-    ) {
+    match best_window(system, job, Some(window)).ok()? {
         Some(picked) if picked.entry.handle == window => None,
         Some(_) => Some("another window fits better, so it is read instead".to_owned()),
         None => Some(no_window(job)),
@@ -903,6 +950,27 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_refused_window_waits_longer_each_time_and_another_window_does_not() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let first = Refused::again(None, 4, start);
+        assert!(first.waits(4, start));
+        assert!(!first.waits(4, at(1)));
+        assert!(!first.waits(5, start), "another window is asked for");
+        let second = Refused::again(Some(first), 4, at(1));
+        assert!(second.waits(4, at(2)));
+        assert!(!second.waits(4, at(3)));
+        let other = Refused::again(Some(second), 5, at(3));
+        assert!(
+            !other.waits(5, at(4)),
+            "another window waits a second again"
+        );
+        let last = (0..10).fold(other, |last, _| Refused::again(Some(last), 5, at(4)));
+        assert!(last.waits(5, at(33)));
+        assert!(!last.waits(5, at(34)), "never longer than half a minute");
+    }
+
     /// A capture the fake system started: its window, its crop, and the
     /// handler that receives its frames.
     type Started = (u64, Crop, FrameHandler);
@@ -921,6 +989,8 @@ mod tests {
         lists: Sender<Answer>,
         places: Option<Sender<PlaceAsk>>,
         captures: Sender<Started>,
+        /// Each window whose capture failed to start.
+        refusals: Sender<u64>,
         /// The size every window is framed at, or `None` when it is not
         /// known.
         framed: Option<Size>,
@@ -933,6 +1003,7 @@ mod tests {
         places: Option<Receiver<PlaceAsk>>,
         /// Dropped to make every capture fail.
         started: Option<Receiver<Started>>,
+        refused: Receiver<u64>,
     }
 
     impl Desk {
@@ -999,6 +1070,7 @@ mod tests {
             ];
             let (lists, requests) = mpsc::channel();
             let (captures, started) = mpsc::channel();
+            let (refusals, refused) = mpsc::channel();
             let (places, asked) = if placing {
                 let (places, asked) = mpsc::channel();
                 (Some(places), Some(asked))
@@ -1009,12 +1081,14 @@ mod tests {
                 lists: requests,
                 places: asked,
                 started: Some(started),
+                refused,
             };
             let system = Self {
                 processes,
                 lists,
                 places,
                 captures,
+                refusals,
                 framed,
             };
             (Arc::new(system), desk)
@@ -1095,7 +1169,12 @@ mod tests {
         ) -> io::Result<FakeSession> {
             self.captures
                 .send((window, crop, handler))
-                .map_err(|_unheard| io::Error::other("no capture today"))?;
+                .map_err(|_unheard| {
+                    self.refusals
+                        .send(window)
+                        .expect("the test counts refusals");
+                    io::Error::other("no capture today")
+                })?;
             Ok(FakeSession)
         }
     }
@@ -1575,7 +1654,15 @@ mod tests {
             })
         );
         assert!(!desk.asks_soon(), "it waits before looking again");
+        // The reader looks once a second, and asks for the window again
+        // after one second and then only after two more.
         desk.answer(Ok(desktop()));
+        desk.answer(Ok(desktop()));
+        let next_look = desk.lists.recv_timeout(PATIENCE).expect("a request");
+        assert_eq!(desk.refused.try_iter().collect::<Vec<_>>(), [4, 4]);
+        next_look.send(Ok(desktop())).expect("the reader waits");
+        let third = desk.refused.recv_timeout(PATIENCE);
+        assert_eq!(third, Ok(4), "it is asked for again once the wait is over");
         stopped(reader, desk, &readings);
     }
 

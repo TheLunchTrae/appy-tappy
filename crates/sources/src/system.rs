@@ -95,6 +95,20 @@ pub trait System {
     /// Returns the operating system's error.
     fn windows(&self) -> io::Result<Vec<WindowEntry>>;
 
+    /// Lists the visible top-level windows of processes whose executable
+    /// `fits`, each with that executable, in the order [`System::windows`]
+    /// lists them. This default filters the full lists of processes and
+    /// windows; a system that can name one process's executable answers
+    /// without them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error.
+    fn windows_of(&self, fits: &dyn Fn(&str) -> bool) -> io::Result<Vec<(WindowEntry, String)>> {
+        let processes = self.processes()?;
+        Ok(windows_of_processes(fits, processes, self.windows()?))
+    }
+
     /// Where `window` is and whether it shows, or `None` once it closed.
     /// It asks only about that window, so it is cheap enough to call many
     /// times a second.
@@ -231,9 +245,27 @@ pub fn session_window(
     pick: Pick,
     processes: Vec<ProcessEntry>,
     windows: Vec<WindowEntry>,
+    shown: impl FnMut(u64) -> bool,
+) -> Option<SessionWindow> {
+    let fits = |executable: &str| window.executable.matches(executable);
+    session_window_among(
+        window,
+        pick,
+        windows_of_processes(&fits, processes, windows),
+        shown,
+    )
+}
+
+/// [`session_window`] among `candidates`, the application's visible windows
+/// as [`System::windows_of`] lists them.
+#[must_use]
+pub fn session_window_among(
+    window: &WindowMatch,
+    pick: Pick,
+    candidates: Vec<(WindowEntry, String)>,
     mut shown: impl FnMut(u64) -> bool,
 ) -> Option<SessionWindow> {
-    let best = best_windows(window, processes, windows);
+    let best = best_windows(window, candidates);
     let (owner, reading) = match pick {
         Pick::Any => (None, None),
         Pick::Prefer(process) => (
@@ -259,28 +291,31 @@ pub fn session_window(
     })
 }
 
-/// The visible windows that `window` fits best, all with the same fit, in
-/// the order they are listed.
-///
-/// Only windows of a process whose executable `window` fits count.
-fn best_windows(
-    window: &WindowMatch,
+/// The visible ones of `windows` whose process, among `processes`, has an
+/// executable that `fits`, each with that executable.
+pub(crate) fn windows_of_processes(
+    fits: &dyn Fn(&str) -> bool,
     processes: Vec<ProcessEntry>,
     windows: Vec<WindowEntry>,
-) -> Vec<WindowEntry> {
+) -> Vec<(WindowEntry, String)> {
     let executables: BTreeMap<_, _> = processes
         .into_iter()
-        .filter(|process| window.executable.matches(&process.executable))
+        .filter(|process| fits(&process.executable))
         .map(|process| (process.id, process.executable))
         .collect();
-    let candidates: Vec<_> = windows
+    windows
         .into_iter()
         .filter(|entry| entry.visible)
         .filter_map(|entry| {
-            let executable = executables.get(&entry.process)?;
+            let executable = executables.get(&entry.process)?.clone();
             Some((entry, executable))
         })
-        .collect();
+        .collect()
+}
+
+/// Those of `candidates` that `window` fits best, all with the same fit, in
+/// the order they are listed.
+fn best_windows(window: &WindowMatch, candidates: Vec<(WindowEntry, String)>) -> Vec<WindowEntry> {
     let ranked = window.rank(candidates.iter().map(|(entry, executable)| WindowFacts {
         title: &entry.title,
         class: &entry.class,

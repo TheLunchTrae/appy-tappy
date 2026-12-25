@@ -57,10 +57,9 @@ use windows::Win32::System::WinRT::Direct3D11::{
 };
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
-use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 use windows::core::{Interface, factory};
 
-use super::{WindowsSystem, client_on_screen, frame_on_screen};
+use super::{WindowsSystem, client_on_screen, frame_on_screen, window_owner};
 use crate::screen::{
     Capture, CaptureSession, Crop, FrameBuffer, FrameHandler, FrameSource, Placement, Size, Wake,
     composed_ago, run_capture, run_frames,
@@ -292,6 +291,13 @@ impl Capturer {
         #[expect(unsafe_code, reason = "a Win32 call")]
         // SAFETY: `frequency` is a live i64 the call writes.
         unsafe { QueryPerformanceFrequency(&raw mut frequency) }?;
+        // Before the graphics device, which costs far more to make, so a
+        // window that the system refuses costs little.
+        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+        #[expect(unsafe_code, reason = "a Win32 call")]
+        // SAFETY: the call takes a window handle by value; an invalid handle
+        // returns an error rather than reading memory.
+        let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(window) }?;
         let (device, context) = create_device()?;
         let multithread: ID3D11Multithread = device.cast()?;
         #[expect(
@@ -306,11 +312,6 @@ impl Capturer {
         // SAFETY: `dxgi` is a live DXGI device; the call returns a new reference.
         let winrt_device: IDirect3DDevice =
             unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }?.cast()?;
-        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-        #[expect(unsafe_code, reason = "a Win32 call")]
-        // SAFETY: the call takes a window handle by value; an invalid handle
-        // returns an error rather than reading memory.
-        let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(window) }?;
         let pool_size = item.Size()?;
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &winrt_device,
@@ -619,18 +620,6 @@ fn ask_interval(session: &GraphicsCaptureSession, interval: Duration) {
         reason = "the setting is optional and missing on older Windows versions"
     )]
     let _ = session.SetMinUpdateInterval(TimeSpan { Duration: ticks });
-}
-
-/// The ID of the process that owns `window`, or `None` when no window has
-/// that handle.
-fn window_owner(window: HWND) -> Option<u32> {
-    let mut process = 0_u32;
-    #[expect(unsafe_code, reason = "a Win32 call")]
-    // SAFETY: the call takes a window handle by value and writes `process`,
-    // a live local; a handle that names no window returns 0 and writes
-    // nothing.
-    let thread = unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
-    (thread != 0).then_some(process)
 }
 
 /// `size` as the sizes of pictures are counted; a side the system gives as
