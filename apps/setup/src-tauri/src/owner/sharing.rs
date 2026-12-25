@@ -854,28 +854,6 @@ mod tests {
                     .to_owned()
             )
         );
-        // Things the store does not list take every name a new folder tries.
-        let apps = exported.folder.parent().expect("the applications folder");
-        for number in 3..=18 {
-            std::fs::write(apps.join(format!("example-{number}")), "").expect("writes");
-        }
-        assert_eq!(
-            import(
-                &mut harness.owner,
-                &bytes,
-                vec![as_new("Other", AntiCheatClass::Unknown)]
-            ),
-            Err(
-                "AppyTappy cannot import friend's.zip: it could not be saved (the 16 names it \
-                 tries for the folder of Example.exe are taken)."
-                    .to_owned()
-            )
-        );
-        assert_eq!(
-            app_ids(&harness),
-            ["example", "example-2"],
-            "a refused import saves nothing"
-        );
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -1008,7 +986,7 @@ mod tests {
     }
 
     #[test]
-    fn everything_exports_and_an_import_saves_all_of_it_or_none() {
+    fn everything_exports_and_imports_as_new_applications() {
         let (mut harness, root) = with_values("share-everything");
         add_other_bar(&mut harness);
         let bytes = export(&harness.owner, ExportScope::Everything).expect("exports");
@@ -1039,29 +1017,6 @@ mod tests {
                     .to_owned()
             )
         );
-        // The first new application takes example-3 and nothing is left
-        // for the second, so the first is removed again.
-        let apps = saved(&harness, "example")
-            .folder
-            .parent()
-            .expect("the applications folder")
-            .to_owned();
-        for number in 4..=19 {
-            std::fs::write(apps.join(format!("example-{number}")), "").expect("writes");
-        }
-        assert!(
-            import(&mut harness.owner, &bytes, both("First", "Second"))
-                .expect_err("the second cannot be saved")
-                .ends_with("(the 16 names it tries for the folder of Example.exe are taken)."),
-        );
-        assert_eq!(
-            app_ids(&harness),
-            ["example", "example-2"],
-            "nothing is saved"
-        );
-        for number in 4..=19 {
-            std::fs::remove_file(apps.join(format!("example-{number}"))).expect("removes");
-        }
         assert_eq!(
             import(&mut harness.owner, &bytes, both("First", "Second")),
             Ok(vec!["example-3".to_owned(), "example-4".to_owned()])

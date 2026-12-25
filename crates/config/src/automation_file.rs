@@ -220,7 +220,6 @@ pub enum ActionDef {
         command: MediaCommand,
         /// The executable whose media session to control, such as
         /// `Player.exe`, or `None` for the session Windows considers current.
-        #[serde(default)]
         app: Option<String>,
     },
     /// Sets a volume.
@@ -229,7 +228,6 @@ pub enum ActionDef {
         percent: u8,
         /// The executable whose volume to set, such as `Player.exe`, or
         /// `None` for the whole system.
-        #[serde(default)]
         app: Option<String>,
     },
     /// Presses keys, which go to whichever window has the keyboard focus.
@@ -400,7 +398,7 @@ impl ActionDef {
         let app = |name: &Option<String>| {
             name.as_deref()
                 .map(|name| {
-                    AppName::new(name.trim()).map_err(|_invalid| {
+                    AppName::new(name.trim()).ok_or_else(|| {
                         "an action's application must be an executable name, such as Player.exe"
                             .to_owned()
                     })
@@ -417,15 +415,9 @@ impl ActionDef {
                 level: VolumeLevel::from_percent(*percent)
                     .ok_or_else(|| "a volume runs from 0 to 100 percent".to_owned())?,
             },
-            Self::Keys { keys } => {
-                Action::PressKeys(KeyChord::parse(keys).map_err(|invalid| invalid.to_string())?)
-            },
-            Self::Open { target } => {
-                Action::Open(OpenTarget::parse(target).map_err(|invalid| invalid.to_string())?)
-            },
-            Self::Sound { file } => {
-                Action::PlaySound(SoundFile::parse(file).map_err(|invalid| invalid.to_string())?)
-            },
+            Self::Keys { keys } => Action::PressKeys(KeyChord::parse(keys)?),
+            Self::Open { target } => Action::Open(OpenTarget::parse(target)?),
+            Self::Sound { file } => Action::PlaySound(SoundFile::parse(file)?),
             Self::Click {
                 app,
                 button,
@@ -592,13 +584,6 @@ impl AutomationDef {
                 UndoDef::Action(action) => Some(action),
             }))
     }
-
-    /// Whether the automation watches the value `value` of the application
-    /// `app`.
-    #[must_use]
-    pub fn watches(&self, app: &str, value: &str) -> bool {
-        self.when.app == app && self.when.value == value
-    }
 }
 
 impl AutomationsFile {
@@ -677,7 +662,7 @@ impl AutomationsFile {
     ) -> impl Iterator<Item = &'file AutomationDef> {
         self.automations
             .iter()
-            .filter(move |automation| automation.watches(app, value))
+            .filter(move |automation| automation.when.app == app && automation.when.value == value)
     }
 }
 

@@ -44,9 +44,6 @@ pub(crate) const CHECK_AGAIN: Duration = Duration::from_secs(2);
 /// How many frames in a row may fail before the capture starts again.
 const RESTART_AFTER: u32 = 5;
 
-/// The longest wait before a capture whose frames keep failing starts again.
-const RESTART_WAIT_MAX: Duration = Duration::from_secs(30);
-
 /// What a reader reads.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Job {
@@ -157,7 +154,7 @@ impl Recovery {
                 backoff.failed_again(now);
                 *backoff
             },
-            None => *self.backoff.insert(Backoff::up_to(now, RESTART_WAIT_MAX)),
+            None => *self.backoff.insert(Backoff::new(now)),
         };
         self.problem = Some(problem);
         self.frame_error = frame_error;
@@ -719,7 +716,10 @@ mod tests {
         for _ in 0..10 {
             failed(&mut recovery, "gone");
         }
-        assert_eq!(failed(&mut recovery, "gone"), (RESTART_WAIT_MAX, false));
+        assert_eq!(
+            failed(&mut recovery, "gone"),
+            (Duration::from_secs(30), false)
+        );
         recovery.recovered();
         assert_eq!(
             failed(&mut recovery, "gone"),

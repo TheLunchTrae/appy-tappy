@@ -105,7 +105,6 @@ pub struct MustMatch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Fit {
     fallback: bool,
-    misses: usize,
     /// Whether the title and the class missed, in that order, so a tie goes
     /// to the window matching the title.
     missed: [bool; 2],
@@ -157,13 +156,9 @@ impl WindowMatch {
         let title = self.title.matches(window.title);
         let class = self.class.matches(window.class);
         let qualifies = (title || !self.must_match.title) && (class || !self.must_match.class);
-        (qualifies || self.fallback).then(|| {
-            let missed = [!title, !class];
-            Fit {
-                fallback: !qualifies,
-                misses: missed.iter().filter(|&&miss| miss).count(),
-                missed,
-            }
+        (qualifies || self.fallback).then_some(Fit {
+            fallback: !qualifies,
+            missed: [!title, !class],
         })
     }
 

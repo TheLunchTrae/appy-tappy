@@ -816,8 +816,8 @@ those files are saved again. An application's `overlay` is left out until the
 user first turns the panel on.
 
 Each save writes a temporary file and renames it over the old one, so a crash
-never leaves half a file; a later save in that folder removes a temporary file
-that a crash left between the two steps, once it is ten minutes old. A file
+never leaves half a file; a temporary file that a crash left between the two
+steps is replaced by the next save of the same file. A file
 that cannot be read is listed with the reason and left alone; an automations
 file that cannot be read as a whole, such as one with another format version,
 is not replaced: until it is fixed, the setup app saves no automations,
@@ -967,10 +967,10 @@ length. Then, for each application:
   application editor does (`AppStore::create`). It never writes into a folder
   that is there, and removes the folder again when the save fails. When the
   ID's name is taken by something the store does not list, a file or on
-  Windows a folder that differs only in case, it takes the next ID, and gives
-  up after a few. The import refuses a name that a saved application has, or
-  that another new application of the file takes. The page offers the file's
-  class in the dialog unless it is `none`, which only the user's own pick sets.
+  Windows a folder that differs only in case, it takes the next ID. The import
+  refuses a name that a saved application has, or that another new application
+  of the file takes. The page offers the file's class in the dialog unless it
+  is `none`, which only the user's own pick sets.
 - `into` adds its values and references to a saved application
   (`sharing::add_into`). Each takes an ID and a name the application does not
   use. A value's number check and fixes read with the new ID of the reference
@@ -1187,9 +1187,8 @@ is the background the find's characters stand out from.
 
 - Each save of an application's file removes the pictures in its folder that
   the file as saved does not name (`AppStore::save`). So the pictures of a deleted value, fix, or reference
-  go with it; a save that fails takes back the pictures it wrote, since the
-  file still saved does not name them; and pictures left by a save that the
-  program ended in the middle of go with the application's next save.
+  go with it, and pictures left by a save that failed or that the program ended
+  in the middle of go with the application's next save.
 - A click's picture is written when its target is set up, before its
   automation is saved. Each save of the automations removes the click
   pictures that neither a saved automation nor a saved draft names, and so
@@ -1210,9 +1209,8 @@ is the background the find's characters stand out from.
   in those folders stays, such as one the user put there, and so does a
   picture that a file edited by hand names. Removing an application removes
   its folder with everything in it.
-- A temporary file that a crash left goes at the next save in its folder, as
-  [Saved files](#saved-files) describes, and one in `clicks` goes with the
-  click pictures.
+- A temporary file that a crash left is replaced by the next save of the same
+  file, as [Saved files](#saved-files) describes.
 - Nothing is removed when AppyTappy Setup starts. An application whose file
   cannot be read keeps every picture, and so do the click pictures while the
   automations file or the drafts folder cannot be read, since nothing says

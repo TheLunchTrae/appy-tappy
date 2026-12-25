@@ -205,8 +205,8 @@ impl From<GlyphScore> for GlyphView {
 #[cfg(test)]
 mod tests {
     use appytappy_config::signal::StateName;
-    use appytappy_sources::screen::Size;
     use appytappy_sources::screen::check::{BarFill, ColorMatch, ImageMatch, StateMatch};
+    use appytappy_sources::screen::{Rgb, Size};
 
     use super::*;
 
