@@ -8,6 +8,7 @@ import type { Size } from '../../lib/region.ts';
 import { background } from '../../lib/repeat.ts';
 import { useScreenshotShortcut } from '../../lib/useScreenshotShortcut.ts';
 import { useScreenshots } from '../../lib/useScreenshots.ts';
+import { shotNumber } from '../../lib/words.ts';
 import { LiveCanvas, PictureCanvas } from '../canvas.tsx';
 import { Problem } from '../Problem.tsx';
 import { ZoomView } from '../ZoomView.tsx';
@@ -55,8 +56,6 @@ interface Props {
    * waits. The screenshots still show.
    */
   readonly absent?: { readonly panel: ReactNode; readonly reason: string } | null;
-  /** Hears each failure of the live view, for a screen that looks for its window again once it closed. */
-  readonly onLiveFailed?: (() => void) | null;
   /**
    * What shows in place of the picture, such as a recording's review: its buttons, which take the bar, and its
    * content. The picture is hidden rather than removed, so the view keeps its measured size.
@@ -92,7 +91,6 @@ export function ScreenshotStage({
   onTake,
   watching = true,
   absent = null,
-  onLiveFailed = null,
   sheet = null,
   notes = null,
   held = { frozen: false, picture: null },
@@ -102,15 +100,10 @@ export function ScreenshotStage({
   foot = null,
 }: Props) {
   const { screenshots, shownPicture } = stage;
-  const { selected, setSelected, position } = screenshots;
+  const { selected, setSelected } = screenshots;
   const windowShows = watching && absent === null;
   const take = onTake ?? screenshots.take;
   const shortcut = useScreenshotShortcut(windowShows ? take : null);
-  const { onLiveError } = stage;
-  const liveFailed = (error: unknown): void => {
-    onLiveError(error);
-    onLiveFailed?.();
-  };
   const sheeted = sheet !== null;
   return (
     <section className="stage" aria-label={label}>
@@ -164,7 +157,7 @@ export function ScreenshotStage({
             <>
               {sheeted || !watching ? null : selected !== null ? (
                 shownPicture === null ? null : (
-                  <PictureCanvas picture={shownPicture} label={`Screenshot ${position(selected)}`} />
+                  <PictureCanvas picture={shownPicture} label={`Screenshot ${shotNumber(selected)}`} />
                 )
               ) : held.picture !== null ? (
                 <PictureCanvas picture={held.picture} label="The screenshot the region goes on" />
@@ -173,7 +166,7 @@ export function ScreenshotStage({
                   maxWidth={Math.min(LIVE_MAX_WIDTH, Math.max(1, Math.round(layout.space.width * devicePixelRatio)))}
                   paused={held.frozen}
                   onFrame={stage.onFrame}
-                  onError={liveFailed}
+                  onError={stage.onLiveError}
                 />
               )}
               {children(layout)}
@@ -187,7 +180,6 @@ export function ScreenshotStage({
         shots={strip.shots ?? screenshots.shots}
         selected={selected}
         live={windowShows}
-        position={position}
         hidden={sheeted}
         removal={strip.removal ?? null}
         note={strip.note}

@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 
 import { App } from './App.tsx';
 import { Panel } from './Panel.tsx';
-import { panelOf } from './lib/panel.ts';
+import { PANEL_LABEL } from './lib/bindings.ts';
 import './styles.css';
 
 /**
@@ -13,7 +13,8 @@ import './styles.css';
  */
 function currentPanel(): string | null {
   try {
-    return panelOf(getCurrentWindow().label);
+    const { label } = getCurrentWindow();
+    return label.startsWith(PANEL_LABEL) ? label.slice(PANEL_LABEL.length) : null;
   } catch {
     return null;
   }

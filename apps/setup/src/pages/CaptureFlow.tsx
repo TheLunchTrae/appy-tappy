@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { AppSummary } from '../lib/bindings.ts';
 import { errorText, restoreDraftScreenshots } from '../lib/api.ts';
@@ -14,7 +14,7 @@ import { Trail } from '../components/Trail.tsx';
 import { type Made, type RefFlow, type ValueFlow, changeName } from '../lib/flow.ts';
 import type { Held } from '../lib/unsaved.ts';
 import { useWindowSearch } from '../lib/useWindowSearch.ts';
-import { type Restoring, restoreStep, windowLanding } from '../lib/windowSearch.ts';
+import { type Restoring, windowLanding } from '../lib/windowSearch.ts';
 import type { ReportDraft, Resumed } from '../lib/drafts.ts';
 
 interface Props {
@@ -88,19 +88,17 @@ function SearchedCapture({
   const draft = flow.resumed;
   // The flow holds the window's capture, which would otherwise keep copying frames nobody looks at. A window that
   // closed and opened again is picked in place of the capture that ended, so the editor keeps its screenshots.
-  const { pickAgain, stop } = useCapture();
-  const { absence, found, antiCheat, fallback, windowFailed, refresh, choose, restart, several } = useWindowSearch(
-    app,
-    pickAgain,
-  );
+  const { pick, stop } = useCapture();
+  const { absence, found, antiCheat, fallback, refresh, choose, restart, several } = useWindowSearch(app, pick);
   // Each start over is a new editor, as each pick of a window is.
   const [startedOver, setStartedOver] = useState(0);
   // A draft's screenshots come back once its window is first captured; anything else starts without any.
-  const [restoring, tellRestoring] = useReducer(restoreStep, draft === null ? NOTHING_RESTORED : { kind: 'waiting' });
+  const [restoring, setRestoring] = useState<Restoring>(draft === null ? NOTHING_RESTORED : { kind: 'waiting' });
   const captured = absence === null;
   useEffect(() => {
     if (captured) {
-      tellRestoring({ kind: 'captured' });
+      // A capture that runs again, such as after the window closed and opened again, keeps them and asks nothing more.
+      setRestoring((now) => (now.kind === 'waiting' ? { kind: 'asking' } : now));
     }
   }, [captured]);
   const asking = restoring.kind === 'asking' && draft !== null ? draft.id : null;
@@ -111,10 +109,10 @@ function SearchedCapture({
         : ask(
             async () => restoreDraftScreenshots(asking),
             (screenshots) => {
-              tellRestoring({ kind: 'answered', screenshots });
+              setRestoring({ kind: 'restored', screenshots });
             },
             (error) => {
-              tellRestoring({ kind: 'refused', error: errorText(error) });
+              setRestoring({ kind: 'failed', error: errorText(error) });
             },
           ),
     [asking],
@@ -173,7 +171,7 @@ function SearchedCapture({
                 type="button"
                 className="btn"
                 onClick={() => {
-                  tellRestoring({ kind: 'retried' });
+                  setRestoring({ kind: 'asking' });
                 }}
               >
                 Try again
@@ -209,7 +207,6 @@ function SearchedCapture({
           )}
         </>
       }
-      onWindowFailed={windowFailed}
       landing={{ owed: continued, target: windowLanding(absence) }}
       mode={mode}
       resumed={draft}
@@ -222,7 +219,7 @@ function SearchedCapture({
               stop();
               restart();
               // The new window starts over, without what the draft kept.
-              tellRestoring({ kind: 'changed' });
+              setRestoring(NOTHING_RESTORED);
               setStartedOver((count) => count + 1);
             }
           : null

@@ -37,13 +37,12 @@ import {
   withState,
 } from '../lib/check.ts';
 import { boxNumber } from '../lib/boxes.ts';
-import { type Placed, liveDrawFrame, regionFromLiveBox, regionOverFrame, useLiveDraw } from '../lib/liveDraw.ts';
+import { type Placed, regionFromLiveBox, regionOverFrame, useLiveDraw } from '../lib/liveDraw.ts';
 import { boxTextId } from './BoxList.tsx';
 import { DraftButtons } from './DraftButtons.tsx';
 import { Problem } from './Problem.tsx';
 import { ReadWith } from './capture/ReadWith.tsx';
 import { useLanding } from '../lib/landing.ts';
-import { showsNewCloseSign } from '../lib/windowSearch.ts';
 import { ScreenshotStage, useScreenshotStage } from './capture/ScreenshotStage.tsx';
 import { ChangeWindow } from './capture/StageBar.tsx';
 import { Stepper, nextFromWhere, stepTabs } from './capture/Stepper.tsx';
@@ -67,7 +66,7 @@ import { RegionSurface } from './RegionSurface.tsx';
 import { PinGuides } from './PinGuides.tsx';
 import { Hint } from './Hint.tsx';
 import { MatchOverlay, MatchPreviewField } from './MatchPreview.tsx';
-import { fixNote, isReadingArea, movingContent, regionLabel } from '../lib/moving.ts';
+import { fixNote, movingContent, regionLabel } from '../lib/moving.ts';
 import { type Drawing, stageHint } from '../lib/stageHint.ts';
 import { pinChoiceAfterRegion, pinOfView, pinView } from '../lib/pin.ts';
 import { FIX_HINT, sameSize, sizeText } from '../lib/sizes.ts';
@@ -167,11 +166,6 @@ interface Props {
   readonly absent: { readonly panel: ReactNode; readonly reason: string } | null;
   readonly windowNotes: ReactNode;
   /**
-   * Hears each sign that the window may have closed: a failure of its live view, a refused screenshot, and a
-   * recording that stopped or could not start.
-   */
-  readonly onWindowFailed: () => void;
-  /**
    * Whether the flow shows because another flow ended, so the focus has to land somewhere, and the control it lands
    * on, or null while that is not known.
    */
@@ -203,7 +197,6 @@ export function Capture({
   file,
   absent,
   windowNotes,
-  onWindowFailed,
   landing,
   mode,
   resumed,
@@ -255,7 +248,7 @@ export function Capture({
   }, [draft, valueName, mayMove]);
   const stage = useScreenshotStage(opening.shots);
   const { screenshots, liveSize, liveError, shownPicture } = stage;
-  const { shots, full, selected, setSelected, position } = screenshots;
+  const { shots, full, selected, setSelected } = screenshots;
   const boxes = useBoxes(draft, setDraft, selected);
   const looks = useLookRecording(screenshots.adopt);
   // The screenshots the recording the user just stopped kept, until the first that the strip lists shows.
@@ -342,17 +335,6 @@ export function Capture({
   const { recording, finder, reviewed, sheeted, checking } = teaching;
   // The recording that runs now, of readings or of looks: the owner records one thing at a time.
   const recordingNow = recording?.recording === true ? recording : looks.view?.recording === true ? looks.view : null;
-  const closeSigns = useMemo(
-    () => [screenshots.error, recording?.problem ?? null, looks.view?.problem ?? null, looks.error],
-    [screenshots.error, recording?.problem, looks.view?.problem, looks.error],
-  );
-  const closeSignsShown = useRef(closeSigns);
-  useEffect(() => {
-    if (showsNewCloseSign(closeSignsShown.current, closeSigns)) {
-      onWindowFailed();
-    }
-    closeSignsShown.current = closeSigns;
-  }, [closeSigns, onWindowFailed]);
   // A window that goes shows its panel, whatever screenshot showed, so the way back to it is in view.
   const hasWindow = windowless === null;
   useEffect(() => {
@@ -508,7 +490,7 @@ export function Capture({
   // The value's region is a reading area while its content may move and its check reads it wherever it is. A fix
   // draws the kind of region its value saved.
   const moving = movingContent(draft.kind, fixing === null ? mayMove : fixing.screen.readingArea === true);
-  const area = isReadingArea(moving) && editing === null;
+  const area = moving.kind === 'area' && editing === null;
   // A fix keeps its value's side, so only a new value and an edit need one to save.
   const hasSide = fixing !== null || pin !== null;
 
@@ -520,7 +502,7 @@ export function Capture({
     setDraft,
     name: valueName,
     pin,
-    readingArea: isReadingArea(moving),
+    readingArea: moving.kind === 'area',
     sizes: full,
   });
   const buildTrial = (): Trial => {
@@ -603,7 +585,7 @@ export function Capture({
     if (pin === null) {
       return null;
     }
-    const readingArea = isReadingArea(moving);
+    const readingArea = moving.kind === 'area';
     return async () => ({
       ...(await saveValue({ app: choice.app, valueName: valueName.trim(), check: spec, screenshot, pin, readingArea })),
       reference: null,
@@ -746,11 +728,13 @@ export function Capture({
   const sharedReference = fixedCheck?.kind === 'number' ? fixedCheck.reference : null;
   // The value's place, or a reference's box, is drawn over the live window, and the press takes the screenshot it
   // goes on.
-  const liveFrame = liveDrawFrame({
-    draws: editing !== null || step === 'where',
-    live: selected === null ? liveSize : null,
-    occupied: recordingNow !== null || sheeted || picking !== null,
-  });
+  const drawsOnLive =
+    (editing !== null || step === 'where') &&
+    selected === null &&
+    recordingNow === null &&
+    !sheeted &&
+    picking === null;
+  const liveFrame = drawsOnLive ? liveSize : null;
   const regionOnLive =
     liveFrame === null || editing !== null ? null : regionOverFrame(draft.region, regionSize, liveFrame);
   const regionShown = regionOnStage(step, draft.kind, recordingNow !== null);
@@ -835,9 +819,9 @@ export function Capture({
     barFill: () =>
       fixing === null ? (
         <>
-          <BarDetect bar={bar} picked={draft} position={position} blocked={detectBlocked} />
+          <BarDetect bar={bar} picked={draft} blocked={detectBlocked} />
           <BarColorFields {...colorsOf} />
-          <BarReadings bar={bar} position={position} />
+          <BarReadings bar={bar} />
         </>
       ) : (
         firstDrawing
@@ -869,7 +853,6 @@ export function Capture({
           selected={selected}
           masks={selection.masks}
           reads={check.reads}
-          position={position}
           onDraft={setDraft}
           onShow={setSelected}
           fix={fixing !== null}
@@ -918,7 +901,6 @@ export function Capture({
           ) : null
         }
         absent={absent}
-        onLiveFailed={onWindowFailed}
         onTake={takeShot}
         sheet={teachingSheet(teaching)}
         notes={
@@ -1218,7 +1200,6 @@ export function Capture({
           appName={choice.name}
           file={file}
           full={full}
-          position={position}
           setSelected={setSelected}
           saving={referenceSave ?? NO_REFERENCE_SAVE}
           check={check}

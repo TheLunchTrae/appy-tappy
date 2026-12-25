@@ -10,9 +10,10 @@ import type {
   ReferenceDef,
   ValueDef,
 } from './bindings.ts';
-import { type Draft, draftPictures, buildAutomation, startingDraft, valueChoices } from './automation.ts';
+import { errorText } from './api.ts';
+import { type Draft, EMPTY_DRAFT, draftPictures, buildAutomation, toDraft, valueChoices } from './automation.ts';
 import { finishedWith } from './captureDraft.ts';
-import { type Kept, type Resumed, type Saved, draftOfSaved, draftProblem, isKept, keep } from './drafts.ts';
+import { type DraftSaver, type Kept, type Resumed, draftOfSaved, draftProblem, isKept, keep } from './drafts.ts';
 import { type Held, held } from './unsaved.ts';
 
 /** A saved value to change, and its application's ID. */
@@ -303,7 +304,7 @@ export function keptAutomation(def: DraftDef): AutomationSetup | null {
 export function startOf({ existing, resumed }: Pick<AutomationFlow, 'existing' | 'resumed'>): AutomationSetup {
   const kept = resumed === null ? null : keptAutomation(resumed.def);
   if (kept === null) {
-    return { draft: startingDraft(existing), app: null };
+    return { draft: existing === null ? EMPTY_DRAFT : toDraft(existing), app: null };
   }
   return existing === null ? kept : { ...kept, draft: { ...kept.draft, enabled: existing.enabled } };
 }
@@ -481,91 +482,38 @@ export function discardQuestion(flow: Flow, savable: boolean): LeaveQuestion {
   return { ...leaveQuestion(flow, 'unsaved', savable, []), title: 'Discard without saving?' };
 }
 
-/**
- * Leaving a stack of flows with **Save as draft**: nothing under way, the open flow's own draft saving, or the draft
- * of the automation that waits under it saving. `flow` is the open flow the saves are for, and `here` says the open
- * flow's own draft was saved on the way.
- */
-export type Keeping<Page> =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'here'; readonly flow: Flow; readonly target: Page }
-  | { readonly kind: 'under'; readonly flow: Flow; readonly target: Page; readonly here: boolean };
-
-/** What happens while leaving with drafts: the answer is pressed, or one of the two saves answers for `flow`. */
-export type KeepEvent<Page> =
-  | { readonly kind: 'asked'; readonly target: Page; readonly here: boolean }
-  | { readonly kind: 'here'; readonly flow: Flow; readonly result: Saved }
-  | { readonly kind: 'under'; readonly flow: Flow; readonly failed: string | null };
-
-/**
- * What a step asks of the window: save the open flow's draft, save the waiting automation's, show `flow` in place of
- * the open one because it now knows the draft it saved, show why a save failed, or leave for the page.
- */
-type KeepEffect<Page> =
-  | { readonly kind: 'saveHere'; readonly flow: Flow }
-  | { readonly kind: 'saveUnder'; readonly flow: Flow; readonly id: string | null; readonly def: DraftDef }
-  | { readonly kind: 'adopt'; readonly flow: Flow }
-  | { readonly kind: 'fail'; readonly text: string }
-  | { readonly kind: 'leave'; readonly target: Page };
-
-/** A step's outcome: the state that follows and what to do. */
-export interface KeepOutcome<Page> {
-  readonly state: Keeping<Page>;
-  readonly effects: readonly KeepEffect<Page>[];
+/** What {@link keepDrafts} saves with, and whom it tells. */
+interface KeepSaves {
+  /** Saves the open flow's own draft, or null when it holds no work a draft keeps. */
+  readonly here: DraftSaver | null;
+  /** Saves the waiting automation's draft `def` over the draft `id`, or as a new one for null. */
+  readonly under: (id: string | null, def: DraftDef) => Promise<unknown>;
+  /** Hears the open flow once it knows the draft it saved. */
+  readonly adopt: (flow: Flow) => void;
 }
 
 /**
- * One step of leaving with **Save as draft**. `open` is the flow the window shows now, and `apps` the saved
- * applications. The open flow's draft is saved first, when `here` says it holds work that a draft keeps, and then
- * the draft of the automation that waits under it. The open flow comes to know the draft it saved (`resumed`), so
- * when the automation's save fails and the user tries again, or saves the flow's item after all, the same draft is
- * saved over or finished. An answer for a flow that is no longer the open one, or that no save is waiting for, is
- * dropped.
+ * Saves the drafts that leaving `flow` with **Save as draft** keeps, and answers null, or why one could not be saved.
+ * The open flow's own is first, then that of the automation that waits under it. The open flow comes to know the
+ * draft it saved (`resumed`), so when the automation's save fails and the user tries again, or saves the flow's item
+ * after all, the same draft is saved over or finished.
  */
-export function keepStep<Page>(
-  state: Keeping<Page>,
-  event: KeepEvent<Page>,
-  open: Flow | null,
-  apps: readonly AppSummary[],
-): KeepOutcome<Page> {
-  const idle: Keeping<Page> = { kind: 'idle' };
-  const under = (flow: Flow, target: Page, here: boolean, first: readonly KeepEffect<Page>[]): KeepOutcome<Page> => {
-    const waits = draftUnder(flow, apps);
-    return waits === null
-      ? { state: idle, effects: [{ kind: 'leave', target }] }
-      : {
-          state: { kind: 'under', flow, target, here },
-          effects: [...first, { kind: 'saveUnder', flow, id: waits.id, def: waits.def }],
-        };
-  };
-  if (event.kind === 'asked') {
-    if (state.kind !== 'idle' || open === null) {
-      return { state, effects: [] };
+export async function keepDrafts(flow: Flow, apps: readonly AppSummary[], saves: KeepSaves): Promise<string | null> {
+  if (saves.here !== null) {
+    const saved = await saves.here();
+    if ('failed' in saved) {
+      return `The draft could not be saved. ${saved.failed}`;
     }
-    return event.here
-      ? { state: { kind: 'here', flow: open, target: event.target }, effects: [{ kind: 'saveHere', flow: open }] }
-      : under(open, event.target, false, []);
+    saves.adopt({ ...flow, resumed: saved });
   }
-  if (state.kind !== event.kind || state.flow !== event.flow) {
-    return { state, effects: [] };
-  }
-  if (open !== state.flow) {
-    // The flow the saves were for is gone, so there is nothing to leave and no one to tell.
-    return { state: idle, effects: [] };
-  }
-  if (event.kind === 'here') {
-    if ('failed' in event.result) {
-      return { state: idle, effects: [{ kind: 'fail', text: `The draft could not be saved. ${event.result.failed}` }] };
+  const waits = draftUnder(flow, apps);
+  if (waits !== null) {
+    try {
+      await saves.under(waits.id, waits.def);
+    } catch (error: unknown) {
+      const here = saves.here === null ? '' : ' The draft of what shows here is saved.';
+      return `The automation's draft could not be saved. ${errorText(error)}${here}`;
     }
-    const knows: Flow = { ...state.flow, resumed: event.result };
-    return under(knows, state.target, true, [{ kind: 'adopt', flow: knows }]);
   }
-  if (event.failed !== null) {
-    const here = state.kind === 'under' && state.here ? ' The draft of what shows here is saved.' : '';
-    return {
-      state: idle,
-      effects: [{ kind: 'fail', text: `The automation's draft could not be saved. ${event.failed}${here}` }],
-    };
-  }
-  return { state: idle, effects: [{ kind: 'leave', target: state.target }] };
+  return null;
 }

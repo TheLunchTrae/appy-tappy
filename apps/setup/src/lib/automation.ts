@@ -155,11 +155,6 @@ export function toDraft(automation: AutomationDef): Draft {
   };
 }
 
-/** The draft the editor starts with: the saved automation's, or a new one. */
-export function startingDraft(existing: AutomationDef | null): Draft {
-  return existing === null ? EMPTY_DRAFT : toDraft(existing);
-}
-
 /** Whether the state check `choice` reads the state `name`: one of its own, or none. */
 export function readsState(choice: ValueChoice, name: string): boolean {
   return choice.kind === 'state' && (name === NO_STATE || choice.states.includes(name));

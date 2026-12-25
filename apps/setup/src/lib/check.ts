@@ -221,11 +221,6 @@ export function recordBlocked(draft: Draft): string | null {
     : null;
 }
 
-/** Why Find more like it cannot search for text like `sample`, the selected box, yet, or null when it can. */
-export function findBlocked(sample: Box | null): string | null {
-  return sample === null ? 'Select a box around one sample first.' : null;
-}
-
 /**
  * Why a box cannot go on a screenshot of size `shown`, or null when it can: every box must be on a screenshot of the
  * size `reading`, the size the reference reads at, once it has one.
@@ -474,28 +469,13 @@ export const CHECKS: { readonly [Kind in CheckKind]: CheckEntry<Kind> } = {
 /** In the order the capture screen offers them. */
 export const CHECK_KINDS = keysOf(CHECKS);
 
-/**
- * Hands the saved `check` to `use` with its kind's entry: the one place a saved check meets its entry, since the
- * compiler cannot tell which entry a check of any kind indexes.
- */
-function described<Result>(
-  check: CheckDef,
-  use: <Kind extends CheckKind>(entry: CheckEntry<Kind>, check: SavedCheck<Kind>) => Result,
-): Result {
-  switch (check.kind) {
-    case 'number':
-      return use(CHECKS.number, check);
-    case 'barFill':
-      return use(CHECKS.barFill, check);
-    case 'color':
-      return use(CHECKS.color, check);
-    case 'state':
-      return use(CHECKS.state, check);
-  }
+/** The entry of `kind`, typed by it: the compiler takes a saved check of any kind for its own kind's entry. */
+function entryOf<Kind extends CheckKind>(kind: Kind): CheckEntry<Kind> {
+  return CHECKS[kind];
 }
 
 export function checkSummary(check: CheckDef, references: readonly ReferenceDef[]): CheckSummary {
-  return described(check, (entry, saved) => entry.summary(saved, references));
+  return entryOf(check.kind).summary(check, references);
 }
 
 /** The check `draft` describes for the saved application `app`, or the next thing it needs. */
@@ -546,7 +526,7 @@ export function withStateStep(draft: Draft, screenshot: number, step: SelectStep
   if (state === undefined) {
     return draft;
   }
-  const steps = withStep(state.steps, screenshot, screenshot, step);
+  const steps = withStep(state.steps, step);
   if (steps === null) {
     return draft;
   }
@@ -572,12 +552,8 @@ export function withoutSample(draft: Draft, image: string): Draft {
  * region starts empty.
  */
 export function fixDraft(check: CheckDef): Draft {
-  return described(check, (entry, saved) => ({
-    ...EMPTY_DRAFT,
-    kind: saved.kind,
-    tolerance: entry.tolerance,
-    ...entry.kept(saved),
-  }));
+  const entry = entryOf(check.kind);
+  return { ...EMPTY_DRAFT, kind: check.kind, tolerance: entry.tolerance, ...entry.kept(check) };
 }
 
 /**

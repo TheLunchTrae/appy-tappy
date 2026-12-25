@@ -64,13 +64,17 @@ test('one of several saved applications is taken once it is chosen, with no wind
   expect(chosen).toEqual(['player']);
 });
 
-test('an application that is not open is captured once it opens, with nothing pressed', async () => {
+test('an application is captured once it opens, and again after its window closed, with nothing pressed', async () => {
   jest.useFakeTimers();
   try {
     let open = false;
     let looks = 0;
-    native(() => {
-      looks += 1;
+    let ended = false;
+    mockIPC((command) => {
+      if (command === 'capture_ended') {
+        return ended;
+      }
+      looks += command === 'list_app_windows' ? 1 : 0;
       return windows([savedApp('player', appFile('Player'))], open);
     });
     const picked: number[] = [];
@@ -99,6 +103,18 @@ test('an application that is not open is captured once it opens, with nothing pr
     await act(async () => {});
     expect(picked).toEqual([7]);
     expect(result.current.absence).toBeNull();
+    // A capture that goes on is left alone.
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(result.current.absence).toBeNull();
+    ended = true;
+    open = false;
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    await act(async () => {});
+    expect(result.current.absence?.heading).toBe("Player isn't open");
   } finally {
     jest.useRealTimers();
   }

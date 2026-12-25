@@ -11,7 +11,6 @@ import {
   CHECK_KINDS,
   EMPTY_DRAFT,
   boxBlocked,
-  findBlocked,
   fixDraft,
   onPicture,
   newestOfSize,
@@ -470,11 +469,6 @@ test('recording waits for a box to read at', () => {
     'Draw a box around the characters on a screenshot to record them.',
   );
   expect(recordBlocked({ ...EMPTY_DRAFT, boxes: [{ id: 0, screenshot: 1, region, text: '' }] })).toBeNull();
-});
-
-test('finding more like it waits for a selected box', () => {
-  expect(findBlocked({ id: 0, screenshot: 0, region, text: '' })).toBeNull();
-  expect(findBlocked(null)).toBe('Select a box around one sample first.');
 });
 
 test('boxes go on screenshots of the size the reference reads at, once it has one', () => {

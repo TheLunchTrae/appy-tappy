@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { CHECK_KINDS } from '../src/lib/check.ts';
-import { fixNote, isReadingArea, movingContent, regionLabel } from '../src/lib/moving.ts';
+import { fixNote, movingContent, regionLabel } from '../src/lib/moving.ts';
 
 describe('movingContent', () => {
   test('draws the region around the value while its content stays put', () => {
@@ -34,17 +34,6 @@ describe('regionLabel', () => {
     expect(regionLabel('', area)).toBe('Reading area');
     // A check that cannot read content that moves keeps a plain region.
     expect(regionLabel('Score', movingContent('state', true))).toBe('Score');
-  });
-});
-
-describe('isReadingArea', () => {
-  test('saves a reading area only for a check that can read one', () => {
-    expect(isReadingArea(movingContent('number', true))).toBe(true);
-    expect(isReadingArea(movingContent('barFill', true))).toBe(true);
-    // The option stays on while the check's kind changes, and the value saves without it.
-    expect(isReadingArea(movingContent('color', true))).toBe(false);
-    expect(isReadingArea(movingContent('state', true))).toBe(false);
-    expect(isReadingArea(movingContent('number', false))).toBe(false);
   });
 });
 

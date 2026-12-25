@@ -51,10 +51,9 @@ This page covers what the user guide leaves out.
   up by name. Until then the draft has no value and cannot be saved. The
   pages' lists are read on a timer, except while a screen holds the capture,
   and after each save; the reads are numbered, so an answer that arrives after
-  a newer one is dropped (`lib/reads.ts`), and the editor can tell what is
-  still on its way from what a newer read shows to be gone. When a flow shows
-  because another ended, the focus lands on the control the next step is taken
-  with (`lib/landing.ts`).
+  a newer one is dropped, and the editor can tell what is still on its way from
+  what a newer read shows to be gone. When a flow shows because another ended,
+  the focus lands on the control the next step is taken with (`lib/landing.ts`).
 - **Application editor.** A new application's match starts from the picked
   window's title, class, and executable and requires only the executable, with
   no fallback. An application that an automation uses cannot be removed. The
