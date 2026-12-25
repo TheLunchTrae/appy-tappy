@@ -309,7 +309,7 @@ mod tests {
         let save = |owner: &mut Owner<FakeHost>, spec| owner.save(&spec);
         assert_eq!(
             save(&mut harness.owner, spec("example", "Icon visible", STATE)),
-            Err("Take a screenshot first.".to_owned())
+            Err("That screenshot is gone. Take a new one and try again.".to_owned())
         );
         harness.deliver(&mut handler, Ok(&frame_image()));
         assert_eq!(harness.owner.screenshot(), Ok(0));

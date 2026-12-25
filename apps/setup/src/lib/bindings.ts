@@ -48,7 +48,7 @@ app: string,
  */
 button: ClickButtonDef,
 /**
- * How it reaches the window: with the cursor when left out.
+ * How it reaches the window.
  */
 delivery: ClickDeliveryDef,
 /**
@@ -511,7 +511,11 @@ tolerance: number, }>;
 /**
  * A value's check as the UI describes it.
  */
-export type CheckSpec = DeepReadonly<{ "kind": "number", region: RegionDef, reference: ReferenceRef,
+export type CheckSpec = DeepReadonly<{ "kind": "number", region: RegionDef,
+/**
+ * The reference's ID in the value's application.
+ */
+reference: string,
 /**
  * Whether digits after the decimal point are ignored.
  */
@@ -585,9 +589,8 @@ tolerance: number, }>;
 export type ClickButtonDef = DeepReadonly<"left" | "right" | "double">;
 
 /**
- * How a click reaches its window, as the file spells it: with the cursor
- * when the file names none. A cursor click's return of the focus is the
- * action's own field.
+ * How a click reaches its window, as the file spells it. A cursor click's
+ * return of the focus is the action's own field.
  */
 export type ClickDeliveryDef = DeepReadonly<"cursor" | "message">;
 

@@ -36,7 +36,7 @@ use self::find::{Sizes, TextSize};
 use self::follow::{Follows, Unplaced};
 pub(crate) use self::lifecycle::Lifecycle;
 use self::looks::LookRecording;
-use self::sightings::{Full, MAX_SHAPES, ShapeView, Sightings};
+use self::sightings::{MAX_SHAPES, ShapeView, Sightings};
 
 /// What the text reader made of a reading.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -588,10 +588,7 @@ impl Recording {
             id: self.id.number(),
             recording: self.life.is_recording(),
             elapsed_ms: millis(self.life.elapsed(now)),
-            full: self
-                .sightings
-                .full()
-                .map(|full| full_message(full, self.scope())),
+            full: self.sightings.is_full().then(|| full_message(self.scope())),
             problem: self.life.problem().map(str::to_owned),
             settings: Settings {
                 region: self.region.into(),
@@ -626,29 +623,21 @@ impl Recording {
     }
 }
 
-/// Why a recording that looks where `scope` says is `full`, and what to
-/// do about it.
-fn full_message(full: Full, scope: Scope) -> String {
-    match (full, scope) {
-        (Full::Shapes, Scope::Place) => format!(
+/// Why a recording that looks where `scope` says is full, and what to do
+/// about it.
+fn full_message(scope: Scope) -> String {
+    match scope {
+        Scope::Place => format!(
             "This recording is full: the region showed more than {MAX_SHAPES} different shapes, \
              more than a reference learns. Stop and review what it found. If the region shows \
              more than the value, draw it around the value alone and record again."
         ),
-        (Full::Shapes, Scope::Window) => format!(
+        Scope::Window => format!(
             "This recording is full: the window showed more than {MAX_SHAPES} different shapes \
              of text like the value's, more than a reference learns. Stop and review \
              what it found. If the window shows much other text like the value's, record this \
              place alone instead."
         ),
-        (Full::Readings, Scope::Place) => "This recording is full: the region showed more than a \
-                                           million different readings, the most one recording \
-                                           counts. Stop and review what it found."
-            .to_owned(),
-        (Full::Readings, Scope::Window) => "This recording is full: the window showed more than \
-                                            a million different readings, the most one recording \
-                                            counts. Stop and review what it found."
-            .to_owned(),
     }
 }
 

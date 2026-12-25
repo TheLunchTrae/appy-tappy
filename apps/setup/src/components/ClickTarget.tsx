@@ -153,9 +153,8 @@ function TargetStage({
   const [tool, setTool] = useState<SelectTool>('box');
   const [colorMatch, setColorMatch] = useState(DEFAULT_COLOR_MATCH);
   const selecting = useNewest();
-  // What Find it now and Click it now are doing or answered. Each try has a number, so a late answer is dropped.
+  // What Find it now and Click it now are doing or answered.
   const [tried, tryNext] = useReducer(tryStep, IDLE);
-  const attempts = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The picture kept for a drawn region, so finding and using it keep it once.
@@ -368,15 +367,13 @@ function TargetStage({
 
   // A try starts with the press, and every way it can end answers it, so none stays under way.
   const tryTarget = (kind: 'find' | 'click', answer: (at: ClickAtDef) => Promise<TryAnswer>): void => {
-    attempts.current += 1;
-    const attempt = attempts.current;
-    tryNext({ kind, attempt });
+    tryNext({ kind });
     run(
       async (at) => {
-        tryNext({ kind: 'answered', attempt, answer: await answer(at) });
+        tryNext({ kind: 'answered', answer: await answer(at) });
       },
       (message) => {
-        tryNext({ kind: 'failed', attempt, message });
+        tryNext({ kind: 'failed', message });
       },
     );
   };

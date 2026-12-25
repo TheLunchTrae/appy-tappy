@@ -23,12 +23,8 @@ export function holders(): {
   return {
     hold: () => {
       changed(1);
-      let holding = true;
       return () => {
-        if (holding) {
-          holding = false;
-          changed(-1);
-        }
+        changed(-1);
       };
     },
     held: () => count > 0,

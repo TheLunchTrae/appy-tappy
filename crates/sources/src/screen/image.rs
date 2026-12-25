@@ -511,17 +511,9 @@ pub struct FrameBuffer {
 }
 
 impl FrameBuffer {
-    /// Returns the bytes to fill for a region of `size`, keeping the existing
-    /// allocation when it is large enough.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ImageError::Empty`] for a zero width or height and
-    /// [`ImageError::TooLarge`] when the size does not fit in memory.
-    pub fn prepare(&mut self, size: Size) -> Result<&mut [u8], ImageError> {
-        if size.width == 0 || size.height == 0 {
-            return Err(ImageError::Empty);
-        }
+    /// The bytes to fill for a region of `size`, which is not empty, keeping
+    /// the existing allocation when it is large enough.
+    pub(super) fn prepare(&mut self, size: Size) -> Result<&mut [u8], ImageError> {
         let length = size.bytes().ok_or(ImageError::TooLarge { size })?;
         let image = self.image.get_or_insert_with(|| Image {
             size,
@@ -565,9 +557,8 @@ impl FrameBuffer {
     ///
     /// # Errors
     ///
-    /// Returns what [`FrameBuffer::pitched_len`] and
-    /// [`FrameBuffer::prepare`] do, and [`ImageError::Length`] when `source`
-    /// ends before the last row.
+    /// Returns what [`FrameBuffer::pitched_len`] does, and
+    /// [`ImageError::Length`] when `source` ends before the last row.
     pub fn fill_pitched(
         &mut self,
         size: Size,
@@ -584,8 +575,7 @@ impl FrameBuffer {
         Ok(())
     }
 
-    /// The image the last [`FrameBuffer::prepare`] sized, or `None` before
-    /// the first one.
+    /// The image filled last, or `None` before the first one.
     #[must_use]
     pub const fn image(&self) -> Option<&Image> {
         self.image.as_ref()
@@ -1030,7 +1020,6 @@ mod tests {
         let image = buffer.image().unwrap();
         assert_eq!(image.size(), small);
         assert_eq!(image.bgra.capacity(), capacity);
-        assert!(buffer.prepare(Size::new(0, 1)).is_err());
     }
 
     #[test]

@@ -205,9 +205,6 @@ impl<H: Host> Owner<H> {
                 )
             },
             EditDrawing::Drawn { check, screenshot } => {
-                if self.capture.screenshots().get(*screenshot).is_none() {
-                    return Err("Take a screenshot first.".to_owned());
-                }
                 let size = check_spec::drawn_size(check, self.capture.screenshots(), *screenshot)
                     .map_err(|error| error.to_string())?;
                 if (size.width, size.height) != (drawn.width, drawn.height) {
@@ -229,7 +226,6 @@ impl<H: Host> Owner<H> {
                 let built = check_spec::to_saved(
                     check,
                     self.capture.screenshots(),
-                    &spec.app,
                     &saved.id,
                     Some(number),
                 )
@@ -262,14 +258,6 @@ impl<H: Host> Owner<H> {
                     .to_owned(),
             );
         }
-        // A value saved without a pin stays at the side guessed from where
-        // its region is, and goes on doing so while the edit names that
-        // side.
-        let pin = if saved.screen.pin.is_none() && spec.pin == PinDef::guess(region, drawn) {
-            None
-        } else {
-            Some(spec.pin)
-        };
         let value = ValueDef {
             id: saved.id.clone(),
             name: name.to_owned(),
@@ -278,7 +266,7 @@ impl<H: Host> Owner<H> {
                 window_size: drawn,
                 region,
                 check,
-                pin,
+                pin: Some(spec.pin),
                 reading_area: spec.reading_area,
                 fixes,
             },

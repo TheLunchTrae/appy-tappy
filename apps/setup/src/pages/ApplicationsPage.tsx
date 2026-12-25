@@ -68,7 +68,7 @@ function DraftRow({
       <td className="note">Off</td>
       <td className="note">Not watched</td>
       <td className="end">
-        <DraftActions name={def.name} problem={problem} onFinish={onFinish} onDelete={onDelete} />
+        <DraftActions name={def.name} onFinish={problem === null ? onFinish : null} onDelete={onDelete} />
       </td>
     </tr>
   );

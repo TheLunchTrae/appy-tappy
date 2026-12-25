@@ -24,7 +24,6 @@ import {
   type Built,
   type CheckKind,
   type Draft,
-  type ReferenceSaving,
   buildCharacters,
   buildReferenceSave,
   buildSpec,
@@ -110,9 +109,6 @@ export type CaptureMode =
   | { readonly kind: 'reference'; readonly existing: ReferenceDef | null }
   | { readonly kind: 'fix'; readonly value: ValueDef }
   | { readonly kind: 'edit'; readonly value: ValueDef };
-
-/** What the reference editor's save waits for while no reference is edited, which never shows. */
-const NO_REFERENCE_SAVE: Built<ReferenceSaving> = { ok: false, next: '' };
 
 function draftName(mode: Exclude<CaptureMode, { readonly kind: 'edit' }>, setup: CaptureSetup): string {
   switch (mode.kind) {
@@ -275,7 +271,7 @@ export function Capture({
   );
   // The characters a reference's capture teaches, and the check of every other capture.
   const characters = editing === null ? null : buildCharacters(draft, editingRef, editing);
-  const valueCheck = buildSpec(draft, appId);
+  const valueCheck = buildSpec(draft);
   const referenceSave = editing === null ? null : buildReferenceSave(draft, editingRef, editing);
   const built: Built<unknown> = referenceSave ?? valueCheck;
   const builtKind = characters === null ? (valueCheck.ok ? valueCheck.spec.kind : 'none') : 'characters';
@@ -1053,7 +1049,7 @@ export function Capture({
           </>
         )}
       </ScreenshotStage>
-      {editing === null ? (
+      {editing === null || referenceSave === null ? (
         <aside className="inspector" aria-label="Value">
           {stepper}
           {step === 'where' ? (
@@ -1201,7 +1197,7 @@ export function Capture({
           file={file}
           full={full}
           setSelected={setSelected}
-          saving={referenceSave ?? NO_REFERENCE_SAVE}
+          saving={referenceSave}
           check={check}
           windowless={windowless}
           busy={busy}

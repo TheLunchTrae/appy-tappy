@@ -295,9 +295,6 @@ impl CharactersSpec {
         name: &str,
         reserved: &[&str],
     ) -> Result<Taught, SpecError> {
-        if self.reference.is_none() && self.labels.is_empty() && self.recorded.is_empty() {
-            return Err(SpecError::NoLabels);
-        }
         let taught = self.learn(session, id, name, &self.recorded, reserved)?;
         if taught.reference.samples.is_empty() {
             return Err(SpecError::NoLabels);

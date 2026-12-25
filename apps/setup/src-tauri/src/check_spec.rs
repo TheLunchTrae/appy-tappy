@@ -71,7 +71,8 @@ pub(crate) enum CheckSpec {
     /// Reads a number with the characters of a saved reference.
     Number {
         region: RegionDef,
-        reference: ReferenceRef,
+        /// The reference's ID in the value's application.
+        reference: String,
         /// Whether digits after the decimal point are ignored.
         whole: bool,
         /// The characters the value needs, or `None` for every character
@@ -143,10 +144,9 @@ impl CheckSpec {
     }
 }
 
-/// Turns `spec` into the saved form for the value `id` of the application
-/// `app`, cutting a state check's pictures from their `screenshots`, in the
-/// order of its states. They are `{id}-{number}-1.png` onward, or
-/// `{id}-1.png` with no `number`.
+/// Turns `spec` into the saved form for the value `id`, cutting a state
+/// check's pictures from their `screenshots`, in the order of its states.
+/// They are `{id}-{number}-1.png` onward, or `{id}-1.png` with no `number`.
 ///
 /// The saved form is not known to work: `saved::build` says whether it
 /// does.
@@ -155,12 +155,11 @@ impl CheckSpec {
 ///
 /// Returns the [`SpecError`] for what the saved form cannot be made from:
 /// an empty region, a state's screenshot that is gone or does not hold the
-/// region, a selection that selects nothing, a reference of another
-/// application, or a picture that cannot be encoded.
+/// region, a selection that selects nothing, or a picture that cannot be
+/// encoded.
 pub(crate) fn to_saved(
     spec: &CheckSpec,
     screenshots: &dyn Shots,
-    app: &str,
     id: &str,
     number: Option<usize>,
 ) -> Result<SavedCheck, SpecError> {
@@ -172,15 +171,10 @@ pub(crate) fn to_saved(
             whole,
             characters,
             ..
-        } => {
-            if app != reference.app {
-                return Err(SpecError::OtherApplication);
-            }
-            CheckDef::Number {
-                reference: reference.id.clone(),
-                whole: *whole,
-                characters: expected_characters(characters.as_deref().unwrap_or_default()),
-            }
+        } => CheckDef::Number {
+            reference: reference.clone(),
+            whole: *whole,
+            characters: expected_characters(characters.as_deref().unwrap_or_default()),
         },
         CheckSpec::BarFill { filled, empty, .. } => CheckDef::BarFill {
             filled: *filled,

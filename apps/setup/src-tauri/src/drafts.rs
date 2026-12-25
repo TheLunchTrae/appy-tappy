@@ -295,7 +295,7 @@ impl DraftStore {
     /// said of it, lowest index first.
     pub(crate) fn screenshots(&self, id: &str) -> io::Result<Vec<(DraftShot, Vec<u8>)>> {
         let folder = self.draft_folder(id)?;
-        shots(&folder)
+        shots(&folder)?
             .into_iter()
             .map(|shot| Ok((shot, fs::read(folder.join(shot_name(shot)))?)))
             .collect()
@@ -379,17 +379,14 @@ fn read_draft(folder: &Path) -> Result<DraftDef, String> {
 
 /// The screenshots `folder` holds, lowest index first. A capture leaves the
 /// index of a screenshot the user removed empty, so the indexes can have
-/// gaps. A folder that cannot be listed holds none.
-fn shots(folder: &Path) -> Vec<DraftShot> {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut shots: Vec<DraftShot> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().to_str().and_then(draft_shot))
-        .collect();
+/// gaps.
+fn shots(folder: &Path) -> io::Result<Vec<DraftShot>> {
+    let mut shots = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        shots.extend(entry?.file_name().to_str().and_then(draft_shot));
+    }
     shots.sort_unstable_by_key(|shot| shot.index);
-    shots
+    Ok(shots)
 }
 
 #[cfg(test)]
@@ -493,6 +490,7 @@ mod tests {
         store.delete(&id).expect("deletes");
         store.delete(&id).expect("one already gone is fine");
         assert_eq!(store.list().expect("lists"), []);
+        assert!(store.screenshots(&id).is_err(), "no folder to list");
         fs::remove_dir_all(root).expect("clean up");
     }
 

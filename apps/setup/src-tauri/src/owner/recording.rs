@@ -152,9 +152,6 @@ impl<H: Host> Owner<H> {
         if let Some(failure) = picked.failure.as_ref().filter(|failure| failure.ended) {
             return Err(sentence(&failure.error));
         }
-        if self.capture.screenshots().get(screenshot).is_none() {
-            return Err("Take a screenshot first.".to_owned());
-        }
         check_spec::drawn(self.capture.screenshots(), region, screenshot)
             .map_err(|error| error.to_string())
     }
@@ -1031,7 +1028,7 @@ mod tests {
         let mut handler = harness.pick();
         assert_eq!(
             start_recording(&mut harness.owner, false),
-            Err("Take a screenshot first.".to_owned())
+            Err("That screenshot is gone. Take a new one and try again.".to_owned())
         );
         harness.deliver(&mut handler, Ok(&red_at(3, &[1])));
         assert_eq!(harness.owner.screenshot(), Ok(0));

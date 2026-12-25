@@ -616,8 +616,12 @@ mod tests {
         };
         let click = |delivery| {
             let at = ClickAt::Spot(Spot::new(Corner::TopLeft, 0, 0).expect("valid"));
-            let click = Click::new("target_app", ClickButton::Left, delivery, at);
-            Action::Click(click.expect("valid"))
+            Action::Click(Click {
+                app: "target_app".to_owned(),
+                button: ClickButton::Left,
+                delivery,
+                at,
+            })
         };
         let volume = Action::SetVolume {
             target: VolumeTarget::System,

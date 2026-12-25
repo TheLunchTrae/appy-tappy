@@ -208,7 +208,6 @@ fn write(
     }
     for entry in received.try_iter().take(BUFFER) {
         if let Entry::Record(record) = entry {
-            take_orders(orders, &mut names);
             files.record(&record, &names)?;
         }
     }

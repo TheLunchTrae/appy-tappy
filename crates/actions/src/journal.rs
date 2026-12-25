@@ -1592,13 +1592,12 @@ mod tests {
 
     #[test]
     fn a_click_is_left_to_its_caller_to_place() {
-        let click = Click::new(
-            "target_app",
-            ClickButton::Left,
-            ClickDelivery::Message,
-            ClickAt::Spot(Spot::new(Corner::TopLeft, 1, 1).expect("valid")),
-        )
-        .expect("valid");
+        let click = Click {
+            app: "target_app".to_owned(),
+            button: ClickButton::Left,
+            delivery: ClickDelivery::Message,
+            at: ClickAt::Spot(Spot::new(Corner::TopLeft, 1, 1).expect("valid")),
+        };
         let action = Action::Click(click.clone());
         assert_eq!(Performable::try_from(&action), Err(&click));
     }

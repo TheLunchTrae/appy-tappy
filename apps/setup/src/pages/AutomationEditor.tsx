@@ -44,7 +44,7 @@ import { ACTIONS_HINT, COOLDOWN_HINT, RELEASE_HINT, UNDO_HINT, WHEN_HINT } from 
 import { editorLanding, useLanding } from '../lib/landing.ts';
 import { background, useRepeat } from '../lib/repeat.ts';
 import { ask, useMounted } from '../lib/request.ts';
-import { frontOf, NOT_ASKED, RUN_NOW_HINT, type RunAsk, runNowView, runStep } from '../lib/runNow.ts';
+import { frontOf, NOT_ASKED, RUN_NOW_HINT, type RunAsk, runNowView } from '../lib/runNow.ts';
 import { type LiveWatchEvent, NOT_WATCHING, liveWatchStep } from '../lib/liveWatch.ts';
 import { type LiveState, liveAnnouncement, liveText } from '../lib/reading.ts';
 import { ClickPictureThumb } from '../components/ClickPictureThumb.tsx';
@@ -653,12 +653,12 @@ export function AutomationEditor({
   };
 
   const runNow = async (id: string): Promise<void> => {
-    setRunAsk((now) => runStep(now, { kind: 'pressed' }));
+    setRunAsk({ kind: 'asking' });
     try {
       await runAutomationOnce(id);
-      setRunAsk((now) => runStep(now, { kind: 'heard' }));
+      setRunAsk({ kind: 'asked' });
     } catch (error: unknown) {
-      setRunAsk((now) => runStep(now, { kind: 'refused', message: errorText(error) }));
+      setRunAsk({ kind: 'failed', message: errorText(error) });
     }
   };
 

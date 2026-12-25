@@ -1,14 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { fileSaver, type PickedFile, saveZip, type ZipSaver } from '../src/lib/zipFile.ts';
+import { type PickedFile, saveZip } from '../src/lib/zipFile.ts';
 
-/**
- * How a fake file's writes go: as asked, or failing the write or the removal. A removal fails by rejecting, or by
- * throwing before it returns a promise, as a WebView without `remove` does.
- */
+/** What of a fake file fails: its write, or its removal. */
 interface Faults {
   readonly write?: boolean;
-  readonly remove?: 'rejects' | 'throws';
+  readonly remove?: boolean;
 }
 
 /**
@@ -18,7 +15,7 @@ interface Faults {
 function folder(faults: Faults = {}): {
   readonly files: Map<string, string>;
   readonly asked: string[];
-  readonly pick: (name: string) => Promise<ZipSaver | null>;
+  readonly pick: (name: string) => Promise<PickedFile | null>;
 } {
   const files = new Map<string, string>();
   const asked: string[] = [];
@@ -39,23 +36,18 @@ function folder(faults: Faults = {}): {
         },
       });
     },
-    remove:
-      faults.remove === 'throws'
-        ? () => {
-            throw new TypeError('file.remove is not a function');
-          }
-        : async () => {
-            if (faults.remove === 'rejects') {
-              throw new Error('The file is in use.');
-            }
-            files.delete(name);
-            await Promise.resolve();
-          },
+    remove: async () => {
+      if (faults.remove === true) {
+        throw new Error('The file is in use.');
+      }
+      files.delete(name);
+      await Promise.resolve();
+    },
   });
-  const pick = async (name: string): Promise<ZipSaver | null> => {
+  const pick = async (name: string): Promise<PickedFile | null> => {
     asked.push(name);
     files.set(name, '');
-    return Promise.resolve(fileSaver(handle(name)));
+    return Promise.resolve(handle(name));
   };
   return { files, asked, pick };
 }
@@ -103,8 +95,8 @@ describe('saving a zip', () => {
     expect([...files]).toEqual([]);
   });
 
-  test.each(['rejects', 'throws'] as const)('says why it failed even when the removal %s', async (remove) => {
-    const { pick } = folder({ remove });
+  test('says why it failed even when the removal fails', async () => {
+    const { pick } = folder({ remove: true });
     expect(await failure(saveZip('bundle.zip', tooLarge, pick))).toEqual(new Error('The bundle is too large.'));
   });
 });

@@ -173,15 +173,14 @@ pub(crate) mod tests {
     }
 
     fn spot(corner: Corner, x: u32, y: u32) -> Click {
-        Click::new(
-            "target",
-            ClickButton::Right,
-            ClickDelivery::Cursor {
+        Click {
+            app: "target".to_owned(),
+            button: ClickButton::Right,
+            delivery: ClickDelivery::Cursor {
                 return_focus: false,
             },
-            ClickAt::Spot(Spot::new(corner, x, y).unwrap()),
-        )
-        .unwrap()
+            at: ClickAt::Spot(Spot::new(corner, x, y).unwrap()),
+        }
     }
 
     fn picture(search_from: u32) -> ClickPicture {
@@ -195,13 +194,12 @@ pub(crate) mod tests {
     }
 
     fn picture_click(picture: ClickPicture) -> Click {
-        Click::new(
-            "target",
-            ClickButton::Double,
-            ClickDelivery::Message,
-            ClickAt::Picture(picture),
-        )
-        .unwrap()
+        Click {
+            app: "target".to_owned(),
+            button: ClickButton::Double,
+            delivery: ClickDelivery::Message,
+            at: ClickAt::Picture(picture),
+        }
     }
 
     /// What placing `clicks` in `Target App` needs, each picture 4 by 2 of one

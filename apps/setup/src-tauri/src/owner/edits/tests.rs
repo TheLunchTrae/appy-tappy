@@ -640,7 +640,7 @@ fn the_user_s_word_names_exactly_the_fixes_the_edit_removes() {
 fn number(region: &str, reference: &str) -> String {
     format!(
         r#"{{"kind":"number","region":{region},
-            "reference":{{"app":"example","id":"{reference}"}},"whole":true}}"#
+            "reference":"{reference}","whole":true}}"#
     )
 }
 
@@ -812,39 +812,6 @@ fn an_edit_sets_whether_the_region_is_a_reading_area_only_for_a_check_that_reads
 }
 
 #[test]
-fn a_value_saved_without_a_pin_keeps_none_while_the_edit_names_the_guess() {
-    let (mut harness, _handler, root) = with_saved_states("edit-pin");
-    let stores = harness.owner.stores().expect("stores");
-    let mut file = stores.app("example").expect("saved").file;
-    file.values[0].screen.pin = None;
-    stores
-        .apps
-        .save("example", &file, &[])
-        .expect("a value saved with no pin");
-    let files = folder_files(&harness);
-    harness.forget_reloads();
-    // The region is in the left third and the middle third down.
-    let mut same = edit(
-        "icon_visible",
-        "Icon visible",
-        &kept_states(["Shown", "Hidden"], 0),
-    );
-    same.pin = PinDef::MiddleLeft;
-    assert!(save(&mut harness, &same, &[]).is_ok());
-    assert_eq!(folder_files(&harness), files, "nothing was written");
-    assert_eq!(harness.reloads(), 0, "and no one was told");
-    let pin = |harness: &Harness| saved_file(harness).values[0].screen.pin;
-    // A side picked by hand is saved, and stays once it is the guess again.
-    let mut picked = same.clone();
-    picked.pin = PinDef::BottomRight;
-    assert!(save(&mut harness, &picked, &[]).is_ok());
-    assert_eq!(pin(&harness), Some(PinDef::BottomRight));
-    assert!(save(&mut harness, &same, &[]).is_ok());
-    assert_eq!(pin(&harness), Some(PinDef::MiddleLeft));
-    std::fs::remove_dir_all(root).expect("clean up");
-}
-
-#[test]
 fn the_region_moves_only_on_a_screenshot_of_the_size_the_value_was_drawn_at() {
     let (mut harness, _handler, root) = with_saved_states("edit-size");
     let drawn = |screenshot: usize| {
@@ -869,7 +836,7 @@ fn the_region_moves_only_on_a_screenshot_of_the_size_the_value_was_drawn_at() {
     );
     assert_eq!(
         save(&mut harness, &drawn(9), &[]),
-        Err("Take a screenshot first.".to_owned())
+        Err("That screenshot is gone. Take a new one and try again.".to_owned())
     );
     assert_eq!(
         save(&mut harness, &edit("icon_visible", " ", KEPT_COLOR), &[]),
