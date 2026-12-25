@@ -37,22 +37,12 @@ import {
 import { DIGITS } from '../src/lib/expected.ts';
 import { stageHint } from '../src/lib/stageHint.ts';
 import { type AppSetup, startAppSetup, unfinishedApp } from '../src/lib/matching.ts';
+import { appFile, savedApp } from './fixtures.ts';
 
 const apps: readonly AppSummary[] = [
-  {
-    id: 'example',
-    file: {
-      format: 1,
-      name: 'Example App',
-      window: {
-        title: 'Example App',
-        class: 'ExampleWindow',
-        executable: 'Example.exe',
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat: 'unknown',
+  savedApp(
+    'example',
+    appFile('Example App', {
       values: [
         {
           id: 'progress',
@@ -66,12 +56,8 @@ const apps: readonly AppSummary[] = [
           },
         },
       ],
-      references: [],
-    },
-    error: null,
-    windows: [],
-    running: null,
-  },
+    }),
+  ),
 ];
 
 /** What a new value's capture has set up before the user does anything. */
@@ -412,7 +398,6 @@ describe('a draft and what it belongs to', () => {
       id: 'percent',
       name: 'Percent',
       origin: { kind: 'byHand' } as const,
-      tolerance: 40,
       guesses: false,
       samples: [{ image: 'ref-percent-2.png', text: '1' }],
     };

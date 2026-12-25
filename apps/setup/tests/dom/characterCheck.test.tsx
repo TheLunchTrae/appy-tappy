@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { beforeEach, expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
 import { fireEvent } from '@testing-library/dom';
-import { cleanup, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { useState } from 'react';
 
@@ -68,11 +68,6 @@ beforeEach(() => {
   // The search owner forgets its native search on unmount; these tests start none.
   mockIPC(() => undefined);
 });
-afterEach(() => {
-  cleanup();
-  clearMocks();
-});
-
 /** The real review and character-check owners, with no captured pictures. */
 function Review() {
   const [draft, setDraft] = useState(EMPTY_DRAFT);

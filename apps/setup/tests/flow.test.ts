@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { AppSummary, AutomationDef, DraftDef, ValueDef } from '../src/lib/bindings.ts';
+import type { AppSummary, AutomationDef, DraftDef, ReferenceDef, ValueDef } from '../src/lib/bindings.ts';
 import { newAction, newUndo } from '../src/lib/actions.ts';
 import { EMPTY_DRAFT, toDraft } from '../src/lib/automation.ts';
 import { type Resumed, keep } from '../src/lib/drafts.ts';
@@ -32,6 +32,7 @@ import {
   valueFor,
   waiting,
 } from '../src/lib/flow.ts';
+import { appFile } from './fixtures.ts';
 
 const pauseMusic: AutomationDef = {
   id: 'pause_music',
@@ -54,6 +55,14 @@ const progress: ValueDef = {
     check: { kind: 'barFill', filled: { red: 0, green: 0, blue: 0 }, empty: { red: 9, green: 9, blue: 9 } },
     fixes: [],
   },
+};
+
+const percent: ReferenceDef = {
+  id: 'percent',
+  name: 'Percent',
+  origin: { kind: 'byHand' },
+  guesses: false,
+  samples: [],
 };
 
 const example: AppSummary = { id: 'example', file: null, error: null, windows: [], running: null };
@@ -271,15 +280,6 @@ describe('the breadcrumb', () => {
     expect(trail(applicationFor(fixing, 'example', example, null))).toEqual(['Values', 'Fix Progress']);
     const edited: ValueFlow = { ...fixing, changing: { app: 'example', value: progress, how: 'edit' } };
     expect(trail(applicationFor(edited, 'example', example, null))).toEqual(['Values', 'Edit Progress']);
-    const percent = {
-      id: 'percent',
-      name: 'Percent',
-      origin: { kind: 'byHand' } as const,
-      ink: { red: 0, green: 0, blue: 0 },
-      tolerance: 0,
-      guesses: false,
-      samples: [],
-    };
     const changing = { ...reference, existing: { app: 'example', reference: percent } };
     expect(trail(applicationFor(changing, 'example', example, null))).toEqual(['References', 'Percent']);
   });
@@ -489,32 +489,9 @@ describe('an automation saved as a draft', () => {
 });
 
 describe('a draft opens the flow that finishes it', () => {
-  const percent = {
-    id: 'percent',
-    name: 'Percent',
-    origin: { kind: 'byHand' } as const,
-    ink: { red: 0, green: 0, blue: 0 },
-    tolerance: 0,
-    guesses: false,
-    samples: [],
-  };
   const saved: AppSummary = {
     ...example,
-    file: {
-      format: 1,
-      name: 'Example App',
-      window: {
-        title: 'Example App',
-        class: 'ExampleWindow',
-        executable: 'Example.exe',
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat: 'unknown',
-      values: [progress],
-      references: [percent],
-    },
+    file: appFile('Example App', { values: [progress], references: [percent] }),
   };
   const of = (kind: DraftDef['kind'], changes: string | null, app: string | null): Resumed => ({
     id: 'd1',

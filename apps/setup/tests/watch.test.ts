@@ -13,6 +13,7 @@ import {
   watchGuide,
   watchStep,
 } from '../src/lib/watch.ts';
+import { appFile, savedApp } from './fixtures.ts';
 
 function value(id: string, name: string, check: CheckDef): ValueDef {
   return {
@@ -29,27 +30,7 @@ function value(id: string, name: string, check: CheckDef): ValueDef {
 }
 
 function app(id: string, name: string, values: readonly ValueDef[]): AppSummary {
-  return {
-    id,
-    file: {
-      format: 1,
-      name,
-      window: {
-        title: name,
-        class: 'Window',
-        executable: `${name}.exe`,
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat: 'none',
-      values,
-      references: [],
-    },
-    error: null,
-    windows: [],
-    running: null,
-  };
+  return savedApp(id, appFile(name, { values: [...values] }));
 }
 
 const white = { red: 255, green: 255, blue: 255 };

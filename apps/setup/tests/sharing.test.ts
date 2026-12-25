@@ -20,6 +20,7 @@ import {
   originsText,
   sizeProblem,
 } from '../src/lib/sharing.ts';
+import { appFile } from './fixtures.ts';
 
 /** A shared file of one application whose file says `antiCheat`, which the saved applications `matches` can take. */
 function view(antiCheat: AntiCheatClass, matches: SharedAppView['matches'] = []): SharedView {
@@ -29,21 +30,7 @@ function view(antiCheat: AntiCheatClass, matches: SharedAppView['matches'] = [])
       {
         name: 'Example App 2',
         matches,
-        file: {
-          format: 1,
-          name: 'Example App',
-          window: {
-            title: 'Example App',
-            class: 'ExampleWindow',
-            executable: 'Example.exe',
-            mustMatch: { title: false, class: false },
-            fallback: 'none',
-          },
-          sizeChanges: 'often',
-          antiCheat,
-          values: [],
-          references: [],
-        },
+        file: appFile('Example App', { antiCheat }),
       },
     ],
   };

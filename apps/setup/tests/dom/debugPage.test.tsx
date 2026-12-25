@@ -1,17 +1,10 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import type { DebugOverview, TraceSummary } from '../../src/lib/bindings.ts';
 import { DebugPage } from '../../src/pages/DebugPage.tsx';
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 const NO_TRACE: DebugOverview = { runtime: true, trace: null, traceProblem: null };
 
