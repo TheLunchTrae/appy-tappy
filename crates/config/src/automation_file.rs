@@ -400,7 +400,7 @@ impl ActionDef {
         let app = |name: &Option<String>| {
             name.as_deref()
                 .map(|name| {
-                    AppName::new(name.trim()).map_err(|_invalid| {
+                    AppName::new(name.trim()).ok_or_else(|| {
                         "an action's application must be an executable name, such as Player.exe"
                             .to_owned()
                     })
@@ -417,15 +417,9 @@ impl ActionDef {
                 level: VolumeLevel::from_percent(*percent)
                     .ok_or_else(|| "a volume runs from 0 to 100 percent".to_owned())?,
             },
-            Self::Keys { keys } => {
-                Action::PressKeys(KeyChord::parse(keys).map_err(|invalid| invalid.to_string())?)
-            },
-            Self::Open { target } => {
-                Action::Open(OpenTarget::parse(target).map_err(|invalid| invalid.to_string())?)
-            },
-            Self::Sound { file } => {
-                Action::PlaySound(SoundFile::parse(file).map_err(|invalid| invalid.to_string())?)
-            },
+            Self::Keys { keys } => Action::PressKeys(KeyChord::parse(keys)?),
+            Self::Open { target } => Action::Open(OpenTarget::parse(target)?),
+            Self::Sound { file } => Action::PlaySound(SoundFile::parse(file)?),
             Self::Click {
                 app,
                 button,
