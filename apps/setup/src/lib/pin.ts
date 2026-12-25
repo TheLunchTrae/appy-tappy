@@ -5,7 +5,6 @@ import type { PinDef } from './bindings.ts';
 import type { Point, Rect, Size } from './region.ts';
 import { guessPin, PIN_NAMES, PINS } from './sizes.ts';
 
-/** How a value's pin is picked: it follows where the region is, or the user chose it. */
 export type PinChoice = { readonly kind: 'automatic' } | { readonly kind: 'byHand'; readonly pin: PinDef };
 
 /** The choice a new value starts with, and the one **Back to automatic** returns to. */
@@ -64,7 +63,6 @@ export function pinView(choice: PinChoice, region: Rect | null, window: Size | n
   return nearest === null ? { kind: 'waiting' } : { kind: 'automatic', pin: nearest };
 }
 
-/** The side `view` saves, or null while there is no region to follow. */
 export function pinOfView(view: PinView): PinDef | null {
   return view.kind === 'waiting' ? null : view.pin;
 }
@@ -95,13 +93,11 @@ type Along = 'start' | 'middle' | 'end';
 
 const ALONG: readonly Along[] = ['start', 'middle', 'end'];
 
-/** Where `pin` sits across the window and down it. */
 function sides(pin: PinDef): { readonly across: Along; readonly down: Along } {
   const index = PINS.indexOf(pin);
   return { across: ALONG[index % 3] ?? 'start', down: ALONG[Math.floor(index / 3)] ?? 'start' };
 }
 
-/** What a region that stays at `pin` keeps its scaled distance from. */
 function keptFrom(pin: PinDef): string {
   const { across, down } = sides(pin);
   const edgeAcross = across === 'start' ? 'left' : 'right';
@@ -118,16 +114,13 @@ function keptFrom(pin: PinDef): string {
   return `the ${edgeDown} and ${edgeAcross} edges`;
 }
 
-/** What staying at `pin` means for the region when the window changes size. */
 export function pinMeaning(pin: PinDef): string {
   return `When the window changes size, the region scales with it and keeps its scaled distance from ${keptFrom(pin)}.`;
 }
 
 /** A line from the edge or the middle of the window that a region keeps its distance from, to the region. */
 export interface Guide {
-  /** The end on the window's edge or middle. */
   readonly from: Point;
-  /** The end on the region. */
   readonly to: Point;
 }
 

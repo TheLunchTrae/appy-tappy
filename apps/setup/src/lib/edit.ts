@@ -46,10 +46,6 @@ export function placedOn(draft: Draft, saved: ScreenDef, shot: number, size: Siz
   return draft.drawnOn === null && sameSize(size, saved.windowSize) ? { ...draft, drawnOn: shot } : draft;
 }
 
-/**
- * What the capture shows of `value` when an edit of it opens, which leaving the edit loses nothing of: its name,
- * whether its region was drawn as a reading area, for content that may move, and its draft, which has its pin.
- */
 export function editStart(value: ValueDef): {
   readonly valueName: string;
   readonly mayMove: boolean;
@@ -79,14 +75,11 @@ export function keptStateNames(draft: Draft, states: readonly StateDef[]): reado
   return states.map((state, index) => draft.stateNames[index] ?? state.name);
 }
 
-/** Says that `value` was drawn at another window size than `shown`, the size of the screenshot the region would
- * show over, where its region cannot be moved. */
 export function otherSizeText(value: ValueDef, shown: SizeDef): string {
   const drawn = sizeText(value.screen.windowSize);
   return `${value.name} was drawn at ${drawn}, and the window is ${sizeText(shown)} on this screenshot.`;
 }
 
-/** What saving an edit does to the fixes at the window sizes `dropped`, which no longer suit the value. */
 export function droppedFixesText(dropped: readonly SizeDef[]): string {
   const fixes = dropped.length === 1 ? 'fix' : 'fixes';
   return (
@@ -130,7 +123,6 @@ function fileCheck(spec: CheckSpec): CheckDef | null {
   }
 }
 
-/** Where and how `draft` reads `saved`, or the next thing it needs. */
 function editDrawing(draft: Draft, saved: ValueDef, app: string): Built<EditDrawing> {
   const { screen } = saved;
   if (screen.check.kind === 'state' && keepsStates(draft, screen)) {

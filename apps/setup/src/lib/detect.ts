@@ -5,7 +5,6 @@ import type { BarDetection, BarMeasure, BarReading } from './bindings.ts';
 import type { Color } from './pixels.ts';
 import { type Rect, sameRect } from './region.ts';
 
-/** A bar's two colors. */
 export interface BarColors {
   readonly filled: Color;
   readonly empty: Color;
@@ -30,7 +29,6 @@ export interface DetectKey {
 
 type Proposal = Extract<BarDetection, { readonly kind: 'proposed' }>;
 
-/** Where detecting the bar stands. */
 export type Detecting =
   | { readonly kind: 'idle' }
   | { readonly kind: 'detecting'; readonly key: DetectKey }
@@ -39,7 +37,6 @@ export type Detecting =
   /** No colors are proposed, or the request failed; `message` says what to do. */
   | { readonly kind: 'declined'; readonly key: DetectKey; readonly message: string };
 
-/** What moves a detection on. */
 export type DetectEvent =
   | { readonly kind: 'ask'; readonly key: DetectKey }
   /** The answer to the request made for `key`, with the colors the draft holds as it arrives. */
@@ -50,7 +47,6 @@ export type DetectEvent =
       readonly picked: PickedColors;
     }
   | { readonly kind: 'fail'; readonly key: DetectKey; readonly message: string }
-  /** The user takes the colors found. */
   | { readonly kind: 'use' }
   /** The user keeps the colors picked by hand. */
   | { readonly kind: 'keep' }
@@ -129,7 +125,6 @@ function listed(numbers: readonly number[]): string {
   return numbers.length === 2 ? `${before} and ${last}` : `${before}, and ${last}`;
 }
 
-/** What one fill cannot show, and what to do about it. */
 const ONE_FILL =
   'One fill cannot tell a bar from a picture in two colors: compare the readings below with what you see, or take a screenshot at another fill and detect again.';
 
@@ -187,11 +182,9 @@ function foundText(proposal: Proposal, position: (index: number) => number): str
   return said.filter((sentence) => sentence !== null).join(' ');
 }
 
-/** Which color the detection takes as the filled one, and how to turn that around. */
 const FILLED_SIDE_NOTE =
   'The left color, or the bottom one of a tall region, counts as filled: swap the colors if the bar fills from the other end.';
 
-/** What detecting does, shown until it has something to say. */
 const DETECT_NOTE =
   'Finds a bar of two plain colors on the screenshots: one color from the left, or from the bottom of a tall region, and the other after it. Pick the colors by hand to correct them, or when it finds none.';
 
@@ -223,12 +216,10 @@ export function readingLine(reading: BarReading, position: (index: number) => nu
   return `Screenshot ${position(reading.screenshot)}: ${shown}`;
 }
 
-/** What a measure answers for: the detection's inputs and the two colors. */
 export function measureKey(key: DetectKey, colors: BarColors): string {
   return JSON.stringify([key.region, key.drawnOn, key.shots, colors.filled, colors.empty]);
 }
 
-/** A measure and what it was made for. */
 export interface Measured {
   readonly key: string;
   readonly measure: BarMeasure | null;

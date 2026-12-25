@@ -8,18 +8,15 @@ import { sentence } from './matching.ts';
 export interface PickerApp {
   readonly id: string;
   readonly name: string;
-  /** The executable its window is found by. */
   readonly executable: string;
   readonly fits: readonly WindowFit[];
   /** The application as its editor takes it. */
   readonly summary: AppSummary;
 }
 
-/** What one look found: the saved applications whose files read, and the open windows their fits are among. */
 export interface Seen {
   readonly apps: readonly PickerApp[];
   readonly windows: readonly WindowChoice[];
-  /** The anti-cheat products running now. */
   readonly antiCheat: readonly string[];
 }
 
@@ -45,7 +42,6 @@ export type Look =
   | { readonly kind: 'failed'; readonly error: string; readonly before: Seen | null }
   | { readonly kind: 'seen'; readonly seen: Seen };
 
-/** What the last look that answered found, or null before any has. */
 export function known(look: Look): Seen | null {
   return look.kind === 'seen' ? look.seen : look.before;
 }
@@ -141,7 +137,6 @@ export function fallbackNote(these: string, fallback: boolean): string {
   return fallback ? ` ${these} the fallback: no open window matches everything that must match.` : '';
 }
 
-/** Why the saved applications and the open windows could not be read. */
 export function lookFailedText(error: string): string {
   return `Couldn't read the saved applications and the open windows: ${sentence(error)} Refresh to try again.`;
 }
