@@ -196,6 +196,7 @@ function SearchedCapture({
     <Capture
       key={startedOver}
       choice={{ app, name: found?.name ?? 'the application' }}
+      file={found?.summary.file ?? null}
       absent={absence === null || panel === null ? null : { reason: absence.reason, panel }}
       windowNotes={
         <>
