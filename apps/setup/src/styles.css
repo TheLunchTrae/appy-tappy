@@ -3156,6 +3156,13 @@ tr.draft-row > td:not(.end):not(.row-actions) {
   overflow-wrap: anywhere;
 }
 
+/* What the import dialog shows and asks of one of the file's applications. */
+.import-app {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 /* The automations a shared file holds, each with when it runs and what it does. */
 .import-automations ul {
   list-style: none;
