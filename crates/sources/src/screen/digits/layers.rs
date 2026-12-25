@@ -1083,10 +1083,6 @@ fn spread(
 mod tests {
     use super::*;
 
-    const fn rgb(red: u8, green: u8, blue: u8) -> Rgb {
-        Rgb { red, green, blue }
-    }
-
     #[test]
     fn a_pixel_at_a_rows_end_has_no_neighbor_in_the_next_row() {
         let neighbors = |at| {
@@ -1104,26 +1100,34 @@ mod tests {
         // Red differs by `TELLING` between the two, so a color as far past
         // one of them as a blend may lie is a blend, though it is further
         // from the other than colors that share a channel may be.
-        let (one, other) = (rgb(0, 0, 0), rgb(TELLING, 0, 0));
-        assert!(between(rgb(60, 0, 0), one, other));
-        assert!(!between(rgb(61, 0, 0), one, other));
+        let (one, other) = (Rgb::new(0, 0, 0), Rgb::new(TELLING, 0, 0));
+        assert!(between(Rgb::new(60, 0, 0), one, other));
+        assert!(!between(Rgb::new(61, 0, 0), one, other));
     }
 
     #[test]
     fn three_colors_just_far_enough_apart_are_told_apart() {
         // The layer's color and the one it meets are each `TELLING` from
         // the background, in different channels.
-        let (own, met, background) = (rgb(TELLING, 0, 0), rgb(0, TELLING, 0), rgb(0, 0, 0));
+        let (own, met, background) = (
+            Rgb::new(TELLING, 0, 0),
+            Rgb::new(0, TELLING, 0),
+            Rgb::new(0, 0, 0),
+        );
         assert_eq!(unmixed(own, own, met, background), Some(u8::MAX));
         assert_eq!(unmixed(met, own, met, background), Some(0));
         // A color nearer the background than that, at 47, says nothing.
-        assert_eq!(unmixed(own, rgb(47, 0, 0), met, background), None);
-        assert_eq!(unmixed(own, own, rgb(0, 47, 0), background), None);
+        assert_eq!(unmixed(own, Rgb::new(47, 0, 0), met, background), None);
+        assert_eq!(unmixed(own, own, Rgb::new(0, 47, 0), background), None);
     }
 
     #[test]
     fn a_piece_of_a_color_between_two_others_is_a_blend_when_thin_with_both_close_by() {
-        let (black, gray, white) = (rgb(0, 0, 0), rgb(128, 128, 128), rgb(255, 255, 255));
+        let (black, gray, white) = (
+            Rgb::new(0, 0, 0),
+            Rgb::new(128, 128, 128),
+            Rgb::new(255, 255, 255),
+        );
         let found = [(black, false), (gray, true), (white, true)];
         // The gray pixels of `rows` that are blends, in order, and what
         // is left of the gray.
@@ -1160,11 +1164,11 @@ mod tests {
 
     #[test]
     fn a_blend_of_two_colors_just_far_enough_apart_is_shared_between_them() {
-        let (own, met) = (rgb(TELLING, 0, 0), rgb(0, 0, 0));
+        let (own, met) = (Rgb::new(TELLING, 0, 0), Rgb::new(0, 0, 0));
         assert_eq!(part(own, own, met), u8::MAX);
         assert_eq!(part(met, own, met), 0);
         // Colors nearer than that, at 47, are one, and the pixel is all
         // the layer's.
-        assert_eq!(part(met, rgb(47, 0, 0), met), u8::MAX);
+        assert_eq!(part(met, Rgb::new(47, 0, 0), met), u8::MAX);
     }
 }

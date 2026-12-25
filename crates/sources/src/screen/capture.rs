@@ -338,10 +338,7 @@ mod tests {
             self.asked
                 .send(Asked::Start(window, crop))
                 .map_err(io::Error::other)?;
-            let window_size = Size {
-                width: 640,
-                height: 480,
-            };
+            let window_size = Size::new(640, 480);
             for frame in &self.frames {
                 let next = handler(match frame {
                     Ok(image) => Ok(Frame {
@@ -373,14 +370,7 @@ mod tests {
     }
 
     fn pixel(gray: u8) -> Image {
-        Image::new(
-            Size {
-                width: 1,
-                height: 1,
-            },
-            vec![gray, gray, gray, u8::MAX],
-        )
-        .unwrap()
+        Image::new(Size::new(1, 1), vec![gray, gray, gray, u8::MAX]).unwrap()
     }
 
     #[test]
@@ -388,13 +378,7 @@ mod tests {
         let (capture, asked) = fake(vec![Ok(pixel(10)), Ok(pixel(20))]);
         let region = Region::new(5, 6, 1, 1).unwrap();
         let (size, image) = grab(&capture, 7, region, Duration::from_secs(5)).unwrap();
-        assert_eq!(
-            size,
-            Size {
-                width: 640,
-                height: 480
-            }
-        );
+        assert_eq!(size, Size::new(640, 480));
         assert_eq!(image, pixel(10));
         assert_eq!(
             asked.try_iter().collect::<Vec<_>>(),
@@ -441,16 +425,12 @@ mod tests {
         }
     }
 
-    const fn size(width: u32, height: u32) -> Size {
-        Size { width, height }
-    }
-
     #[test]
     fn a_window_s_content_leaves_out_its_title_bar_and_borders() {
         let frame = bounds(100, 50, 900, 681);
         let client = bounds(101, 81, 899, 680);
         assert_eq!(
-            content(frame, client, size(800, 631)),
+            content(frame, client, Size::new(800, 631)),
             Region::new(1, 31, 798, 599)
         );
     }
@@ -459,13 +439,13 @@ mod tests {
     fn a_window_drawn_to_its_edges_is_all_content() {
         let screen = bounds(-1920, 0, 0, 1080);
         assert_eq!(
-            content(screen, screen, size(1920, 1080)),
+            content(screen, screen, Size::new(1920, 1080)),
             Region::new(0, 0, 1920, 1080)
         );
         // A client area larger than the frame, as when a maximized window's
         // reaches past the screen, still gives only the capture.
         assert_eq!(
-            content(screen, bounds(-1928, -8, 8, 1088), size(1920, 1080)),
+            content(screen, bounds(-1928, -8, 8, 1088), Size::new(1920, 1080)),
             Region::new(0, 0, 1920, 1080)
         );
     }
@@ -478,7 +458,11 @@ mod tests {
             bounds(900, 0, 1000, 600),
             bounds(0, -100, 800, -10),
         ] {
-            assert_eq!(content(frame, client, size(800, 600)), None, "{client:?}");
+            assert_eq!(
+                content(frame, client, Size::new(800, 600)),
+                None,
+                "{client:?}"
+            );
         }
     }
 
@@ -537,7 +521,7 @@ mod tests {
                 add(right, shifts.2),
                 add(bottom, shifts.3),
             );
-            let captured = size(captured.0, captured.1);
+            let captured = Size::new(captured.0, captured.1);
             if let Some(area) = content(frame, client, captured) {
                 prop_assert!(area.fits(captured), "{area:?}");
             }
@@ -653,10 +637,7 @@ mod tests {
 
     #[test]
     fn a_frame_s_latency_adds_its_delay_to_the_time_since_it_arrived() {
-        let size = Size {
-            width: 1,
-            height: 1,
-        };
+        let size = Size::new(1, 1);
         let picture = Image::new(size, vec![0, 0, 0, u8::MAX]).unwrap();
         let frame = Frame {
             window_size: picture.size(),

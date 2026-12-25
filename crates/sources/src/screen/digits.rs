@@ -1603,7 +1603,7 @@ impl Error for ReadError {}
 mod tests {
     use proptest::prelude::*;
 
-    use super::drawn::{Bgr, Colors, Pen, Percent, draw as draw_text};
+    use super::drawn::{Bgr, Colors, Pen, Percent, draw as draw_text, draw_in, margined, paint};
     use super::*;
     use crate::screen::Size;
 
@@ -1697,41 +1697,7 @@ mod tests {
     const WHITE: Bgr = [255, 255, 255];
     const BLACK: Bgr = [0, 0, 0];
 
-    fn paint(rows: &[&str], palette: impl Fn(char) -> Bgr) -> Image {
-        let size = Size {
-            width: u32::try_from(rows[0].len()).unwrap(),
-            height: u32::try_from(rows.len()).unwrap(),
-        };
-        let bgra = rows
-            .iter()
-            .flat_map(|row| row.chars())
-            .flat_map(|cell| {
-                let [blue, green, red] = palette(cell);
-                [blue, green, red, 255]
-            })
-            .collect();
-        Image::new(size, bgra).unwrap()
-    }
-
-    /// `rows` with a blank cell on every side: a reader takes none of an
-    /// image's outermost pixels for ink.
-    fn margined(rows: &[&str]) -> Vec<String> {
-        let mut all: Vec<String> = rows.iter().map(|row| format!(".{row}.")).collect();
-        let blank = ".".repeat(all[0].len());
-        all.insert(0, blank.clone());
-        all.push(blank);
-        all
-    }
-
-    /// Draws `rows` of `#` in `ink` and `.` in `paper`, with a margin of
-    /// `paper` a pixel wide around them.
-    fn draw_in(rows: &[&str], ink: Bgr, paper: Bgr) -> Image {
-        let rows = margined(rows);
-        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
-        paint(&rows, |cell| if cell == '#' { ink } else { paper })
-    }
-
-    fn draw(rows: &[&str]) -> Image {
+    fn draw(rows: &[impl AsRef<str>]) -> Image {
         draw_in(rows, WHITE, BLACK)
     }
 
@@ -1834,10 +1800,11 @@ mod tests {
         assert!(!number_text("3.", false).ended);
     }
 
-    fn scaled(rows: &[&str], scale: usize) -> Vec<String> {
+    fn scaled(rows: &[impl AsRef<str>], scale: usize) -> Vec<String> {
         rows.iter()
             .flat_map(|row| {
                 let wide: String = row
+                    .as_ref()
                     .chars()
                     .flat_map(|cell| std::iter::repeat_n(cell, scale))
                     .collect();
@@ -1970,12 +1937,10 @@ mod tests {
             .zip(ring(41))
             .map(|(letter, digit)| format!("{letter}.{digit}"))
             .collect();
-        let rows: Vec<&str> = both.iter().map(String::as_str).collect();
         let mut reader = DigitReader::new();
-        reader.learn(&draw(&rows), "O0").unwrap();
+        reader.learn(&draw(&both), "O0").unwrap();
         assert_eq!(reader.lookalikes(), [('O', '0')]);
-        let letter = ring(40);
-        let letter = draw(&letter.iter().map(String::as_str).collect::<Vec<_>>());
+        let letter = draw(&ring(40));
         // A reader of both takes the shape for neither.
         assert_eq!(
             reader.read(&letter, false),
@@ -2039,11 +2004,8 @@ mod tests {
             _ => BLACK,
         };
         let rows: Vec<String> = TWELVE.iter().map(|row| format!("{row}...w")).collect();
-        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
         for scale in [1, 2] {
-            let rows = scaled(&rows, scale);
-            let rows = margined(&rows.iter().map(String::as_str).collect::<Vec<_>>());
-            let image = paint(&rows.iter().map(String::as_str).collect::<Vec<_>>(), colors);
+            let image = paint(&margined(&scaled(&rows, scale)), colors);
             assert_eq!(twelve().read(&image, false), Ok(number(121.0)), "{scale}");
             assert_eq!(DigitReader::new().learn(&image, "121"), Ok(()), "{scale}");
         }
@@ -2058,11 +2020,7 @@ mod tests {
             'b' => [255, 0, 0],
             _ => BLACK,
         };
-        let read = |rows: &[String]| {
-            let rows = margined(&rows.iter().map(String::as_str).collect::<Vec<_>>());
-            let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
-            reader.read(&paint(&rows, colors), false)
-        };
+        let read = |rows: &[String]| reader.read(&paint(&margined(rows), colors), false);
         // A red "1" three columns to the right of a white "12": the reader
         // knows every character of the two colors together.
         let after: Vec<String> = TWELVE.iter().map(|row| format!("{row}...r")).collect();
@@ -2114,7 +2072,7 @@ mod tests {
                 TWELVE.map(|row| format!("{row}{}rr", ".".repeat(scale))),
                 TWELVE.map(|row| format!("rr{}{row}", ".".repeat(scale))),
             ] {
-                let mut rows = scaled(&rows.iter().map(String::as_str).collect::<Vec<_>>(), scale);
+                let mut rows = scaled(&rows, scale);
                 // One blank column between the number and the shape.
                 let blank = if rows[0].starts_with('r') {
                     2 * scale..3 * scale - 1
@@ -2156,7 +2114,6 @@ mod tests {
         noisy.extend([".....", "....#"]);
         assert_eq!(reader.shapes(&draw(&noisy)), Ok(twelve.clone()));
         let big = scaled(&TWELVE, 4);
-        let big: Vec<&str> = big.iter().map(String::as_str).collect();
         assert_eq!(
             reader.shapes(&draw_in(&big, [40, 200, 250], [90, 30, 10])),
             Ok(twelve.clone())
@@ -2256,11 +2213,7 @@ mod tests {
         let tone = DigitReader::new()
             .tone(&banded, Region::new(1, 1, 3, 4).unwrap())
             .unwrap();
-        let dark = Rgb {
-            red: 20,
-            green: 20,
-            blue: 20,
-        };
+        let dark = Rgb::new(20, 20, 20);
         assert_eq!(tone, Tone::Unlike(dark));
         let like = tone.ink(&banded);
         assert!(like.at(2, 1) && like.at(2, 4) && !like.at(1, 1));
@@ -2400,10 +2353,7 @@ mod tests {
 
     #[test]
     fn a_region_is_read_from_the_pixels_around_it_too() {
-        let window = Size {
-            width: 20,
-            height: 10,
-        };
+        let window = Size::new(20, 10);
         let region = |x, y, width, height| Region::new(x, y, width, height).unwrap();
         for (drawn, read) in [
             (region(5, 3, 4, 2), region(4, 2, 6, 4)),
@@ -2453,10 +2403,10 @@ mod tests {
     }
 
     fn canvas(height: u32) -> Size {
-        Size {
-            width: height.checked_mul(9).expect("a small canvas"),
-            height: height.checked_mul(2).expect("a small canvas"),
-        }
+        Size::new(
+            height.checked_mul(9).expect("a small canvas"),
+            height.checked_mul(2).expect("a small canvas"),
+        )
     }
 
     /// A pen for digits `height` pixels tall, starting `across` pixels
@@ -2607,7 +2557,7 @@ mod tests {
                     .collect()
             })
             .collect();
-        draw(&rows.iter().map(String::as_str).collect::<Vec<_>>())
+        draw(&rows)
     }
 
     /// The pixels of a square `side` pixels long whose first is at
@@ -2645,11 +2595,7 @@ mod tests {
                 .into_iter()
                 .map(|layer| layers.color(layer))
                 .collect();
-            let white = Rgb {
-                red: 255,
-                green: 255,
-                blue: 255,
-            };
+            let white = Rgb::new(255, 255, 255);
             assert_eq!(colors, [Some(white), None]);
         }
     }
@@ -2896,7 +2842,6 @@ mod tests {
         let both: Vec<String> = (0..32)
             .map(|row| format!("{}.{}", three(row), nine(row)))
             .collect();
-        let both: Vec<&str> = both.iter().map(String::as_str).collect();
         let nine = draw(&(0..32).map(nine).collect::<Vec<_>>());
         let mut reader = DigitReader::new();
         reader.learn(&draw(&both), "39").unwrap();
@@ -3051,10 +2996,7 @@ mod tests {
             .iter()
             .map(|&(text, colors, wide)| {
                 let width = height.checked_mul(wide).expect("a small canvas");
-                let size = Size {
-                    width,
-                    height: tall,
-                };
+                let size = Size::new(width, tall);
                 let pen = Pen {
                     colors,
                     ..pen(height, 0.3)
@@ -3078,14 +3020,7 @@ mod tests {
             }
         }
         let width = drawn.iter().map(|&(_, width)| width).sum();
-        Image::new(
-            Size {
-                width,
-                height: tall,
-            },
-            pixels,
-        )
-        .expect("a pixel for each of the canvas's")
+        Image::new(Size::new(width, tall), pixels).expect("a pixel for each of the canvas's")
     }
 
     #[test]
@@ -3257,9 +3192,7 @@ mod tests {
     /// `rows` with a margin, in white for `#`, gold for `g`, and red for
     /// `r`, on black.
     fn in_three_colors(rows: &[&str]) -> Image {
-        let rows = margined(rows);
-        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
-        paint(&rows, |cell| match cell {
+        paint(&margined(rows), |cell| match cell {
             '#' => WHITE,
             'g' => [0, 215, 255],
             'r' => [0, 0, 255],

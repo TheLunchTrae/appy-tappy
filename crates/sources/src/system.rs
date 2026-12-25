@@ -464,13 +464,7 @@ mod tests {
             right,
             bottom,
         };
-        assert_eq!(
-            bounds(10, 20, 30, 60).size(),
-            Some(Size {
-                width: 20,
-                height: 40
-            })
-        );
+        assert_eq!(bounds(10, 20, 30, 60).size(), Some(Size::new(20, 40)));
         assert_eq!(bounds(10, 20, 10, 60).size(), None);
         assert_eq!(bounds(10, 20, 30, 20).size(), None);
         assert_eq!(bounds(30, 20, 10, 60).size(), None);

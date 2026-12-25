@@ -119,7 +119,7 @@ mod tests {
     fn line(blues: &[u8]) -> Image {
         let width = u32::try_from(blues.len()).expect("short");
         Image::new(
-            Size { width, height: 1 },
+            Size::new(width, 1),
             blues
                 .iter()
                 .flat_map(|&blue| [blue, 0, 0, u8::MAX])
@@ -130,10 +130,6 @@ mod tests {
 
     fn blues(image: &Image) -> Vec<u8> {
         image.pixels().iter().map(|pixel| pixel[0]).collect()
-    }
-
-    fn size(width: u32, height: u32) -> Size {
-        Size { width, height }
     }
 
     /// `picture` redrawn at `size`, every pixel kept.
@@ -147,19 +143,22 @@ mod tests {
     #[test]
     fn shrinking_averages_and_growing_takes_the_nearest_pixel() {
         let edge = line(&[0, 0, 255, 255]);
-        assert_eq!(blues(&whole(&edge, size(2, 1))), [0, 255]);
+        assert_eq!(blues(&whole(&edge, Size::new(2, 1))), [0, 255]);
         // Three into two: the middle pixel's old pixels are split, so each
         // new one averages the old pixels it starts in.
-        assert_eq!(blues(&whole(&line(&[0, 100, 200]), size(2, 1))), [0, 150]);
+        assert_eq!(
+            blues(&whole(&line(&[0, 100, 200]), Size::new(2, 1))),
+            [0, 150]
+        );
         // A blend at the edge rounds to the nearest level.
-        assert_eq!(blues(&whole(&line(&[0, 255]), size(1, 1))), [128]);
+        assert_eq!(blues(&whole(&line(&[0, 255]), Size::new(1, 1))), [128]);
         // Growing keeps the edge sharp: each new pixel copies one old one.
         assert_eq!(
-            blues(&whole(&edge, size(8, 1))),
+            blues(&whole(&edge, Size::new(8, 1))),
             [0, 0, 0, 0, 255, 255, 255, 255]
         );
         assert_eq!(
-            blues(&whole(&line(&[0, 255]), size(3, 1))),
+            blues(&whole(&line(&[0, 255]), Size::new(3, 1))),
             [0, 255, 255],
             "the middle center is on the second"
         );
@@ -169,33 +168,33 @@ mod tests {
     #[test]
     fn rows_resample_like_columns() {
         let column = Image::new(
-            size(1, 4),
+            Size::new(1, 4),
             [0, 0, 255, 255]
                 .iter()
                 .flat_map(|&blue| [blue, 0, 0, u8::MAX])
                 .collect(),
         )
         .expect("matching length");
-        assert_eq!(blues(&whole(&column, size(1, 2))), [0, 255]);
-        assert_eq!(blues(&whole(&column, size(2, 2))), [0, 0, 255, 255]);
+        assert_eq!(blues(&whole(&column, Size::new(1, 2))), [0, 255]);
+        assert_eq!(blues(&whole(&column, Size::new(2, 2))), [0, 0, 255, 255]);
     }
 
     #[test]
     fn a_mask_keeps_what_half_its_pixels_keep_and_colors_from_them() {
         let picture = line(&[10, 200, 30, 50]);
         let kept = [false, true, false, false];
-        let (half, mask) = resample(&picture, &kept, size(2, 1)).expect("resamples");
+        let (half, mask) = resample(&picture, &kept, Size::new(2, 1)).expect("resamples");
         // The first new pixel covers one kept pixel of two, so it is kept and
         // takes the kept one's color; the second covers none.
         assert_eq!(mask, [true, false]);
         assert_eq!(blues(&half), [200, 40]);
-        let (grown, mask) = resample(&picture, &kept, size(8, 1)).expect("resamples");
+        let (grown, mask) = resample(&picture, &kept, Size::new(8, 1)).expect("resamples");
         assert_eq!(mask, [false, false, true, true, false, false, false, false]);
         assert_eq!(blues(&grown), [10, 10, 200, 200, 30, 30, 50, 50]);
         let (_, sparse) = resample(
             &line(&[0, 0, 0, 0]),
             &[true, false, false, false],
-            size(1, 1),
+            Size::new(1, 1),
         )
         .expect("resamples");
         assert_eq!(sparse, [false], "one kept pixel of four is too few");
@@ -204,9 +203,9 @@ mod tests {
     #[test]
     fn nothing_resamples_to_or_from_no_pixels() {
         let picture = line(&[1, 2]);
-        assert!(resample(&picture, &[true, true], size(0, 1)).is_none());
-        assert!(resample(&picture, &[true, true], size(1, 0)).is_none());
-        assert!(resample(&picture, &[true], size(1, 1)).is_none());
+        assert!(resample(&picture, &[true, true], Size::new(0, 1)).is_none());
+        assert!(resample(&picture, &[true, true], Size::new(1, 0)).is_none());
+        assert!(resample(&picture, &[true], Size::new(1, 1)).is_none());
         assert_eq!(spans(0, 3), None);
         assert_eq!(spans(3, 0), None);
     }

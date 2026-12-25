@@ -645,15 +645,11 @@ impl Tally {
 mod tests {
     use super::*;
 
-    const fn rgb(red: u8, green: u8, blue: u8) -> Rgb {
-        Rgb { red, green, blue }
-    }
-
     const fn gray(level: u8) -> Rgb {
-        rgb(level, level, level)
+        Rgb::new(level, level, level)
     }
 
-    const BLUE: Rgb = rgb(60, 120, 200);
+    const BLUE: Rgb = Rgb::new(60, 120, 200);
 
     /// The side of a picture's edge its shade lies on, and the edge's
     /// row or column.
@@ -691,10 +687,7 @@ mod tests {
             .collect()
     }
 
-    const SIZE: Size = Size {
-        width: 16,
-        height: 16,
-    };
+    const SIZE: Size = Size::new(16, 16);
 
     /// `pixels`, 16 to a row, with what `part(x, y)` leaves of each.
     fn under(pixels: &[Rgb], part: impl Fn(usize, usize) -> u32) -> Vec<Rgb> {
@@ -747,7 +740,7 @@ mod tests {
     fn a_color_is_another_under_a_shade_that_leaves_a_fifth_of_it_to_all_but_the_whole() {
         // Half of each of red, green, and blue.
         assert_eq!(part(WHITE, gray(127)), Some(127));
-        assert_eq!(part(BLUE, rgb(30, 60, 100)), Some(128));
+        assert_eq!(part(BLUE, Rgb::new(30, 60, 100)), Some(128));
         // A fifth of it, and no less.
         assert_eq!(part(WHITE, gray(51)), Some(51));
         assert_eq!(part(WHITE, gray(50)), None);
@@ -756,8 +749,11 @@ mod tests {
         assert_eq!(part(gray(200), gray(200)), None);
         assert_eq!(part(gray(127), WHITE), None);
         // The same part of red, green, and blue, within 12 of each.
-        assert_eq!(part(rgb(200, 200, 0), rgb(100, 100, 12)), Some(128));
-        assert_eq!(part(rgb(200, 200, 0), rgb(100, 100, 13)), None);
+        assert_eq!(
+            part(Rgb::new(200, 200, 0), Rgb::new(100, 100, 12)),
+            Some(128)
+        );
+        assert_eq!(part(Rgb::new(200, 200, 0), Rgb::new(100, 100, 13)), None);
         // Black is a part of nothing.
         assert_eq!(part(gray(0), gray(0)), None);
     }
@@ -765,16 +761,20 @@ mod tests {
     #[test]
     fn what_a_color_s_pixels_show_is_the_middle_one_of_them() {
         let pixels = [
-            (Some(1), rgb(10, 0, 50)),
-            (Some(1), rgb(30, 0, 40)),
-            (None, rgb(200, 200, 200)),
-            (Some(1), rgb(20, 90, 60)),
-            (Some(0), rgb(7, 8, 9)),
-            (Some(5), rgb(1, 1, 1)),
+            (Some(1), Rgb::new(10, 0, 50)),
+            (Some(1), Rgb::new(30, 0, 40)),
+            (None, Rgb::new(200, 200, 200)),
+            (Some(1), Rgb::new(20, 90, 60)),
+            (Some(0), Rgb::new(7, 8, 9)),
+            (Some(5), Rgb::new(1, 1, 1)),
         ];
         assert_eq!(
             held(pixels.into_iter(), 3),
-            [Some((1, rgb(7, 8, 9))), Some((3, rgb(20, 0, 50))), None]
+            [
+                Some((1, Rgb::new(7, 8, 9))),
+                Some((3, Rgb::new(20, 0, 50))),
+                None
+            ]
         );
     }
 
@@ -825,7 +825,7 @@ mod tests {
         // The block's color is the one pair: the ground is so dark that
         // the shade leaves it within one color. The block's pixels leave
         // the edge anywhere from 12 to 16 across, and the ground says 14.
-        let ground = rgb(20, 40, 70);
+        let ground = Rgb::new(20, 40, 70);
         let plain: Vec<Rgb> = block(WHITE, ground)
             .into_iter()
             .zip(0_usize..)
@@ -851,7 +851,7 @@ mod tests {
             _ => 128,
         };
         let shaded = under(&plain, soft);
-        let lit = lit_of(&shaded, &[BLUE, WHITE, rgb(30, 60, 100), gray(127)]).unwrap();
+        let lit = lit_of(&shaded, &[BLUE, WHITE, Rgb::new(30, 60, 100), gray(127)]).unwrap();
         assert!(restores(&lit, &plain), "{lit:?}");
     }
 
@@ -871,7 +871,10 @@ mod tests {
         assert_eq!(kept(&row([24, 9, 9, 9]), &row([48, 47, 47, 47])), None);
         assert_eq!(kept(&row([0, 0, 0, 0]), &row([0, 0, 0, 0])), None);
         // The lightest of red, green, and blue says how light.
-        assert_eq!(kept(&[rgb(0, 30, 5)], &[rgb(60, 0, 10)]), Some(128));
+        assert_eq!(
+            kept(&[Rgb::new(0, 30, 5)], &[Rgb::new(60, 0, 10)]),
+            Some(128)
+        );
     }
 
     #[test]
@@ -921,7 +924,7 @@ mod tests {
         // nothing. One in 16 of those that show a color shaded is too
         // many as it is, and fewer is not.
         let ground = gray(100);
-        let green = rgb(0, 90, 0);
+        let green = Rgb::new(0, 90, 0);
         let picture = |plain: usize, other: usize| -> Vec<Rgb> {
             let shaded = under(&block(WHITE, ground), |_, y| if y >= 8 { 128 } else { 256 });
             (0_usize..)
@@ -956,7 +959,7 @@ mod tests {
         let lit = |mark: Rgb| lit_of(&panels(mark), &[WHITE, gray(127)]);
         assert!(lit(gray(138)).is_some());
         assert_eq!(lit(gray(139)), None);
-        assert_eq!(lit(rgb(0, 139, 0)), None);
+        assert_eq!(lit(Rgb::new(0, 139, 0)), None);
         assert_eq!(lit(WHITE), None);
     }
 
@@ -1031,7 +1034,7 @@ mod tests {
         assert!(column([gray(22), gray(22)]).shows(WHITE, gray(64)));
         assert!(!column([gray(22), gray(23)]).shows(WHITE, gray(64)));
         // A color the shade can't leave.
-        assert!(!column([gray(10), gray(10)]).shows(rgb(255, 0, 0), gray(64)));
+        assert!(!column([gray(10), gray(10)]).shows(Rgb::new(255, 0, 0), gray(64)));
     }
 
     #[test]

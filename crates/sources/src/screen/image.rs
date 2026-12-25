@@ -43,6 +43,12 @@ pub struct Size {
 }
 
 impl Size {
+    /// `width` by `height` pixels.
+    #[must_use]
+    pub const fn new(width: u32, height: u32) -> Self {
+        Self { width, height }
+    }
+
     /// The number of pixels.
     #[must_use]
     pub const fn pixels(self) -> u64 {
@@ -101,6 +107,12 @@ pub struct Rgb {
 }
 
 impl Rgb {
+    /// The color with these channels.
+    #[must_use]
+    pub const fn new(red: u8, green: u8, blue: u8) -> Self {
+        Self { red, green, blue }
+    }
+
     /// The color of `pixel`, as `[blue, green, red, unused]` like
     /// [`Image::pixels`] holds it.
     #[must_use]
@@ -711,15 +723,12 @@ mod tests {
             .iter()
             .flat_map(|&[red, green, blue]| [blue, green, red, u8::MAX])
             .collect();
-        Image::new(Size { width, height }, bgra).unwrap()
+        Image::new(Size::new(width, height), bgra).unwrap()
     }
 
     #[test]
     fn a_region_outside_the_window_carries_the_windows_size() {
-        let window_size = Size {
-            width: 640,
-            height: 480,
-        };
+        let window_size = Size::new(640, 480);
         let error = io::Error::from(OutsideWindow { window_size });
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(
@@ -736,27 +745,21 @@ mod tests {
 
     #[test]
     fn a_color_is_as_far_as_its_farthest_channel() {
-        let color = |red, green, blue| Rgb { red, green, blue };
-        let red = color(200, 20, 20);
-        assert_eq!(red.farthest_channel(color(197, 25, 20)), 5);
-        assert_eq!(red.farthest_channel(color(200, 20, 13)), 7);
-        assert_eq!(red.farthest_channel(color(209, 20, 20)), 9);
+        let red = Rgb::new(200, 20, 20);
+        assert_eq!(red.farthest_channel(Rgb::new(197, 25, 20)), 5);
+        assert_eq!(red.farthest_channel(Rgb::new(200, 20, 13)), 7);
+        assert_eq!(red.farthest_channel(Rgb::new(209, 20, 20)), 9);
         // Exactly the tolerance is near; one more is not, on any channel.
-        assert!(red.near(color(210, 10, 30), 10));
-        assert!(!red.near(color(211, 20, 20), 10));
-        assert!(!red.near(color(200, 9, 20), 10));
-        assert!(!red.near(color(200, 20, 31), 10));
-        assert_eq!(Rgb::of_pixel([3, 2, 1, 255]), color(1, 2, 3));
+        assert!(red.near(Rgb::new(210, 10, 30), 10));
+        assert!(!red.near(Rgb::new(211, 20, 20), 10));
+        assert!(!red.near(Rgb::new(200, 9, 20), 10));
+        assert!(!red.near(Rgb::new(200, 20, 31), 10));
+        assert_eq!(Rgb::of_pixel([3, 2, 1, 255]), Rgb::new(1, 2, 3));
     }
 
     #[test]
     fn a_saved_region_converts_field_by_field() {
-        let region = RegionDef {
-            x: 1,
-            y: 2,
-            width: 3,
-            height: 4,
-        };
+        let region = RegionDef::new(1, 2, 3, 4);
         assert_eq!(
             Region::try_from(region),
             Ok(Region::new(1, 2, 3, 4).unwrap())
@@ -784,10 +787,7 @@ mod tests {
 
     #[test]
     fn a_region_fits_only_inside_the_frame() {
-        let frame = Size {
-            width: 10,
-            height: 5,
-        };
+        let frame = Size::new(10, 5);
         assert!(Region::new(8, 3, 2, 2).unwrap().fits(frame));
         assert!(!Region::new(9, 3, 2, 2).unwrap().fits(frame));
         assert!(!Region::new(8, 4, 2, 2).unwrap().fits(frame));
@@ -796,22 +796,13 @@ mod tests {
 
     #[test]
     fn images_hold_four_bytes_per_pixel() {
-        let size = Size {
-            width: 2,
-            height: 1,
-        };
+        let size = Size::new(2, 1);
         assert!(matches!(
             Image::new(size, vec![0; 7]),
             Err(ImageError::Length { .. })
         ));
         assert!(matches!(
-            Image::new(
-                Size {
-                    width: 0,
-                    height: 1
-                },
-                Vec::new()
-            ),
+            Image::new(Size::new(0, 1), Vec::new()),
             Err(ImageError::Empty)
         ));
         assert!(Image::new(size, vec![0; 8]).is_ok());
@@ -831,14 +822,7 @@ mod tests {
                 [16, 17, 18],
             ],
         );
-        assert_eq!(
-            picture.pixel(2, 1),
-            Some(Rgb {
-                red: 16,
-                green: 17,
-                blue: 18
-            })
-        );
+        assert_eq!(picture.pixel(2, 1), Some(Rgb::new(16, 17, 18)));
         assert_eq!(picture.pixel(3, 0), None);
         assert_eq!(picture.pixel(0, 2), None);
         let cropped = picture.crop(Region::new(1, 1, 2, 1).unwrap()).unwrap();
@@ -904,14 +888,7 @@ mod tests {
             picture.encode_png_masked(&full).unwrap(),
             picture.encode_png().unwrap()
         );
-        let other = Mask::new(
-            Size {
-                width: 1,
-                height: 1,
-            },
-            vec![true],
-        )
-        .unwrap();
+        let other = Mask::new(Size::new(1, 1), vec![true]).unwrap();
         assert!(matches!(
             picture.encode_png_masked(&other),
             Err(ImageError::Mask(MaskError::SizeMismatch { .. }))
@@ -953,7 +930,7 @@ mod tests {
         ));
         assert!(Image::decode_png(&gray_png(MAX_PNG_SIDE, 1)).is_ok());
         assert!(Image::decode_png(&gray_png(1, MAX_PNG_SIDE)).is_ok());
-        let size = |width, height| Size { width, height };
+        let size = |width, height| Size::new(width, height);
         // 4050 by 8192 is exactly as many pixels as the largest picture.
         for fits in [
             LARGEST_PICTURE,
@@ -995,10 +972,7 @@ mod tests {
 
     #[test]
     fn a_picture_larger_than_appytappy_reads_is_not_written() {
-        let size = Size {
-            width: 7681,
-            height: 4320,
-        };
+        let size = Size::new(7681, 4320);
         let length = size.bytes().unwrap();
         // The refusal reads none of the pixels, so the zeroed memory is
         // never touched.
@@ -1065,37 +1039,21 @@ mod tests {
     fn a_frame_buffer_reuses_its_allocation() {
         let mut buffer = FrameBuffer::default();
         assert!(buffer.image().is_none());
-        let large = Size {
-            width: 4,
-            height: 4,
-        };
+        let large = Size::new(4, 4);
         buffer.prepare(large).unwrap().fill(7);
         let capacity = buffer.image().unwrap().bgra.capacity();
-        let small = Size {
-            width: 2,
-            height: 1,
-        };
+        let small = Size::new(2, 1);
         assert_eq!(buffer.prepare(small).unwrap().len(), 8);
         let image = buffer.image().unwrap();
         assert_eq!(image.size(), small);
         assert_eq!(image.bgra.capacity(), capacity);
-        assert!(
-            buffer
-                .prepare(Size {
-                    width: 0,
-                    height: 1
-                })
-                .is_err()
-        );
+        assert!(buffer.prepare(Size::new(0, 1)).is_err());
     }
 
     #[test]
     fn a_frame_buffer_copies_pitched_rows() {
         let mut buffer = FrameBuffer::default();
-        let size = Size {
-            width: 1,
-            height: 2,
-        };
+        let size = Size::new(1, 2);
         // Two four-byte rows, each padded to six bytes; the last row needs no
         // padding after it.
         let source = [1, 2, 3, 4, 0, 0, 5, 6, 7, 8];
@@ -1115,10 +1073,7 @@ mod tests {
 
     #[test]
     fn pitched_rows_end_with_the_last_row_s_pixels() {
-        let size = Size {
-            width: 2,
-            height: 3,
-        };
+        let size = Size::new(2, 3);
         assert_eq!(FrameBuffer::pitched_len(size, 8).unwrap(), 24);
         assert_eq!(FrameBuffer::pitched_len(size, 12).unwrap(), 32);
         assert!(matches!(
@@ -1129,16 +1084,7 @@ mod tests {
             FrameBuffer::pitched_len(size, usize::MAX),
             Err(ImageError::TooLarge { .. })
         ));
-        for empty in [
-            Size {
-                width: 0,
-                height: 3,
-            },
-            Size {
-                width: 2,
-                height: 0,
-            },
-        ] {
+        for empty in [Size::new(0, 3), Size::new(2, 0)] {
             assert!(matches!(
                 FrameBuffer::pitched_len(empty, 8),
                 Err(ImageError::Empty)

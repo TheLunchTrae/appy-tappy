@@ -114,16 +114,8 @@ mod tests {
     use crate::screen::check::{BarFill, ColorMatch, ImageMatch, StateMatch};
     use crate::screen::digits::DigitReader;
 
-    const WHITE: Rgb = Rgb {
-        red: 255,
-        green: 255,
-        blue: 255,
-    };
-    const BLACK: Rgb = Rgb {
-        red: 0,
-        green: 0,
-        blue: 0,
-    };
+    const WHITE: Rgb = Rgb::new(255, 255, 255);
+    const BLACK: Rgb = Rgb::new(0, 0, 0);
 
     /// Draws `rows` of `#` (white) and `.` (black) as an image.
     fn draw(rows: &[&str]) -> Image {
@@ -134,10 +126,10 @@ mod tests {
                 bgra.extend_from_slice(&[value, value, value, 255]);
             }
         }
-        let size = Size {
-            width: u32::try_from(rows.first().map_or(0, |row| row.len())).expect("fits"),
-            height: u32::try_from(rows.len()).expect("fits"),
-        };
+        let size = Size::new(
+            u32::try_from(rows.first().map_or(0, |row| row.len())).expect("fits"),
+            u32::try_from(rows.len()).expect("fits"),
+        );
         Image::new(size, bgra).expect("matching length")
     }
 
@@ -230,11 +222,7 @@ mod tests {
         };
         let check = Check::Color(color);
         let image = draw(&["##.."]);
-        let half = Rgb {
-            red: 127,
-            green: 127,
-            blue: 127,
-        };
+        let half = Rgb::new(127, 127, 127);
         assert_eq!(
             check.explain(&image),
             Ok(Workings::Color {

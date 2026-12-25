@@ -212,7 +212,7 @@ mod tests {
                 bgra.extend([gray, gray, gray, 255]);
             }
         }
-        Image::new(Size { width, height }, bgra).unwrap()
+        Image::new(Size::new(width, height), bgra).unwrap()
     }
 
     /// The grays of a 3x2 picture, row by row: each pixel differs.
@@ -287,13 +287,7 @@ mod tests {
     #[test]
     fn finds_the_picture_where_it_is() {
         let search = PictureSearch::new(picture(), None, 0).unwrap();
-        assert_eq!(
-            search.size(),
-            Size {
-                width: 3,
-                height: 2
-            }
-        );
+        assert_eq!(search.size(), Size::new(3, 2));
         for (x, y) in [(0, 0), (7, 4), (4, 1), (7, 0), (0, 4)] {
             assert_eq!(
                 search.find(&area(0, &[(x, y, 0)])),

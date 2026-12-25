@@ -280,16 +280,8 @@ mod tests {
                 name: "The progress".to_owned(),
                 origin: OriginDef::ByHand,
                 screen: ScreenDef {
-                    window_size: SizeDef {
-                        width: 800,
-                        height: 600,
-                    },
-                    region: RegionDef {
-                        x: 0,
-                        y: 0,
-                        width: 4,
-                        height: 2,
-                    },
+                    window_size: SizeDef::new(800, 600),
+                    region: RegionDef::new(0, 0, 4, 2),
                     check,
                     pin: None,
                     reading_area: false,
@@ -302,31 +294,17 @@ mod tests {
 
     fn bar() -> CheckDef {
         CheckDef::BarFill {
-            filled: ColorDef {
-                red: 255,
-                green: 0,
-                blue: 0,
-            },
-            empty: ColorDef {
-                red: 0,
-                green: 0,
-                blue: 0,
-            },
+            filled: ColorDef::new(255, 0, 0),
+            empty: ColorDef::new(0, 0, 0),
         }
     }
 
     /// A 4 by 2 picture of one gray.
     fn png() -> Vec<u8> {
-        Image::new(
-            Size {
-                width: 4,
-                height: 2,
-            },
-            vec![9; 32],
-        )
-        .expect("matching length")
-        .encode_png()
-        .expect("encodes")
+        Image::new(Size::new(4, 2), vec![9; 32])
+            .expect("matching length")
+            .encode_png()
+            .expect("encodes")
     }
 
     fn click(at: ClickAtDef) -> ActionDef {
@@ -352,16 +330,8 @@ mod tests {
     fn on_picture(image: &str, width: u32, press_x: u32) -> ActionDef {
         click(ClickAtDef::Picture {
             image: image.to_owned(),
-            window_size: SizeDef {
-                width: 800,
-                height: 600,
-            },
-            search: RegionDef {
-                x: 0,
-                y: 0,
-                width,
-                height: 10,
-            },
+            window_size: SizeDef::new(800, 600),
+            search: RegionDef::new(0, 0, width, 10),
             press: PointDef { x: press_x, y: 0 },
             tolerance: 10,
         })
@@ -474,10 +444,7 @@ mod tests {
     fn automations_of_one_load_build_a_reference_s_reader_once() {
         // One white column on black: the character `1`.
         let sample = Image::new(
-            Size {
-                width: 3,
-                height: 4,
-            },
+            Size::new(3, 4),
             [[0; 4], [255; 4], [0; 4]].concat().repeat(4),
         )
         .expect("matching length")

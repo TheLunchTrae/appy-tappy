@@ -153,14 +153,8 @@ mod tests {
     use super::super::saved::{SavedCheck, SavedValue};
     use super::*;
 
-    const WINDOW: Size = Size {
-        width: 16,
-        height: 12,
-    };
-    const SMALL: Size = Size {
-        width: 8,
-        height: 6,
-    };
+    const WINDOW: Size = Size::new(16, 12);
+    const SMALL: Size = Size::new(8, 6);
 
     fn frame(image: &Image, window_size: Size) -> Frame<'_> {
         Frame {
@@ -212,11 +206,7 @@ mod tests {
                     window_size: WINDOW,
                     region: region(x),
                     check: Check::Color(ColorMatch {
-                        color: Rgb {
-                            red: 255,
-                            green: 0,
-                            blue: 0,
-                        },
+                        color: Rgb::new(255, 0, 0),
                         tolerance: 0,
                     }),
                 },

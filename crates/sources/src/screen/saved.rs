@@ -792,39 +792,24 @@ mod tests {
     use appytappy_config::signal::{Number, Value};
 
     use super::*;
+    use crate::screen::digits::drawn::draw_in;
 
     const OFTEN: SizeChangesDef = SizeChangesDef::Often;
 
-    const RED: ColorDef = ColorDef {
-        red: 255,
-        green: 0,
-        blue: 0,
-    };
-    const GRAY: ColorDef = ColorDef {
-        red: 40,
-        green: 40,
-        blue: 40,
-    };
+    const RED: ColorDef = ColorDef::new(255, 0, 0);
+    const GRAY: ColorDef = ColorDef::new(40, 40, 40);
 
     /// A `width` by 2 image of one color.
     fn solid(width: u32, color: ColorDef) -> Image {
         let pixel = [color.blue, color.green, color.red, u8::MAX];
         let pixels = usize::try_from(width.checked_mul(2).expect("small")).expect("small");
-        Image::new(Size { width, height: 2 }, pixel.repeat(pixels)).expect("matching length")
+        Image::new(Size::new(width, 2), pixel.repeat(pixels)).expect("matching length")
     }
 
     fn screen(check: CheckDef) -> ScreenDef {
         ScreenDef {
-            window_size: SizeDef {
-                width: 800,
-                height: 600,
-            },
-            region: RegionDef {
-                x: 10,
-                y: 20,
-                width: 4,
-                height: 2,
-            },
+            window_size: SizeDef::new(800, 600),
+            region: RegionDef::new(10, 20, 4, 2),
             check,
             pin: None,
             reading_area: false,
@@ -954,11 +939,7 @@ mod tests {
 
     #[test]
     fn a_state_check_reads_the_state_its_region_shows() {
-        let white = ColorDef {
-            red: 255,
-            green: 255,
-            blue: 255,
-        };
+        let white = ColorDef::new(255, 255, 255);
         let files = pictures(&[("red.png", &solid(4, RED)), ("gray.png", &solid(4, GRAY))]);
         let built = build(
             &state_check(&[("Red", "red.png"), ("Gray", "gray.png")]),
@@ -978,10 +959,10 @@ mod tests {
     /// "11" as two separate red columns on gray, 4 by 2 pixels drawn
     /// `scale` times larger, with a pixel of gray around them.
     fn elevens(scale: u32) -> Image {
-        let size = Size {
-            width: scale.saturating_mul(4).saturating_add(2),
-            height: scale.saturating_mul(2).saturating_add(2),
-        };
+        let size = Size::new(
+            scale.saturating_mul(4).saturating_add(2),
+            scale.saturating_mul(2).saturating_add(2),
+        );
         let bgra = (0..size.height)
             .flat_map(|y| (0..size.width).map(move |x| (x, y)))
             .flat_map(|(x, y)| {
@@ -1034,7 +1015,7 @@ mod tests {
         );
         // The region with the pixel around it on each side, at the size it
         // was drawn at and at twice that.
-        let region_at = |width, height| built.at(size(width, height)).map(|at| at.region);
+        let region_at = |width, height| built.at(Size::new(width, height)).map(|at| at.region);
         assert_eq!(region_at(800, 600).ok(), Region::new(9, 19, 6, 4));
         assert_eq!(region_at(1600, 1200).ok(), Region::new(19, 39, 10, 6));
         assert!(matches!(
@@ -1085,30 +1066,10 @@ mod tests {
                 .collect();
             rings.join(".")
         };
-        let (edge, middle) = (line("#"), line("."));
-        let blank = ".".repeat(edge.len().saturating_add(2));
-        let (edge, middle) = (format!(".{edge}."), format!(".{middle}."));
-        let mut rows = vec![middle.as_str(); 18];
-        rows[0] = &blank;
-        rows[1] = &edge;
-        rows[16] = &edge;
-        rows[17] = &blank;
-        let bgra = rows
-            .concat()
-            .chars()
-            .flat_map(|cell| {
-                if cell == '#' {
-                    [0, 0, 255, 255]
-                } else {
-                    [40, 40, 40, 255]
-                }
-            })
-            .collect();
-        let size = Size {
-            width: u32::try_from(edge.len()).expect("small"),
-            height: 18,
-        };
-        Image::new(size, bgra).expect("matching length")
+        let mut rows = vec![line("."); 16];
+        rows[0] = line("#");
+        rows[15] = line("#");
+        draw_in(&rows, [0, 0, 255], [40, 40, 40])
     }
 
     #[test]
@@ -1413,19 +1374,10 @@ mod tests {
         Image::new(size, pixel.repeat(pixels)).expect("matching length")
     }
 
-    fn size(width: u32, height: u32) -> Size {
-        Size { width, height }
-    }
-
     fn fix_at(width: u32, height: u32, region: (u32, u32, u32, u32), images: &[&str]) -> FixDef {
         FixDef {
-            window_size: SizeDef { width, height },
-            region: RegionDef {
-                x: region.0,
-                y: region.1,
-                width: region.2,
-                height: region.3,
-            },
+            window_size: SizeDef::new(width, height),
+            region: RegionDef::new(region.0, region.1, region.2, region.3),
             images: images.iter().map(|&image| image.to_owned()).collect(),
             reference: None,
         }
@@ -1445,8 +1397,8 @@ mod tests {
         let files = pictures(&[
             ("status-1.png", &solid(4, RED)),
             ("status-2.png", &solid(4, GRAY)),
-            ("status-1-1.png", &filled(size(2, 2), GRAY)),
-            ("status-1-2.png", &filled(size(2, 2), RED)),
+            ("status-1-1.png", &filled(Size::new(2, 2), GRAY)),
+            ("status-1-2.png", &filled(Size::new(2, 2), RED)),
         ]);
         (screen, files)
     }
@@ -1457,31 +1409,34 @@ mod tests {
         let value = build(&screen, &mut Readers::new(&[]), OFTEN, from(&files)).expect("builds");
         // Its center is in the top-left third of the window.
         assert_eq!(value.pin, PinDef::TopLeft);
-        let drawn = value.at(size(800, 600)).expect("reads");
+        let drawn = value.at(Size::new(800, 600)).expect("reads");
         assert_eq!(drawn.region, Region::new(10, 20, 4, 2).expect("not empty"));
         assert!(drawn.is_drawn());
         assert_eq!(value.check(&drawn).read(&solid(4, RED)), Ok(state("Red")));
         // At the fix's size, the fix reads exactly, with its own pictures.
-        let fixed = value.at(size(1000, 500)).expect("reads");
+        let fixed = value.at(Size::new(1000, 500)).expect("reads");
         assert_eq!(fixed.region, Region::new(5, 5, 2, 2).expect("not empty"));
         assert!(fixed.is_drawn());
         assert_eq!(
-            value.check(&fixed).read(&filled(size(2, 2), RED)),
+            value.check(&fixed).read(&filled(Size::new(2, 2), RED)),
             Ok(state("Gray"))
         );
         // Twice as tall, the first drawing scales: twice as far from the top
         // left, and its pictures twice the size.
-        let doubled = value.at(size(1600, 1200)).expect("reads");
+        let doubled = value.at(Size::new(1600, 1200)).expect("reads");
         assert_eq!(
             doubled.region,
             Region::new(20, 40, 8, 4).expect("not empty")
         );
         assert!(!doubled.is_drawn());
         let check = value.check(&doubled);
-        assert_eq!(check.read(&filled(size(8, 4), GRAY)), Ok(state("Gray")));
-        assert_eq!(check.read(&filled(size(8, 4), RED)), Ok(state("Red")));
+        assert_eq!(
+            check.read(&filled(Size::new(8, 4), GRAY)),
+            Ok(state("Gray"))
+        );
+        assert_eq!(check.read(&filled(Size::new(8, 4), RED)), Ok(state("Red")));
         // Only wider, the region keeps its size, so its pictures do too.
-        let wider = value.at(size(1000, 600)).expect("reads");
+        let wider = value.at(Size::new(1000, 600)).expect("reads");
         assert!(
             wider.is_drawn(),
             "the first drawing's check, not a redrawn one"
@@ -1489,7 +1444,7 @@ mod tests {
         assert_eq!(value.check(&wider).read(&solid(4, GRAY)), Ok(state("Gray")));
         assert_eq!(
             value.drawn_sizes().collect::<Vec<_>>(),
-            [size(800, 600), size(1000, 500)]
+            [Size::new(800, 600), Size::new(1000, 500)]
         );
     }
 
@@ -1503,12 +1458,12 @@ mod tests {
             from(&files),
         )
         .expect("builds");
-        assert_eq!(rarely.at(size(1600, 1200)), Err(Unread::NotDrawn));
-        assert!(rarely.at(size(1000, 500)).is_ok(), "a fix still reads");
-        assert!(rarely.at(size(800, 600)).is_ok());
+        assert_eq!(rarely.at(Size::new(1600, 1200)), Err(Unread::NotDrawn));
+        assert!(rarely.at(Size::new(1000, 500)).is_ok(), "a fix still reads");
+        assert!(rarely.at(Size::new(800, 600)).is_ok());
         let often = build(&screen, &mut Readers::new(&[]), OFTEN, from(&files)).expect("builds");
         // Too narrow for the region pinned left at 10 to 14.
-        assert_eq!(often.at(size(12, 600)), Err(Unread::Outside));
+        assert_eq!(often.at(Size::new(12, 600)), Err(Unread::Outside));
         // A quarter as tall scales the 2 rows to 1 but every gray-over-red
         // mask pixel of a sparse picture to nothing.
         let mut sparse = state_check(&[("Dot", "dot.png")]);
@@ -1525,7 +1480,7 @@ mod tests {
             icon.encode_png_masked(&mask).expect("encodes"),
         );
         let dot = build(&sparse, &mut Readers::new(&[]), OFTEN, from(&dotted)).expect("builds");
-        assert_eq!(dot.at(size(400, 300)), Err(Unread::TooSmall));
+        assert_eq!(dot.at(Size::new(400, 300)), Err(Unread::TooSmall));
         assert_eq!(
             [Unread::NotDrawn, Unread::Outside, Unread::TooSmall].map(|unread| unread.to_string()),
             [
@@ -1566,13 +1521,13 @@ mod tests {
         let references = [counter("11"), big];
         let value =
             build(&screen, &mut Readers::new(&references), OFTEN, from(&files)).expect("builds");
-        let own = value.at(size(1000, 500)).expect("reads");
+        let own = value.at(Size::new(1000, 500)).expect("reads");
         assert!(matches!(
             value.check(&own),
             Check::Number { whole: true, .. }
         ));
         assert_ne!(value.check(&own), &value.drawn.check, "its own reference");
-        let shared = value.at(size(400, 300)).expect("reads");
+        let shared = value.at(Size::new(400, 300)).expect("reads");
         assert_eq!(value.check(&shared), &value.drawn.check);
         assert_eq!(
             value.check(&own).read(&elevens(2)),
@@ -1640,10 +1595,7 @@ mod tests {
                 .to_string()
         };
         assert_eq!(
-            refused(&|screen| screen.fixes[0].window_size = SizeDef {
-                width: 800,
-                height: 600
-            }),
+            refused(&|screen| screen.fixes[0].window_size = SizeDef::new(800, 600)),
             "at 800x600, it is drawn at this size already"
         );
         assert_eq!(

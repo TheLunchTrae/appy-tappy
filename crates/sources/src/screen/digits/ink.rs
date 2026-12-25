@@ -126,7 +126,7 @@ mod tests {
                 .flat_map(|row| row.bytes())
                 .map(|cell| cell == b'#')
                 .collect(),
-            size: Size { width, height },
+            size: Size::new(width, height),
         }
     }
 
