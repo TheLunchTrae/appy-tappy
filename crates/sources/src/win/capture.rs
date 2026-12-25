@@ -187,33 +187,23 @@ fn run(
     let window = HWND(ptr::without_provenance_mut(window));
     // Declared first, so it leaves the apartment after everything else here
     // is dropped.
-    let _apartment = match Apartment::join() {
-        Ok(apartment) => apartment,
-        Err(error) => {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a send fails only when `start` stopped waiting, and nobody is left to tell"
-            )]
-            let _ = ready.send(Err(error.into()));
-            return;
-        },
+    let apartment = Apartment::join();
+    let capture = match &apartment {
+        Ok(_joined) => Capturer::start(window, throttle, wake, events),
+        Err(error) => Err(error.clone()),
     };
-    let (mut capture, frames) = match Capturer::start(window, throttle, wake, events) {
-        Ok(capture) => capture,
-        Err(error) => {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a send fails only when `start` stopped waiting, and nobody is left to tell"
-            )]
-            let _ = ready.send(Err(error.into()));
-            return;
-        },
+    let (started, capture) = match capture {
+        Ok(capture) => (Ok(()), Some(capture)),
+        Err(error) => (Err(error.into()), None),
     };
     #[expect(
         clippy::let_underscore_must_use,
         reason = "a send fails only when `start` stopped waiting, and nobody is left to tell"
     )]
-    let _ = ready.send(Ok(()));
+    let _ = ready.send(started);
+    let Some((mut capture, frames)) = capture else {
+        return;
+    };
     // A panic while it handles frames reaches the handler as the capture's
     // end, and `stop` still releases what the capture holds.
     run_capture(&mut handler, |handler| {
