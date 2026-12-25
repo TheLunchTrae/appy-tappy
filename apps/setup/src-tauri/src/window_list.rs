@@ -91,7 +91,6 @@ pub(crate) fn list(
     let mut anti_cheat: Vec<&'static str> = processes
         .iter()
         .filter_map(|process| known_anti_cheat(&process.executable))
-        .map(|known| known.product)
         .collect();
     anti_cheat.sort_unstable();
     anti_cheat.dedup();

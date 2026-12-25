@@ -542,19 +542,12 @@ impl Action {
         )
     }
 
-    /// Whether the action sends input as if the user typed or clicked it,
-    /// which anti-cheat can see, so the policy allows it only for an
-    /// application whose anti-cheat class is none. A click counts however
-    /// it is delivered: a click posted to a window is still input that
-    /// AppyTappy makes for another program.
-    #[must_use]
-    pub const fn injects_input(&self) -> bool {
-        self.input_sent().is_some()
-    }
-
-    /// What the action does that [`Self::injects_input`] counts, as the words
-    /// that follow "it", such as `presses keys`, or `None` for an action
-    /// that sends no input.
+    /// What input the action sends as if the user typed or clicked it, as the
+    /// words that follow "it", such as `presses keys`, or `None` when it
+    /// sends none. Anti-cheat can see such input, so the policy allows it
+    /// only for an application whose anti-cheat class is none. A click
+    /// counts however it is delivered: a click posted to a window is still
+    /// input that AppyTappy makes for another program.
     #[must_use]
     pub const fn input_sent(&self) -> Option<&'static str> {
         match self {

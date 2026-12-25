@@ -316,11 +316,7 @@ mod tests {
     }
 
     fn example() -> WindowMatch {
-        WindowMatch::exact(WindowFacts {
-            title: "Example App",
-            class: "ExampleWindow",
-            executable: "Example.exe",
-        })
+        appytappy_config::examples::app().window.to_match()
     }
 
     /// The handle of the window `pick` takes among `windows` of processes

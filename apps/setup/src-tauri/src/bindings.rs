@@ -579,9 +579,9 @@ fn action_facts() -> serde_json::Value {
     for def in sample_actions() {
         let action = def.to_action().expect("each sample is a valid action");
         let kind = spelled(&serde_json::to_value(&def).expect("plain data serializes")["kind"]);
-        let earlier = injects_input.insert(kind.clone(), action.injects_input());
+        let earlier = injects_input.insert(kind.clone(), action.input_sent().is_some());
         assert!(
-            earlier.is_none_or(|earlier| earlier == action.injects_input()),
+            earlier.is_none_or(|earlier| earlier == action.input_sent().is_some()),
             "whether a {kind} action sends input depends on more than its kind; give the page a finer table"
         );
         let key = match &def {
