@@ -1030,8 +1030,8 @@ mod tests {
         .expect_err("two characters, not three");
         assert_eq!(
             error.to_string(),
-            "its reference cannot learn from the picture ref-counter-1.png: the region shows 2 \
-             characters but the text has 3; characters that touch count as one"
+            "its reference cannot learn from the picture ref-counter-1.png: it shows 2 characters \
+             but the text has 3. Characters that touch count as one"
         );
         assert!(error.source().is_some());
     }

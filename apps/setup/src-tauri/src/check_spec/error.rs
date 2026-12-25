@@ -5,10 +5,9 @@ use std::fmt;
 
 use appytappy_config::app_file::{CheckDefError, MAX_STATES};
 use appytappy_sources::screen::Size;
-use appytappy_sources::screen::digits::{LearnError, MAX_CHARACTERS, MAX_GLYPHS};
+use appytappy_sources::screen::digits::LearnError;
 use appytappy_sources::screen::saved::SavedError;
 
-use crate::reading::cant_build;
 use crate::words::sentence;
 
 use super::MAX_EXPECTED_CHARACTERS;
@@ -244,10 +243,9 @@ impl fmt::Display for SpecError {
                 source,
             } => write!(
                 formatter,
-                "{reference} can't learn from its saved picture of \"{text}\": {} Edit \
+                "{reference} can't learn from its saved picture of \"{text}\": {source}. Edit \
                  {reference} on the References page and remove that picture under Saved \
-                 pictures it can't learn.",
-                cant_learn(source)
+                 pictures it can't learn."
             ),
             // The reference's own editor says these, where the picture
             // shows in the list they name.
@@ -258,9 +256,8 @@ impl fmt::Display for SpecError {
             ),
             Self::SavedLearn { text, source } => write!(
                 formatter,
-                "Can't learn from its saved picture of \"{text}\": {} Remove it under Saved \
-                 pictures it can't learn.",
-                cant_learn(source)
+                "Can't learn from its saved picture of \"{text}\": {source}. Remove it under Saved \
+                 pictures it can't learn."
             ),
             Self::Unreadable(why) => {
                 write!(formatter, "AppyTappy can't read this value as saved: {why}.")
@@ -280,44 +277,10 @@ impl fmt::Display for SpecError {
                 };
                 write!(
                     formatter,
-                    "Can't learn from {from} \"{text}\": {}",
-                    cant_learn(source)
+                    "Can't learn from {from} \"{text}\": {source}."
                 )
             },
         }
-    }
-}
-
-/// Why a reference can't learn from a picture, in the setup app's words:
-/// the end of a sentence that says it can't, with its full stop. The
-/// runtime's log says the same in the lesson's own words.
-pub(crate) fn cant_learn(error: &LearnError) -> String {
-    let shown = |found: usize| {
-        if found == 1 {
-            "1 character".to_owned()
-        } else {
-            format!("{found} characters")
-        }
-    };
-    match error {
-        LearnError::NoInk => "nothing in it stands out from its background.".to_owned(),
-        LearnError::TooManyCharacters => {
-            format!("it shows more than {MAX_CHARACTERS} characters.")
-        },
-        LearnError::FewerCharacters { found, expected } => format!(
-            "it shows {} but the text has {expected}. Characters that touch count as one.",
-            shown(*found)
-        ),
-        LearnError::MoreCharacters { found, expected } => format!(
-            "it shows {} but the text has {expected}. A character drawn as separate marks side \
-             by side, as some percent signs are, counts once for each mark, and so does \
-             anything else that stands out as the characters do.",
-            shown(*found)
-        ),
-        LearnError::Full => format!(
-            "the reference holds {MAX_GLYPHS} character shapes already, the most one can hold. \
-             Remove boxes, readings, or saved pictures it doesn't need."
-        ),
     }
 }
 
@@ -327,7 +290,7 @@ impl From<SavedError> for SpecError {
             SavedError::EmptyRegion => Self::EmptyRegion,
             SavedError::OutsideWindow { .. } => Self::Outside,
             SavedError::Check(broken) => Self::Check(broken),
-            other => Self::Unreadable(cant_build(&other)),
+            other => Self::Unreadable(other.to_string()),
         }
     }
 }

@@ -1434,7 +1434,8 @@ impl fmt::Display for ReadText {
     }
 }
 
-/// A screenshot could not teach a reader its glyphs.
+/// A screenshot could not teach a reader its glyphs. Its text ends a sentence
+/// that says what the reader can't learn from, without the full stop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LearnError {
     /// No pixel was ink.
@@ -1464,21 +1465,35 @@ pub enum LearnError {
 
 impl fmt::Display for LearnError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let shown = |found: usize| {
+            if found == 1 {
+                "1 character".to_owned()
+            } else {
+                format!("{found} characters")
+            }
+        };
         match self {
-            Self::NoInk => formatter.write_str(NO_INK),
-            Self::TooManyCharacters => formatter.write_str(TOO_MANY),
+            Self::NoInk => formatter.write_str("nothing in it stands out from its background"),
+            Self::TooManyCharacters => {
+                write!(formatter, "it shows more than {MAX_CHARACTERS} characters")
+            },
             Self::FewerCharacters { found, expected } => write!(
                 formatter,
-                "the region shows {found} characters but the text has {expected}; characters \
-                 that touch count as one"
+                "it shows {} but the text has {expected}. Characters that touch count as one",
+                shown(*found)
             ),
             Self::MoreCharacters { found, expected } => write!(
                 formatter,
-                "the region shows {found} characters but the text has {expected}; a character \
-                 drawn as separate marks side by side, as some percent signs are, counts once \
-                 for each mark, and so does anything else that stands out as the characters do"
+                "it shows {} but the text has {expected}. A character drawn as separate marks \
+                 side by side, as some percent signs are, counts once for each mark, and so does \
+                 anything else that stands out as the characters do",
+                shown(*found)
             ),
-            Self::Full => write!(formatter, "a reader learns at most {MAX_GLYPHS} glyphs"),
+            Self::Full => write!(
+                formatter,
+                "the reference holds {MAX_GLYPHS} character shapes already, the most one can \
+                 hold. Remove boxes, readings, or saved pictures it doesn't need"
+            ),
         }
     }
 }
@@ -1608,6 +1623,35 @@ mod tests {
 
     fn number(value: f64) -> Number {
         Number::new(value).unwrap()
+    }
+
+    #[test]
+    fn a_refused_lesson_says_what_to_do() {
+        for (error, message) in [
+            (
+                LearnError::FewerCharacters {
+                    found: 1,
+                    expected: 3,
+                },
+                "it shows 1 character but the text has 3. Characters that touch count as one",
+            ),
+            (
+                LearnError::MoreCharacters {
+                    found: 5,
+                    expected: 3,
+                },
+                "it shows 5 characters but the text has 3. A character drawn as separate marks \
+                 side by side, as some percent signs are, counts once for each mark, and so does \
+                 anything else that stands out as the characters do",
+            ),
+            (
+                LearnError::Full,
+                "the reference holds 256 character shapes already, the most one can hold. Remove \
+                 boxes, readings, or saved pictures it doesn't need",
+            ),
+        ] {
+            assert_eq!(error.to_string(), message);
+        }
     }
 
     #[test]
