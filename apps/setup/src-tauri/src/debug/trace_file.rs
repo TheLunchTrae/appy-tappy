@@ -558,38 +558,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_spread_is_the_median_and_95th_percentile() {
+    fn a_spread_is_the_median_and_95th_percentile_by_nearest_rank() {
         assert_eq!(Spread::of(&VecDeque::new()), None);
-        let samples: VecDeque<u64> = (1..=100).rev().collect();
-        assert_eq!(
-            Spread::of(&samples),
-            Some(Spread {
-                median_ns: 50,
-                p95_ns: 95
-            })
-        );
-        assert_eq!(
-            Spread::of(&VecDeque::from([7])),
-            Some(Spread {
-                median_ns: 7,
-                p95_ns: 7
-            })
-        );
-    }
-
-    #[test]
-    fn a_small_sample_does_not_hide_its_slowest() {
-        assert_eq!(
-            Spread::of(&VecDeque::from([100, 1])),
-            Some(Spread {
-                median_ns: 1,
-                p95_ns: 100
-            })
-        );
-        assert_eq!(
-            Spread::of(&VecDeque::from([1, 2, 3, 100])).map(|spread| spread.p95_ns),
-            Some(100)
-        );
+        for (samples, median_ns, p95_ns) in [
+            ((1..=100).rev().collect(), 50, 95),
+            (VecDeque::from([7]), 7, 7),
+            (VecDeque::from([100, 1]), 1, 100),
+            (VecDeque::from([1, 2, 3, 100]), 2, 100),
+        ] {
+            assert_eq!(
+                Spread::of(&samples),
+                Some(Spread { median_ns, p95_ns }),
+                "{samples:?}"
+            );
+        }
     }
 
     #[test]
