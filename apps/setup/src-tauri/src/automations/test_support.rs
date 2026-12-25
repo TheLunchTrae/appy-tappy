@@ -1,6 +1,6 @@
 //! Saved stores and automations the automations' tests share.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use appytappy_config::app_file::{
     AppFile, CheckDef, ColorDef, FORMAT, OriginDef, RegionDef, ScreenDef, SizeChangesDef, SizeDef,
@@ -89,7 +89,7 @@ pub(super) fn stores(name: &str) -> (Stores, PathBuf) {
     (stores, folder)
 }
 
-pub(super) fn draft(name: &str) -> AutomationDef {
+pub(crate) fn draft(name: &str) -> AutomationDef {
     AutomationDef {
         id: String::new(),
         name: name.to_owned(),
@@ -108,11 +108,6 @@ pub(super) fn draft(name: &str) -> AutomationDef {
         cooldown_ms: 0,
         release_ms: 1000,
     }
-}
-
-/// The automations' file of the stores in `folder`.
-pub(super) fn automations_file(folder: &Path) -> PathBuf {
-    folder.join("AppyTappy").join("automations.json")
 }
 
 /// A draft that clicks on the click picture `image` in `example`, whose
