@@ -442,9 +442,7 @@ mod tests {
     #[test]
     fn each_change_reaches_who_reads_it_once_it_is_saved() {
         let (mut harness, root) = with_saved_bar("changed");
-        harness
-            .ask(|owner| owner.set_overlay("example", true))
-            .expect("saves");
+        harness.owner.set_overlay("example", true).expect("saves");
         for (number, (changed, runtime, overlays, windows)) in [
             (Changed::Runtime, true, false, false),
             (Changed::Values, true, true, false),
@@ -456,19 +454,17 @@ mod tests {
         .enumerate()
         {
             // The overlay reads, with a capture of its own.
-            harness
-                .ask(|owner| owner.overlay_state("example"))
-                .expect("shows");
+            harness.owner.overlay_state("example").expect("shows");
             harness.handlers.try_iter().for_each(drop);
             harness.forget_reloads();
             harness.synced.try_iter().for_each(drop);
             let name = format!("Example App {number}");
-            let saved = harness.ask(|owner| {
-                owner.update_app("example", changed, |_owner, found| {
+            let saved = harness
+                .owner
+                .update_app("example", changed, |_owner, found| {
                     found.file.name.clone_from(&name);
                     Ok(Edit::Save(number, Vec::new()))
-                })
-            });
+                });
             assert_eq!(
                 saved,
                 Ok(Saved {
@@ -478,7 +474,9 @@ mod tests {
                 "{changed:?}"
             );
             let file = harness
-                .ask(|owner| owner.stores()?.app("example"))
+                .owner
+                .stores()
+                .and_then(|stores| stores.app("example"))
                 .expect("saved")
                 .file;
             assert_eq!(file.name, name, "{changed:?} is saved");
@@ -502,11 +500,11 @@ mod tests {
         // A change that keeps the file, or fails, saves nothing and tells
         // no one.
         assert_eq!(
-            harness.ask(|owner| {
-                owner.update_app("example", Changed::Applications, |_owner, _found| {
+            harness
+                .owner
+                .update_app("example", Changed::Applications, |_owner, _found| {
                     Ok(Edit::Keep(()))
-                })
-            }),
+                }),
             Ok(Saved {
                 answer: (),
                 windows: None
@@ -514,18 +512,19 @@ mod tests {
         );
         assert!(
             harness
-                .ask(|owner| {
-                    owner.update_app("example", Changed::Applications, |_owner, found| {
-                        found.file.anti_cheat = AntiCheatClass::None;
-                        // A file that fails its own checks is not saved.
-                        found.file.name.clear();
-                        Ok(Edit::Save((), Vec::new()))
-                    })
+                .owner
+                .update_app("example", Changed::Applications, |_owner, found| {
+                    found.file.anti_cheat = AntiCheatClass::None;
+                    // A file that fails its own checks is not saved.
+                    found.file.name.clear();
+                    Ok(Edit::Save((), Vec::new()))
                 })
                 .is_err()
         );
         let file = harness
-            .ask(|owner| owner.stores()?.app("example"))
+            .owner
+            .stores()
+            .and_then(|stores| stores.app("example"))
             .expect("saved")
             .file;
         assert_eq!(file.anti_cheat, AntiCheatClass::Unknown, "kept as saved");
@@ -540,13 +539,11 @@ mod tests {
         let (mut harness, root) = with_saved_bar("changed-live");
         add_other_bar(&mut harness);
         let apps = ["example", "example-2"].map(str::to_owned);
-        harness.ask(|owner| {
-            let views = owner.live_values(apps.to_vec());
-            assert_eq!(views.len(), 2);
-            for (_, view) in views {
-                view.expect("the Values page reads");
-            }
-        });
+        let views = harness.owner.live_values(apps.to_vec());
+        assert_eq!(views.len(), 2);
+        for (_, view) in views {
+            view.expect("the Values page reads");
+        }
         harness
             .handlers
             .try_recv()
@@ -560,11 +557,10 @@ mod tests {
         harness.closed.try_iter().for_each(drop);
 
         harness
-            .ask(|owner| {
-                owner.update_app("example", Changed::Values, |_owner, found| {
-                    "Renamed".clone_into(&mut found.file.name);
-                    Ok(Edit::Save((), Vec::new()))
-                })
+            .owner
+            .update_app("example", Changed::Values, |_owner, found| {
+                "Renamed".clone_into(&mut found.file.name);
+                Ok(Edit::Save((), Vec::new()))
             })
             .expect("saves");
         assert_eq!(harness.closed.try_recv(), Ok(7), "one capture closes");
@@ -586,10 +582,12 @@ mod tests {
     fn values_page_polls_close_a_departed_apps_capture_and_keep_the_rest() {
         let (mut harness, root) = with_saved_bar("departed-live");
         add_other_bar(&mut harness);
-        harness.ask(|owner| owner.live_values(vec!["example".to_owned(), "example-2".to_owned()]));
+        harness
+            .owner
+            .live_values(vec!["example".to_owned(), "example-2".to_owned()]);
         let first = harness.owner.live.ticket("example").expect("reads");
         let other = harness.owner.live.ticket("example-2").expect("reads");
-        let surviving = harness.ask(|owner| owner.live_values(vec!["example-2".to_owned()]));
+        let surviving = harness.owner.live_values(vec!["example-2".to_owned()]);
         let [(app, Ok(_))] = surviving.as_slice() else {
             panic!("only the surviving application reads: {surviving:?}");
         };
@@ -599,7 +597,9 @@ mod tests {
         assert_eq!(harness.owner.live.ticket("example"), None);
         assert_eq!(harness.owner.live.ticket("example-2"), Some(other));
 
-        harness.ask(|owner| owner.live_values(vec!["example".to_owned(), "example-2".to_owned()]));
+        harness
+            .owner
+            .live_values(vec!["example".to_owned(), "example-2".to_owned()]);
         let reopened = harness.owner.live.ticket("example").expect("reads again");
         assert_ne!(
             reopened, first,
@@ -612,12 +612,8 @@ mod tests {
     #[test]
     fn a_removal_that_fails_still_tells_the_runtime_and_leaves_other_overlays() {
         let (mut harness, root) = with_saved_bar("changed-removal");
-        harness
-            .ask(|owner| owner.set_overlay("example", true))
-            .expect("saves");
-        harness
-            .ask(|owner| owner.overlay_state("example"))
-            .expect("shows");
+        harness.owner.set_overlay("example", true).expect("saves");
+        harness.owner.overlay_state("example").expect("shows");
         harness.forget_reloads();
         harness.synced.try_iter().for_each(drop);
         // Part of the folder may be gone, so the runtime reads again
@@ -625,7 +621,8 @@ mod tests {
         // overlay; another application's goes on as it was.
         assert!(
             harness
-                .ask(|owner| owner.write_app("Not An Id", Changed::Applications, Write::Remove))
+                .owner
+                .write_app("Not An Id", Changed::Applications, Write::Remove)
                 .is_err()
         );
         assert_eq!(harness.reloads(), 1, "the runtime reads again");
@@ -646,7 +643,7 @@ mod tests {
         let problem = Some("The panel of example could not close.".to_owned());
         harness.owner.host.unsynced.clone_from(&problem);
         assert_eq!(
-            harness.ask(|owner| owner.set_overlay("example", true)),
+            harness.owner.set_overlay("example", true),
             Ok(problem.clone())
         );
         assert_eq!(
@@ -659,14 +656,14 @@ mod tests {
             "the overlay that is on now"
         );
         harness.forget_reloads();
-        assert_eq!(
-            harness.ask(|owner| owner.remove_app("example")),
-            Ok(problem)
-        );
+        assert_eq!(harness.owner.remove_app("example"), Ok(problem));
         assert_eq!(harness.reloads(), 1, "the runtime reads the applications");
         assert_eq!(harness.synced.try_recv(), Ok(Vec::new()), "none is on");
         assert_eq!(
-            harness.ask(|owner| owner.stores()?.app("example").map(drop)),
+            harness
+                .owner
+                .stores()
+                .and_then(|stores| stores.app("example").map(drop)),
             Err("That application is no longer saved.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");

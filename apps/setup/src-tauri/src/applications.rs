@@ -158,15 +158,12 @@ mod tests {
 
     use appytappy_config::app_file::FallbackDef;
 
-    use appytappy_config::action::MediaCommand;
-    use appytappy_config::automation_file::{
-        ActionDef, AutomationDef, AutomationsFile, TargetDef, WhenDef,
-    };
-    use appytappy_config::rule::Comparison;
+    use appytappy_config::automation_file::AutomationsFile;
     use appytappy_config::window_match::MustMatch;
     use appytappy_config::window_match::WindowFacts;
 
     use super::*;
+    use crate::automations::test_support::draft;
 
     fn stores(name: &str) -> (Stores, PathBuf) {
         crate::stores::scratch(&format!("applications-{name}"))
@@ -358,24 +355,7 @@ mod tests {
         let (stores, folder) = stores("remove");
         let id = save(&stores, None, spec("Example App", "Example.exe")).expect("saves");
         let mut file = AutomationsFile::default();
-        file.automations.push(AutomationDef {
-            id: "pause_music".to_owned(),
-            name: "Pause music".to_owned(),
-            enabled: true,
-            when: WhenDef {
-                app: id.clone(),
-                value: "progress".to_owned(),
-                is: Comparison::AtLeast,
-                target: TargetDef::Number(80.0),
-            },
-            actions: vec![ActionDef::Media {
-                command: MediaCommand::Pause,
-                app: None,
-            }],
-            undo: Vec::new(),
-            cooldown_ms: 0,
-            release_ms: 1000,
-        });
+        file.automations.push(draft("Pause music"));
         stores.automations.save(&file).expect("saves automations");
         assert_eq!(
             check_removable(&stores, &id),

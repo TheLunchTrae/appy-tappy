@@ -1,41 +1,12 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
-import type { AppSummary } from '../../src/lib/bindings.ts';
 import { type Resumed, keep } from '../../src/lib/drafts.ts';
 import { startAppSetup } from '../../src/lib/matching.ts';
 import { ApplicationEditor } from '../../src/pages/ApplicationEditor.tsx';
-
-const app: AppSummary = {
-  id: 'player',
-  error: null,
-  running: null,
-  windows: [],
-  file: {
-    format: 1,
-    name: 'Player',
-    window: {
-      title: 'Player',
-      class: 'Window',
-      executable: 'Player.exe',
-      mustMatch: { title: false, class: false },
-      fallback: 'none',
-    },
-    sizeChanges: 'often',
-    antiCheat: 'none',
-    references: [],
-    values: [],
-  },
-};
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
+import { player } from './player.ts';
 
 /** A draft of changes to Player. */
 const changes: Resumed = {
@@ -47,7 +18,7 @@ const changes: Resumed = {
     name: 'Player',
     missing: [],
     pictures: [],
-    state: keep('application', startAppSetup(app.file, null)),
+    state: keep('application', startAppSetup(player().file, null)),
   },
 };
 
@@ -69,7 +40,7 @@ test('a failed save says why until something changes, and never hides why its dr
   const user = userEvent.setup();
   render(
     <ApplicationEditor
-      existing={app}
+      existing={player()}
       draft={changes}
       trail={[]}
       onCancel={() => undefined}

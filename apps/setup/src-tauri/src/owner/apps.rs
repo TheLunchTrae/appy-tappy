@@ -257,14 +257,14 @@ pub(super) fn checked_now(build: BuildDef) -> CheckedDef {
 #[cfg(test)]
 mod tests {
 
-    use appytappy_config::app_file::{SizeChangesDef, SizeDef, WindowDef};
+    use appytappy_config::app_file::{SizeChangesDef, SizeDef};
     use appytappy_config::automation_file::AutomationDef;
     use appytappy_sources::screen::{Image, Size};
 
     use crate::owner::SavedValue;
     use crate::owner::test_support::{
-        BAR, FakeHost, Harness, STATE, add_example_app, example_build, frame_image, harness_with,
-        scratch_store, spec, with_saved_bar,
+        BAR, FakeHost, Harness, STATE, add_example_app, add_other_app, example_app, example_build,
+        frame_image, harness_with, scratch_store, spec, with_example_app, with_saved_bar,
     };
     use crate::window_list::WindowFit;
 
@@ -272,9 +272,7 @@ mod tests {
 
     #[test]
     fn the_applications_and_the_open_windows_come_from_one_listing() {
-        let (stores, root) = scratch_store("app-windows");
-        let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
+        let (mut harness, root) = with_example_app("app-windows");
         let fit = |handle, best| WindowFit {
             handle,
             fallback: false,
@@ -285,7 +283,7 @@ mod tests {
             found.open.windows.iter().map(|each| each.handle).collect()
         };
 
-        let found = harness.ask(Owner::app_windows).expect("lists");
+        let found = harness.owner.app_windows().expect("lists");
         assert_eq!(
             handles(&found),
             [7],
@@ -303,7 +301,7 @@ mod tests {
 
         // Another copy's window fits as well, and both are offered.
         harness.owner.host.twin = Some(40);
-        let found = harness.ask(Owner::app_windows).expect("lists");
+        let found = harness.owner.app_windows().expect("lists");
         assert_eq!(handles(&found), [6, 7]);
         assert_eq!(found.apps[0].fits, [fit(7, true), fit(6, false)]);
         assert_eq!(found.apps[0].app.windows, [7, 6]);
@@ -312,10 +310,10 @@ mod tests {
         // fails where the list of applications alone would not.
         harness.owner.host.unlisted = true;
         assert_eq!(
-            harness.ask(Owner::app_windows),
+            harness.owner.app_windows(),
             Err("no windows here".to_owned())
         );
-        assert!(harness.ask(Owner::apps).is_ok());
+        assert!(harness.owner.apps().is_ok());
         std::fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -326,13 +324,13 @@ mod tests {
         let mut harness = harness_with(false, Ok(stores));
         add_example_app(&mut harness);
         let mut handler = harness.pick();
-        let save = |spec| move |owner: &mut Owner<FakeHost>| owner.save(&spec);
+        let save = |owner: &mut Owner<FakeHost>, spec| owner.save(&spec);
         assert_eq!(
-            harness.ask(save(spec("example", "Icon visible", STATE))),
+            save(&mut harness.owner, spec("example", "Icon visible", STATE)),
             Err("Take a screenshot first.".to_owned())
         );
         harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         // The window shrinks after the screenshot, and the value keeps the
         // size of the screenshot its region was drawn on.
         let shrunk = Image::new(
@@ -344,15 +342,15 @@ mod tests {
         )
         .expect("matching length");
         harness.deliver(&mut handler, Ok(&shrunk));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(1));
+        assert_eq!(harness.owner.screenshot(), Ok(1));
         assert_eq!(
-            harness.ask(save(spec("example", "  ", STATE))),
+            save(&mut harness.owner, spec("example", "  ", STATE)),
             Err("Name the value first.".to_owned())
         );
         let mut elsewhere = spec("example", "Icon visible", STATE);
         elsewhere.screenshot = 1;
         assert_eq!(
-            harness.ask(save(elsewhere)),
+            save(&mut harness.owner, elsewhere),
             Err(
                 "Screenshot 1, which a state is taken from, is 4x2, but the region was drawn on \
                  screenshot 2, which is 2x1. Take that state from a screenshot of that size."
@@ -364,15 +362,14 @@ mod tests {
         let mut area = spec("example", "Icon visible", STATE);
         area.reading_area = true;
         assert_eq!(
-            harness.ask(save(area)),
+            save(&mut harness.owner, area),
             Err(
                 "value \"icon_visible\": its region is a reading area, which only a number or \
                  bar fill check can read"
                     .to_owned()
             )
         );
-        let saved = harness
-            .ask(save(spec("example", "Icon visible", STATE)))
+        let saved = save(&mut harness.owner, spec("example", "Icon visible", STATE))
             .expect("saves a new app");
         assert_eq!(
             saved,
@@ -383,20 +380,20 @@ mod tests {
         );
         let mut bar = spec("example", "Progress bar", BAR);
         bar.reading_area = true;
-        harness.ask(save(bar)).expect("adds to the app");
+        save(&mut harness.owner, bar).expect("adds to the app");
         assert_eq!(
-            harness.ask(save(spec("example", "Progress BAR", BAR))),
+            save(&mut harness.owner, spec("example", "Progress BAR", BAR)),
             Err(
                 "Example App already has a value named \"Progress bar\". Pick another name."
                     .to_owned()
             )
         );
         assert_eq!(
-            harness.ask(save(spec("gone", "x", BAR))),
+            save(&mut harness.owner, spec("gone", "x", BAR)),
             Err("That application is no longer saved.".to_owned())
         );
 
-        let apps = harness.ask(Owner::apps).expect("lists");
+        let apps = harness.owner.apps().expect("lists");
         assert_eq!(apps.len(), 1);
         let app = &apps[0];
         assert_eq!((app.id.as_str(), &app.error), ("example", &None));
@@ -436,37 +433,37 @@ mod tests {
         .expect("the UI's spelling");
         harness.forget_reloads();
         let id = harness
-            .ask(|owner| owner.save_automation(None, automation))
+            .owner
+            .save_automation(None, automation)
             .expect("saves");
         assert_eq!(id, "pause_music");
         assert_eq!(harness.reloads(), 1, "the runtime reads the automations");
         assert_eq!(
-            harness.ask(|owner| owner.delete("example", "icon_visible")),
+            harness.owner.delete("example", "icon_visible"),
             Err("Pause music uses Icon visible. Change or delete it first.".to_owned())
         );
         assert_eq!(harness.reloads(), 0, "a delete that failed tells no one");
-        harness
-            .ask(|owner| owner.delete_automation(&id))
-            .expect("removes");
+        harness.owner.delete_automation(&id).expect("removes");
 
         harness
-            .ask(|owner| owner.delete("example", "icon_visible"))
+            .owner
+            .delete("example", "icon_visible")
             .expect("removes");
         assert!(!folder.join("icon_visible-1.png").exists());
-        let apps = harness.ask(Owner::apps).expect("lists");
+        let apps = harness.owner.apps().expect("lists");
         let file = apps[0].file.as_ref().expect("a good file");
         assert_eq!(file.values.len(), 1);
         // The saved values still list when the windows cannot be.
         harness.owner.host.unlisted = true;
-        let apps = harness.ask(Owner::apps).expect("lists");
+        let apps = harness.owner.apps().expect("lists");
         assert_eq!((apps.len(), apps[0].windows.len()), (1, 0));
         harness.owner.host.unlisted = false;
         assert_eq!(
-            harness.ask(|owner| owner.delete("gone", "x")),
+            harness.owner.delete("gone", "x"),
             Err("That application is no longer saved.".to_owned())
         );
         assert_eq!(
-            harness.ask(|owner| owner.set_anti_cheat("gone", AntiCheatClass::None)),
+            harness.owner.set_anti_cheat("gone", AntiCheatClass::None),
             Err("That application is no longer saved.".to_owned())
         );
         std::fs::remove_dir_all(root).expect("clean up");
@@ -476,7 +473,7 @@ mod tests {
     fn the_first_value_records_the_running_build_until_marked_checked_again() {
         let (mut harness, root) = with_saved_bar("checked");
         let checked = |harness: &mut Harness| {
-            harness.ask(Owner::apps).expect("lists")[0]
+            harness.owner.apps().expect("lists")[0]
                 .file
                 .as_ref()
                 .and_then(|file| file.checked.clone())
@@ -491,17 +488,18 @@ mod tests {
         };
         harness.owner.host.process = 4;
         harness.owner.host.build = Some(updated.clone());
-        let apps = harness.ask(Owner::apps).expect("lists");
+        let apps = harness.owner.apps().expect("lists");
         assert_eq!(apps[0].running.as_ref(), Some(&updated));
         harness
-            .ask(|owner| owner.save(&spec("example", "Icon visible", STATE)))
+            .owner
+            .save(&spec("example", "Icon visible", STATE))
             .expect("saves");
         assert_eq!(
             checked(&mut harness).map(|checked| checked.build),
             Some(example_build()),
             "a later value leaves the checked build alone"
         );
-        let mark = |harness: &mut Harness, app: &str| harness.ask(|owner| owner.mark_checked(app));
+        let mark = |harness: &mut Harness, app: &str| harness.owner.mark_checked(app);
         harness.forget_reloads();
         assert_eq!(mark(&mut harness, "example"), Ok(()));
         assert_eq!(harness.reloads(), 1, "the runtime reads the checked build");
@@ -512,10 +510,10 @@ mod tests {
 
         // A build read once is kept for as long as its process runs.
         harness.owner.host.build = None;
-        let apps = harness.ask(Owner::apps).expect("lists");
+        let apps = harness.owner.apps().expect("lists");
         assert_eq!(apps[0].running.as_ref(), Some(&updated));
         harness.owner.host.process = 5;
-        let apps = harness.ask(Owner::apps).expect("lists");
+        let apps = harness.owner.apps().expect("lists");
         assert_eq!(
             apps[0].running, None,
             "an unreadable build only goes unshown"
@@ -527,22 +525,7 @@ mod tests {
                     .to_owned()
             )
         );
-        let other = harness.ask(|owner| {
-            owner.save_app(
-                None,
-                crate::applications::AppSpec {
-                    name: "Other App".to_owned(),
-                    window: WindowDef::exact(appytappy_config::window_match::WindowFacts {
-                        title: "Other App",
-                        class: "OtherWindow",
-                        executable: "Other.exe",
-                    }),
-                    size_changes: SizeChangesDef::Often,
-                    anti_cheat: None,
-                },
-            )
-        });
-        assert_eq!(other, Ok("other".to_owned()));
+        add_other_app(&mut harness);
         assert_eq!(
             mark(&mut harness, "other"),
             Err("Start Other App first, so AppyTappy Setup can tell which build runs.".to_owned())
@@ -559,7 +542,7 @@ mod tests {
     fn values_made_again_or_another_executable_need_a_new_check() {
         let (mut harness, root) = with_saved_bar("rechecked");
         let checked = |harness: &mut Harness| {
-            harness.ask(Owner::apps).expect("lists")[0]
+            harness.owner.apps().expect("lists")[0]
                 .file
                 .as_ref()
                 .and_then(|file| file.checked.clone())
@@ -567,7 +550,8 @@ mod tests {
         };
         assert_eq!(checked(&mut harness), Some(example_build()));
         harness
-            .ask(|owner| owner.delete("example", "progress_bar"))
+            .owner
+            .delete("example", "progress_bar")
             .expect("deletes");
         assert_eq!(checked(&mut harness), None, "no values, nothing checked");
         let updated = BuildDef {
@@ -577,26 +561,15 @@ mod tests {
         harness.owner.host.process = 4;
         harness.owner.host.build = Some(updated.clone());
         harness
-            .ask(|owner| owner.save(&spec("example", "Progress bar", BAR)))
+            .owner
+            .save(&spec("example", "Progress bar", BAR))
             .expect("saves");
         assert_eq!(checked(&mut harness), Some(updated.clone()));
 
         let rename = |harness: &mut Harness, executable: &str| {
-            harness.ask(|owner| {
-                owner.save_app(
-                    Some("example"),
-                    crate::applications::AppSpec {
-                        name: "Example App".to_owned(),
-                        window: WindowDef::exact(appytappy_config::window_match::WindowFacts {
-                            title: "Example App",
-                            class: "ExampleWindow",
-                            executable,
-                        }),
-                        size_changes: SizeChangesDef::Often,
-                        anti_cheat: None,
-                    },
-                )
-            })
+            let mut renamed = example_app(SizeChangesDef::Often);
+            executable.clone_into(&mut renamed.window.executable);
+            harness.owner.save_app(Some("example"), renamed)
         };
         assert_eq!(
             rename(&mut harness, "EXAMPLE.exe"),
@@ -614,7 +587,8 @@ mod tests {
             Ok("example".to_owned())
         );
         harness
-            .ask(|owner| owner.save(&spec("example", "Icon visible", STATE)))
+            .owner
+            .save(&spec("example", "Icon visible", STATE))
             .expect("saves");
         assert_eq!(
             checked(&mut harness),

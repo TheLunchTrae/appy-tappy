@@ -202,7 +202,7 @@ mod tests {
         let traces = stores.traces.clone();
         let mut harness = harness_with(false, Ok(stores));
         harness.owner.host.runtime = Ok(true);
-        let empty = harness.ask(Owner::debug_overview).expect("overview");
+        let empty = harness.owner.debug_overview().expect("overview");
         assert_eq!(empty.runtime, Some(true));
         assert_eq!(empty.trace, None, "no trace yet");
 
@@ -219,7 +219,8 @@ mod tests {
         )
         .expect("write");
         let first = harness
-            .ask(Owner::debug_overview)
+            .owner
+            .debug_overview()
             .expect("overview")
             .trace
             .expect("a trace");
@@ -241,7 +242,7 @@ mod tests {
         grown.push_str("pped,,,4,,,\n");
         fs::write(&file, grown).expect("write");
         harness.owner.host.runtime = Err("no mutexes here".to_owned());
-        let second = harness.ask(Owner::debug_overview).expect("overview");
+        let second = harness.owner.debug_overview().expect("overview");
         assert_eq!(second.runtime, None, "a check that fails says nothing");
         let trace = second.trace.expect("a trace");
         assert_eq!(trace.dropped, 4, "the finished row counts");
@@ -271,7 +272,8 @@ mod tests {
         .expect("write");
         let dropped = |harness: &mut crate::owner::test_support::Harness| {
             harness
-                .ask(Owner::debug_overview)
+                .owner
+                .debug_overview()
                 .expect("overview")
                 .trace
                 .map(|trace| (trace.file, trace.dropped))
@@ -331,17 +333,20 @@ mod tests {
         let newer = "trace-2026-11-12-110000.csv";
         fs::write(traces.join(newer), format!("{HEADER}\n{row}{row}")).expect("write");
 
-        let files = harness.ask(|owner| owner.trace_files()).expect("listed");
+        let files = harness.owner.trace_files().expect("listed");
         let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
         assert_eq!(names, [newer, older], "newest first");
         assert_eq!(
-            harness.ask(|owner| owner.trace_metrics("../trace-a.csv", TraceRange::Whole)),
+            harness
+                .owner
+                .trace_metrics("../trace-a.csv", TraceRange::Whole),
             Err("../trace-a.csv is not a trace file.".to_owned())
         );
 
         let read = |harness: &mut crate::owner::test_support::Harness, file: &str| {
             harness
-                .ask(|owner| owner.trace_metrics(file, TraceRange::Whole))
+                .owner
+                .trace_metrics(file, TraceRange::Whole)
                 .expect("metrics")
                 .progress
                 .read
@@ -350,27 +355,24 @@ mod tests {
         assert!(read(&mut harness, older) > first, "the same file reads on");
         assert_eq!(
             harness
-                .ask(|owner| {
-                    owner.trace_rows(
-                        newer,
-                        &RowFilter {
-                            range: TraceRange::Whole,
-                            categories: vec![
-                                appytappy_config::settings_file::TraceCategory::Readings,
-                            ],
-                            app: None,
-                            took_over_ns: None,
-                            search: String::new(),
-                        },
-                    )
-                })
+                .owner
+                .trace_rows(
+                    newer,
+                    &RowFilter {
+                        range: TraceRange::Whole,
+                        categories: vec![appytappy_config::settings_file::TraceCategory::Readings,],
+                        app: None,
+                        took_over_ns: None,
+                        search: String::new(),
+                    },
+                )
                 .expect("rows")
                 .matching,
             2
         );
         assert_eq!(read(&mut harness, older), first, "another file let it go");
         assert!(read(&mut harness, older) > first);
-        harness.ask(Owner::close_trace);
+        harness.owner.close_trace();
         assert_eq!(read(&mut harness, older), first, "closing let it go");
         fs::remove_dir_all(root).expect("clean up");
     }
@@ -382,7 +384,7 @@ mod tests {
         fs::write(&stores.traces, "not a folder").expect("write");
         let mut harness = harness_with(false, Ok(stores));
         harness.owner.host.runtime = Ok(true);
-        let overview = harness.ask(Owner::debug_overview).expect("overview");
+        let overview = harness.owner.debug_overview().expect("overview");
         assert_eq!(overview.runtime, Some(true));
         assert!(
             overview
@@ -397,18 +399,16 @@ mod tests {
         let (stores, root) = scratch_store("owner-debug-log");
         fs::create_dir_all(&stores.logs).expect("folder");
         fs::write(stores.logs.join("runtime.log"), "Started\n").expect("write");
-        let mut harness = harness_with(false, Ok(stores));
+        let harness = harness_with(false, Ok(stores));
         assert_eq!(
-            harness.ask(|owner| owner.read_log(LogName::Runtime)),
+            harness.owner.read_log(LogName::Runtime),
             Ok("Started\n".to_owned())
         );
-        assert_eq!(
-            harness.ask(|owner| owner.read_log(LogName::Setup)),
-            Ok(String::new())
-        );
+        assert_eq!(harness.owner.read_log(LogName::Setup), Ok(String::new()));
         assert_eq!(
             harness_with(false, Err("APPDATA is not set".to_owned()))
-                .ask(|owner| owner.read_log(LogName::Setup)),
+                .owner
+                .read_log(LogName::Setup),
             Err("AppyTappy cannot find its files: APPDATA is not set.".to_owned())
         );
         fs::remove_dir_all(root).expect("clean up");
@@ -456,14 +456,13 @@ mod tests {
         fs::write(stores.logs.join("setup.log"), "pick_window took 1.0 ms\n").expect("log");
         fs::create_dir_all(&stores.traces).expect("traces");
         fs::write(stores.traces.join("trace-2026-11-12-100000.csv"), HEADER).expect("trace");
-        let mut harness = harness_with(false, Ok(stores));
+        let harness = harness_with(false, Ok(stores));
 
         let plain = harness
-            .ask(|owner| {
-                owner.debug_bundle(BundleSpec {
-                    pictures: false,
-                    trace: None,
-                })
+            .owner
+            .debug_bundle(BundleSpec {
+                pictures: false,
+                trace: None,
             })
             .and_then(BundleJob::make)
             .expect("bundle");
@@ -484,11 +483,10 @@ mod tests {
         );
 
         let full = harness
-            .ask(|owner| {
-                owner.debug_bundle(BundleSpec {
-                    pictures: true,
-                    trace: Some("trace-2026-11-12-100000.csv".to_owned()),
-                })
+            .owner
+            .debug_bundle(BundleSpec {
+                pictures: true,
+                trace: Some("trace-2026-11-12-100000.csv".to_owned()),
             })
             .and_then(BundleJob::make)
             .expect("bundle");
@@ -529,11 +527,10 @@ mod tests {
             "{names:?}"
         );
         let outside = harness
-            .ask(|owner| {
-                owner.debug_bundle(BundleSpec {
-                    pictures: false,
-                    trace: Some("../settings.json".to_owned()),
-                })
+            .owner
+            .debug_bundle(BundleSpec {
+                pictures: false,
+                trace: Some("../settings.json".to_owned()),
             })
             .and_then(BundleJob::make)
             .expect("bundle");
@@ -543,11 +540,10 @@ mod tests {
             "only a trace file in the trace folder goes in"
         );
         let gone = harness
-            .ask(|owner| {
-                owner.debug_bundle(BundleSpec {
-                    pictures: false,
-                    trace: Some("trace-2026-11-12-110000.csv".to_owned()),
-                })
+            .owner
+            .debug_bundle(BundleSpec {
+                pictures: false,
+                trace: Some("trace-2026-11-12-110000.csv".to_owned()),
             })
             .and_then(BundleJob::make)
             .expect_err("the trace it asks for is gone");
@@ -562,40 +558,41 @@ mod tests {
 
     #[test]
     fn the_outline_shows_what_an_enabled_automation_watches() {
-        let (mut harness, root) = with_saved_bar("owner-debug-outline");
+        let (harness, root) = with_saved_bar("owner-debug-outline");
         let unwatched = harness
-            .ask(|owner| owner.capture_outline("example", 4, 2))
+            .owner
+            .capture_outline("example", 4, 2)
             .expect("outline");
         assert_eq!(unwatched.copies, []);
         assert_eq!(unwatched.values.len(), 1);
         let value = unwatched.values[0].id.clone();
         harness
-            .ask(|owner| {
-                owner.save_automation(
-                    None,
-                    AutomationDef {
-                        id: String::new(),
-                        name: "Pause when full".to_owned(),
-                        enabled: true,
-                        when: WhenDef {
-                            app: "example".to_owned(),
-                            value,
-                            is: Comparison::AtLeast,
-                            target: TargetDef::Number(100.0),
-                        },
-                        actions: vec![ActionDef::Media {
-                            command: MediaCommand::Pause,
-                            app: None,
-                        }],
-                        undo: Vec::new(),
-                        cooldown_ms: 0,
-                        release_ms: 1000,
+            .owner
+            .save_automation(
+                None,
+                AutomationDef {
+                    id: String::new(),
+                    name: "Pause when full".to_owned(),
+                    enabled: true,
+                    when: WhenDef {
+                        app: "example".to_owned(),
+                        value,
+                        is: Comparison::AtLeast,
+                        target: TargetDef::Number(100.0),
                     },
-                )
-            })
+                    actions: vec![ActionDef::Media {
+                        command: MediaCommand::Pause,
+                        app: None,
+                    }],
+                    undo: Vec::new(),
+                    cooldown_ms: 0,
+                    release_ms: 1000,
+                },
+            )
             .expect("saves");
         let watched = harness
-            .ask(|owner| owner.capture_outline("example", 4, 2))
+            .owner
+            .capture_outline("example", 4, 2)
             .expect("outline");
         let whole = RegionDef {
             x: 0,
@@ -607,9 +604,7 @@ mod tests {
         assert!(watched.values[0].watched);
         assert_eq!(watched.values[0].region, Some(whole));
         assert!(
-            harness
-                .ask(|owner| owner.capture_outline("missing", 4, 2))
-                .is_err(),
+            harness.owner.capture_outline("missing", 4, 2).is_err(),
             "an application that is not saved has no outline"
         );
         fs::remove_dir_all(root).expect("cleans up");

@@ -84,7 +84,6 @@ pub(crate) struct DraftSummary {
     pub(crate) draft: Option<DraftDef>,
     /// Why its file cannot be read, or null.
     pub(crate) problem: Option<String>,
-    pub(crate) screenshots: u32,
 }
 
 /// Whether `id` can name a draft: lowercase letters, digits and dashes, so
@@ -150,12 +149,7 @@ impl DraftStore {
                 Ok(draft) => (Some(draft), None),
                 Err(error) => (None, Some(error)),
             };
-            drafts.push(DraftSummary {
-                screenshots: u32::try_from(shots(&folder).len()).unwrap_or(u32::MAX),
-                id,
-                draft,
-                problem,
-            });
+            drafts.push(DraftSummary { id, draft, problem });
         }
         // IDs are made from the time, so they sort in the order the drafts
         // were first saved.
@@ -493,7 +487,6 @@ mod tests {
                 id: id.clone(),
                 draft: Some(saved.clone()),
                 problem: None,
-                screenshots: 3,
             }]
         );
         assert_eq!(

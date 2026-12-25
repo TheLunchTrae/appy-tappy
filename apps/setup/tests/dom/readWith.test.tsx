@@ -1,11 +1,9 @@
-import { afterEach, expect, test } from 'bun:test';
-import { cleanup, render, screen } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import type { ReferenceDef } from '../../src/lib/bindings.ts';
 import { ReadWith } from '../../src/components/capture/ReadWith.tsx';
-
-afterEach(cleanup);
 
 const reference = (id: string, name: string): ReferenceDef => ({
   id,

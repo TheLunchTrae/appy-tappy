@@ -819,15 +819,6 @@ mod tests {
         (3..5).contains(&x) && (1..3).contains(&y)
     }
 
-    fn recording(started: Instant) -> Recording {
-        Recording::new(
-            Ticket::numbered(1),
-            region(),
-            (size(), Follows::Drawn),
-            started,
-        )
-    }
-
     /// A recording of a `width` by `height` window, all of it the region.
     fn recording_of(width: u32, height: u32, started: Instant) -> Recording {
         let region = Region::new(0, 0, width, height).expect("not empty");
@@ -1080,7 +1071,7 @@ mod tests {
     #[test]
     fn a_recording_that_does_not_follow_its_window_waits_for_the_size_it_was_drawn_at() {
         let start = Instant::now();
-        let mut recording = recording(start);
+        let mut recording = recording_of(8, 4, start);
         let wider = frame(9, 4, dot);
         // A new size says nothing until frames have shown it for a while.
         assert_eq!(recording.offer(&wider, start), None);
@@ -1364,7 +1355,7 @@ mod tests {
     fn a_reading_shows_when_it_came_and_text_lands_on_it() {
         let start = Instant::now();
         let second = Duration::from_secs(1);
-        let mut recording = recording(start);
+        let mut recording = recording_of(8, 4, start);
         let shown = frame(8, 4, dot);
         recording.offer(&shown, start + second).expect("new");
         assert_eq!(recording.view(start + 3 * second).elapsed_ms, 3000);
@@ -1393,7 +1384,7 @@ mod tests {
 
     #[test]
     fn it_records_only_the_same_region_window_and_scope() {
-        let recording = recording(Instant::now());
+        let recording = recording_of(8, 4, Instant::now());
         assert!(recording.records(region(), size(), Scope::Place));
         let other_region = Region::new(1, 0, 7, 4).expect("not empty");
         assert!(!recording.records(other_region, size(), Scope::Place));
@@ -1729,14 +1720,7 @@ mod tests {
     fn a_whole_window_that_changes_size_is_looked_over_for_the_scaled_sizes_near_the_scaled_region()
     {
         let start = Instant::now();
-        let follows = Follows::Scaled(PinDef::TopLeft);
-        let region = Region::new(0, 0, 12, 12).expect("not empty");
-        let drawn = Size {
-            width: 60,
-            height: 40,
-        };
-        let mut recording = Recording::new(Ticket::numbered(1), region, (drawn, follows), start)
-            .across_window(RED, 8);
+        let mut recording = following_window(0, 8, start);
         recording.look_for([16]);
         assert_eq!(
             looked_over(&mut recording, &blocks(&[STROKE]), start),
@@ -1798,20 +1782,21 @@ mod tests {
     /// A recording of the whole 60 by 40 window for text 8 pixels tall,
     /// near a region at its right edge, which follows the window to
     /// another size from its top-left corner.
-    fn following_window(started: Instant) -> Recording {
-        let region = Region::new(48, 0, 12, 12).expect("not empty");
+    fn following_window(left: u32, sample: u32, started: Instant) -> Recording {
+        let region = Region::new(left, 0, 12, 12).expect("not empty");
         let drawn = Size {
             width: 60,
             height: 40,
         };
         let follows = Follows::Scaled(PinDef::TopLeft);
-        Recording::new(Ticket::numbered(1), region, (drawn, follows), started).across_window(RED, 8)
+        Recording::new(Ticket::numbered(1), region, (drawn, follows), started)
+            .across_window(RED, sample)
     }
 
     #[test]
     fn a_whole_window_is_looked_over_near_the_edge_its_region_scales_past() {
         let start = Instant::now();
-        let mut recording = following_window(start);
+        let mut recording = following_window(48, 8, start);
         // As tall and half as wide: pinned left, the region keeps its
         // place, which is past the right edge. A look only orders what it
         // finds by how near the region it is, so it is no problem.
@@ -1834,7 +1819,7 @@ mod tests {
     #[test]
     fn a_whole_window_scaled_until_its_text_is_too_small_waits_for_a_larger_one() {
         let start = Instant::now();
-        let mut recording = following_window(start);
+        let mut recording = following_window(48, 8, start);
         recording.look_for([16]);
         // Three quarters the size: text 6 and 12 pixels tall is looked for.
         let smaller = frame(45, 30, |_, _| false);
@@ -1859,14 +1844,7 @@ mod tests {
     #[test]
     fn an_example_too_small_at_the_window_s_size_now_stops_the_looks_when_it_is_added() {
         let start = Instant::now();
-        let follows = Follows::Scaled(PinDef::TopLeft);
-        let region = Region::new(0, 0, 12, 12).expect("not empty");
-        let drawn = Size {
-            width: 60,
-            height: 40,
-        };
-        let mut recording = Recording::new(Ticket::numbered(1), region, (drawn, follows), start)
-            .across_window(RED, 16);
+        let mut recording = following_window(0, 16, start);
         let half = frame(30, 20, |_, _| false);
         assert!(recording.look(&half, start).is_none());
         let job = recording.look(&half, after(start, 250)).expect("due");

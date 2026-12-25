@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 
 import type { RecordingView, SelectionView } from '../../src/lib/bindings.ts';
@@ -10,12 +10,15 @@ import { useRecording } from '../../src/lib/useRecording.ts';
 import { useScreenshots } from '../../src/lib/useScreenshots.ts';
 import { useStateSelections } from '../../src/lib/useStateSelections.ts';
 
-// Deferred IPC makes each race deterministic: the test controls when the old work answers.
-afterEach(() => {
-  cleanup();
-  clearMocks();
-});
+const settings = {
+  app: 'example',
+  region: { x: 0, y: 0, width: 4, height: 2 },
+  drawnOn: 0,
+  scope: 'place' as const,
+  examples: [],
+};
 
+// Deferred IPC makes each race deterministic: the test controls when the old work answers.
 test('a state selection cannot move a different kind of check after switching kinds', async () => {
   const pending = Promise.withResolvers<SelectionView>();
   let asked = false;
@@ -97,19 +100,9 @@ test('closing the reference editor stops a late recording start without reviving
   const { result, rerender } = renderHook(({ active }) => useRecording(active), { initialProps: { active: true } });
   let start: Promise<void> | undefined;
   act(() => {
-    start = result.current.start(
-      {
-        app: 'example',
-        region: { x: 0, y: 0, width: 4, height: 2 },
-        drawnOn: 0,
-        scope: 'place',
-        examples: [],
-      },
-      false,
-      () => {
-        started = true;
-      },
-    );
+    start = result.current.start(settings, false, () => {
+      started = true;
+    });
   });
   rerender({ active: false });
   await act(async () => {
@@ -179,16 +172,6 @@ test('repeated Record more clicks share one pending command without stopping its
     return null;
   });
   const { result } = renderHook(() => useRecording());
-  const settings = {
-    app: 'example',
-    region: { x: 0, y: 0, width: 4, height: 2 },
-    ink: null,
-    tolerance: 40,
-    drawnOn: 0,
-    pin: null,
-    scope: 'place' as const,
-    examples: [],
-  };
   const onStarted = (): void => {
     started += 1;
   };

@@ -103,14 +103,22 @@ impl SavedApp {
     }
 }
 
-/// Fresh, empty stores for one test, all in a folder named for `name`, which
-/// the test removes when it ends.
+/// A fresh, empty folder for one test, named for `name`, which the test
+/// removes when it ends.
 #[cfg(test)]
-pub(crate) fn scratch(name: &str) -> (Stores, PathBuf) {
+pub(crate) fn scratch_folder(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("appytappy-{name}-{}", std::process::id()));
     if folder.exists() {
         fs::remove_dir_all(&folder).expect("remove leftovers");
     }
+    fs::create_dir_all(&folder).expect("the temporary folder is writable");
+    folder
+}
+
+/// Fresh, empty stores for one test, all in a [`scratch_folder`].
+#[cfg(test)]
+pub(crate) fn scratch(name: &str) -> (Stores, PathBuf) {
+    let folder = scratch_folder(name);
     let locations =
         Locations::from_app_data(Some(folder.clone().into()), Some(folder.clone().into()))
             .expect("the temporary folder is absolute");

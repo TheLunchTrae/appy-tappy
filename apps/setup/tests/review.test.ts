@@ -74,24 +74,10 @@ const read = (text: string, shapes: readonly number[] = shapesOf(text), firstMs 
   ...cut,
 });
 /** A reading of `shapes` still being read. */
-const unread = (shapes: readonly number[]): RecordedReading => ({
-  firstMs: 0,
-  seen: 1,
-  size: null,
-  text: { kind: 'pending' },
-  shapes,
-  ...cut,
-});
+const unread = (shapes: readonly number[]): RecordedReading => ({ ...read('', shapes), text: { kind: 'pending' } });
 const keeps = (all: readonly { readonly keep: boolean }[]): boolean[] => all.map((entry) => entry.keep);
-const pending: RecordedReading = { firstMs: 0, seen: 1, size: null, text: { kind: 'pending' }, shapes: [1], ...cut };
-const failed: RecordedReading = {
-  firstMs: 0,
-  seen: 1,
-  size: null,
-  text: { kind: 'failed', text: 'No model.' },
-  shapes: [2],
-  ...cut,
-};
+const pending = unread([1]);
+const failed: RecordedReading = { ...read('', [2]), text: { kind: 'failed', text: 'No model.' } };
 
 describe('clock and seen', () => {
   test('show minutes and seconds, and how often', () => {
@@ -131,8 +117,6 @@ describe('a recording at another window size', () => {
   const drawn = { width: 1920, height: 1080 };
   const settings = {
     region: { x: 0, y: 0, width: 10, height: 10 },
-    ink: { red: 255, green: 255, blue: 255 },
-    tolerance: 10,
     windowSize: drawn,
   };
 

@@ -305,7 +305,7 @@ mod tests {
     use crate::debug::workings::WorkingsView;
     use crate::owner::ReferenceSaveSpec;
     use crate::owner::test_support::{
-        BAR, Harness, add_example_app, capturing, capturing_text, characters, frame_image, harness,
+        BAR, Harness, capturing, capturing_text, characters, example_app, frame_image, harness,
         harness_with, near_twins, scratch_store, teaching, text_frame, trial,
     };
     use crate::reading::Reading;
@@ -318,7 +318,7 @@ mod tests {
         let mut harness = harness(false);
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&near_twins()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         let spec = |screenshot: usize| -> CharactersSpec {
             serde_json::from_str(&format!(
                 r#"{{"region":{{"x":0,"y":0,"width":76,"height":34}},"screenshot":{screenshot},
@@ -327,14 +327,14 @@ mod tests {
             .expect("valid JSON")
         };
         assert_eq!(
-            harness.ask(|owner| owner.reading_risks(&spec(0))),
+            harness.owner.reading_risks(&spec(0)),
             Ok(Some(ReadingRisks {
                 lookalikes: vec![('8', '6')],
             })),
             "the bar matches neither block"
         );
         assert_eq!(
-            harness.ask(|owner| owner.reading_risks(&spec(9))),
+            harness.owner.reading_risks(&spec(9)),
             Err("That screenshot is gone. Take a new one and try again.".to_owned())
         );
     }
@@ -344,28 +344,27 @@ mod tests {
         let mut harness = harness(false);
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&near_twins()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         // The region shows three characters, and the text has two.
         let spec: CharactersSpec = serde_json::from_str(
             r#"{"region":{"x":0,"y":0,"width":76,"height":34},"screenshot":0,
                 "labels":[{"screenshot":0,"text":"86"}]}"#,
         )
         .expect("valid JSON");
-        assert_eq!(harness.ask(|owner| owner.reading_risks(&spec)), Ok(None));
+        assert_eq!(harness.owner.reading_risks(&spec), Ok(None));
     }
 
     #[test]
     fn the_check_reads_the_live_frame() {
         let (mut harness, mut handler, root) = capturing("live-reads");
-        assert_eq!(harness.ask(Owner::reading), Ok(None));
-        assert_eq!(harness.ask(|owner| owner.explain_reading()), Ok(None));
-        harness
-            .ask(|owner| owner.set_check(&trial(BAR)))
-            .expect("valid check");
-        assert_eq!(harness.ask(Owner::reading), Ok(Some(Reading::Number(50.0))));
+        assert_eq!(harness.owner.reading(), Ok(None));
+        assert_eq!(harness.owner.explain_reading(), Ok(None));
+        harness.owner.set_check(&trial(BAR)).expect("valid check");
+        assert_eq!(harness.owner.reading(), Ok(Some(Reading::Number(50.0))));
         harness.wait(Duration::from_millis(30));
         let details = harness
-            .ask(|owner| owner.explain_reading())
+            .owner
+            .explain_reading()
             .expect("explains")
             .expect("a frame arrived");
         assert_eq!(details.frame_age_ms, 30, "by the owner's clock");
@@ -377,44 +376,45 @@ mod tests {
             "{details:?}"
         );
         harness.deliver(&mut handler, Err(std::io::Error::other("frame lost")));
-        assert_eq!(harness.ask(Owner::reading), Err("Frame lost.".to_owned()));
+        assert_eq!(harness.owner.reading(), Err("Frame lost.".to_owned()));
         assert_eq!(
-            harness.ask(|owner| owner.explain_reading()),
+            harness.owner.explain_reading(),
             Err("Frame lost.".to_owned())
         );
         harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::reading), Ok(Some(Reading::Number(50.0))));
+        assert_eq!(harness.owner.reading(), Ok(Some(Reading::Number(50.0))));
         assert!(
             harness
-                .ask(|owner| owner.explain_reading())
+                .owner
+                .explain_reading()
                 .expect("recovered")
                 .is_some()
         );
-        let previous = harness.ask(|owner| owner.capture.picked_ticket().expect("picked").number());
-        harness
-            .ask(|owner| owner.pick_again(7, previous))
-            .expect("starts again");
+        let previous = harness
+            .owner
+            .capture
+            .picked_ticket()
+            .expect("picked")
+            .number();
+        harness.owner.pick_again(7, previous).expect("starts again");
         let mut next = harness.handlers.try_recv().expect("new capture").handler;
-        assert_eq!(harness.ask(Owner::reading), Ok(None));
-        assert_eq!(harness.ask(|owner| owner.explain_reading()), Ok(None));
+        assert_eq!(harness.owner.reading(), Ok(None));
+        assert_eq!(harness.owner.explain_reading(), Ok(None));
         harness.deliver(&mut next, Err(std::io::Error::other("first frame lost")));
+        assert_eq!(harness.owner.reading(), Err("First frame lost.".to_owned()));
         assert_eq!(
-            harness.ask(Owner::reading),
-            Err("First frame lost.".to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.explain_reading()),
+            harness.owner.explain_reading(),
             Err("First frame lost.".to_owned())
         );
         harness.deliver(&mut next, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::reading), Ok(Some(Reading::Number(50.0))));
+        assert_eq!(harness.owner.reading(), Ok(Some(Reading::Number(50.0))));
         fs::remove_dir_all(root).expect("clean up");
     }
 
     #[test]
     fn a_check_that_cannot_be_saved_or_read_back_says_what_to_fix() {
         let (mut harness, _handler, root) = capturing("live-refused");
-        let mut refused = |check: &str| harness.ask(|owner| owner.set_check(&trial(check)));
+        let mut refused = |check: &str| harness.owner.set_check(&trial(check));
         assert_eq!(
             refused(
                 r#"{"kind":"color","region":{"x":0,"y":0,"width":0,"height":2},
@@ -447,7 +447,7 @@ mod tests {
             ),
             Err("Example App no longer has that reference.".to_owned())
         );
-        assert_eq!(harness.ask(Owner::reading), Ok(None));
+        assert_eq!(harness.owner.reading(), Ok(None));
         fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -460,14 +460,15 @@ mod tests {
                 "labels":[{"screenshot":0,"text":"1"}]}"#,
         );
         harness
-            .ask(|owner| owner.set_characters(&teaching(spec.clone())))
+            .owner
+            .set_characters(&teaching(spec))
             .expect("valid check");
-        assert_eq!(harness.ask(Owner::reading), Ok(Some(Reading::Number(1.0))));
+        assert_eq!(harness.owner.reading(), Ok(Some(Reading::Number(1.0))));
         let gray =
             Image::new(text_frame().size(), [40, 40, 40, 0].repeat(48)).expect("matching length");
         harness.deliver(&mut handler, Ok(&gray));
         assert_eq!(
-            harness.ask(Owner::reading),
+            harness.owner.reading(),
             Err(
                 "Can't read on the live window now: nothing in its region stands out from the \
                  background."
@@ -551,25 +552,19 @@ mod tests {
     ) {
         let (stores, root) = scratch_store(name);
         let mut harness = harness_with(false, Ok(stores));
-        add_example_app(&mut harness);
         harness
-            .ask(|owner| {
-                owner.update_app("example", crate::owner::Changed::Values, |_owner, found| {
-                    found.file.size_changes = size_changes;
-                    Ok(crate::owner::Edit::Save((), Vec::new()))
-                })
-            })
+            .owner
+            .save_app(None, example_app(size_changes))
             .expect("saves");
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&showing("379%", 1)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         harness
-            .ask(|owner| {
-                owner.save_reference(&ReferenceSaveSpec {
-                    app: "example".to_owned(),
-                    reference_name: "Percent".to_owned(),
-                    characters: characters(PERCENT),
-                })
+            .owner
+            .save_reference(&ReferenceSaveSpec {
+                app: "example".to_owned(),
+                reference_name: "Percent".to_owned(),
+                characters: characters(PERCENT),
             })
             .expect("saves the reference");
         (harness, handler, root)
@@ -595,13 +590,14 @@ mod tests {
     fn a_percentage_tried_on_the_live_window_reads_as_the_runtime_reads_it_once_saved() {
         let (mut harness, mut handler, root) = with_percent("live-percent", SizeChangesDef::Often);
         harness
-            .ask(|owner| owner.set_check(&trial(CHARGE)))
+            .owner
+            .set_check(&trial(CHARGE))
             .expect("valid check");
         // A frame of another size is read once its size settled.
         let tried_at = |harness: &mut Harness, handler: &mut _, frame: &Image| {
             harness.deliver(handler, Ok(frame));
             harness.wait(SETTLE);
-            harness.ask(Owner::reading)
+            harness.owner.reading()
         };
         let same_size = showing("37%", 1);
         // The window at twice the size it was drawn at: the unscaled region
@@ -620,14 +616,15 @@ mod tests {
         );
 
         let saved = harness
-            .ask(|owner| {
-                owner.save(&crate::owner::test_support::spec(
-                    "example", "Charge", CHARGE,
-                ))
-            })
+            .owner
+            .save(&crate::owner::test_support::spec(
+                "example", "Charge", CHARGE,
+            ))
             .expect("saves");
         let app = harness
-            .ask(|owner| owner.stores().and_then(|stores| stores.app("example")))
+            .owner
+            .stores()
+            .and_then(|stores| stores.app("example"))
             .expect("loads");
         let value = app
             .file
@@ -657,7 +654,7 @@ mod tests {
             tried
         };
         assert_eq!(
-            harness.ask(|owner| owner.set_check(&reading("2"))),
+            harness.owner.set_check(&reading("2")),
             Err(
                 "Percent knows none of the characters this value needs, \"2\". Teach it one of \
                  them on the References page, or change the characters the value needs."
@@ -666,17 +663,16 @@ mod tests {
         );
         // A reference that reads only `%` reads none of the digits.
         harness
-            .ask(|owner| {
-                owner.update_app("example", crate::owner::Changed::Values, |_owner, found| {
-                    for reference in &mut found.file.references {
-                        reference.characters = Some("%".to_owned());
-                    }
-                    Ok(crate::owner::Edit::Save((), Vec::new()))
-                })
+            .owner
+            .update_app("example", crate::owner::Changed::Values, |_owner, found| {
+                for reference in &mut found.file.references {
+                    reference.characters = Some("%".to_owned());
+                }
+                Ok(crate::owner::Edit::Save((), Vec::new()))
             })
             .expect("saves");
         assert_eq!(
-            harness.ask(|owner| owner.set_check(&reading("39"))),
+            harness.owner.set_check(&reading("39")),
             Err(
                 "Percent reads none of the characters this value needs, \"39\". Edit Percent on \
                  the References page to read them, or change the characters the value needs."
@@ -712,21 +708,22 @@ mod tests {
         let (mut harness, mut handler, root) =
             with_percent("live-made-for", SizeChangesDef::Rarely);
         harness.deliver(&mut handler, Ok(&showing("3.7%", 1)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(1));
+        assert_eq!(harness.owner.screenshot(), Ok(1));
         let taught = CharactersSpec {
             screenshot: 1,
             labels: vec![serde_json::from_str(r#"{"screenshot":1,"text":"3.7%"}"#).expect("valid")],
             ..characters(PERCENT)
         };
         harness
-            .ask(|owner| owner.set_characters(&teaching(taught.clone())))
+            .owner
+            .set_characters(&teaching(taught))
             .expect("learns");
-        assert_eq!(harness.ask(Owner::reading), Ok(Some(Reading::Number(3.7))));
+        assert_eq!(harness.owner.reading(), Ok(Some(Reading::Number(3.7))));
         // Its application's window changes size rarely, so at another size
         // it reads nothing, as a number of that application does.
         harness.deliver(&mut handler, Ok(&a_column_wider(&showing("3.7%", 1))));
         harness.wait(SETTLE);
-        assert_eq!(harness.ask(Owner::reading), Err(A_COLUMN_WIDER.to_owned()));
+        assert_eq!(harness.owner.reading(), Err(A_COLUMN_WIDER.to_owned()));
         fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -752,25 +749,23 @@ mod tests {
     fn a_value_tried_at_a_size_the_runtime_does_not_read_it_at_says_so() {
         let (mut harness, mut handler, root) = with_percent("live-rarely", SizeChangesDef::Rarely);
         harness
-            .ask(|owner| owner.set_check(&trial(CHARGE)))
+            .owner
+            .set_check(&trial(CHARGE))
             .expect("valid check");
-        assert_eq!(
-            harness.ask(Owner::reading),
-            Ok(Some(Reading::Number(379.0)))
-        );
+        assert_eq!(harness.owner.reading(), Ok(Some(Reading::Number(379.0))));
         // A frame of another size reads nothing until the size settles, as
         // the runtime reads nothing: a drag passes many sizes, and placing
         // the value at each would redraw a state check's pictures for each.
         let wider = a_column_wider(&showing("37%", 1));
         harness.deliver(&mut handler, Ok(&wider));
-        assert_eq!(harness.ask(Owner::reading), Ok(None));
-        assert_eq!(harness.ask(|owner| owner.explain_reading()), Ok(None));
+        assert_eq!(harness.owner.reading(), Ok(None));
+        assert_eq!(harness.owner.explain_reading(), Ok(None));
         harness.wait(SETTLE / 2);
         harness.deliver(&mut handler, Ok(&showing("37%", 2)));
         harness.deliver(&mut handler, Ok(&wider));
         harness.wait(SETTLE / 2);
         assert_eq!(
-            harness.ask(Owner::reading),
+            harness.owner.reading(),
             Ok(None),
             "another size started the wait again"
         );
@@ -778,23 +773,21 @@ mod tests {
         // Its text still shows inside the region as drawn, which is not
         // read all the same.
         harness.wait(SETTLE / 2);
-        let unread = "Can't read at 25 × 12, the window's size now: it is read only at the window \
-                      sizes it was drawn at.";
-        assert_eq!(harness.ask(Owner::reading), Err(unread.to_owned()));
+        assert_eq!(harness.owner.reading(), Err(A_COLUMN_WIDER.to_owned()));
         assert_eq!(
-            harness.ask(|owner| owner.explain_reading()),
-            Err(unread.to_owned())
+            harness.owner.explain_reading(),
+            Err(A_COLUMN_WIDER.to_owned())
         );
         // The value stays placed at the size it reads at, so a frame that
         // shows it again is read at once, as the runtime reads it, and a
         // frame of the size it does not read at says why at once.
         harness.deliver(&mut handler, Ok(&showing("37%", 1)));
-        assert_eq!(harness.ask(Owner::reading), Ok(Some(Reading::Number(37.0))));
+        assert_eq!(harness.owner.reading(), Ok(Some(Reading::Number(37.0))));
         harness.deliver(&mut handler, Ok(&wider));
-        assert_eq!(harness.ask(Owner::reading), Err(unread.to_owned()));
+        assert_eq!(harness.owner.reading(), Err(A_COLUMN_WIDER.to_owned()));
         // A third size, not settled, says nothing of the second.
         harness.deliver(&mut handler, Ok(&showing("37%", 2)));
-        assert_eq!(harness.ask(Owner::reading), Ok(None));
+        assert_eq!(harness.owner.reading(), Ok(None));
         fs::remove_dir_all(root).expect("clean up");
     }
 

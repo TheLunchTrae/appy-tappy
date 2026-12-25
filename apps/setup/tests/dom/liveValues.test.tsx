@@ -1,69 +1,23 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, render, screen, waitFor } from '@testing-library/react';
 
 import type { AppSummary, OverlayView } from '../../src/lib/bindings.ts';
 import { ValuesPage } from '../../src/pages/ValuesPage.tsx';
+import { PAGE, player } from './player.ts';
 
-const size = { width: 640, height: 480 };
-const windowMatch = { title: 'Player', class: 'Window', executable: 'Player.exe' };
-const app: AppSummary = {
-  id: 'player',
-  error: null,
-  running: null,
-  windows: [1],
-  file: {
-    format: 1,
-    name: 'Player',
-    window: { ...windowMatch, mustMatch: { title: false, class: false }, fallback: 'none' },
-    sizeChanges: 'often',
-    antiCheat: 'none',
-    references: [],
-    values: [
-      {
-        id: 'icon',
-        name: 'Playback icon',
-        origin: { kind: 'byHand' },
-        screen: {
-          windowSize: size,
-          region: { x: 4, y: 5, width: 10, height: 10 },
-          check: { kind: 'color', color: { red: 255, green: 255, blue: 255 }, tolerance: 10 },
-          fixes: [],
-        },
-      },
-    ],
-  },
-};
+const app = player({}, [1]);
 
 const view: OverlayView = {
   name: 'Player',
   message: null,
-  windowSize: size,
+  windowSize: { width: 640, height: 480 },
   values: [{ id: 'icon', name: 'Playback icon', reading: { kind: 'flag', value: true }, problem: null }],
 };
 
 function Page({ apps }: { readonly apps: readonly AppSummary[] }) {
-  return (
-    <ValuesPage
-      apps={apps}
-      automations={[]}
-      loadError={null}
-      onChanged={async () => {}}
-      onNew={() => undefined}
-      onChange={() => undefined}
-      drafts={[]}
-      onFinish={() => undefined}
-      onDeleteDraft={async () => {}}
-    />
-  );
+  return <ValuesPage {...PAGE} apps={apps} />;
 }
-
-afterEach(async () => {
-  await act(async () => {
-    cleanup();
-  });
-  clearMocks();
-});
 
 test('closing the last window removes its live reading and leaves the saved value and the column', async () => {
   mockIPC((command, args) => {

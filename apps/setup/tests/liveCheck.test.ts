@@ -31,7 +31,6 @@ describe('trialOf', () => {
     ...EMPTY_DRAFT,
     region,
     drawnOn: 0,
-    ink: { red: 255, green: 0, blue: 0 },
     boxes: [{ id: 1, screenshot: 0, region, text: '87%' }],
   };
   const set = {

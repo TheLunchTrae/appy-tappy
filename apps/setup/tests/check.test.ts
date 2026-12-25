@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import { LIMITS, NO_STATE } from '../src/lib/bindings.ts';
 import { TOO_MANY } from '../src/lib/expected.ts';
-import { boxStep } from '../src/lib/boxes.ts';
 import {
   type Draft,
   type DraftState,
@@ -222,7 +221,6 @@ describe('buildCharacters', () => {
     const other = { x: 40, y: 50, width: 30, height: 12 };
     const draft = {
       ...EMPTY_DRAFT,
-      ink: red,
       boxes: [
         { id: 4, screenshot: 2, region, text: ' 87% ' },
         { id: 1, screenshot: 0, region: other, text: '12%' },
@@ -250,7 +248,6 @@ describe('buildCharacters', () => {
   test('teaches kept recorded readings alone, in reading order', () => {
     const draft = {
       ...EMPTY_DRAFT,
-      ink: red,
       boxes: [{ id: 0, screenshot: 0, region, text: '' }],
       recorded: new Map([
         [4, '9%'],
@@ -371,45 +368,11 @@ describe('a stopped recording', () => {
     expect(newestOfSize(screenshots, { width: 800, height: 600 })).toBeNull();
   });
 
-  // A reference reads at its first box.
-  const first = { id: 0, screenshot: 0, region, text: '87%' };
-  const other = { id: 1, screenshot: 0, region: { ...region, y: 40 }, text: '12' };
-  const alone = { ...EMPTY_DRAFT, boxes: [first, other] };
   const sizes = [
     [0, big],
     [1, small],
     [2, big],
   ] as const;
-
-  /** `draft` after Use settings, with `boxId` the box the recording read at. */
-  function usedSettings(draft: Draft, boxId: number | null): Draft {
-    const on = draft.boxes.find((box) => box.id === boxId)?.screenshot ?? null;
-    const place = recordedPlace(settings, on, sizes);
-    const { boxes } =
-      place === null
-        ? draft
-        : boxStep(
-            { boxes: draft.boxes, selectedId: null, recordedId: boxId },
-            { type: 'restore', screenshot: place, region: settings.region },
-          );
-    return { ...draft, boxes };
-  }
-
-  test('using its settings moves the reading box back', () => {
-    // The reading box was moved, then deleted.
-    const moved = { ...alone, boxes: [{ ...first, region: { ...region, x: 9 } }, other] };
-    const deleted = { ...alone, boxes: [other] };
-    for (const changed of [moved, deleted]) {
-      expect(settingsDiffer(changed, settings, big)).toBe(true);
-      const back = usedSettings(changed, 0);
-      expect(settingsDiffer(back, settings, big)).toBe(false);
-      expect(back.boxes).toHaveLength(2);
-    }
-    // The box keeps its text and the other box stays; a deleted box comes back with none.
-    expect(usedSettings(moved, 0).boxes).toEqual([first, other]);
-    // It goes on the newest screenshot of the size recorded at.
-    expect(usedSettings(deleted, 0).boxes).toEqual([{ id: 2, screenshot: 2, region, text: '' }, other]);
-  });
 
   test('the reading box goes back on a screenshot of the size recorded at', () => {
     // Its own screenshot when that has the size, or else the newest that has, or nowhere when none has.

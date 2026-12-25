@@ -1,10 +1,11 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
-import type { AppFile, ReadingRisks, ReferenceDef } from '../../src/lib/bindings.ts';
+import type { ReadingRisks, ReferenceDef } from '../../src/lib/bindings.ts';
 import { RiskMark } from '../../src/components/RiskMark.tsx';
+import { appFile } from '../fixtures.ts';
 
 const font: ReferenceDef = {
   id: 'font',
@@ -13,26 +14,7 @@ const font: ReferenceDef = {
   guesses: false,
   samples: [],
 };
-const file: AppFile = {
-  format: 1,
-  name: 'Player',
-  window: {
-    title: 'Player',
-    class: 'Window',
-    executable: 'Player.exe',
-    mustMatch: { title: false, class: false },
-    fallback: 'none',
-  },
-  sizeChanges: 'often',
-  antiCheat: 'none',
-  references: [font],
-  values: [],
-};
-
-afterEach(() => {
-  cleanup();
-  clearMocks();
-});
+const file = appFile('Player', { references: [font] });
 
 test('a saved reference is marked once its risks answer, and an answer for what it was before is dropped', async () => {
   const answers: PromiseWithResolvers<ReadingRisks>[] = [];

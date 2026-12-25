@@ -858,19 +858,25 @@ fn mistakes_come_back_as_errors_the_user_can_fix() {
     );
 }
 
+/// A recording of the region [`first`] that kept one reading, of
+/// `screenshot`.
+fn recording_of(screenshot: &Image) -> Recording {
+    let now = std::time::Instant::now();
+    let mut recording = Recording::new(
+        Ticket::numbered(1),
+        Region::new(0, 0, 4, 6).expect("not empty"),
+        (screenshot.size(), Follows::Drawn),
+        now,
+    );
+    recording.offer(screenshot, now).expect("a reading");
+    recording
+}
+
 #[test]
 fn what_is_cut_at_a_region_has_the_size_it_was_drawn_at() {
     let small = narrow();
     let screenshots = [page(), small.clone()];
-    let now = std::time::Instant::now();
-    let region = Region::new(0, 0, 4, 6).expect("not empty");
-    let mut recording = Recording::new(
-        Ticket::numbered(1),
-        region,
-        (small.size(), Follows::Drawn),
-        now,
-    );
-    recording.offer(&small, now).expect("a reading");
+    let recording = recording_of(&small);
     let kept = vec![RecordedLabel {
         reading: 0,
         text: "1".to_owned(),
@@ -941,14 +947,7 @@ fn a_label_the_reference_cannot_learn_names_the_text() {
     );
     assert!(error.source().is_some());
     // A kept reading comes before the boxes, and the words say which it is.
-    let now = std::time::Instant::now();
-    let mut recording = Recording::new(
-        Ticket::numbered(1),
-        Region::new(0, 0, 4, 6).expect("not empty"),
-        (page().size(), Follows::Drawn),
-        now,
-    );
-    recording.offer(&page(), now).expect("a reading");
+    let recording = recording_of(&page());
     let kept = vec![RecordedLabel {
         reading: 0,
         text: "12".to_owned(),
@@ -1119,15 +1118,7 @@ fn a_new_sample_skips_a_picture_name_already_taken() {
 
 #[test]
 fn recorded_readings_are_learned_and_saved_before_the_labels() {
-    let now = std::time::Instant::now();
-    let region = Region::new(0, 0, 4, 6).expect("not empty");
-    let mut recording = Recording::new(
-        Ticket::numbered(1),
-        region,
-        (page().size(), Follows::Drawn),
-        now,
-    );
-    recording.offer(&page(), now).expect("a reading");
+    let recording = recording_of(&page());
     let recorded = |reading| {
         vec![RecordedLabel {
             reading,

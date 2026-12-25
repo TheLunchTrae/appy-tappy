@@ -155,15 +155,6 @@ mod tests {
         }
     }
 
-    fn saved(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
     fn view(steps: Vec<SelectStep>) -> Option<SelectionView> {
         select(
             &picture(),
@@ -200,7 +191,7 @@ mod tests {
     #[test]
     fn a_snap_or_a_click_selects_the_thing() {
         let square = Some(SelectionView {
-            region: saved(1, 1, 2, 2),
+            region: region(1, 1, 2, 2),
             spans: vec![[0, 4]],
         });
         assert_eq!(
@@ -222,7 +213,7 @@ mod tests {
                 click(4, 3, Combine::Replace)
             ]),
             Some(SelectionView {
-                region: saved(4, 3, 1, 1),
+                region: region(4, 3, 1, 1),
                 spans: vec![[0, 1]],
             })
         );
@@ -232,7 +223,7 @@ mod tests {
                 click(4, 3, Combine::Add)
             ]),
             Some(SelectionView {
-                region: saved(1, 1, 4, 3),
+                region: region(1, 1, 4, 3),
                 spans: vec![[0, 2], [4, 6], [11, 12]],
             })
         );
@@ -243,7 +234,7 @@ mod tests {
                 click(2, 1, Combine::Remove),
             ]),
             Some(SelectionView {
-                region: saved(4, 3, 1, 1),
+                region: region(4, 3, 1, 1),
                 spans: vec![[0, 1]],
             })
         );
@@ -291,7 +282,7 @@ mod tests {
                 click(4, 3, Combine::Add)
             ]),
             Some(SelectionView {
-                region: saved(4, 3, 1, 1),
+                region: region(4, 3, 1, 1),
                 spans: vec![[0, 1]],
             }),
             "adding to nothing is the pick"
