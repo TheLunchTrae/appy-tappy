@@ -20,7 +20,8 @@ use crate::model::SessionId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum What {
     /// A reader read a value from a frame; `took` is how long the check
-    /// took.
+    /// took, or `None` when none ran because the value's pixels had not
+    /// changed since the last one.
     Read,
     /// A reader sent a value that changed.
     Changed,

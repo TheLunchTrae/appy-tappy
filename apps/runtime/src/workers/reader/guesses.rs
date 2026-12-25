@@ -109,6 +109,14 @@ impl Guesses {
         self.values.get(value)?.reader.as_ref()
     }
 
+    /// Whether `value` waits for an answer, which can change the reader it
+    /// reads with.
+    pub(super) fn awaits_answer(&self, value: usize) -> bool {
+        self.values
+            .get(value)
+            .is_some_and(|guess| guess.asked.is_some())
+    }
+
     /// Asks nothing while the value waits, for a reference that does not guess,
     /// or for an image without ink. `learned` is the reader the value's check
     /// reads with, which one with the shapes guessed so far replaces.
@@ -321,8 +329,10 @@ mod tests {
         let (mut guesses, asked, starts) = guesses();
         let now = Instant::now();
         assert!(!guesses.asked());
+        assert!(!guesses.awaits_answer(0));
         guesses.ask(0, &knowing(), &bar(true), now);
         assert!(guesses.asked());
+        assert!(guesses.awaits_answer(0));
         guesses.ask(0, &knowing(), &bar(true), now + Duration::from_secs(29));
         assert_eq!(asked.try_iter().count(), 1);
         assert_eq!(starts.try_iter().count(), 1);

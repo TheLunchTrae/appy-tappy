@@ -127,6 +127,16 @@ impl Placed {
             image.crop(region).map(Cow::Owned)
         }
     }
+
+    /// Whether [`Placed::cropped`] of the value at `position` in `image`
+    /// would give exactly `pixels`, told without the copy.
+    #[must_use]
+    pub fn shows(&self, position: usize, image: &Image, pixels: &Image) -> bool {
+        self.layout
+            .as_ref()
+            .and_then(|layout| layout.packed(position))
+            .is_some_and(|region| image.shows(region, pixels))
+    }
 }
 
 #[cfg(test)]
@@ -236,6 +246,9 @@ mod tests {
             matches!(placed.cropped(0, &packed), Some(Cow::Owned(_))),
             "a value that shares the image is copied out of it"
         );
+        let first = placed.cropped(0, &packed).unwrap();
+        let shows_first = [0, 1, 2].map(|position| placed.shows(position, &packed, &first));
+        assert_eq!(shows_first, [true, false, false]);
 
         // The only value that reads has the whole image, which is not copied.
         let alone = Placed::new(WINDOW, [Err(Unread::NotDrawn), Ok(at(8))]);
