@@ -10,7 +10,6 @@ import {
   type TraceMetrics,
   type TraceRange,
   TRACE_SAMPLES,
-  type TraceRows,
 } from '../lib/bindings.ts';
 import { closeTrace, errorText, traceFiles, traceMetrics, traceRows } from '../lib/api.ts';
 import { durationText, elapsedText, sizeText } from '../lib/debug.ts';
@@ -50,6 +49,33 @@ async function readAll<T extends { readonly progress: ReadProgress }>(
     answer = await read();
   }
   return current() ? answer : null;
+}
+
+/** What `read` answers and why its last run failed, read again at once when it changes and every second while `active`. */
+function useTraceRead<T extends { readonly progress: ReadProgress }>(
+  read: () => Promise<T>,
+  active: boolean,
+): { readonly answer: T | null; readonly error: string | null } {
+  const [answer, setAnswer] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { begin } = useNewest();
+  const readNow = useCallback(async (): Promise<void> => {
+    const current = begin();
+    try {
+      const latest = await readAll(read, current);
+      if (latest !== null) {
+        setAnswer(latest);
+        setError(null);
+      }
+    } catch (failure: unknown) {
+      if (current()) {
+        setError(errorText(failure));
+      }
+    }
+  }, [begin, read]);
+  useOnChange(readNow);
+  useRepeat(readNow, REFRESH_MS, active);
+  return { answer, error };
 }
 
 /** The trace files, read again every few seconds while `active`, and the one picked, the newest at first. */
@@ -325,26 +351,8 @@ function Progress({ progress }: { readonly progress: ReadProgress }) {
 }
 
 export function TraceMetricsTab({ file, range }: { readonly file: string; readonly range: TraceRange }) {
-  const [metrics, setMetrics] = useState<TraceMetrics | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const { begin } = useNewest();
-  const read = useCallback(async (): Promise<void> => {
-    const current = begin();
-    try {
-      const answer = await readAll(() => traceMetrics(file, range), current);
-      if (answer !== null) {
-        setMetrics(answer);
-        setError(null);
-      }
-    } catch (failure: unknown) {
-      if (current()) {
-        setError(errorText(failure));
-      }
-    }
-  }, [begin, file, range]);
-  // Another file or range reads at once.
-  useOnChange(read);
-  useRepeat(read, REFRESH_MS, true);
+  const read = useCallback(async () => traceMetrics(file, range), [file, range]);
+  const { answer: metrics, error } = useTraceRead(read, true);
   return (
     <>
       <Problem text={error} />
@@ -372,31 +380,13 @@ export function TraceRowsTab({ file, range }: { readonly file: string; readonly 
   const [search, setSearch] = useState('');
   const [follow, setFollow] = useState(true);
   const [cause, setCause] = useState<number | null>(null);
-  const [rows, setRows] = useState<TraceRows | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const filter = useMemo<RowFilter>(
     () => ({ range, categories: [...categories], app, tookOverNs: tookOverNs(took), search }),
     [range, categories, app, took, search],
   );
-  const { begin } = useNewest();
-  const read = useCallback(async (): Promise<void> => {
-    const current = begin();
-    try {
-      const answer = await readAll(() => traceRows(file, filter), current);
-      if (answer !== null) {
-        setRows(answer);
-        setError(null);
-      }
-    } catch (failure: unknown) {
-      if (current()) {
-        setError(errorText(failure));
-      }
-    }
-  }, [begin, file, filter]);
-  // A changed file or filter reads at once, even while the rows do not follow the newest.
-  useOnChange(read);
-  useRepeat(read, REFRESH_MS, follow);
+  const read = useCallback(async () => traceRows(file, filter), [file, filter]);
+  const { answer: rows, error } = useTraceRead(read, follow);
   const copy = async (): Promise<void> => {
     if (rows === null) {
       return;
