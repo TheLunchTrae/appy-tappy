@@ -72,14 +72,12 @@ interface Props {
   /** The windows an application's match takes, the best first, or null while they are counted. */
   readonly fits: readonly WindowFit[] | null;
   readonly onChoose: (window: WindowChoice) => void;
-  /** Says why the list is empty when no window is open. */
-  readonly emptyText?: string;
   /** For the debug details, how each window compares with the match, and which fields it requires. */
-  readonly scores?: { readonly windows: readonly WindowScore[]; readonly rules: MatchRules } | null;
+  readonly scores: { readonly windows: readonly WindowScore[]; readonly rules: MatchRules } | null;
 }
 
 /** The open windows to pick from, filtered by title or executable, marking those an application's match takes. */
-export function WindowsPanel({ windows, listError, selected, fits, onChoose, emptyText, scores }: Props) {
+export function WindowsPanel({ windows, listError, selected, fits, onChoose, scores }: Props) {
   const [filter, setFilter] = useState('');
   const shown = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -123,7 +121,7 @@ export function WindowsPanel({ windows, listError, selected, fits, onChoose, emp
                 </small>
                 <small>{window.executable}</small>
                 {label === null ? <small /> : <small className={label.className}>{label.text}</small>}
-                {score === undefined || scores === null || scores === undefined ? null : (
+                {score === undefined || scores === null ? null : (
                   <small className="window-score">{scoreText(score, scores.rules)}</small>
                 )}
               </button>
@@ -132,7 +130,7 @@ export function WindowsPanel({ windows, listError, selected, fits, onChoose, emp
         })}
         {windows !== null && shown.length === 0 ? (
           <li className="note list-note">
-            {windows.length === 0 ? (emptyText ?? 'No windows are open.') : 'No window fits the filter.'}
+            {windows.length === 0 ? 'No windows are open.' : 'No window fits the filter.'}
           </li>
         ) : null}
       </ul>

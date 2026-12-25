@@ -78,8 +78,8 @@ function useTraceRead<T extends { readonly progress: ReadProgress }>(
   return { answer, error };
 }
 
-/** The trace files, read again every few seconds while `active`, and the one picked, the newest at first. */
-export function useTraceFiles(active: boolean): {
+/** The trace files, read again every few seconds, and the one picked, the newest at first. */
+export function useTraceFiles(): {
   readonly files: readonly TraceFile[] | null;
   readonly error: string | null;
   readonly file: string | null;
@@ -96,7 +96,7 @@ export function useTraceFiles(active: boolean): {
       setError(errorText(failure));
     }
   }, []);
-  useRepeat(list, 3 * REFRESH_MS, active);
+  useRepeat(list, 3 * REFRESH_MS, true);
   // The page lets go of the file it read as it leaves its trace tabs, so a trace it showed is not held.
   useEffect(
     () => () => {
