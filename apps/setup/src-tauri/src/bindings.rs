@@ -267,25 +267,13 @@ fn parameters(module: &str, name: &str) -> Vec<String> {
         .iter()
         .find_map(|kind| text.split_once(&format!("\n    {kind} {name}(")));
     let rest = row.map_or_else(|| written_out(&text, name), |(_before, rest)| rest);
-    let mut depth = 0_usize;
-    let mut parts = vec![String::new()];
-    for character in rest.chars() {
-        match character {
-            '(' | '<' | '[' => depth = depth.checked_add(1).expect("shallow"),
-            ')' if depth == 0 => break,
-            ')' | '>' | ']' => depth = depth.checked_sub(1).expect("balanced"),
-            ',' if depth == 0 => {
-                parts.push(String::new());
-                continue;
-            },
-            _ => {},
-        }
-        parts.last_mut().expect("one part at least").push(character);
-    }
-    let names: Vec<String> = parts
-        .iter()
-        .filter_map(|part| part.split_once(':'))
-        .map(|(name, _type)| name.trim().to_owned())
+    let (parameters, _answer) = rest
+        .split_once(") -> ")
+        .expect("the command names its answer");
+    let names: Vec<String> = parameters
+        .split_whitespace()
+        .filter_map(|word| word.strip_suffix(':'))
+        .map(ToOwned::to_owned)
         .collect();
     assert!(
         names.iter().all(|name| !name.starts_with('_')),
