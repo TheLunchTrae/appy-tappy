@@ -1295,6 +1295,13 @@ mod tests {
                  more than the value, draw it around the value alone and record again."
             )
         );
+        let window = recording.across_window(RED, 16).view(start);
+        assert!(
+            window
+                .full
+                .is_some_and(|full| full.contains("record this place alone instead")),
+            "a region drawn closer does not narrow a whole window"
+        );
     }
 
     #[test]
@@ -1531,6 +1538,10 @@ mod tests {
         assert_eq!(recording.looked(job.at, Some(look::look(&job)), late), []);
         assert_eq!(recording.readings().len(), 1, "what it saw is not kept");
         assert_eq!(recording.view(late).spots, []);
+        assert!(
+            recording.look(&blocks(&[STROKE]), late).is_none(),
+            "a stopped recording looks no more"
+        );
         recording.resume(Follows::Drawn, late);
         assert_eq!(
             looked_over(&mut recording, &blocks(&[STROKE, BLOCK]), late),
