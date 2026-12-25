@@ -44,7 +44,6 @@ const drafts: readonly DraftSummary[] = [
   {
     id: 'draft-1',
     problem: null,
-    screenshots: 1,
     draft: {
       kind: 'value',
       app: 'player',

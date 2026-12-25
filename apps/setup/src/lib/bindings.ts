@@ -808,7 +808,7 @@ draft: DraftDef | null,
 /**
  * Why its file cannot be read, or null.
  */
-problem: string | null, screenshots: number, }>;
+problem: string | null, }>;
 
 /**
  * Where an edited value is read and how.
