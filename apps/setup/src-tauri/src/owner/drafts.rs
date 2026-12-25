@@ -241,6 +241,8 @@ mod tests {
                 },
             ])
         );
+        let on_taken = spec("example", "Health bar", BAR);
+        harness.owner.save(&on_taken).expect("saves");
         let mut on_recorded = spec("example", "Progress bar", BAR);
         on_recorded.screenshot = 1;
         harness
@@ -253,7 +255,8 @@ mod tests {
             .app("example")
             .expect("saved")
             .file;
-        assert_eq!(saved.values[0].origin, OriginDef::Recording);
+        let origins: Vec<&OriginDef> = saved.values.iter().map(|value| &value.origin).collect();
+        assert_eq!(origins, [&OriginDef::ByHand, &OriginDef::Recording]);
         fs::remove_dir_all(root).expect("clean up");
     }
 
