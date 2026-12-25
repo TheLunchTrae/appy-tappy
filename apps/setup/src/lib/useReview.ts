@@ -1,5 +1,3 @@
-// Reviewing a recording's readings before they teach a reference.
-
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { RecordedLabel, RecordingView, ReferenceRef } from './bindings.ts';
@@ -64,7 +62,6 @@ export function useReview(
   readonly show: (reviewing: boolean) => void;
   /** Leaves review without keeping, and moves focus to the recording part; its edits stay for the next review. */
   readonly close: () => void;
-  /** Each reading's entry: the user's edit where there is one, or its start. */
   readonly entries: readonly ReviewEntry[];
   /** The readings the user has checked, where the rest of what review keeps is the text reader's guess. */
   readonly checked: ReadonlySet<number>;
@@ -74,16 +71,13 @@ export function useReview(
   readonly clashes: ReadonlyMap<number, string>;
   /** The characters only readings that are left out could teach, and those readings. */
   readonly untaught: Untaught;
-  /** The readings Keep would keep, with their text. */
   readonly keeping: readonly RecordedLabel[];
   /** Why the check cannot learn each flagged reading, by its index. */
   readonly flagged: ReadonlyMap<number, string>;
-  /** Why Keep waits, or null. */
   readonly keepBlocked: string | null;
   /** Why the readings could not be checked, until they next are or the recording is discarded. */
   readonly error: string | null;
   readonly edit: (index: number, entry: ReviewEntry) => void;
-  /** Keep all, or with false Keep none. */
   readonly keepAll: (keep: boolean) => void;
   /** Puts the kept readings on the draft and closes review. Its edits stay, so reviewing again starts from them. */
   readonly keep: () => void;

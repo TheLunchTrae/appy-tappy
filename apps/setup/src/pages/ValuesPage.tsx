@@ -43,7 +43,6 @@ import { captureProblem, finishedWith, referenceWait } from '../lib/captureDraft
 import { CHECKS, checkSummary } from '../lib/check.ts';
 import { CaptureDraftRow } from '../components/Drafts.tsx';
 
-/** What a page's draft rows need: every draft, the saved applications, and what Finish and Delete do. */
 interface DraftRows {
   readonly apps: readonly AppSummary[];
   readonly onFinish: (resumed: Resumed) => void;
@@ -58,7 +57,6 @@ function valueDrafts(drafts: readonly DraftSummary[] | null, apps: readonly AppS
   );
 }
 
-/** How many columns the table has, which the heading of each group of rows spans. */
 const COLUMNS = 6;
 
 interface ValueDraftProps {
@@ -114,17 +112,13 @@ interface AppRowsProps {
   readonly confirming: string | null;
   readonly onConfirm: (key: string | null) => void;
   readonly onDelete: (value: string) => Promise<void>;
-  /** Whether the copy of a value is on its way. */
   readonly copying: (value: string) => boolean;
-  /** Saves a copy of the value after it and its copies. */
   readonly onDuplicate: (value: string) => void;
-  /** Asks to export the value in a file to share. */
   readonly onExport: (value: ValueDef) => void;
   readonly onMarkChecked: () => void;
   readonly onFix: (value: ValueDef) => void;
   readonly onEdit: (value: ValueDef) => void;
   readonly onRemoveFix: (value: string, size: SizeDef) => Promise<boolean>;
-  /** Its value and fix drafts. */
   readonly drafts: readonly Resumed[];
   readonly rows: DraftRows;
 }
@@ -236,7 +230,6 @@ function readingOf(view: ValueView | undefined): { readonly text: string; readon
   return { text: readingText(reading), noState: reading.kind === 'state' && reading.value === NO_STATE };
 }
 
-/** The automations that use a value, in a few words. */
 function usedByText(names: readonly string[] | null): string {
   if (names === null) {
     return '';
@@ -411,10 +404,8 @@ interface Props {
   readonly onNew: () => void;
   /** Opens the flow that fixes a saved value at its window's size now, or edits it. */
   readonly onChange: (changing: Changing) => void;
-  /** Every saved draft, or null before they are read. */
   readonly drafts: readonly DraftSummary[] | null;
   readonly onFinish: (resumed: Resumed) => void;
-  /** Deletes a draft; the page shows why when it fails. */
   readonly onDeleteDraft: (id: string) => Promise<void>;
 }
 

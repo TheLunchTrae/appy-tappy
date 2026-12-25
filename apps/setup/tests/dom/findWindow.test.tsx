@@ -40,7 +40,6 @@ const window: WindowChoice = {
   height: 480,
 };
 
-/** The saved applications `apps`, Player with its one window open when `open` says so. */
 function windows(apps: readonly AppSummary[], open: boolean): AppWindows {
   return {
     open: { windows: open ? [window] : [], antiCheat: [] },
@@ -51,7 +50,6 @@ function windows(apps: readonly AppSummary[], open: boolean): AppWindows {
   };
 }
 
-/** Answers the window listing with `look`, and nothing else. */
 function native(look: () => AppWindows): void {
   mockIPC((command) => (command === 'list_app_windows' ? look() : null));
 }

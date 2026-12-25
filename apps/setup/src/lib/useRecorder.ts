@@ -1,5 +1,3 @@
-// What the capture screen's two recordings share: the recording's state kept current, its errors, and its commands.
-
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
 import { errorText, stopRecording } from './api.ts';
@@ -53,21 +51,14 @@ interface Known<View> {
   readonly readError: string | null;
 }
 
-/** What changes what the page knows of its recording. */
 type Learned<View> =
   | { readonly kind: 'started' }
   | { readonly kind: 'read'; readonly view: View | null }
   | { readonly kind: 'readFailed'; readonly error: string }
   | { readonly kind: 'forgot' };
 
-/** Nothing known of a recording. */
 const NOTHING_KNOWN: Known<never> = { view: null, unread: false, readError: null };
 
-/**
- * What the page knows of its recording after `learned`. A read that fails keeps the view and the wait for a read: a
- * start that answered worked, and the read after it is a read like any poll, whose failure the next read that
- * answers clears.
- */
 export function learn<View>(known: Known<View>, learned: Learned<View>): Known<View> {
   switch (learned.kind) {
     case 'started':

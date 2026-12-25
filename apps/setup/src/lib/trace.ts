@@ -10,7 +10,6 @@ import {
 } from './bindings.ts';
 import { durationText, sizeText } from './debug.ts';
 
-/** The ranges the metrics and rows cover, as the page names them. */
 export const RANGES: readonly { readonly range: TraceRange; readonly name: string }[] = [
   { range: 'lastMinute', name: 'Last minute' },
   { range: 'lastTenMinutes', name: 'Last 10 minutes' },
@@ -52,7 +51,6 @@ export function progressText(progress: ReadProgress): string | null {
   return `Reading ${progress.file}: ${sizeText(progress.read)} of ${sizeText(progress.bytes)}`;
 }
 
-/** Whether `progress` has more of the file to read. */
 export function isBehind(progress: ReadProgress): boolean {
   return progress.problem === null && progress.read < progress.bytes;
 }
@@ -96,7 +94,6 @@ export function chartPlace(chart: Chart, ns: number): number {
   return Math.min(1, ns / (bars * chart.barNs));
 }
 
-/** A field of a CSV file: quoted when it holds a comma, a quote or a line break. */
 function csvField(text: string): string {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
@@ -121,7 +118,6 @@ export function rowsCsv(rows: readonly TraceRow[]): string {
   return [TRACE_HEADER, ...lines].map((line) => `${line}\n`).join('');
 }
 
-/** The lines of `text` that hold `search`, in any case, and how many lines it has. */
 export function logLines(
   text: string,
   search: string,

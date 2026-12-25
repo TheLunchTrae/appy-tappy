@@ -120,7 +120,6 @@ const PAGES: readonly (readonly [string, string, string, Page])[] = [
   ],
 ];
 
-/** `page`, whose item is gone once a delete makes the page read its files again. */
 function Deleting({ page }: { readonly page: Page }) {
   const [gone, setGone] = useState(false);
   return page(gone, async () => {
@@ -135,10 +134,8 @@ afterEach(async () => {
   clearMocks();
 });
 
-// What the References page is answered for each reference's mark.
 const NO_RISKS = { lookalikes: [] };
 
-/** Answers `command` as `answer` does, and each reference's mark with no risks. */
 function mockCommands(answer: (command: string) => unknown = () => undefined): void {
   mockIPC((command) => (command === 'saved_reading_risks' ? NO_RISKS : answer(command)));
 }

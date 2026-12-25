@@ -19,13 +19,11 @@ interface RowProps {
   readonly summary: AutomationSummary;
   readonly apps: readonly AppSummary[];
   readonly choices: readonly ValueChoice[];
-  /** Whether a change to its switch is still on its way. */
   readonly toggling: boolean;
   readonly confirming: boolean;
   readonly onConfirm: (confirming: boolean) => void;
   readonly onToggle: () => void;
   readonly onEdit: () => void;
-  /** Whether its copy is on its way. */
   readonly copying: boolean;
   /** Saves a copy of it, turned off, after it and its copies. */
   readonly onDuplicate: () => void;
@@ -145,7 +143,6 @@ interface DraftRowProps {
   readonly onDelete: () => Promise<void>;
 }
 
-/** A new automation saved as a draft: what it has so far, and that it doesn't run. */
 function DraftRow({ resumed, choices, problem, onFinish, onDelete }: DraftRowProps) {
   const { def } = resumed;
   const kept = keptAutomation(def)?.draft ?? null;
@@ -194,14 +191,11 @@ interface Props {
   readonly onChanged: () => Promise<void>;
   readonly onNew: () => void;
   readonly onEdit: (summary: AutomationSummary) => void;
-  /** Every saved draft, or null before they are read. */
   readonly drafts: readonly DraftSummary[] | null;
   readonly onFinish: (resumed: Resumed) => void;
-  /** Deletes a draft; the page shows why when it fails. */
   readonly onDeleteDraft: (id: string) => Promise<void>;
 }
 
-/** The saved automations: what each watches, what it does, and whether it is on. Drafts of new ones follow them. */
 export function AutomationsPage({
   apps,
   automations,

@@ -74,14 +74,12 @@ interface Props {
   readonly onChanged: () => Promise<void>;
   readonly onAdd: () => void;
   readonly onEdit: (app: AppSummary) => void;
-  /** Every saved draft, or null before they are read. */
   readonly drafts: readonly DraftSummary[] | null;
   readonly onFinish: (resumed: Resumed) => void;
   /** Deletes a draft; the page shows why when it fails. */
   readonly onDeleteDraft: (id: string) => Promise<void>;
 }
 
-/** A new application saved as a draft: how it would be found, and that nothing is set or watched yet. */
 function DraftRow({
   resumed,
   onFinish,
@@ -137,11 +135,8 @@ export function ApplicationsPage({
   // A removed application's row goes, so focus moves to Add application.
   const add = useRef<HTMLButtonElement>(null);
   const [setError, setSetError] = useState<string | null>(null);
-  // The application whose anti-cheat is saving.
   const [settingAntiCheat, setSettingAntiCheat] = useState<string | null>(null);
-  // The application whose picture-in-picture setting is saving.
   const [settingPanel, setSettingPanel] = useState<string | null>(null);
-  // The application whose export dialog is open.
   const [exporting, setExporting] = useState<{ readonly id: string; readonly name: string } | null>(null);
 
   const set = async (app: string, antiCheat: AntiCheatClass): Promise<void> => {

@@ -141,7 +141,6 @@ interface ActionTargetProps {
   readonly onChange: (action: ActionDraft) => void;
 }
 
-/** Whose media or volume a media or volume action changes, and the level a volume action sets. */
 function ActionTarget({ action, label, onChange }: ActionTargetProps) {
   return (
     <>
@@ -198,7 +197,6 @@ interface ClickFieldsProps {
   readonly onTarget: () => void;
 }
 
-/** The application a click clicks in, what its target is, and whether the focus goes back after. */
 function ClickFields({ action, label, apps, onChange, onTarget }: ClickFieldsProps) {
   const choices = clickApps(apps);
   const known = choices.some((choice) => choice.id === action.clickApp);
@@ -289,7 +287,6 @@ interface ActionRowProps {
   readonly onTarget: () => void;
   /** Hears the row's action, which it runs rather than putting back. */
   readonly onChange: (action: ActionDraft) => void;
-  /** Hears that the row puts back. */
   readonly onPutBack: () => void;
   readonly onMove: (by: -1 | 1) => void;
   readonly onRemove: () => void;
@@ -428,7 +425,6 @@ function LiveReading({ choice, when }: { readonly choice: ValueChoice; readonly 
     },
     [],
   );
-  // Reads watch `watch`, and hears whether it answered a reading.
   const read = async (watch: number): Promise<void> => {
     try {
       send({ kind: 'read', live: await watchedReading(watch, when), now: Date.now() });
@@ -487,35 +483,21 @@ interface Props {
   readonly apps: readonly AppSummary[];
   /** The number of the read of the saved lists `apps` is from. */
   readonly listed: number;
-  /** Why the newest read of the saved lists failed, or null when it answered. */
   readonly readError: string | null;
   /** Whether the background part runs, or null while that is not known. */
   readonly runtime: boolean | null;
-  /**
-   * The automation to make or change. After a flow the editor opened ends, it also has the draft to show again, the
-   * application its condition starts with, and what that flow saved.
-   */
   readonly flow: AutomationFlow;
   /** Whether the editor shows because a flow it opened ended, so the focus has to land somewhere. */
   readonly continued: boolean;
   readonly onCancel: () => void;
   readonly onSaved: () => void;
-  /** Closes the editor once its draft is saved or deleted. */
   readonly onDrafted: () => void;
-  /** Leaves to add an application, and comes back with `draft` and that application chosen. */
   readonly onAddApplication: (draft: Draft, app: string | null) => void;
-  /** Leaves to make a value for the application `app`, and comes back with `draft` and that value picked. */
   readonly onNewValue: (draft: Draft, app: string) => void;
-  /** Hears what leaving the editor would lose. */
   readonly onHeld: (held: Held) => void;
-  /** Hears how to save the editor's draft. */
   readonly onDraft: ReportDraft;
 }
 
-/**
- * Making or changing an automation: the application and the value it watches, the actions it runs, and whether it
- * undoes them. It leads to adding the application and making the value when the one to watch is not saved yet.
- */
 export function AutomationEditor({
   apps,
   listed,
@@ -560,7 +542,6 @@ export function AutomationEditor({
   const [executables, setExecutables] = useState<readonly string[]>([]);
   // The click whose target is being set up, by its list and its key, or null while the editor shows.
   const [targeting, setTargeting] = useState<{ readonly list: 'actions' | 'undo'; readonly key: number } | null>(null);
-  // The newest ask to run the saved automation's actions once.
   const [runAsk, setRunAsk] = useState<RunAsk>(NOT_ASKED);
 
   // The running applications' executables, offered as the applications an action can target.
@@ -591,7 +572,6 @@ export function AutomationEditor({
   const step = watchStep({ apps, choices, listed, readError, draft, chosen: chosenApp, handed });
   const guide = watchGuide(step, justPicked);
   const choice = step.kind === 'ready' ? step.choice : null;
-  // The application the condition watches, or null before one is chosen.
   const watched = 'app' in step ? step.app.id : 'id' in step ? step.id : null;
   useLanding(continued, editorLanding(step), card);
   const built = buildAutomation(draft, choices, existing?.id ?? '', apps);
@@ -648,7 +628,6 @@ export function AutomationEditor({
     setDraft((current) => ({ ...current, undo: change(current.undo) }));
     setSaveError(null);
   };
-  // Changes the row `key` of the list `list` with `change`, which keeps the rest of the row as it is.
   const changeRow = (list: 'actions' | 'undo', key: number, change: Partial<UndoDraft>): void => {
     if (list === 'actions') {
       setActions((actions) => actions.map((old) => (old.key === key ? { ...old, ...change } : old)));
@@ -672,7 +651,6 @@ export function AutomationEditor({
     }
   };
 
-  // Asks the background part to run the saved automation's actions once. It runs them, never this app.
   const runNow = async (id: string): Promise<void> => {
     setRunAsk((now) => runStep(now, { kind: 'pressed' }));
     try {

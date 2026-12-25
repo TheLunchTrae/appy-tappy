@@ -2,13 +2,11 @@
 // and what it says about the ask. The background part runs them, never AppyTappy Setup, and its answer does not
 // come back here: its log has it.
 
-/** An ask to run the actions once: none yet, one under way, or how the newest ended. */
 export type RunAsk =
   | { readonly kind: 'idle' }
   | { readonly kind: 'asking' }
   /** The background part heard the ask. Whether the actions ran is in its log. */
   | { readonly kind: 'asked' }
-  /** Nothing was asked, and `message` says why. */
   | { readonly kind: 'failed'; readonly message: string };
 
 /** What moves an ask on. */
@@ -31,11 +29,9 @@ export function runStep(ask: RunAsk, event: RunEvent): RunAsk {
   }
 }
 
-/** What Run actions now does, for its ?. */
 export const RUN_NOW_HINT =
   "Asks AppyTappy's background part to run this automation's actions once, as if the condition had just become true. It runs them as they are saved, only while the application is open and automations are enabled in the tray icon's menu, and never runs its undo. The wait before it can run again does not start.";
 
-/** What the editor says once the background part heard an ask. */
 export const RUN_ASKED =
   "Asked AppyTappy's background part to run the actions. If nothing happens, its log says why: runtime.log in %LOCALAPPDATA%\\AppyTappy\\logs.";
 
@@ -45,7 +41,6 @@ export const RUN_ASKED =
  */
 export type Front = 'none' | 'some' | 'all';
 
-/** How many of the actions need the application in front, from whether each one does. */
 export function frontOf(needs: readonly boolean[]): Front {
   if (!needs.includes(true)) {
     return 'none';
@@ -53,27 +48,22 @@ export function frontOf(needs: readonly boolean[]): Front {
   return needs.includes(false) ? 'some' : 'all';
 }
 
-/** What the editor knows when it shows Run actions now. */
 export interface RunNowFacts {
   /**
    * How what the editor shows compares with the saved automation: `new` before it was ever saved, `changed` while
    * the editor or a draft of it holds a change, and `saved` when the two are the same.
    */
   readonly saved: 'new' | 'changed' | 'saved';
-  /** Whether the saved automation is turned on. */
   readonly on: boolean;
   /** Whether the background part runs, or null while that is not known. */
   readonly runtime: boolean | null;
-  /** Whether a save is under way. */
   readonly busy: boolean;
   /** The name of the application the automation watches, or null before one is picked. */
   readonly app: string | null;
-  /** How many of the actions run only while that application is the window in front. */
   readonly front: Front;
   readonly ask: RunAsk;
 }
 
-/** Whether Run actions now can be pressed, and what the editor says under it. */
 export interface RunNowView {
   readonly disabled: boolean;
   readonly note: string;

@@ -1,6 +1,3 @@
-// Teaching a reference on the capture screen: its recording and review, the text found on a screenshot, the check of
-// its characters, and saving it.
-
 import { type Dispatch, type SetStateAction, useMemo, useState } from 'react';
 
 import type { RecordingScope, ReferenceRef, SampleDef, SavedReference } from './bindings.ts';
@@ -34,12 +31,9 @@ import { focusNext, useRecordFocus, useReview } from './useReview.ts';
 /** The characters outside a reference's capture, which filter no find and leave nothing missing. */
 const NO_NEEDS: readonly string[] = [];
 
-/** The saved samples of a new reference. */
 const NO_SAMPLES: readonly SampleDef[] = [];
 
-/** What the capture screen gives the teaching of its reference. */
 interface TeachingSetup {
-  /** The saved application the reference belongs to. */
   readonly app: string;
   /** The reference the editor teaches, or null outside a reference's capture. */
   readonly editing: Editing | null;
@@ -52,14 +46,11 @@ interface TeachingSetup {
   readonly saving: Built<ReferenceSaving> | null;
   /** Why nothing can be recorded for want of a window, or null while one is captured. */
   readonly windowless: string | null;
-  /** Each screenshot's pixels. */
   readonly full: ReadonlyMap<number, Picture>;
-  /** The picture the stage shows, or null while it shows none. */
   readonly shown: Picture | null;
   readonly setSelected: (index: number | null) => void;
   /** Ends picking a color from the picture. */
   readonly stopPicking: () => void;
-  /** Hears when a save starts and ends. */
   readonly onSaving: (saving: boolean) => void;
   /** Hears what a save made. What it throws shows as why the reference was not saved. */
   readonly onSaved: (saved: SavedReference) => Promise<void>;
@@ -89,7 +80,6 @@ export function useReferenceTeaching({
   const recording = recorder.view;
   // Where the next new recording looks for characters. Record more goes on with the recording's own.
   const [recordScope, setRecordScope] = useState<RecordingScope>('place');
-  // Why the reference was not saved.
   const [error, setError] = useState<string | null>(null);
   // The characters what it learns is compared with, the ones it reads; none filters no find.
   const needs = editing?.reads ?? NO_NEEDS;
@@ -130,7 +120,6 @@ export function useReferenceTeaching({
     },
   });
   const taughtCharacters = saving?.ok === true && saving.spec.kind === 'taught' ? saving.spec.characters : null;
-  // What may keep it from reading as its samples do.
   const risks = useReadingRisks(taughtCharacters);
   // The saved pictures a save would refuse, which the editor shows so they can be left out.
   const unlearned = useUnlearned(saving?.ok === true ? saving.spec : null, savedSamples ?? NO_SAMPLES);
@@ -172,7 +161,6 @@ export function useReferenceTeaching({
     });
   };
 
-  // Stops recording and opens the readings to review.
   const stop = async (): Promise<void> => {
     if (await recorder.stop()) {
       review.show(true);
@@ -251,7 +239,6 @@ export function useReferenceTeaching({
     recording,
     recordScope,
     setRecordScope,
-    /** Why the reference was not saved, or null. */
     error,
     needs,
     focus,
@@ -270,13 +257,10 @@ export function useReferenceTeaching({
     recordError: recorder.commandError ?? review.error ?? recorder.pollError,
     /** Why it cannot record, or null when it can or outside a reference's capture. */
     recordBlocked: editing === null ? null : (windowless ?? recordBlocked(draft)),
-    /** Why Find more like it cannot search from the selected box, or null. */
     findBlocked: findBlockedBy(boxes.selected),
     /** The size of the screenshot the reference reads on, which every box keeps to, or null before it has one. */
     readingSize,
-    /** Why no box can be drawn on the picture shown, or null. */
     boxBlock: editing === null ? null : boxBlocked(readingSize, shown),
-    /** The name the editor's reference shows under. */
     name: editing === null || editing.name.trim() === '' ? 'New reference' : editing.name.trim(),
     settingsChanged,
     useSettings,
@@ -288,5 +272,4 @@ export function useReferenceTeaching({
   };
 }
 
-/** A reference being taught, as the capture screen and its inspector use it. */
 export type Teaching = ReturnType<typeof useReferenceTeaching>;
