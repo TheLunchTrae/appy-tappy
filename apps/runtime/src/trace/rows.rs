@@ -97,9 +97,14 @@ pub(super) fn row(record: &Record, started: Instant, names: &BTreeMap<SessionId,
 fn item_name(plan: &Names, what: What, item: usize) -> Option<&str> {
     match what {
         What::Read | What::Changed | What::Received => plan.values.get(item).map(String::as_str),
-        What::Fired | What::Held | What::Released | What::Queued | What::Started | What::Done => {
-            plan.automations.get(item).map(String::as_str)
-        },
+        What::Fired
+        | What::Held
+        | What::Released
+        | What::Queued
+        | What::Started
+        | What::Done
+        | What::Undoing
+        | What::Undone => plan.automations.get(item).map(String::as_str),
         What::Handled | What::Snapshot | What::Reading | What::Stopped | What::Reloaded => None,
     }
 }
@@ -108,7 +113,7 @@ fn item_name(plan: &Names, what: What, item: usize) -> Option<&str> {
 const fn thread(what: What) -> &'static str {
     match what {
         What::Read | What::Changed => "reader",
-        What::Started | What::Done => "action",
+        What::Started | What::Done | What::Undoing | What::Undone => "action",
         What::Snapshot => "lifecycle",
         What::Received
         | What::Handled
@@ -135,6 +140,8 @@ const fn event(what: What) -> &'static str {
         What::Queued => "queued",
         What::Started => "started",
         What::Done => "done",
+        What::Undoing => "undoing",
+        What::Undone => "undone",
         What::Snapshot => "snapshot",
         What::Reading => "reading",
         What::Stopped => "stopped",
@@ -188,6 +195,36 @@ mod tests {
         };
         let line = row(&record, started, &BTreeMap::new());
         assert!(line.ends_with(",owner,fired,,,,,,"), "{line}");
+    }
+
+    #[test]
+    fn an_undo_s_rows_name_its_automation_and_not_its_actions() {
+        let session = SessionId(3);
+        let names = BTreeMap::from([(
+            session,
+            Names {
+                app: "Example App".to_owned(),
+                values: Vec::new(),
+                automations: vec!["Mute".to_owned()],
+            },
+        )]);
+        let rows = [What::Started, What::Done, What::Undoing, What::Undone].map(|what| {
+            let record = Record {
+                session: Some(session),
+                item: Some(0),
+                ..Record::now(what)
+            };
+            row(&record, record.at, &names)
+        });
+        assert_eq!(
+            rows,
+            [
+                "0,action,started,Example App,Mute,,,,",
+                "0,action,done,Example App,Mute,,,,",
+                "0,action,undoing,Example App,Mute,,,,",
+                "0,action,undone,Example App,Mute,,,,",
+            ]
+        );
     }
 
     #[test]

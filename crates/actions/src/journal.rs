@@ -1779,6 +1779,26 @@ mod tests {
     }
 
     #[test]
+    fn a_modifier_the_shortcut_leaves_out_stops_the_press() {
+        let mut actions = Actions::<char, _>::new(Fake {
+            focused: Some(7),
+            held: vec![Modifier::Ctrl, Modifier::Shift],
+            ..Fake::default()
+        });
+        let keys = Action::PressKeys(KeyChord::parse("Ctrl+M").expect("valid"));
+        let pressed = actions.perform('a', step(&keys), Keeps::Permanent, &watched());
+        assert!(
+            matches!(pressed, Err(ActionError::OtherModifierHeld)),
+            "{pressed:?}"
+        );
+        assert_eq!(
+            actions.controls().log,
+            Vec::<String>::new(),
+            "Ctrl+Shift+M would be another shortcut"
+        );
+    }
+
+    #[test]
     fn keys_that_went_down_come_up_when_windows_drops_some() {
         let mut actions = Actions::<char, _>::new(Fake {
             focused: Some(7),

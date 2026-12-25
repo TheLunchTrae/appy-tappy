@@ -76,11 +76,15 @@ pub(crate) enum What {
     Released,
     /// The owner queued an automation's actions, or their undo.
     Queued,
-    /// The action thread started an automation's actions, or their undo.
+    /// The action thread started an automation's actions.
     Started,
     /// The action thread finished them; `took` is how long that took, and
     /// the detail says whether something failed.
     Done,
+    /// The action thread started an automation's undo.
+    Undoing,
+    /// The action thread finished it, as for [`Self::Done`].
+    Undone,
     /// Detection took a process snapshot; `took` is how long that took.
     Snapshot,
     /// A reader started reading a session's values.
@@ -98,7 +102,9 @@ impl What {
             Self::Read => TraceCategory::Readings,
             Self::Changed | Self::Received => TraceCategory::Changes,
             Self::Handled | Self::Fired | Self::Held | Self::Released => TraceCategory::Rules,
-            Self::Queued | Self::Started | Self::Done => TraceCategory::Actions,
+            Self::Queued | Self::Started | Self::Done | Self::Undoing | Self::Undone => {
+                TraceCategory::Actions
+            },
             Self::Snapshot | Self::Reading | Self::Stopped | Self::Reloaded => {
                 TraceCategory::Lifecycle
             },

@@ -46,6 +46,9 @@ pub enum ActionError {
     /// A click did not click, because a mouse button or a modifier key was
     /// held down.
     HeldDown,
+    /// Keys were not pressed, because the user held a modifier key that is
+    /// not part of the shortcut.
+    OtherModifierHeld,
     /// A click did not click, because Windows did not bring the named
     /// application's window to the front.
     NotBroughtToFront(String),
@@ -107,6 +110,9 @@ impl fmt::Display for ActionError {
             Self::HeldDown => formatter.write_str(
                 "the click did not click, because a mouse button or a modifier key was held down",
             ),
+            Self::OtherModifierHeld => formatter.write_str(
+                "the keys were not pressed, because a modifier key that is not part of the shortcut was held down",
+            ),
             Self::NotBroughtToFront(target) => write!(
                 formatter,
                 "the click did not click, because Windows did not bring {target} to the front"
@@ -157,6 +163,7 @@ impl Error for ActionError {
             | Self::Covered(_)
             | Self::ButtonsDropped { .. }
             | Self::HeldDown
+            | Self::OtherModifierHeld
             | Self::NotBroughtToFront(_)
             | Self::CursorBlocked(_)
             | Self::Unreachable(_)
@@ -205,6 +212,7 @@ mod tests {
             ),
             (ActionError::FocusNotReturned, "focus back"),
             (ActionError::HeldDown, "held down"),
+            (ActionError::OtherModifierHeld, "not part of the shortcut"),
             (
                 ActionError::NotBroughtToFront("Target App".to_owned()),
                 "bring Target App to the front",

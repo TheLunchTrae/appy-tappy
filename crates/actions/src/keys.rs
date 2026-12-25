@@ -61,6 +61,9 @@ pub(crate) fn strokes(keys: &KeyChord, held: &[Modifier]) -> (Vec<Stroke>, Vec<S
 
 /// Presses `keys` into `watched`'s window, if it has the keyboard focus.
 /// Every key that went down goes up again, even when Windows drops some.
+///
+/// It presses nothing while the user holds a modifier that `keys` does not
+/// name, since the application would take the two for another shortcut.
 pub(crate) fn press<I: Input>(
     input: &mut I,
     keys: &KeyChord,
@@ -70,6 +73,10 @@ pub(crate) fn press<I: Input>(
         return Err(ActionError::NotInFront(watched.executable.clone()));
     }
     let held = input.held_modifiers()?;
+    let named = keys.modifiers();
+    if held.iter().any(|modifier| !named.contains(modifier)) {
+        return Err(ActionError::OtherModifierHeld);
+    }
     let (down, up) = strokes(keys, &held);
     let sent = input.send_strokes(&down)?;
     if sent < down.len() {

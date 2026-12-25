@@ -50,7 +50,7 @@ use crate::recording::RecordingView;
 use crate::recording::character::CharacterView;
 use crate::recording::looks::LookRecordingView;
 use crate::selection::{SelectionSpec, SelectionView};
-use crate::settings::{self, SettingsView};
+use crate::settings::{self, SettingsView, StartsWithWindows};
 use crate::window_list::{WindowFit, WindowList, WindowScore};
 use appytappy_config::app_file::{ColorDef, RegionDef};
 
@@ -1065,16 +1065,20 @@ pub(crate) async fn open_trace_folder(app: AppHandle) -> Result<(), String> {
 /// no state of the owner's, and runs on its thread like every command, so
 /// a read and a change reach the registry in the order the user made them.
 #[tauri::command]
-pub(crate) async fn starts_with_windows(app: AppHandle) -> Result<bool, String> {
+pub(crate) async fn starts_with_windows(app: AppHandle) -> Result<StartsWithWindows, String> {
     try_ask(&app, "starts_with_windows", |_owner| {
         settings::starts_with_windows()
     })
     .await
 }
 
-/// Makes the runtime start when the user signs in to Windows, or not.
+/// Makes the runtime start when the user signs in to Windows, or not, and
+/// answers whether it does now.
 #[tauri::command]
-pub(crate) async fn set_starts_with_windows(app: AppHandle, on: bool) -> Result<(), String> {
+pub(crate) async fn set_starts_with_windows(
+    app: AppHandle,
+    on: bool,
+) -> Result<StartsWithWindows, String> {
     try_ask(&app, "set_starts_with_windows", move |_owner| {
         settings::set_starts_with_windows(on)
     })

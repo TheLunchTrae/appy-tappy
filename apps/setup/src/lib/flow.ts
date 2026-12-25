@@ -312,11 +312,15 @@ export function keptAutomation(def: DraftDef): AutomationSetup | null {
 
 /**
  * What the automation flow `flow` starts with, which leaving it loses nothing of: what the draft it finishes kept,
- * or else the saved automation it changes, or a new one.
+ * or else the saved automation it changes, or a new one. The saved automation's switch works while a draft of it
+ * waits, so whether it is on comes from the saved one.
  */
-export function startOf(flow: Pick<AutomationFlow, 'existing' | 'resumed'>): AutomationSetup {
-  const kept = flow.resumed === null ? null : keptAutomation(flow.resumed.def);
-  return kept ?? { draft: startingDraft(flow.existing), app: null };
+export function startOf({ existing, resumed }: Pick<AutomationFlow, 'existing' | 'resumed'>): AutomationSetup {
+  const kept = resumed === null ? null : keptAutomation(resumed.def);
+  if (kept === null) {
+    return { draft: startingDraft(existing), app: null };
+  }
+  return existing === null ? kept : { ...kept, draft: { ...kept.draft, enabled: existing.enabled } };
 }
 
 /**

@@ -76,7 +76,7 @@ export function useNowUntil(until: number | null): number {
       () => {
         setNow(Date.now());
       },
-      until - now + 50,
+      until - Date.now() + 50,
     );
     return () => {
       clearTimeout(timer);

@@ -34,8 +34,11 @@ frame from before the trace started leaves `cause` empty.
 ([Running once](Architecture.md#running-once)); it has no reading that caused
 it. `held` is a rule that would have fired, but its cooldown held it back. A rule
 held back is checked again at every change of its application's values until
-its cooldown ends, so one rule can make many `held` rows. `dropped` rows count
-the records lost before the next row, as [Overhead](#overhead) describes.
+its cooldown ends, so one rule can make many `held` rows. An automation's
+actions make a `started` and a `done` row, and its undo an `undoing` and an
+`undone` one, so the Debug page's metrics count only the actions. `dropped`
+rows count the records lost before the next row, as [Overhead](#overhead)
+describes.
 
 ## How it works
 
