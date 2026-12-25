@@ -259,7 +259,7 @@ impl Files {
             };
             match create(&options.folder.join(format!("{candidate}.csv"))) {
                 Ok(file) => break (candidate, file),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists && taken < 100 => {
                     taken = taken.saturating_add(1);
                 },
                 Err(error) => return Err(error),
@@ -584,6 +584,21 @@ mod tests {
             on_disk().lines().count() >= 3
         });
         writer.stop().expect("stop");
+        fs::remove_dir_all(folder).expect("clean up");
+    }
+
+    #[test]
+    fn a_trace_looks_no_further_than_a_hundred_names() {
+        let folder = folder("hundred");
+        fs::create_dir_all(&folder).expect("make");
+        fs::write(folder.join("trace-x.csv"), "").expect("write");
+        for taken in 2..=100 {
+            fs::write(folder.join(format!("trace-x-{taken}.csv")), "").expect("write");
+        }
+        let options = options(&folder, 1 << 20, 5);
+        let error = Files::open(&options, "trace-x", Instant::now()).expect_err("all taken");
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert!(!folder.join("trace-x-101.csv").exists());
         fs::remove_dir_all(folder).expect("clean up");
     }
 
