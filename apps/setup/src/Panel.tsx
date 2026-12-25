@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import type { OverlayView } from './lib/bindings.ts';
 import { errorText, overlayState } from './lib/api.ts';
@@ -16,11 +16,6 @@ interface Props {
 export function Panel({ app }: Props) {
   const [view, setView] = useState<OverlayView | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  // The panel's card fills its window.
-  useEffect(() => {
-    document.documentElement.classList.add('panel-page');
-  }, []);
 
   useRepeat(
     async () => {
