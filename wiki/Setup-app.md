@@ -269,9 +269,7 @@ This page covers what the user guide leaves out.
   what a reference learned, to show what is left to teach, so finding text,
   recording, and what is missing go by it. A reference is set up only in its
   own capture, from the References page. The save shapes the list
-  (`expected_characters` in `check_spec.rs`) and caps it; the cap holds where
-  a list is set or changed, so a saved value with a longer list, written by
-  hand, still takes a fix or an edit that leaves the list alone.
+  (`expected_characters` in `check_spec.rs`).
   `lib/expected.ts` reads a saved list as one set of characters, so one
   written by hand shows as its characters and the next save writes it in
   order. The learned characters are those of the saved samples, the labeled

@@ -410,9 +410,7 @@ under the reference, and **Edit** opens the reference to add it.
   them with the number, such as the `Lv` in `Lv.5`.
 - **Other characters** takes anything else: type each character the region
   shows, such as `/` or `°`. Delete a character there to stop needing it.
-  Spaces do not count. A value with more characters than it can need waits
-  with **A value needs at most 128 characters. Remove some.** until you
-  remove some.
+  Spaces do not count.
 
 A choice that holds only some of its characters, such as **Digits** with `0`
 to `5`, shows as partly on with how many it holds, and its characters show

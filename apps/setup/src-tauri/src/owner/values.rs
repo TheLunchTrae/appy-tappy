@@ -93,8 +93,6 @@ impl<H: Host> Owner<H> {
                 )
                 .map_err(|error| error.to_string())?;
             }
-            check_spec::expected_within_limit(&saved.check, None)
-                .map_err(|error| error.to_string())?;
             let screen = ScreenDef {
                 window_size: size.into(),
                 region: saved.region,

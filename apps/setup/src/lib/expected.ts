@@ -5,7 +5,6 @@
 // the set, and teaching its reference shows which of them the reference has yet to learn. An empty set is every
 // character the reference knows.
 
-import { LIMITS } from './bindings.ts';
 import { knownCharacters } from './reference.ts';
 
 /** Characters the user turns on or off as one. */
@@ -25,14 +24,6 @@ export interface Preset {
 export function expectedSet(text: string): readonly string[] {
   return knownCharacters([text]).filter((character) => !/\p{Cc}/u.test(character));
 }
-
-/** Whether `expected` holds more characters than a value saves, which the save refuses. */
-export function tooMany(expected: readonly string[]): boolean {
-  return expected.length > LIMITS.maxExpectedCharacters;
-}
-
-/** What to do about a list that {@link tooMany} refuses. */
-export const TOO_MANY = `A value needs at most ${LIMITS.maxExpectedCharacters} characters. Remove some.`;
 
 function preset(name: string, shown: string, characters: string): Preset {
   return { name, shown, characters: expectedSet(characters) };

@@ -50,8 +50,7 @@ use crate::applications::AppSpec;
 use crate::automations::AutomationSummary;
 use crate::check_spec::bar::{BarDetection, BarMeasure};
 use crate::check_spec::{
-    CharactersSpec, Label, MAX_EXPECTED_CHARACTERS, ReferenceRef, UnlearnedSample,
-    expected_characters,
+    CharactersSpec, Label, ReferenceRef, UnlearnedSample, expected_characters,
 };
 use crate::commands::Upload;
 use crate::debug::bundle::BundleSpec;
@@ -608,11 +607,9 @@ fn cases(samples: &[String], parse: impl Fn(&str) -> Option<String>) -> serde_js
 /// ideographic space; a byte order mark and a zero width space, which are
 /// not white space; control characters; a combining mark; and characters
 /// outside the Basic Multilingual Plane, which UTF-16 sorts before the
-/// fullwidth forms. The last two hold as many characters as a value
-/// needs, and one more.
+/// fullwidth forms.
 fn character_samples() -> Vec<String> {
-    let distinct = |count: usize| ('\u{100}'..).take(count).collect::<String>();
-    let mut samples: Vec<String> = [
+    [
         "87.5%",
         " 1 2\t3\n",
         "%10 0%",
@@ -629,12 +626,7 @@ fn character_samples() -> Vec<String> {
     ]
     .iter()
     .map(|&text| text.to_owned())
-    .collect();
-    samples.extend([
-        distinct(MAX_EXPECTED_CHARACTERS),
-        distinct(MAX_EXPECTED_CHARACTERS.checked_add(1).expect("small")),
-    ]);
-    samples
+    .collect()
 }
 
 /// The samples the parsers read, one for each way they accept or refuse,
@@ -806,8 +798,7 @@ fn parse_cases() -> serde_json::Value {
             Some(text.chars().filter(|&character| is_label_character(character)).collect())
         }),
         "expectedCharacters": cases(&character_samples(), |text| {
-            let listed = expected_characters(text).unwrap_or_default();
-            (listed.chars().count() <= MAX_EXPECTED_CHARACTERS).then_some(listed)
+            Some(expected_characters(text).unwrap_or_default())
         }),
         "spotPlacement": spot_cases(),
     })
@@ -869,7 +860,6 @@ fn constants() -> String {
         "defaultReleaseMs": DEFAULT_RELEASE.as_millis(),
         "maxStates": MAX_STATES,
         "maxStateNameChars": MAX_STATE_NAME_LEN,
-        "maxExpectedCharacters": MAX_EXPECTED_CHARACTERS,
         "maxTargetBytes": MAX_TARGET_LEN,
         "maxTraceFileMb": MAX_TRACE_FILE_MB,
         "maxTraceFiles": MAX_TRACE_FILES,

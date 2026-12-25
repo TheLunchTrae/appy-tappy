@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { PARSE_CASES } from '../src/lib/bindings.ts';
 import { placeSpot, spotAt } from '../src/lib/click.ts';
-import { expectedSet, tooMany } from '../src/lib/expected.ts';
+import { expectedSet } from '../src/lib/expected.ts';
 import { labelCharacters } from '../src/lib/reference.ts';
 import { type KeyPress, accelerator } from '../src/lib/shortcut.ts';
 import { appName, openTarget, soundFile, spellKeys } from '../src/lib/text.ts';
@@ -37,11 +37,7 @@ const PAGE_READS = new Map<string, (text: string) => string | null>(
     // The recorder records a shortcut the save takes from its key press, and never one the save refuses.
     screenshotShortcut: (text) => (accelerator(pressFor(text)) === text ? text : null),
     labelCharacters: (text) => labelCharacters(text).join(''),
-    // The save refuses a list longer than a reference saves, and lists the rest once each, in order.
-    expectedCharacters: (text) => {
-      const expected = expectedSet(text);
-      return tooMany(expected) ? null : expected.join('');
-    },
+    expectedCharacters: (text) => expectedSet(text).join(''),
   } satisfies Record<keyof typeof TEXT_CASES, (text: string) => string | null>),
 );
 

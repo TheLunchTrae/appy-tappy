@@ -1001,55 +1001,6 @@ fn expected_characters_are_listed_once_each_in_order() {
 }
 
 #[test]
-fn a_list_of_expected_characters_is_held_to_the_most_where_it_is_set_or_changed() {
-    let needing = |characters: &str| CheckDef::Number {
-        reference: "digits".to_owned(),
-        whole: false,
-        characters: Some(characters.to_owned()),
-    };
-    let most: String = ('\u{100}'..).take(MAX_EXPECTED_CHARACTERS).collect();
-    let over = format!("{most}%");
-    assert_eq!(expected_within_limit(&needing(&most), None), Ok(()));
-    // A repeat or a space does not count toward the most.
-    assert_eq!(
-        expected_within_limit(&needing(&format!("{most} {most}")), None),
-        Ok(())
-    );
-    assert_eq!(
-        expected_within_limit(&needing(&over), None),
-        Err(SpecError::TooManyExpected)
-    );
-    assert_eq!(
-        expected_within_limit(&needing(&over), Some(&needing(&most))),
-        Err(SpecError::TooManyExpected),
-        "a list that grew past the most"
-    );
-    // A value saved with a longer list, such as one written by hand, keeps
-    // it through a save that leaves it as it is, in whatever order.
-    assert_eq!(
-        expected_within_limit(&needing(&over), Some(&needing(&format!("% {most}")))),
-        Ok(())
-    );
-    let bar = CheckDef::BarFill {
-        filled: ColorDef {
-            red: 1,
-            green: 2,
-            blue: 3,
-        },
-        empty: ColorDef {
-            red: 4,
-            green: 5,
-            blue: 6,
-        },
-    };
-    assert_eq!(expected_within_limit(&bar, Some(&needing(&over))), Ok(()));
-    assert_eq!(
-        SpecError::TooManyExpected.to_string(),
-        "A value needs at most 128 characters. Remove some."
-    );
-}
-
-#[test]
 fn a_saved_reference_keeps_its_samples_and_numbers_new_ones_after_them() {
     let spec = characters(first(), Some(digits_ref()), one(0), Vec::new());
     // Without an ID of its own, it is taught under the saved one's.
