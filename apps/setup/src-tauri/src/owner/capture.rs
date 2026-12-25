@@ -879,7 +879,7 @@ mod tests {
                     screenshot,
                     &serde_json::from_value(serde_json::json!({
                         "tolerance": 10,
-                        "steps": [{"kind": "click", "x": x, "y": 0}]
+                        "steps": [{"kind": "click", "x": x, "y": 0, "combine": "replace"}]
                     }))
                     .expect("the UI's spelling"),
                 )
