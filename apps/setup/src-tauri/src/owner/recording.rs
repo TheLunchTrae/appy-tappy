@@ -2,11 +2,10 @@
 //! readings, starting it and sending each new reading it shows to the text
 //! reader. Recording looks is in `looks.rs`.
 
-use std::collections::BTreeMap;
 use std::time::Instant;
 
 use appytappy_config::app_file::RegionDef;
-use appytappy_sources::screen::digits::{DigitReader, Tone};
+use appytappy_sources::screen::digits::Tone;
 use appytappy_sources::screen::{Image, Region, Size};
 use serde::Deserialize;
 
@@ -171,10 +170,9 @@ impl<H: Host> Owner<H> {
         let now = Instant::now();
         // The whole window is searched for text as tall as each example's
         // on its screenshot.
-        let reader = DigitReader::new();
         let examples = match spec.scope {
             Scope::Place => Vec::new(),
-            Scope::Window => self.example_heights(&spec.examples, window_size, &reader),
+            Scope::Window => self.example_heights(&spec.examples, window_size),
         };
         match self.capture.recording_mut() {
             Some(Recorder::Readings(recording))
@@ -202,7 +200,7 @@ impl<H: Host> Owner<H> {
                 // measured before anything is replaced.
                 let sample = match spec.scope {
                     Scope::Place => None,
-                    Scope::Window => Some(self.sample(region, spec.screenshot, &reader)?),
+                    Scope::Window => Some(self.sample(region, spec.screenshot)?),
                 };
                 let id = self.tickets.next();
                 let mut recording = Recording::new(id, region, (window_size, follows), now);
@@ -218,18 +216,13 @@ impl<H: Host> Owner<H> {
     }
 
     /// What tells the text that `region` of screenshot `screenshot` shows
-    /// from the rest of the window, as `reader` finds it, and how tall its
-    /// characters are, or what to do when it shows none.
-    fn sample(
-        &self,
-        region: Region,
-        screenshot: usize,
-        reader: &DigitReader,
-    ) -> Result<(Tone, u32), String> {
+    /// from the rest of the window, and how tall its characters are, or what
+    /// to do when it shows none.
+    fn sample(&self, region: Region, screenshot: usize) -> Result<(Tone, u32), String> {
         self.capture
             .screenshots()
             .get(screenshot)
-            .and_then(|image| find::sample(image, region, reader))
+            .and_then(|image| find::sample(image, region))
             .ok_or_else(|| {
                 "That place shows no characters, so there is nothing to look for in the rest of \
                  the window. Draw it around some characters first."
@@ -237,38 +230,22 @@ impl<H: Host> Owner<H> {
             })
     }
 
-    /// How tall the characters are that each of `examples` shows in the ink
-    /// `reader` tells from background. An example that shows none, or that
-    /// is on a screenshot of another size than `window_size`, whose pixels
-    /// measure another window, is no example of a size and is left out.
-    fn example_heights(
-        &self,
-        examples: &[ExampleSpec],
-        window_size: Size,
-        reader: &DigitReader,
-    ) -> Vec<u32> {
-        let mut drawn: BTreeMap<usize, Vec<Region>> = BTreeMap::new();
-        for example in examples {
-            if let Ok(region) = Region::try_from(example.region) {
-                drawn.entry(example.screenshot).or_default().push(region);
-            }
-        }
-        drawn
-            .into_iter()
-            .filter_map(|(screenshot, regions)| {
+    /// How tall the characters are that each of `examples` shows. An example
+    /// that shows none, or that is on a screenshot of another size than
+    /// `window_size`, whose pixels measure another window, is no example of
+    /// a size and is left out.
+    fn example_heights(&self, examples: &[ExampleSpec], window_size: Size) -> Vec<u32> {
+        examples
+            .iter()
+            .filter_map(|example| {
                 let image = self
                     .capture
                     .screenshots()
-                    .get(screenshot)
+                    .get(example.screenshot)
                     .filter(|image| image.size() == window_size)?;
-                Some(
-                    regions
-                        .into_iter()
-                        .filter_map(|region| Some(find::sample(image, region, reader)?.1))
-                        .collect::<Vec<u32>>(),
-                )
+                let region = Region::try_from(example.region).ok()?;
+                Some(find::sample(image, region)?.1)
             })
-            .flatten()
             .collect()
     }
 

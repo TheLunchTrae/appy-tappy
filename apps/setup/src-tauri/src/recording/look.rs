@@ -34,8 +34,6 @@ pub(crate) struct Job {
     pub(crate) near: Region,
     /// What tells text like the recording's from the rest of the frame.
     pub(crate) tone: Tone,
-    /// Splits each run of text it finds into characters.
-    pub(crate) reader: DigitReader,
 }
 
 /// One run of text a look found.
@@ -59,7 +57,7 @@ pub(crate) fn look(job: &Job) -> Vec<Seen> {
             spot: region,
             size,
             reading: digits::cut(&job.frame, region).and_then(|crop| {
-                let shapes = job.reader.shapes(&crop).ok()?.characters().to_vec();
+                let shapes = DigitReader::new().shapes(&crop).ok()?.characters().to_vec();
                 Some((crop, shapes))
             }),
         })
@@ -115,7 +113,6 @@ mod tests {
             sizes: Sizes::of(2),
             near: Region::new(0, 0, 2, 2).expect("not empty"),
             tone: RED,
-            reader: DigitReader::new(),
         };
         let (jobs, inbox) = mpsc::channel();
         let (sender, messages) = mpsc::channel();

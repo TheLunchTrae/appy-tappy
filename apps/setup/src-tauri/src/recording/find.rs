@@ -375,15 +375,6 @@ fn same_size(height: u32, sample: u32) -> bool {
     height.abs_diff(sample) <= slack
 }
 
-/// The ink of a find at `region` of `image` for the text reader, as
-/// `reader` tells it from the background in the pixels it is given of the
-/// region ([`digits::cut`]), which a reference is given of the box the
-/// find becomes; `None` when it shows none or `region` reaches outside
-/// `image`.
-pub(crate) fn ink_line(image: &Image, region: Region, reader: &DigitReader) -> Option<Line> {
-    Line::of(&reader.ink(&digits::cut(image, region)?))
-}
-
 /// The height of the characters among `blobs` that `region` shows: that of
 /// the tallest blob centered in it, so a taller one the region's edge
 /// catches does not count, or else `line`, the region's line of ink. A blob
@@ -416,8 +407,8 @@ fn with_margin(run: Bounds, height: u32, ink: &Ink) -> Option<Region> {
 
 /// What tells text like that in `region` of `image` from the rest of a
 /// frame, and how tall its characters are, or `None` without ink there.
-pub(crate) fn sample(image: &Image, region: Region, reader: &DigitReader) -> Option<(Tone, u32)> {
-    let tone = reader.tone(image, region)?;
+pub(crate) fn sample(image: &Image, region: Region) -> Option<(Tone, u32)> {
+    let tone = DigitReader::new().tone(image, region)?;
     let ink = tone.ink(image);
     let line = line_height(&ink, region)?;
     let blobs = blobs(&ink, line.saturating_mul(2));
@@ -434,49 +425,33 @@ fn distance(run: Bounds, near: Region) -> u64 {
     x.saturating_mul(x).saturating_add(y.saturating_mul(y))
 }
 
-/// One size of text [`sized_runs`] looks for.
-#[derive(Debug, Clone, Copy)]
-struct Sought<T> {
-    /// What names the size to the caller, which each run of it comes with.
-    size: T,
-    /// How tall its characters are.
-    height: u32,
-    /// The tallest ink that can join a run of it.
-    tallest: u32,
-}
-
-impl<T> Sought<T> {
-    /// A size `height` tall, whose runs ink up to twice as tall joins.
-    const fn of(size: T, height: u32) -> Self {
-        Self {
-            size,
-            height,
-            tallest: height.saturating_mul(2),
-        }
-    }
-}
-
 /// The runs of text among `blobs` whose characters are as tall as one of
 /// `sizes`, within [`SIZE_PERCENT`], each with the size it has.
 ///
 /// Each size is looked for by itself, in the order given: among the ink no
-/// taller than the size takes, joined into runs no further apart than the
-/// size. The blobs that joined an earlier size's run are left out of the
-/// later sizes' runs, so ink is taken once. A blob that only lies inside
-/// such a run's bounds joined nothing, and stays for the later sizes.
-fn sized_runs<T: Copy>(mut blobs: Vec<Bounds>, sizes: &[Sought<T>]) -> Vec<(Run, T)> {
+/// taller than `tallest` answers for its height, joined into runs no
+/// further apart than the size. The blobs that joined an earlier size's run
+/// are left out of the later sizes' runs, so ink is taken once. A blob that
+/// only lies inside such a run's bounds joined nothing, and stays for the
+/// later sizes.
+fn sized_runs(
+    mut blobs: Vec<Bounds>,
+    sizes: &[TextSize],
+    tallest: impl Fn(u32) -> u32,
+) -> Vec<(Run, TextSize)> {
     let mut found = Vec::new();
-    for sought in sizes {
+    for &size in sizes {
+        let (height, tallest) = (size.height, tallest(size.height));
         let inked = blobs
             .iter()
             .copied()
-            .filter(|blob| blob.height() <= sought.tallest)
+            .filter(|blob| blob.height() <= tallest)
             .collect();
         let mut taken: HashSet<Bounds> = HashSet::new();
-        for (run, members) in runs(inked, sought.height, sought.height) {
-            if same_size(run.tallest, sought.height) {
+        for (run, members) in runs(inked, height, height) {
+            if same_size(run.tallest, height) {
                 taken.extend(members);
-                found.push((run, sought.size));
+                found.push((run, size));
             }
         }
         blobs.retain(|blob| !taken.contains(blob));
@@ -492,12 +467,8 @@ fn sized_runs<T: Copy>(mut blobs: Vec<Bounds>, sizes: &[Sought<T>]) -> Vec<(Run,
 pub(crate) fn lines(image: &Image, sizes: &Sizes, near: Region, tone: Tone) -> Vec<Spot> {
     let ink = tone.ink(image);
     let largest = sizes.0.last().map_or(0, |size| size.height);
-    let sought: Vec<Sought<TextSize>> = sizes
-        .0
-        .iter()
-        .map(|&size| Sought::of(size, size.height))
-        .collect();
-    let mut found = sized_runs(blobs(&ink, largest.saturating_mul(2)), &sought);
+    let blobs = blobs(&ink, largest.saturating_mul(2));
+    let mut found = sized_runs(blobs, &sizes.0, |height| height.saturating_mul(2));
     found.sort_by_key(|&(run, _)| (distance(run.bounds, near), run.bounds.top, run.bounds.left));
     found
         .into_iter()
@@ -545,35 +516,33 @@ pub(crate) fn like(
     region: Region,
     skip: &[Region],
     passed: &[Region],
-    reader: &DigitReader,
 ) -> Option<Search> {
-    let ink = reader.tone(image, region)?.ink(image);
+    let ink = DigitReader::new().tone(image, region)?.ink(image);
     let line = line_height(&ink, region)?;
     let tallest = line
         .saturating_mul(2)
         .max(image.size().height.checked_div(TALLEST_PART).unwrap_or(0));
     let blobs = blobs(&ink, tallest);
     let sample = sample_of(&blobs, region, line);
-    // Ink up to twice the sample's line joins text of the sample's size, so
-    // a mark that makes the line taller than the characters stays with them.
-    let sizes: Vec<Sought<u32>> = sizes_among(&blobs, sample)
+    let sizes: Vec<TextSize> = sizes_among(&blobs, sample)
         .into_iter()
-        .map(|height| Sought {
-            tallest: if height == sample {
-                line.saturating_mul(2)
-            } else {
-                height.saturating_mul(2)
-            },
-            ..Sought::of(height, height)
+        .map(|height| TextSize {
+            height,
+            example: height,
         })
         .collect();
-    let (passed_over, mut found): (Vec<_>, Vec<(Run, u32, Region)>) = sized_runs(blobs, &sizes)
+    // Ink up to twice the sample's line joins text of the sample's size, so
+    // a mark that makes the line taller than the characters stays with them.
+    let runs = sized_runs(blobs, &sizes, |height| {
+        if height == sample { line } else { height }.saturating_mul(2)
+    });
+    let (passed_over, mut found): (Vec<_>, Vec<(Run, u32, Region)>) = runs
         .into_iter()
         .filter(|(run, _)| {
             !run.bounds.meets(region) && !skip.iter().any(|&added| run.bounds.meets(added))
         })
-        .filter_map(|(run, height)| {
-            with_margin(run.bounds, run.tallest, &ink).map(|at| (run, height, at))
+        .filter_map(|(run, size)| {
+            with_margin(run.bounds, run.tallest, &ink).map(|at| (run, size.height, at))
         })
         .partition(|&(_, _, at)| passed.contains(&at));
     found.sort_by_key(|&(run, height, _)| {
@@ -588,13 +557,11 @@ pub(crate) fn like(
     let finds = found
         .into_iter()
         .take(MAX_FOUND)
-        .map(|(run, height, region)| {
-            let line = ink_line(image, region, reader);
-            Find {
-                region,
-                line,
-                other_size: (height != sample).then_some(run.tallest),
-            }
+        .map(|(run, height, region)| Find {
+            region,
+            line: digits::cut(image, region)
+                .and_then(|crop| Line::of(&DigitReader::new().ink(&crop))),
+            other_size: (height != sample).then_some(run.tallest),
         })
         .collect();
     Some(Search {
@@ -629,10 +596,6 @@ mod tests {
         Image::new(Size { width, height }, pixels).expect("matching length")
     }
 
-    fn reader() -> DigitReader {
-        DigitReader::new()
-    }
-
     /// Text of the color of [`INK`].
     const RED: Tone = Tone::Color(Rgb {
         red: 255,
@@ -642,10 +605,10 @@ mod tests {
 
     /// How tall the characters are that each of `regions` of `image`
     /// shows.
-    fn sample_heights(image: &Image, regions: &[Region], reader: &DigitReader) -> Vec<Option<u32>> {
+    fn sample_heights(image: &Image, regions: &[Region]) -> Vec<Option<u32>> {
         regions
             .iter()
-            .map(|&region| Some(sample(image, region, reader)?.1))
+            .map(|&region| Some(sample(image, region)?.1))
             .collect()
     }
 
@@ -680,7 +643,7 @@ mod tests {
 
     /// The search for text like `sample` that leaves out no find.
     fn found(image: &Image, sample: Region) -> Search {
-        like(image, sample, &[], &[], &reader()).expect("the sample has ink")
+        like(image, sample, &[], &[]).expect("the sample has ink")
     }
 
     #[test]
@@ -726,9 +689,8 @@ mod tests {
             pixels,
         )
         .expect("matching length");
-        let unlearned = DigitReader::new();
         let place = region(0, 0, 12, 12);
-        let search = like(&image, place, &[], &[], &unlearned).expect("the sample has ink");
+        let search = like(&image, place, &[], &[]).expect("the sample has ink");
         assert_eq!(
             search
                 .finds
@@ -738,7 +700,7 @@ mod tests {
             [region(18, 18, 11, 12)],
             "the scene beside the panel is taller than text"
         );
-        let (tone, height) = sample(&image, place, &unlearned).expect("the sample has ink");
+        let (tone, height) = sample(&image, place).expect("the sample has ink");
         assert_eq!(height, 8, "both tones of a character are one blob");
         assert_eq!(
             lines(&image, &Sizes::of(8), place, tone),
@@ -761,10 +723,7 @@ mod tests {
             region(0, 30, 10, 10),
             region(28, 18, 40, 12),
         ];
-        assert_eq!(
-            sample_heights(&image, &places, &reader()),
-            [Some(8), None, None]
-        );
+        assert_eq!(sample_heights(&image, &places), [Some(8), None, None]);
     }
 
     #[test]
@@ -787,7 +746,7 @@ mod tests {
             region(38, 0, 8, 26),
         ];
         assert_eq!(
-            sample_heights(&image, &regions, &reader()),
+            sample_heights(&image, &regions),
             [Some(8), Some(10), Some(20), Some(24)]
         );
     }
@@ -1083,11 +1042,8 @@ mod tests {
     #[test]
     fn a_region_without_ink_or_outside_the_screenshot_finds_nothing() {
         let image = screenshot(20, 20, &pair(10, 10, 6));
-        assert_eq!(like(&image, region(0, 0, 5, 5), &[], &[], &reader()), None);
-        assert_eq!(
-            like(&image, region(15, 15, 10, 10), &[], &[], &reader()),
-            None
-        );
+        assert_eq!(like(&image, region(0, 0, 5, 5), &[], &[]), None);
+        assert_eq!(like(&image, region(15, 15, 10, 10), &[], &[]), None);
     }
 
     #[test]
@@ -1137,8 +1093,7 @@ mod tests {
         assert_eq!((first.more, first.passed), (2, 0));
         let offered: Vec<Region> = first.finds.iter().map(|find| find.region).collect();
         let (added, passed) = offered.split_at(6);
-        let second =
-            like(&image, region(0, 0, 6, 8), added, passed, &reader()).expect("the sample has ink");
+        let second = like(&image, region(0, 0, 6, 8), added, passed).expect("the sample has ink");
         assert_eq!((second.more, second.passed), (0, 6));
         let rest: Vec<(u32, u32)> = second
             .finds
@@ -1159,8 +1114,8 @@ mod tests {
         let passed: Vec<Region> = first.finds.iter().map(|find| find.region).collect();
         // Ink 60..67 by 50..68, with a margin of a quarter of 18.
         assert_eq!(passed, [region(56, 46, 15, 26), region(10, 80, 27, 60)]);
-        let second = like(&image, region(18, 88, 12, 44), &[], &passed, &reader())
-            .expect("the sample has ink");
+        let second =
+            like(&image, region(18, 88, 12, 44), &[], &passed).expect("the sample has ink");
         let regions: Vec<Region> = second.finds.iter().map(|find| find.region).collect();
         assert_eq!(regions, [region(0, 0, 17, 30)]);
         assert_eq!(second.passed, 1);
@@ -1171,8 +1126,8 @@ mod tests {
         let boxes = [pair(2, 2, 8), pair(30, 20, 8)].concat();
         let image = screenshot(60, 40, &boxes);
         let around = region(20, 10, 30, 30);
-        let search = like(&image, region(0, 0, 12, 12), &[], &[around], &reader())
-            .expect("the sample has ink");
+        let search =
+            like(&image, region(0, 0, 12, 12), &[], &[around]).expect("the sample has ink");
         let regions: Vec<Region> = search.finds.iter().map(|find| find.region).collect();
         assert_eq!(regions, [region(28, 18, 11, 12)]);
         assert_eq!(search.passed, 0);

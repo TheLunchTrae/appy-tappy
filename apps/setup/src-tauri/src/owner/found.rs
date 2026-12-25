@@ -2,7 +2,7 @@
 //! box is on, and having the text reader guess what each find says, so the
 //! user only confirms them.
 
-use appytappy_sources::screen::digits::{self, DigitReader};
+use appytappy_sources::screen::digits;
 use appytappy_sources::screen::{Image, Region};
 use serde::Serialize;
 
@@ -22,31 +22,11 @@ use super::host::Host;
 /// The text a search found, kept until the user adds it or moves on.
 #[derive(Debug)]
 pub(super) struct Found {
-    /// Its number in the session; the text reader's guesses for an earlier
-    /// search are dropped.
+    /// The text reader's guesses for an earlier search are dropped.
     pub(super) id: Ticket,
-    /// The screenshot it searched.
-    screenshot: usize,
-    /// Each find's region, pixels, and text.
-    items: Vec<Item>,
-    /// Finds past the most a search keeps.
-    more: usize,
-    /// Finds left out for being at a region the user passed over.
-    passed: usize,
-}
-
-/// One find.
-#[derive(Debug)]
-struct Item {
-    region: Region,
-    /// Its region's pixels.
-    image: Image,
-    text: Text,
-    /// How tall its characters are, in pixels, when that is another size
-    /// than the sample's.
-    other_size: Option<u32>,
-    /// Where each of its characters is in its region.
-    characters: Vec<CharacterView>,
+    view: FoundView,
+    /// Each find's pixels, in the view's order.
+    images: Vec<Image>,
 }
 
 /// A search as the UI shows it.
@@ -89,20 +69,16 @@ pub(crate) struct FindView {
     pub(crate) characters: Vec<CharacterView>,
 }
 
-/// The characters `region` of `image` shows, as `reader` splits them in
+/// The characters `region` of `image` shows, as a reference splits them in
 /// the pixels it is given of the region ([`digits::cut`]), each where
 /// it is in the region; `None` when the region reaches outside `image`. A
 /// box's characters and a find's are both these, so a find shows the
 /// characters the box it becomes does.
-fn characters_in(
-    image: &Image,
-    region: Region,
-    reader: &DigitReader,
-) -> Option<Vec<CharacterView>> {
+fn characters_in(image: &Image, region: Region) -> Option<Vec<CharacterView>> {
     let read = digits::reads(region, image.size());
     // The page marks each character on the region itself.
     let around = region.x().saturating_sub(read.x());
-    let characters = character::of(&image.crop(read)?, reader);
+    let characters = character::of(&image.crop(read)?);
     Some(
         characters
             .into_iter()
@@ -113,27 +89,6 @@ fn characters_in(
             })
             .collect(),
     )
-}
-
-impl Found {
-    fn view(&self) -> FoundView {
-        FoundView {
-            id: self.id.number(),
-            screenshot: self.screenshot,
-            finds: self
-                .items
-                .iter()
-                .map(|item| FindView {
-                    region: RegionDef::from(item.region),
-                    text: item.text.clone(),
-                    other_size: item.other_size,
-                    characters: item.characters.clone(),
-                })
-                .collect(),
-            more: self.more,
-            passed: self.passed,
-        }
-    }
 }
 
 impl<H: Host> Owner<H> {
@@ -163,43 +118,46 @@ impl<H: Host> Owner<H> {
                     .to_owned(),
             );
         }
-        let reader = DigitReader::new();
         let regions = |specs: &[RegionDef]| -> Vec<Region> {
             specs
                 .iter()
                 .filter_map(|&spec| Region::try_from(spec).ok())
                 .collect()
         };
-        let search = find::like(image, region, &regions(added), &regions(passed), &reader)
-            .ok_or_else(|| {
+        let search =
+            find::like(image, region, &regions(added), &regions(passed)).ok_or_else(|| {
                 "The box shows no characters. Draw it around some characters first.".to_owned()
             })?;
         let id = self.tickets.next();
-        let mut items = Vec::with_capacity(search.finds.len());
+        let mut finds = Vec::with_capacity(search.finds.len());
+        let mut images = Vec::with_capacity(search.finds.len());
         for found in search.finds {
             let Some(crop) = image.crop(found.region) else {
                 continue;
             };
             // Its place among the finds kept, which the reader's guess names.
-            let text = self.read(id, items.len(), found.line);
-            items.push(Item {
-                region: found.region,
-                characters: characters_in(image, found.region, &reader).unwrap_or_default(),
-                image: crop,
+            let text = self.read(id, finds.len(), found.line);
+            finds.push(FindView {
+                region: found.region.into(),
                 text,
                 other_size: found.other_size,
+                characters: characters_in(image, found.region).unwrap_or_default(),
             });
+            images.push(crop);
         }
-        let found = Found {
-            id,
+        let view = FoundView {
+            id: id.number(),
             screenshot,
-            items,
+            finds,
             more: search.more,
             passed: search.passed,
         };
-        let view = found.view();
         if let Some(picked) = self.capture.picked_mut() {
-            picked.found = Some(found);
+            picked.found = Some(Found {
+                id,
+                view: view.clone(),
+                images,
+            });
         }
         Ok(view)
     }
@@ -224,11 +182,13 @@ impl<H: Host> Owner<H> {
 
     /// Keeps the text reader's guess for find `index` of the search.
     pub(super) fn found_text(&mut self, index: usize, text: Text) {
-        if let Some(item) = self
-            .found_mut()
-            .and_then(|found| found.items.get_mut(index))
+        if let Some(find) = self
+            .capture
+            .picked_mut()
+            .and_then(|picked| picked.found.as_mut())
+            .and_then(|found| found.view.finds.get_mut(index))
         {
-            item.text = text;
+            find.text = text;
         }
     }
 
@@ -238,22 +198,9 @@ impl<H: Host> Owner<H> {
             .and_then(|picked| picked.found.as_ref())
     }
 
-    /// The search, to change it.
-    fn found_mut(&mut self) -> Option<&mut Found> {
-        self.capture
-            .picked_mut()
-            .and_then(|picked| picked.found.as_mut())
-    }
-
-    /// The search the UI knows by the number `search`; `None` when that
-    /// search was replaced or forgotten.
-    fn search(&self, search: u64) -> Option<&Found> {
-        self.found().filter(|found| found.id.number() == search)
-    }
-
     /// The search as the UI shows it, or `None` without one.
     pub(crate) fn found_state(&self) -> Option<FoundView> {
-        self.found().map(Found::view)
+        self.found().map(|found| found.view.clone())
     }
 
     /// Find `index`'s pixels of search `search`, at most `max_width` wide;
@@ -264,9 +211,10 @@ impl<H: Host> Owner<H> {
         index: usize,
         max_width: u32,
     ) -> Option<Vec<u8>> {
-        self.search(search)
-            .and_then(|found| found.items.get(index))
-            .map(|item| pixels::rgba(&item.image, max_width))
+        self.found()
+            .filter(|found| found.id.number() == search)
+            .and_then(|found| found.images.get(index))
+            .map(|image| pixels::rgba(image, max_width))
     }
 
     pub(crate) fn forget_found(&mut self) {
@@ -284,12 +232,11 @@ impl<H: Host> Owner<H> {
         screenshot: usize,
         region: RegionDef,
     ) -> Vec<CharacterView> {
-        let reader = DigitReader::new();
         self.capture
             .screenshots()
             .get(screenshot)
             .zip(Region::try_from(region).ok())
-            .and_then(|(image, region)| characters_in(image, region, &reader))
+            .and_then(|(image, region)| characters_in(image, region))
             .unwrap_or_default()
     }
 

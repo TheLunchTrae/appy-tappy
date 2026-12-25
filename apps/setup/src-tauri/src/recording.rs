@@ -233,9 +233,6 @@ pub(crate) struct Recording {
     /// from one it replaced.
     pub(crate) id: Ticket,
     pub(crate) region: Region,
-    /// Splits each frame's text into characters. It learns none, so every
-    /// recording splits the same pixels the same way.
-    reader: DigitReader,
     /// The window's size when the region was drawn.
     window_size: Size,
     follows: Follows,
@@ -269,7 +266,6 @@ impl Recording {
         Self {
             id,
             region,
-            reader: DigitReader::new(),
             window_size,
             follows,
             settle: Settle::new(window_size),
@@ -319,7 +315,10 @@ impl Recording {
     /// Places it on a window of `size`: where [`Follows`] puts its region
     /// there, or near where for a recording of the whole window, which is
     /// placed only where each size of text it looks for is looked for.
-    fn put(&mut self, size: Size) {
+    /// While it records, it has the reason as its problem when that is
+    /// nowhere, so a window that draws no new frame still says why nothing
+    /// is recorded.
+    fn put_here(&mut self, size: Size) {
         let (follows, drawn) = (self.follows, self.window_size);
         let place = match &self.looking {
             Looking::Place => follows.region(self.region, drawn, size),
@@ -331,14 +330,7 @@ impl Recording {
                 .and_then(|()| follows.near(self.region, drawn, size)),
         };
         self.placed = (size, place);
-    }
-
-    /// Places it on a window of `size` ([`Self::put`]) and, while it
-    /// records, has the reason as its problem when that is nowhere, so a
-    /// window that draws no new frame still says why nothing is recorded.
-    fn put_here(&mut self, size: Size) {
-        self.put(size);
-        if let (true, Err(reason)) = (self.life.is_recording(), self.placed.1) {
+        if let (true, Err(reason)) = (self.life.is_recording(), place) {
             self.life
                 .set_problem(Some(unplaced(reason, self.window_size, size)));
         }
@@ -368,7 +360,7 @@ impl Recording {
     /// window at `size`, or `None` when the frame is not recorded. Each
     /// frame means what it means to every reader of a place on the window
     /// ([`FrameMeaning`]). At the size it is placed at, it records where
-    /// [`Self::put`] placed it, or has a problem when that is nowhere. At
+    /// [`Self::put_here`] placed it, or has a problem when that is nowhere. At
     /// another size nothing is recorded until frames have settled there
     /// ([`Self::settled`]), and it is then placed there once, so a drag
     /// across many sizes records none of them. A frame it does not record
@@ -420,7 +412,7 @@ impl Recording {
         let region = self.place(frame.size(), at)?;
         // A region placed at the frame's size lies inside the frame.
         let crop = digits::cut(frame, region)?;
-        let shapes = match self.reader.shapes(&crop) {
+        let shapes = match DigitReader::new().shapes(&crop) {
             Ok(shapes) => shapes,
             // A crop with no ink, such as under a menu, is a moment to
             // skip, not a problem.
@@ -443,10 +435,7 @@ impl Recording {
     /// `at`, when it records the whole window and a look is due. The look is
     /// then out until [`Self::looked`] answers it.
     pub(crate) fn look(&mut self, frame: &Image, at: Instant) -> Option<look::Job> {
-        if !self.life.is_recording() {
-            return None;
-        }
-        if !matches!(self.looking, Looking::Window(_)) {
+        if !self.life.is_recording() || !matches!(self.looking, Looking::Window(_)) {
             return None;
         }
         let near = self.place(frame.size(), at)?;
@@ -469,7 +458,6 @@ impl Recording {
             }),
             near,
             tone: scan.tone,
-            reader: self.reader.clone(),
         })
     }
 
@@ -521,11 +509,11 @@ impl Recording {
         );
     }
 
-    /// Stops recording at `at`; later frames are ignored, and the places
-    /// the last look found text are forgotten.
+    /// Stops recording at `at`; later frames are ignored, and so is the
+    /// answer to a look that is out.
     pub(crate) fn stop(&mut self, at: Instant) {
         self.life.stop(at);
-        self.forget_spots();
+        self.drop_look();
     }
 
     /// Goes on recording at `at` after a stop, and `follows` the window as
@@ -541,12 +529,6 @@ impl Recording {
         self.settle = Settle::new(self.placed.0);
         self.put_here(self.placed.0);
         self.drop_look();
-    }
-
-    fn forget_spots(&mut self) {
-        if let Looking::Window(scan) = &mut self.looking {
-            scan.spots.clear();
-        }
     }
 
     /// Counts `crop`, which showed `shapes` at `at`, and keeps it when it
@@ -567,10 +549,10 @@ impl Recording {
             }
             return None;
         }
-        let line = Line::of(&self.reader.ink(&crop))?;
+        let line = Line::of(&DigitReader::new().ink(&crop))?;
         let index = self.readings.len();
         self.readings.push(Kept {
-            characters: character::of(&crop, &self.reader),
+            characters: character::of(&crop),
             image: crop,
             shapes,
             first: self.life.elapsed(at),
