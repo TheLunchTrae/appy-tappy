@@ -24,15 +24,10 @@ export function useRepeat(task: () => Promise<void>, pauseMs: number, active: bo
       return undefined;
     }
     let stopped = false;
-    // A function, because the check after the await must see a stop made meanwhile.
-    const isStopped = (): boolean => stopped;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const run = async (): Promise<void> => {
-      if (stopped) {
-        return;
-      }
       await latest.current();
-      if (!isStopped()) {
+      if (!stopped) {
         timer = setTimeout(() => {
           background(run());
         }, pauseMs);

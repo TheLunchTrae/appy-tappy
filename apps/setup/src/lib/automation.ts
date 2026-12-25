@@ -45,13 +45,13 @@ export interface ValueChoice {
 
 /** Every saved value of the applications whose files read fine, in the order the Values page lists them. */
 export function valueChoices(apps: readonly AppSummary[]): readonly ValueChoice[] {
-  return apps.flatMap((app) =>
-    app.file === null
+  return apps.flatMap(({ id, file }) =>
+    file === null
       ? []
-      : app.file.values.map((value) => ({
-          app: app.id,
-          appName: app.file?.name ?? app.id,
-          antiCheat: app.file?.antiCheat ?? 'unknown',
+      : file.values.map((value) => ({
+          app: id,
+          appName: file.name,
+          antiCheat: file.antiCheat,
           value,
           kind: CHECKS[value.screen.check.kind].reads,
           states: value.screen.check.kind === 'state' ? value.screen.check.states.map((state) => state.name) : [],

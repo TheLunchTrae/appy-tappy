@@ -29,15 +29,14 @@ export function DraftNote({
 interface ActionsProps {
   /** The draft's name, which the buttons name for screen readers. */
   readonly name: string;
-  /** Why it cannot be finished, which leaves only Delete, or null. */
-  readonly problem: string | null;
-  readonly onFinish: () => void;
+  /** Opens the draft's flow, or null for a draft that can only be deleted. */
+  readonly onFinish: (() => void) | null;
   /** Deletes the draft; the page shows why when it fails. */
   readonly onDelete: () => Promise<void>;
 }
 
 /** A draft row's buttons: Finish, which opens its flow, and Delete, which asks first in the buttons' place. */
-export function DraftActions({ name, problem, onFinish, onDelete }: ActionsProps) {
+export function DraftActions({ name, onFinish, onDelete }: ActionsProps) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const { control, refs } = useQuestion<HTMLButtonElement>(confirming);
@@ -68,11 +67,11 @@ export function DraftActions({ name, problem, onFinish, onDelete }: ActionsProps
   }
   return (
     <span className="confirm">
-      {problem === null ? (
+      {onFinish === null ? null : (
         <button type="button" className="btn small primary" onClick={onFinish}>
           Finish<span className="visually-hidden"> {name}</span>
         </button>
-      ) : null}
+      )}
       <button
         ref={control}
         type="button"
@@ -202,7 +201,7 @@ export function CaptureDraftRow({ resumed, problem, ready = null, cells, onFinis
       </td>
       {cells(keptSetup(def))}
       <td className="end">
-        <DraftActions name={name} problem={problem} onFinish={onFinish} onDelete={onDelete} />
+        <DraftActions name={name} onFinish={problem === null ? onFinish : null} onDelete={onDelete} />
       </td>
     </tr>
   );

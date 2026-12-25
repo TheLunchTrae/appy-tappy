@@ -156,9 +156,8 @@ function TargetStage({
   const [tool, setTool] = useState<SelectTool>('box');
   const [colorMatch, setColorMatch] = useState(DEFAULT_COLOR_MATCH);
   const selecting = useNewest();
-  // What Find it now and Click it now are doing or answered. Each try has a number, so a late answer is dropped.
+  // What Find it now and Click it now are doing or answered.
   const [tried, tryNext] = useReducer(tryStep, IDLE);
-  const attempts = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The picture kept for a drawn region, so finding and using it keep it once.
@@ -382,21 +381,16 @@ function TargetStage({
     );
   };
 
-  const nextAttempt = (): number => {
-    attempts.current += 1;
-    return attempts.current;
+  const failed = (message: string): void => {
+    tryNext({ kind: 'failed', message });
   };
 
   // A try starts with the press, and every way it can end answers it, so none stays under way.
   const findNow = (): void => {
-    const attempt = nextAttempt();
-    const failed = (message: string): void => {
-      tryNext({ kind: 'failed', attempt, message });
-    };
-    tryNext({ kind: 'find', attempt });
+    tryNext({ kind: 'find' });
     run(async (at) => {
       try {
-        tryNext({ kind: 'answered', attempt, answer: { kind: 'found', at: await findClick(at) } });
+        tryNext({ kind: 'answered', answer: { kind: 'found', at: await findClick(at) } });
       } catch (caught: unknown) {
         failed(errorText(caught));
       }
@@ -429,19 +423,14 @@ function TargetStage({
       return;
     }
     const shown = window.handle;
-    const attempt = nextAttempt();
-    const failed = (message: string): void => {
-      tryNext({ kind: 'failed', attempt, message });
-    };
     // From here until its answer, the button, the way to click, and the place cannot change.
-    tryNext({ kind: 'click', attempt });
+    tryNext({ kind: 'click' });
     run(async (at) => {
       try {
         const sent = await clickNow({ watched, app, button, delivery, returnFocus, at });
         const elsewhere = sent.window !== shown;
         tryNext({
           kind: 'answered',
-          attempt,
           answer: { kind: 'sent', message: sentText(delivery, appName, sent.title, elsewhere), elsewhere },
         });
       } catch (caught: unknown) {

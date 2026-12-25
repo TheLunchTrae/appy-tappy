@@ -172,7 +172,7 @@ function DraftRow({ resumed, choices, problem, onFinish, onDelete }: DraftRowPro
         <span className="note">Doesn&apos;t run</span>
       </td>
       <td className="end">
-        <DraftActions name={def.name} problem={problem} onFinish={onFinish} onDelete={onDelete} />
+        <DraftActions name={def.name} onFinish={problem === null ? onFinish : null} onDelete={onDelete} />
       </td>
     </tr>
   );
@@ -363,17 +363,11 @@ export function AutomationsPage({
               <DraftPill />
               <span>
                 <span className="strong">A draft that cannot be read</span>
-                <DraftNote
-                  missing={[]}
-                  problem={`${summary.problem ?? 'Its file is not valid.'} It can only be deleted.`}
-                />
+                <DraftNote missing={[]} problem={`${summary.problem} It can only be deleted.`} />
               </span>
               <DraftActions
                 name={unreadable.length === 1 ? 'that cannot be read' : `that cannot be read, number ${index + 1}`}
-                problem={summary.problem ?? 'Its file is not valid.'}
-                onFinish={() => {
-                  // A draft that cannot be read cannot be finished.
-                }}
+                onFinish={null}
                 onDelete={async () => {
                   await removeDraft(summary.id);
                 }}
