@@ -196,19 +196,13 @@ fn folders(
 
 #[cfg(test)]
 mod tests {
-    use std::{env, process};
+    use crate::stores::scratch_folder;
 
     use super::*;
 
     #[test]
     fn only_a_missing_file_or_folder_is_left_out() {
-        let scratch = env::temp_dir().join(format!("appytappy-bundle-reads-{}", process::id()));
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a folder left by an earlier run may or may not exist"
-        )]
-        let _ = fs::remove_dir_all(&scratch);
-        fs::create_dir_all(&scratch).expect("folder");
+        let scratch = scratch_folder("bundle-reads");
         let missing = scratch.join("missing");
         // A file cannot be listed as a folder, nor a folder copied as a
         // file, and neither is simply missing.
