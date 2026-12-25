@@ -155,12 +155,13 @@ pub(crate) trait Host: 'static {
     /// Returns the operating system's error.
     fn runtime_runs(&self) -> io::Result<bool>;
 
-    /// Opens a window for each overlay in `wanted` that has none, and
-    /// closes the overlay windows nothing wants any more.
+    /// Opens a window for each overlay in `wanted` that has none, names the
+    /// others after their applications, and closes the overlay windows
+    /// nothing wants any more.
     ///
     /// # Errors
     ///
-    /// Returns why each window that could not open or close could not.
+    /// Returns why each window that failed did.
     fn sync_overlay_windows(&self, wanted: &[OverlayWindow]) -> Result<(), String>;
 }
 

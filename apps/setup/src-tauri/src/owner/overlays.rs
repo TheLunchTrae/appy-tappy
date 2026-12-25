@@ -154,7 +154,8 @@ mod tests {
     use appytappy_config::anti_cheat::AntiCheatClass;
 
     use crate::owner::test_support::{
-        BAR, FakeHost, Harness, WINDOW, add_other_bar, frame_image, spec, with_saved_bar,
+        BAR, FakeHost, Harness, WINDOW, add_other_bar, example_app, frame_image, spec,
+        with_saved_bar,
     };
 
     use super::*;
@@ -385,6 +386,22 @@ mod tests {
         harness.owner.host.twin = Some(40);
         harness.ask(set_overlay(true)).expect("saves");
         let _handler = overlay_capture(&mut harness);
+        std::fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
+    fn a_renamed_application_s_panel_takes_the_new_name() {
+        let (mut harness, root) = with_saved_bar("overlay-renamed");
+        harness.ask(set_overlay(true)).expect("saves");
+        harness.synced.try_iter().for_each(drop);
+        let mut renamed = example_app(SizeChangesDef::Often);
+        "Renamed App".clone_into(&mut renamed.name);
+        harness
+            .ask(|owner| owner.save_app(Some("example"), renamed))
+            .expect("saves");
+        let wanted = harness.synced.try_recv().expect("the windows are told");
+        assert_eq!(wanted.len(), 1);
+        assert_eq!(wanted[0].name, "Renamed App");
         std::fs::remove_dir_all(root).expect("clean up");
     }
 

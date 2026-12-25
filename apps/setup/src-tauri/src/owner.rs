@@ -395,13 +395,13 @@ pub(super) enum Changed {
     /// application's anti-cheat setting, and the build its values were
     /// checked against.
     Runtime,
-    /// An application, its values, or the references they read with, which
-    /// the runtime and the overlays read.
+    /// An application's values, or the references they read with, which the
+    /// runtime and the overlays read.
     Values,
     /// An application's overlay, which the overlays and their windows read.
     Overlay,
-    /// Which applications are saved, as when one is removed, which the
-    /// runtime, the overlays and their windows read.
+    /// Which applications are saved, or an application itself, such as its
+    /// name, which the runtime, the overlays and their windows read.
     Applications,
     /// Where the user put an overlay's panel, which its window reads only
     /// when it opens, so no one reads it again.
