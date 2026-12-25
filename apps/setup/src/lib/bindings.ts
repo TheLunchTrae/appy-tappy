@@ -2668,7 +2668,7 @@ executable: boolean,
 fit: WindowFit | null, }>;
 
 /**
- * [`Workings`] as the page reads it.
+ * How a check came to its reading of one region.
  */
 export type WorkingsView = DeepReadonly<{ "kind": "number",
 /**
