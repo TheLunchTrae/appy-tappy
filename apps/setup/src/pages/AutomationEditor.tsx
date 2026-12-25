@@ -57,7 +57,7 @@ import { ReadingDetailsBox } from '../components/ReadingDetails.tsx';
 import { type Held, held, useReportHeld } from '../lib/unsaved.ts';
 import { type ReportDraft, useDraft } from '../lib/drafts.ts';
 import { actionKeys } from '../lib/shortcut.ts';
-import { arrived, readiness, returned, watchApps, watchGuide, watchStep, watching } from '../lib/watch.ts';
+import { arrived, returned, watchApps, watchGuide, watchStep, watching } from '../lib/watch.ts';
 
 interface KeysFieldProps {
   readonly label: string;
@@ -579,7 +579,8 @@ export function AutomationEditor({
   const watched = 'app' in step ? step.app.id : 'id' in step ? step.id : null;
   useLanding(continued, editorLanding(step), card);
   const built = buildAutomation(draft, choices, existing?.id ?? '', apps);
-  const ready = readiness(built, step);
+  // While what a flow saved is still read, nothing is saved, whatever the draft would build.
+  const arriving = step.kind === 'arriving';
   const missing = unfinished(draft, choices, apps);
   const typedWhen = choice === null ? null : buildWhen(draft, choice);
   const liveWhen = typeof typedWhen === 'string' ? null : typedWhen;
@@ -641,7 +642,7 @@ export function AutomationEditor({
   };
 
   const save = async (): Promise<void> => {
-    if (!built.ok || !ready.ready) {
+    if (!built.ok || arriving) {
       return;
     }
     setSaving(true);
@@ -1119,8 +1120,8 @@ export function AutomationEditor({
         <div className="editor-foot">
           {/* Both regions stay mounted, so a screen reader announces each change of their text. */}
           <div className="missing-list" role="status">
-            {saveError !== null ? null : built.ok || step.kind === 'arriving' ? (
-              <span className="note">{ready.text}</span>
+            {saveError !== null ? null : built.ok || arriving ? (
+              <span className="note">{arriving ? guide?.text : 'Ready to save.'}</span>
             ) : (
               <>
                 <span className="note">Save it as a draft to finish later. Before it can run:</span>
@@ -1162,7 +1163,7 @@ export function AutomationEditor({
           <button
             type="button"
             className="btn primary"
-            disabled={!ready.ready || busy}
+            disabled={!built.ok || arriving || busy}
             onClick={() => {
               background(save());
             }}

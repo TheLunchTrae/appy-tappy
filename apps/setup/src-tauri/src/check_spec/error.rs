@@ -1,7 +1,6 @@
 //! Why a check the UI described cannot be saved or read, in words the UI
 //! shows.
 
-use std::error::Error;
 use std::fmt;
 
 use appytappy_config::app_file::{CheckDefError, MAX_STATES};
@@ -329,17 +328,6 @@ impl From<SavedError> for SpecError {
             SavedError::OutsideWindow { .. } => Self::Outside,
             SavedError::Check(broken) => Self::Check(broken),
             other => Self::Unreadable(cant_build(&other)),
-        }
-    }
-}
-
-impl Error for SpecError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Learn { source, .. }
-            | Self::SavedLearn { source, .. }
-            | Self::ReferenceLearn { source, .. } => Some(source),
-            _ => None,
         }
     }
 }

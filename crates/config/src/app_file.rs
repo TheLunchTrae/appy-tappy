@@ -213,11 +213,21 @@ pub enum FallbackDef {
 }
 
 impl WindowDef {
-    /// The window as the setup app picked it, requiring what
-    /// [`WindowMatch::exact`] does.
+    /// A match for `window` that requires only its executable, which suits
+    /// the many apps whose title changes as they run; the title and class
+    /// still pick between the executable's windows.
     #[must_use]
     pub fn exact(window: WindowFacts<'_>) -> Self {
-        Self::from(&WindowMatch::exact(window))
+        Self {
+            title: window.title.to_owned(),
+            class: window.class.to_owned(),
+            executable: window.executable.to_owned(),
+            must_match: MustMatch {
+                title: false,
+                class: false,
+            },
+            fallback: FallbackDef::None,
+        }
     }
 
     /// The matcher this describes. Spaces around the executable are left
@@ -296,22 +306,6 @@ impl fmt::Display for WindowDefError {
 }
 
 impl Error for WindowDefError {}
-
-impl From<&WindowMatch> for WindowDef {
-    fn from(matcher: &WindowMatch) -> Self {
-        Self {
-            title: matcher.title.as_str().to_owned(),
-            class: matcher.class.as_str().to_owned(),
-            executable: matcher.executable.as_str().to_owned(),
-            must_match: matcher.must_match,
-            fallback: if matcher.fallback {
-                FallbackDef::Executable
-            } else {
-                FallbackDef::None
-            },
-        }
-    }
-}
 
 /// How often an application's window changes size, as the user answered.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1644,7 +1638,6 @@ mod tests {
                 let matcher = def.to_match();
                 assert_eq!(matcher.must_match, MustMatch { title, class });
                 assert_eq!(matcher.fallback, takes_any);
-                assert_eq!(WindowDef::from(&matcher), def);
             }
         }
     }

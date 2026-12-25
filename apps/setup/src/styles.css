@@ -48,12 +48,6 @@ select {
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-  }
-}
-
 /* Shell */
 .shell {
   display: grid;
@@ -287,11 +281,6 @@ select {
   align-items: center;
 }
 
-.range .input {
-  width: 64px;
-  flex: none;
-}
-
 .pill {
   white-space: nowrap;
   display: inline-flex;
@@ -499,15 +488,6 @@ select {
 .side h2 {
   font-size: 14px;
   font-weight: 600;
-}
-
-/* The windows that fit an application equally well, listed in the side panel only as tall as they are. */
-.side .window-list {
-  flex: none;
-}
-
-.side > .btn {
-  align-self: flex-start;
 }
 
 .window-list button:disabled {
@@ -824,10 +804,6 @@ div.match-answer {
   background: repeating-linear-gradient(135deg, currentcolor 0 2px, transparent 2px 4px);
 }
 
-.match-key.clear {
-  background: none;
-}
-
 .match-legend {
   list-style: none;
   padding: 0;
@@ -921,11 +897,6 @@ div.match-answer {
   line-height: 14px;
   padding: 0 5px;
   border-radius: 3px;
-}
-
-.surface:focus-visible {
-  outline: 2px solid var(--capture);
-  outline-offset: 2px;
 }
 
 .view-foot {
@@ -1091,12 +1062,6 @@ div.match-answer {
 .range input {
   flex: 1;
   accent-color: var(--capture);
-}
-
-.range output {
-  width: 32px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 .reading {
@@ -1572,14 +1537,7 @@ div.match-answer {
 }
 
 .recog {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   font-size: 12px;
-}
-
-.table .recog {
-  display: table-cell;
 }
 
 .table .recog > span {
@@ -1629,9 +1587,6 @@ div.match-answer {
 }
 
 /* Picture in picture: an application's live readings in a small panel of their own, kept on top */
-.panel-page #root {
-  height: 100vh;
-}
 
 .panel-card {
   display: flex;
@@ -1684,15 +1639,6 @@ div.match-answer {
 }
 
 /* Recording a number's region, and reviewing what it kept. */
-
-.pill.recording {
-  color: var(--text);
-  border-color: color-mix(in srgb, var(--live) 60%, var(--line));
-}
-
-.pill.recording .dot {
-  background: var(--live);
-}
 
 .marquee.recording {
   --outline: var(--live);
@@ -2559,12 +2505,6 @@ div.match-answer {
 
 .need small {
   color: var(--muted);
-}
-
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 
 .field > label.toggle {

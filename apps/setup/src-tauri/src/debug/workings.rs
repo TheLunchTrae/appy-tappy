@@ -293,7 +293,7 @@ mod tests {
                 width: 5,
                 height: 5,
             };
-            Image::new(size, row(&rows).as_bgra().to_vec()).expect("matching length")
+            Image::new(size, row(&rows).pixels().as_flattened().to_vec()).expect("matching length")
         };
         let mut reader = appytappy_sources::screen::digits::DigitReader::new();
         reader.learn(&image(".#..."), "1").expect("learns");

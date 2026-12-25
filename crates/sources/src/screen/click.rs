@@ -1,9 +1,6 @@
 //! A click's picture, ready to look for in its area of the window, and where
 //! the click lands when the picture is found there.
 
-use std::error::Error;
-use std::fmt;
-
 use appytappy_config::click::{ClickPicture, InvalidClick};
 
 use super::find::PictureSearch;
@@ -111,24 +108,6 @@ pub enum ClickPictureError {
     Misfit(InvalidClick),
 }
 
-impl fmt::Display for ClickPictureError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Read(_) => formatter.write_str("the click's picture cannot be read"),
-            Self::Misfit(misfit) => misfit.fmt(formatter),
-        }
-    }
-}
-
-impl Error for ClickPictureError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Read(source) => Some(source),
-            Self::Misfit(_) => None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use appytappy_config::app_file::RegionDef;
@@ -221,15 +200,6 @@ mod tests {
             );
         }
         let unread = ClickSearch::new(&wanted(RegionDef::new(0, 0, 4, 2), (0, 0)), b"not a png");
-        let Err(error) = unread else {
-            panic!("not a PNG file");
-        };
-        assert!(matches!(error, ClickPictureError::Read(_)));
-        assert!(error.source().is_some(), "the decoder's error is kept");
-        assert_eq!(error.to_string(), "the click's picture cannot be read");
-        assert_eq!(
-            ClickPictureError::Misfit(InvalidClick::PressOutside).to_string(),
-            InvalidClick::PressOutside.to_string()
-        );
+        assert!(matches!(unread, Err(ClickPictureError::Read(_))));
     }
 }

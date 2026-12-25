@@ -274,7 +274,7 @@ mod tests {
     /// `at`, four to a pixel.
     fn painted(filled: u32, at: impl IntoIterator<Item = usize>, shade: u8) -> Option<Image> {
         let screenshot = screenshot(30, filled)?;
-        let mut bgra = screenshot.as_bgra().to_vec();
+        let mut bgra = screenshot.pixels().as_flattened().to_vec();
         for byte in at {
             bgra[byte] = shade;
         }
