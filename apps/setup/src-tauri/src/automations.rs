@@ -32,19 +32,16 @@ pub(crate) use self::problem::watched_values;
 use self::problem::{apps, problem};
 pub(crate) use self::uses::{check_app_unused, check_still_suits, check_unused};
 
-/// A saved automation, as the Automations page lists it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AutomationSummary {
-    /// The automation.
     pub(crate) automation: AutomationDef,
     /// Why the runtime cannot run it as saved, such as a value that was
     /// removed since.
     pub(crate) problem: Option<String>,
 }
 
-/// Loads the automations, saying what went wrong for the user.
 fn load(stores: &Stores) -> Result<AutomationsFile, String> {
     stores
         .automations
@@ -52,7 +49,6 @@ fn load(stores: &Stores) -> Result<AutomationsFile, String> {
         .map_err(|error| sentence(&format!("AppyTappy cannot read your automations: {error}")))
 }
 
-/// Every automation, with what stops each one from running.
 pub(crate) fn list(stores: &Stores) -> Result<Vec<AutomationSummary>, String> {
     let file = load(stores)?;
     let apps = apps(stores)?;
@@ -145,8 +141,6 @@ fn write(stores: &Stores, file: &AutomationsFile) -> Result<(), String> {
         .automations
         .save(file)
         .map_err(|error| error.to_string())?;
-    // No one reads a picture nothing names, so one that stays changes
-    // nothing, and the next save tries again.
     #[expect(
         clippy::let_underscore_must_use,
         reason = "the save worked; an unused picture that stays is harmless"
@@ -207,10 +201,6 @@ pub(crate) fn set_enabled(stores: &Stores, id: &str, enabled: bool) -> Result<()
 
 /// Checks that the runtime runs the saved automation `id`, so its actions
 /// can run once on request: it is turned on and can run as saved.
-///
-/// # Errors
-///
-/// Returns why it does not, for the user.
 pub(crate) fn runs(stores: &Stores, id: &str) -> Result<(), String> {
     let file = load(stores)?;
     let automation = file
@@ -272,11 +262,6 @@ pub(crate) fn duplicate(stores: &Stores, id: &str) -> Result<String, String> {
 /// names and IDs no saved automation has, with the click pictures they look
 /// for from `pictures`, each saved under a name of its own. When saving
 /// fails, the pictures it saved go again.
-///
-/// # Errors
-///
-/// Returns the error from reading or saving the automations or saving a
-/// picture.
 pub(crate) fn add_imported(
     stores: &Stores,
     imported: Vec<AutomationDef>,

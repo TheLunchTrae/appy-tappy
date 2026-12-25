@@ -178,19 +178,7 @@ antiCheat: AntiCheatClass, } | { "kind": "into",
  */
 app: string, }>;
 
-/**
- * An application's name, how to find its window, how often that window
- * changes size, and its anti-cheat class, as the editor sends them.
- */
-export type AppSpec = DeepReadonly<{
-/**
- * The name the user sees, such as `Example App`.
- */
-name: string,
-/**
- * How to recognize the application's window.
- */
-window: WindowDef,
+export type AppSpec = DeepReadonly<{ name: string, window: WindowDef,
 /**
  * How often its window changes size, which decides whether its values
  * scale to sizes they were not drawn at.
@@ -305,14 +293,7 @@ failed: number,
  */
 frameToAction: Spread | null, }>;
 
-/**
- * A saved automation, as the Automations page lists it.
- */
-export type AutomationSummary = DeepReadonly<{
-/**
- * The automation.
- */
-automation: AutomationDef,
+export type AutomationSummary = DeepReadonly<{ automation: AutomationDef,
 /**
  * Why the runtime cannot run it as saved, such as a value that was
  * removed since.
@@ -794,11 +775,7 @@ app: string | null,
  * value a fix is of, or a reference. Null for a new one. A saved item
  * has one draft at most.
  */
-changes: string | null,
-/**
- * What the lists call it.
- */
-name: string,
+changes: string | null, name: string,
 /**
  * What is still to do before it can be saved, a sentence each.
  */
@@ -823,9 +800,6 @@ export type DraftKind = DeepReadonly<"automation" | "application" | "value" | "f
  */
 export type DraftShot = DeepReadonly<{ index: number, recorded: boolean, }>;
 
-/**
- * A saved draft, as the lists show it.
- */
 export type DraftSummary = DeepReadonly<{ id: string,
 /**
  * The draft, or null when its file cannot be read.
@@ -834,11 +808,7 @@ draft: DraftDef | null,
 /**
  * Why its file cannot be read, or null.
  */
-problem: string | null,
-/**
- * How many screenshots it keeps.
- */
-screenshots: number, }>;
+problem: string | null, screenshots: number, }>;
 
 /**
  * Where an edited value is read and how.
@@ -1131,11 +1101,7 @@ region?: RegionDef, text: string, }>;
 /**
  * The pixels of one kind in the rectangle asked about.
  */
-export type Layer = DeepReadonly<{
-/**
- * How many pixels are of this kind.
- */
-count: number,
+export type Layer = DeepReadonly<{ count: number,
 /**
  * The runs of them in the rectangle, each as the index of its first
  * pixel and of the pixel after its last, row by row from the top, as a
@@ -1219,24 +1185,12 @@ export type MatchRule = DeepReadonly<{ "kind": "barFill", filled: ColorDef, empt
 /**
  * What a rule takes of a rectangle of a screenshot.
  */
-export type MatchView = DeepReadonly<{ "kind": "barFill", filled: Layer, empty: Layer, } | { "kind": "color",
-/**
- * The pixels that are near the color on their own.
- */
-near: Layer,
-/**
- * The rectangle's average color.
- */
-average: ColorDef,
+export type MatchView = DeepReadonly<{ "kind": "barFill", filled: Layer, empty: Layer, } | { "kind": "color", near: Layer, average: ColorDef,
 /**
  * The largest difference between the average's red, green, and
  * blue and the color's, which the tolerance bounds.
  */
-distance: number,
-/**
- * Whether the check reads yes on this rectangle.
- */
-matches: boolean, }>;
+distance: number, matches: boolean, }>;
 
 /**
  * What a media action does, spelled in the file as the variant in camel
@@ -1512,11 +1466,7 @@ export type RecordedLabel = DeepReadonly<{
 /**
  * The reading's index in the recording.
  */
-reading: number,
-/**
- * What it shows.
- */
-text: string, }>;
+reading: number, text: string, }>;
 
 /**
  * One reading as the UI shows it.
@@ -1730,11 +1680,7 @@ export type ReferenceRef = DeepReadonly<{
 /**
  * The application's ID.
  */
-app: string,
-/**
- * The reference's ID in the application's file.
- */
-id: string, }>;
+app: string, id: string, }>;
 
 /**
  * A reference to save, as the UI describes it.
@@ -2446,11 +2392,7 @@ export type UnlearnedSample = DeepReadonly<{
 /**
  * The sample's picture file name, which names it in `dropped`.
  */
-image: string,
-/**
- * The text the sample shows.
- */
-text: string,
+image: string, text: string,
 /**
  * Why the reference cannot learn it, as a sentence.
  */
@@ -2555,11 +2497,7 @@ export type WindowChoice = DeepReadonly<{
 /**
  * The window's handle, which the capture takes.
  */
-handle: number,
-/**
- * The window's title.
- */
-title: string,
+handle: number, title: string,
 /**
  * The window's class name, which a window match can use.
  */
@@ -2606,11 +2544,7 @@ fallback: FallbackDef, }>;
 /**
  * A running window that an application's window match takes.
  */
-export type WindowFit = DeepReadonly<{
-/**
- * The window's handle.
- */
-handle: number,
+export type WindowFit = DeepReadonly<{ handle: number,
 /**
  * Whether it is taken only because no window qualifies.
  */
@@ -2645,23 +2579,7 @@ antiCheat: Array<string>, }>;
  * How one open window compares with an application's window match, for
  * the debug details: which fields match, and whether the match takes it.
  */
-export type WindowScore = DeepReadonly<{
-/**
- * The window's handle.
- */
-handle: number,
-/**
- * Whether its title matches the title's pattern.
- */
-title: boolean,
-/**
- * Whether its class matches the class's pattern.
- */
-class: boolean,
-/**
- * Whether its executable matches the executable's pattern.
- */
-executable: boolean,
+export type WindowScore = DeepReadonly<{ handle: number, title: boolean, class: boolean, executable: boolean,
 /**
  * How the match takes it, or `None` when it does not.
  */
