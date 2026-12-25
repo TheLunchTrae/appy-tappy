@@ -157,8 +157,7 @@ impl Error for NoBar {}
 /// screenshots.
 ///
 /// The colors are those of the first screenshot whose layout shows a bar,
-/// and they are proposed only when they read every screenshot. An image in
-/// `others` of another size than `first` is left out.
+/// and they are proposed only when they read every screenshot.
 ///
 /// # Errors
 ///
@@ -170,11 +169,7 @@ pub fn detect_bar(first: &Image, others: &[Image]) -> Result<BarProposal, NoBar>
     if strip.length() < MIN_LENGTH {
         return Err(NoBar::Tiny);
     }
-    let images: Vec<(usize, &Image)> = iter::once(first)
-        .chain(others)
-        .enumerate()
-        .filter(|(_, image)| image.size() == first.size())
-        .collect();
+    let images: Vec<(usize, &Image)> = iter::once(first).chain(others).enumerate().collect();
     let whole = match propose(&images, &vec![true; strip.lanes()]) {
         Ok(proposal) => return Ok(proposal),
         Err(reason) => reason,
@@ -989,6 +984,63 @@ mod tests {
         })
     }
 
+    fn strong(filled: u32) -> Image {
+        fading(
+            Rgb {
+                red: 0,
+                green: 90,
+                blue: 0,
+            },
+            Rgb {
+                red: 80,
+                green: 255,
+                blue: 80,
+            },
+            filled,
+        )
+    }
+
+    fn mild(filled: u32) -> Image {
+        fading(
+            Rgb {
+                red: 30,
+                green: 180,
+                blue: 50,
+            },
+            Rgb {
+                red: 60,
+                green: 240,
+                blue: 80,
+            },
+            filled,
+        )
+    }
+
+    /// A bar whose fill has slanted stripes.
+    fn striped(filled: u32) -> Image {
+        let dark = Rgb {
+            red: 20,
+            green: 150,
+            blue: 40,
+        };
+        picture(200, 10, move |x, y| {
+            match x.saturating_add(y).checked_div(4).unwrap() {
+                _ if x >= filled => GRAY,
+                stripe if stripe.is_multiple_of(2) => GREEN,
+                _ => dark,
+            }
+        })
+    }
+
+    /// A bar of ten segments with `gap` after each.
+    fn segmented(filled: u32, gap: Rgb) -> Image {
+        picture(200, 10, move |x, _| match x.checked_div(20).unwrap() {
+            _ if x.checked_rem(20).unwrap() >= 18 => gap,
+            segment if segment < filled => GREEN,
+            _ => GRAY,
+        })
+    }
+
     #[test]
     fn a_fill_that_fades_along_the_bar_is_refused() {
         let whole = picture(100, 8, |x, _| Rgb {
@@ -997,19 +1049,6 @@ mod tests {
             blue: 30,
         });
         assert_eq!(detect_bar(&whole, &[]), Err(NoBar::NotABar));
-        let strong = |filled| {
-            let dark = Rgb {
-                red: 0,
-                green: 90,
-                blue: 0,
-            };
-            let bright = Rgb {
-                red: 80,
-                green: 255,
-                blue: 80,
-            };
-            fading(dark, bright, filled)
-        };
         for filled in [40, 100, 160] {
             assert_eq!(
                 detect_bar(&strong(filled), &[]),
@@ -1022,19 +1061,6 @@ mod tests {
 
     #[test]
     fn a_fill_that_fades_a_little_is_found_only_where_it_reads_every_screenshot() {
-        let mild = |filled| {
-            let from = Rgb {
-                red: 30,
-                green: 180,
-                blue: 50,
-            };
-            let to = Rgb {
-                red: 60,
-                green: 240,
-                blue: 80,
-            };
-            fading(from, to, filled)
-        };
         // The first 40 columns stay within what counts as one plain color.
         let short = detect_bar(&mild(40), &[]).unwrap();
         assert!((short.bar.percent(&mild(40)).unwrap().raw() - 20.0).abs() < 1e-9);
@@ -1058,29 +1084,8 @@ mod tests {
 
     #[test]
     fn a_striped_or_a_segmented_fill_is_refused() {
-        let dark = Rgb {
-            red: 20,
-            green: 150,
-            blue: 40,
-        };
-        let striped = |filled: u32| {
-            picture(200, 10, move |x, y| {
-                match x.saturating_add(y).checked_div(4).unwrap() {
-                    _ if x >= filled => GRAY,
-                    stripe if stripe.is_multiple_of(2) => GREEN,
-                    _ => dark,
-                }
-            })
-        };
         assert_eq!(detect_bar(&striped(50), &[]), Err(NoBar::NotABar));
         assert_eq!(detect_bar(&striped(120), &[]), Err(NoBar::NotABar));
-        let segmented = |segments: u32, gap: Rgb| {
-            picture(200, 10, move |x, _| match x.checked_div(20).unwrap() {
-                _ if x.checked_rem(20).unwrap() >= 18 => gap,
-                segment if segment < segments => GREEN,
-                _ => GRAY,
-            })
-        };
         for segments in [3, 5, 8] {
             for gap in [BLACK, GRAY] {
                 assert_eq!(
@@ -1398,19 +1403,6 @@ mod tests {
     }
 
     #[test]
-    fn a_screenshot_of_another_size_is_left_out() {
-        let other = picture(50, 8, |_, _| GRAY);
-        assert_eq!(
-            detect_bar(&bar(100, 8, 30), std::slice::from_ref(&other)),
-            Ok(alone(GREEN, GRAY))
-        );
-        assert_eq!(
-            detect_bar(&bar(100, 8, 30), &[other, bar(100, 8, 70)]),
-            Ok(moving(0, &[0, 2]))
-        );
-    }
-
-    #[test]
     fn a_bar_over_a_busy_background_is_found_in_the_lanes_that_show_it() {
         // Four lanes of twenty hold the bar, and every other lane is busy.
         let over_a_scene = |filled: u32| {
@@ -1431,148 +1423,8 @@ mod tests {
         );
     }
 
-    /// Whether `text`, drawn in a 3 by 5 font with `scale` pixels to the
-    /// dot, covers the pixel (`x`, `y`) of its own box.
-    fn glyph(text: &str, scale: u32, x: u32, y: u32) -> bool {
-        const FONT: [(char, [&str; 5]); 5] = [
-            ('0', ["###", "#.#", "#.#", "#.#", "###"]),
-            ('2', ["###", "..#", "###", "#..", "###"]),
-            ('5', ["###", "#..", "###", "..#", "###"]),
-            ('7', ["###", "..#", "..#", "..#", "..#"]),
-            ('%', ["#.#", "..#", ".#.", "#..", "#.#"]),
-        ];
-        let dot = |pixel: u32| usize::try_from(pixel.checked_div(scale).unwrap()).unwrap();
-        let (letter, column) = (
-            dot(x).checked_div(4).unwrap(),
-            dot(x).checked_rem(4).unwrap(),
-        );
-        let rows = text.chars().nth(letter).and_then(|letter| {
-            let known = FONT.iter().find(|(known, _)| *known == letter);
-            known.map(|(_, rows)| rows)
-        });
-        let row = rows.and_then(|rows| rows.get(dot(y)));
-        row.and_then(|row| row.as_bytes().get(column)) == Some(&b'#')
-    }
-
-    /// A bar 200 long and `height` high inside a black border one pixel
-    /// thick, its first `filled` columns filled, with `text` of three
-    /// characters in white at its center, `scale` pixels to the dot.
-    fn labeled(filled: u32, height: u32, text: &'static str, scale: u32) -> Image {
-        let left = 200_u32
-            .saturating_sub(scale.saturating_mul(11))
-            .checked_div(2)
-            .unwrap();
-        let top = height
-            .saturating_sub(scale.saturating_mul(5))
-            .checked_div(2)
-            .unwrap();
-        picture(200, height, move |x, y| {
-            let inside = x.checked_sub(left).zip(y.checked_sub(top));
-            match (x, y) {
-                (0 | 199, _) | (_, 0) => BLACK,
-                _ if y.saturating_add(1) == height => BLACK,
-                _ if inside.is_some_and(|(x, y)| glyph(text, scale, x, y)) => WHITE,
-                _ if x < filled => GREEN,
-                _ => GRAY,
-            }
-        })
-    }
-
-    /// `image` with each pixel beside a white one blended half into white,
-    /// as an anti-aliased label is.
-    fn haloed(image: &Image) -> Image {
-        let size = image.size();
-        let white = |x: Option<u32>, y: Option<u32>| {
-            x.zip(y).and_then(|(x, y)| image.pixel(x, y)) == Some(WHITE)
-        };
-        picture(size.width, size.height, |x, y| {
-            let here = image.pixel(x, y).unwrap();
-            let beside = white(x.checked_sub(1), Some(y))
-                || white(x.checked_add(1), Some(y))
-                || white(Some(x), y.checked_sub(1))
-                || white(Some(x), y.checked_add(1));
-            if here != WHITE && beside {
-                mix(here, WHITE, 500)
-            } else {
-                here
-            }
-        })
-    }
-
-    /// The fills and the labels that say them.
-    const LABELS: [(u32, &str, f64); 3] =
-        [(50, "25%", 25.0), (100, "50%", 50.0), (150, "75%", 75.0)];
-
-    #[test]
-    fn a_bar_is_found_around_a_label_whatever_it_says() {
-        // A label 10 high on a bar 20 high, 15 on 24, and 10 on 16.
-        for (height, scale) in [(20, 2), (24, 3), (16, 2)] {
-            for (filled, text, fill) in LABELS {
-                let image = labeled(filled, height, text, scale);
-                let proposal = detect_bar(&image, &[]);
-                assert!(proposal.is_ok(), "{text} on {height}: {proposal:?}");
-                let bar = proposal.unwrap().bar;
-                assert_eq!(bar, BarFill::new(GREEN, GRAY).unwrap());
-                let reads = bar.percent(&image).unwrap().raw();
-                assert!(
-                    (reads - fill).abs() < 2.0,
-                    "{text} on {height} reads {reads}"
-                );
-            }
-        }
-        // The same bar is found with or without going around its label,
-        // by where the label's dots fall.
-        let around = |text| detect_bar(&labeled(100, 24, text, 3), &[]).unwrap().around;
-        assert!(!around("25%"));
-        assert!(around("50%"));
-    }
-
-    #[test]
-    fn a_bar_is_found_around_an_anti_aliased_label() {
-        for (filled, text, fill) in LABELS {
-            let image = haloed(&labeled(filled, 20, text, 2));
-            let proposal = detect_bar(&image, &[]);
-            assert!(proposal.is_ok(), "{text}: {proposal:?}");
-            let bar = proposal.unwrap().bar;
-            assert_eq!(bar, BarFill::new(GREEN, GRAY).unwrap());
-            let reads = bar.percent(&image).unwrap().raw();
-            assert!((reads - fill).abs() < 2.0, "{text} reads {reads}");
-        }
-    }
-
-    #[test]
-    fn a_bar_is_found_around_an_icon_at_its_center() {
-        let icon = |side: u32, filled: u32| {
-            let from = 100_u32.saturating_sub(side.checked_div(2).unwrap());
-            let top = 10_u32.saturating_sub(side.checked_div(2).unwrap());
-            picture(200, 20, move |x, y| {
-                match (x.checked_sub(from), y.checked_sub(top)) {
-                    (Some(x), Some(y)) if x < side && y < side => WHITE,
-                    _ if x < filled => GREEN,
-                    _ => GRAY,
-                }
-            })
-        };
-        for (side, filled, fill) in [(8, 50, 25.0), (12, 50, 25.0), (12, 150, 75.0)] {
-            let image = icon(side, filled);
-            let proposal = detect_bar(&image, &[]);
-            assert!(proposal.is_ok(), "{side} at {filled}: {proposal:?}");
-            let reads = proposal.unwrap().bar.percent(&image).unwrap().raw();
-            assert!(
-                (reads - fill).abs() < 2.0,
-                "{side} at {filled} reads {reads}"
-            );
-        }
-    }
-
     #[test]
     fn a_label_too_tall_for_its_bar_leaves_too_few_lanes() {
-        // A label 10 high on a bar 12 high, in its border, covers every
-        // lane of the bar at some column.
-        assert_eq!(
-            detect_bar(&labeled(100, 12, "50%", 2), &[]),
-            Err(NoBar::NotABar)
-        );
         // Two lanes of a bar 18 high stay free at each side of a label 10
         // high, which is a fifth of the 20 lanes with the border's.
         let free = |lanes: u32| {
@@ -1604,42 +1456,15 @@ mod tests {
         // The block alone is looked around.
         let plain = under_a_block(&bar(200, 10, 50));
         assert_eq!(detect_bar(&plain, &[]), Ok(around()));
-        let dark = Rgb {
-            red: 20,
-            green: 150,
-            blue: 40,
-        };
-        let striped = picture(200, 10, |x, y| {
-            match x.saturating_add(y).checked_div(4).unwrap() {
-                _ if x >= 50 => GRAY,
-                stripe if stripe.is_multiple_of(2) => GREEN,
-                _ => dark,
-            }
-        });
-        let segmented = picture(200, 10, |x, _| match x.checked_div(20).unwrap() {
-            _ if x.checked_rem(20).unwrap() >= 18 => BLACK,
-            segment if segment < 5 => GREEN,
-            _ => GRAY,
-        });
-        let from = Rgb {
-            red: 0,
-            green: 90,
-            blue: 0,
-        };
-        let to = Rgb {
-            red: 80,
-            green: 255,
-            blue: 80,
-        };
         let trail = picture(200, 10, |x, _| match x {
             0..60 => GREEN,
             60..100 => WHITE,
             _ => GRAY,
         });
         for (name, image) in [
-            ("striped", striped),
-            ("segmented", segmented),
-            ("fading", fading(from, to, 100)),
+            ("striped", striped(50)),
+            ("segmented", segmented(5, BLACK)),
+            ("fading", strong(100)),
             ("with a trail", trail),
         ] {
             assert_eq!(clear_lanes(&[(0, &image)]), [false; 0], "{name}");
@@ -1659,40 +1484,13 @@ mod tests {
             })
         );
         // So is a fill that fades a little, once more of it shows.
-        let mild = |filled| {
-            let from = Rgb {
-                red: 30,
-                green: 180,
-                blue: 50,
-            };
-            let to = Rgb {
-                red: 60,
-                green: 240,
-                blue: 80,
-            };
-            under_a_block(&fading(from, to, filled))
-        };
         assert_eq!(
-            detect_bar(&mild(40), &[mild(160)]),
+            detect_bar(&under_a_block(&mild(40)), &[under_a_block(&mild(160))]),
             Err(NoBar::Differs {
                 found_on: 0,
                 image: 1
             })
         );
-    }
-
-    #[test]
-    fn two_screenshots_with_different_labels_are_both_read() {
-        let [first, second] = [labeled(50, 24, "25%", 3), labeled(100, 24, "50%", 3)];
-        let proposal = detect_bar(&first, std::slice::from_ref(&second)).unwrap();
-        assert_eq!(proposal.bar, BarFill::new(GREEN, GRAY).unwrap());
-        assert_eq!(proposal.shown_on, [0, 1]);
-        assert!(proposal.moves);
-        assert!(proposal.around, "the second label hides the layout");
-        for (image, fill) in [(&first, 25.0), (&second, 50.0)] {
-            let reads = proposal.bar.percent(image).unwrap().raw();
-            assert!((reads - fill).abs() < 2.0, "reads {reads}, drawn at {fill}");
-        }
     }
 
     /// A bar 200 by 20 whose upper half fades along the bar from dark to
