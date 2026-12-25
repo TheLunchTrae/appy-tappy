@@ -36,6 +36,15 @@ impl WindowWatch {
     }
 
     /// Never runs, since no watch exists here.
+    // `WindowWatch` holds `Infallible`, so no value exists and this body
+    // never runs.
+    #[must_use]
+    #[mutants::skip]
+    pub fn follower(&self) -> WindowFollower {
+        match self.0 {}
+    }
+
+    /// Never runs, since no watch exists here.
     ///
     /// # Errors
     ///
@@ -44,6 +53,29 @@ impl WindowWatch {
     // never runs. No test can call it, so mutating it cannot be caught.
     #[mutants::skip]
     pub fn stop(self) -> io::Result<()> {
+        match self.0 {}
+    }
+}
+
+/// Whose destroyed windows a [`WindowWatch`] reports, which never exists
+/// here.
+#[derive(Debug)]
+pub struct WindowFollower(Infallible);
+
+impl WindowFollower {
+    /// Never runs, since no watch exists here.
+    // `WindowFollower` holds `Infallible`, so no value exists and this body
+    // never runs.
+    #[mutants::skip]
+    pub fn follow(&self, _process: u32) {
+        match self.0 {}
+    }
+
+    /// Never runs, since no watch exists here.
+    // `WindowFollower` holds `Infallible`, so no value exists and this body
+    // never runs.
+    #[mutants::skip]
+    pub fn unfollow(&self, _process: u32) {
         match self.0 {}
     }
 }
