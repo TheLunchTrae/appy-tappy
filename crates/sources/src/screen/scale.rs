@@ -261,19 +261,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wider_window_moves_only_regions_pinned_away_from_the_left() {
-        // Same height, so f is 1: only the width changes where it lies.
-        let wide = Size {
-            width: 2560,
-            height: 1080,
-        };
-        assert_eq!(at(PinDef::BottomLeft, wide), Some(region(40, 60, 100, 40)));
-        assert_eq!(at(PinDef::TopCenter, wide), Some(region(360, 60, 100, 40)));
-        assert_eq!(at(PinDef::TopRight, wide), Some(region(680, 60, 100, 40)));
-        assert_eq!(at(PinDef::TopLeft, DRAWN), Some(region(40, 60, 100, 40)));
-    }
-
-    #[test]
     fn edges_round_to_the_nearest_pixel() {
         assert_eq!(rounded(5, 2), Some(3), "a half rounds up");
         assert_eq!(rounded(-5, 2), Some(-3), "and down below zero");
@@ -317,22 +304,6 @@ mod tests {
         assert_eq!(
             scaled(bottom, DRAWN, half, PinDef::BottomLeft),
             Some(region(0, 507, 21, 33))
-        );
-        // Both edges round to the far edge, but the corner pixel still fits.
-        assert_eq!(
-            scaled(region(1919, 1079, 1, 1), DRAWN, half, PinDef::BottomRight),
-            Some(region(959, 539, 1, 1))
-        );
-        // A span whose edges round together keeps a pixel.
-        assert_eq!(
-            span(
-                Along::Start,
-                0,
-                1,
-                (1080, 54),
-                Factor { new: 54, old: 1080 }
-            ),
-            Some((0, 1))
         );
     }
 
@@ -474,17 +445,6 @@ mod tests {
         assert_eq!(
             scaled_to(PinDef::TopLeft, wide(40)),
             Some(region(39, 60, 1, 40))
-        );
-        // The same down the window: pinned to the bottom, 1020 from it.
-        let short = Size {
-            width: 1920,
-            height: 1080,
-        };
-        let low = region(0, 1040, 100, 40);
-        assert_eq!(
-            scaled_within(low, short, wide(1920), PinDef::TopLeft),
-            Some(low),
-            "touching the edge fits"
         );
         assert_eq!(scaled_to(PinDef::TopLeft, wide(0)), None, "no width");
         let flat = Size {

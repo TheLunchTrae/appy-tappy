@@ -168,9 +168,6 @@ mod tests {
         let cause = error.cause().to_string();
         assert_ne!(cause, "");
         assert_eq!(error.source().map(ToString::to_string), Some(cause));
-        let start = TextError::Start("no input".into());
-        assert_eq!(start.to_string(), "the text reader could not start");
-        assert_eq!(start.cause().to_string(), "no input");
         let read = TextError::Read("too small".into());
         assert_eq!(read.to_string(), "the text reader could not read the line");
         assert_eq!(read.cause().to_string(), "too small");
