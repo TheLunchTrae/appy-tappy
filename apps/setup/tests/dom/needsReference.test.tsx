@@ -3,35 +3,12 @@ import { mockIPC } from '@tauri-apps/api/mocks';
 import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
-import type { AppSummary, DraftSummary, ReferenceDef } from '../../src/lib/bindings.ts';
+import type { DraftDef, ReferenceDef } from '../../src/lib/bindings.ts';
 import { type CaptureSetup, keptSetup, storeSetup } from '../../src/lib/captureDraft.ts';
 import { EMPTY_DRAFT, NEEDS_REFERENCE } from '../../src/lib/check.ts';
 import { type Resumed, keep, saveBeside } from '../../src/lib/drafts.ts';
 import { ValuesPage } from '../../src/pages/ValuesPage.tsx';
-
-function player(references: readonly ReferenceDef[]): AppSummary {
-  return {
-    id: 'player',
-    error: null,
-    running: null,
-    windows: [],
-    file: {
-      format: 1,
-      name: 'Player',
-      window: {
-        title: 'Player',
-        class: 'Window',
-        executable: 'Player.exe',
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat: 'none',
-      references: [...references],
-      values: [],
-    },
-  };
-}
+import { PAGE, player } from './player.ts';
 
 const setup: CaptureSetup = {
   valueName: 'Progress',
@@ -40,22 +17,15 @@ const setup: CaptureSetup = {
   editing: null,
   draft: { ...EMPTY_DRAFT, region: { x: 4, y: 5, width: 10, height: 10 }, drawnOn: 0, characters: ['1', '%'] },
 };
-const drafts: readonly DraftSummary[] = [
-  {
-    id: 'draft-1',
-    problem: null,
-    screenshots: 1,
-    draft: {
-      kind: 'value',
-      app: 'player',
-      changes: null,
-      name: 'Progress',
-      missing: [NEEDS_REFERENCE],
-      pictures: [],
-      state: keep('value', storeSetup(setup)),
-    },
-  },
-];
+const progress: DraftDef = {
+  kind: 'value',
+  app: 'player',
+  changes: null,
+  name: 'Progress',
+  missing: [NEEDS_REFERENCE],
+  pictures: [],
+  state: keep('value', storeSetup(setup)),
+};
 const percent: ReferenceDef = {
   id: 'percent',
   name: 'Percent font',
@@ -67,15 +37,10 @@ const percent: ReferenceDef = {
 function page(references: readonly ReferenceDef[], onFinish: (resumed: Resumed) => void) {
   return (
     <ValuesPage
-      apps={[player(references)]}
-      automations={[]}
-      loadError={null}
-      onChanged={async () => {}}
-      onNew={() => undefined}
-      onChange={() => undefined}
-      drafts={drafts}
+      {...PAGE}
+      apps={[player({ references: [...references], values: [] })]}
+      drafts={[{ id: 'draft-1', problem: null, screenshots: 1, draft: progress }]}
       onFinish={onFinish}
-      onDeleteDraft={async () => {}}
     />
   );
 }
@@ -111,13 +76,10 @@ test("a reference's draft saved beside a value's goes again when the value's fai
     calls.push([command, args]);
     return command === 'save_draft' ? 'reference-1' : undefined;
   });
-  const reference = drafts[0]?.draft ?? null;
-  if (reference === null) {
-    throw new Error('the draft is set above');
-  }
-  expect(await saveBeside(reference, async () => ({ id: 'value-1', def: reference }))).toEqual({
+  const reference: DraftDef = { ...progress, kind: 'reference' };
+  expect(await saveBeside(reference, async () => ({ id: 'value-1', def: progress }))).toEqual({
     first: { id: 'reference-1', def: reference },
-    own: { id: 'value-1', def: reference },
+    own: { id: 'value-1', def: progress },
   });
   expect(calls).toEqual([['save_draft', { id: null, draft: reference, screenshots: true }]]);
   calls.length = 0;

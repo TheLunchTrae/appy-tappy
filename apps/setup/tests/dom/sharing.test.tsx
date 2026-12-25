@@ -2,39 +2,14 @@ import { expect, test } from 'bun:test';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
-import type { AppFile, AppSummary, SharedView } from '../../src/lib/bindings.ts';
+import type { SharedView } from '../../src/lib/bindings.ts';
 import { ExportShared } from '../../src/components/ExportShared.tsx';
 import { ImportShared } from '../../src/components/ImportShared.tsx';
 import { ValuesPage } from '../../src/pages/ValuesPage.tsx';
+import { appFile } from '../fixtures.ts';
+import { ICON, PAGE } from './player.ts';
 
-const file: AppFile = {
-  format: 1,
-  name: 'Player',
-  window: {
-    title: 'Player',
-    class: 'Window',
-    executable: 'Player.exe',
-    mustMatch: { title: false, class: false },
-    fallback: 'none',
-  },
-  sizeChanges: 'often',
-  antiCheat: 'none',
-  references: [],
-  values: [
-    {
-      id: 'icon',
-      name: 'Playback icon',
-      origin: { kind: 'byHand' },
-      screen: {
-        windowSize: { width: 640, height: 480 },
-        region: { x: 4, y: 5, width: 10, height: 10 },
-        check: { kind: 'color', color: { red: 255, green: 255, blue: 255 }, tolerance: 10 },
-        fixes: [],
-      },
-    },
-  ],
-};
-const app: AppSummary = { id: 'player', error: null, running: null, windows: [], file };
+const file = appFile('Player', { values: [ICON] });
 
 test("a value's Export opens the dialog for that value, which says which automations go with it", async () => {
   mockIPC((called) =>
@@ -45,19 +20,7 @@ test("a value's Export opens the dialog for that value, which says which automat
         }
       : undefined,
   );
-  render(
-    <ValuesPage
-      apps={[app]}
-      automations={[]}
-      loadError={null}
-      drafts={[]}
-      onChanged={async () => {}}
-      onNew={() => undefined}
-      onChange={() => undefined}
-      onFinish={() => undefined}
-      onDeleteDraft={async () => {}}
-    />,
-  );
+  render(<ValuesPage {...PAGE} />);
   fireEvent.click(screen.getByRole('button', { name: 'Export Playback icon' }));
   expect(await screen.findByRole('heading', { name: 'Export Playback icon' })).toBeTruthy();
   const dialog = screen.getByRole('dialog');

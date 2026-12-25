@@ -6,30 +6,7 @@ import { userEvent } from '@testing-library/user-event';
 import type { AppSummary, AppWindows, WindowChoice } from '../../src/lib/bindings.ts';
 import { useWindowSearch } from '../../src/lib/useWindowSearch.ts';
 import { Picker } from '../../src/components/Picker.tsx';
-
-function summary(id: string, name: string): AppSummary {
-  return {
-    id,
-    error: null,
-    running: null,
-    windows: [],
-    file: {
-      format: 1,
-      name,
-      window: {
-        title: name,
-        class: 'Window',
-        executable: `${name}.exe`,
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat: 'none',
-      references: [],
-      values: [],
-    },
-  };
-}
+import { appFile, savedApp } from '../fixtures.ts';
 
 const window: WindowChoice = {
   handle: 7,
@@ -70,7 +47,7 @@ function picker(onChoose: (app: string) => void) {
 }
 
 test('the only saved application is taken without asking', async () => {
-  native(() => windows([summary('player', 'Player')], true));
+  native(() => windows([savedApp('player', appFile('Player'))], true));
   const chosen: string[] = [];
   render(picker((app) => chosen.push(app)));
   await act(async () => {});
@@ -78,7 +55,7 @@ test('the only saved application is taken without asking', async () => {
 });
 
 test('one of several saved applications is taken once it is chosen, with no window to pick', async () => {
-  native(() => windows([summary('player', 'Player'), summary('other', 'Other')], true));
+  native(() => windows([savedApp('player', appFile('Player')), savedApp('other', appFile('Other'))], true));
   const chosen: string[] = [];
   render(picker((app) => chosen.push(app)));
   await act(async () => {});
@@ -94,7 +71,7 @@ test('an application that is not open is captured once it opens, with nothing pr
     let looks = 0;
     native(() => {
       looks += 1;
-      return windows([summary('player', 'Player')], open);
+      return windows([savedApp('player', appFile('Player'))], open);
     });
     const picked: number[] = [];
     const seen: (string | undefined)[] = [];

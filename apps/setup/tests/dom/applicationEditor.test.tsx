@@ -3,30 +3,8 @@ import { mockIPC } from '@tauri-apps/api/mocks';
 import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
-import type { AppSummary } from '../../src/lib/bindings.ts';
 import { ApplicationEditor } from '../../src/pages/ApplicationEditor.tsx';
-
-const app: AppSummary = {
-  id: 'player',
-  error: null,
-  running: null,
-  windows: [],
-  file: {
-    format: 1,
-    name: 'Player',
-    window: {
-      title: 'Player',
-      class: 'Window',
-      executable: 'Player.exe',
-      mustMatch: { title: false, class: false },
-      fallback: 'none',
-    },
-    sizeChanges: 'often',
-    antiCheat: 'none',
-    references: [],
-    values: [],
-  },
-};
+import { player } from './player.ts';
 
 test('a failed save says why until something changes, and never hides why a draft failed', async () => {
   mockIPC(async (command) => {
@@ -44,7 +22,7 @@ test('a failed save says why until something changes, and never hides why a draf
   const user = userEvent.setup();
   render(
     <ApplicationEditor
-      existing={app}
+      existing={player()}
       draft={null}
       trail={[]}
       onCancel={() => undefined}

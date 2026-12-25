@@ -3,65 +3,10 @@ import type { ReactElement } from 'react';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
-import type { AppSummary, AutomationSummary } from '../../src/lib/bindings.ts';
 import { AutomationsPage } from '../../src/pages/AutomationsPage.tsx';
 import { ValuesPage } from '../../src/pages/ValuesPage.tsx';
+import { PAGE } from './player.ts';
 
-const app: AppSummary = {
-  id: 'player',
-  error: null,
-  running: null,
-  windows: [],
-  file: {
-    format: 1,
-    name: 'Player',
-    window: {
-      title: 'Player',
-      class: 'Window',
-      executable: 'Player.exe',
-      mustMatch: { title: false, class: false },
-      fallback: 'none',
-    },
-    sizeChanges: 'often',
-    antiCheat: 'none',
-    references: [],
-    values: [
-      {
-        id: 'icon',
-        name: 'Playback icon',
-        origin: { kind: 'byHand' },
-        screen: {
-          windowSize: { width: 640, height: 480 },
-          region: { x: 4, y: 5, width: 10, height: 10 },
-          check: { kind: 'color', color: { red: 255, green: 255, blue: 255 }, tolerance: 10 },
-          fixes: [],
-        },
-      },
-    ],
-  },
-};
-const automation: AutomationSummary = {
-  automation: {
-    id: 'pause',
-    name: 'Pause music',
-    enabled: true,
-    when: { app: 'player', value: 'icon', is: 'equals', target: true },
-    actions: [],
-    undo: [],
-    cooldownMs: 0,
-    releaseMs: 1000,
-  },
-  problem: null,
-};
-
-const shared = {
-  apps: [app],
-  loadError: null,
-  onNew: () => undefined,
-  drafts: [],
-  onFinish: () => undefined,
-  onDeleteDraft: async () => {},
-};
 const PAGES: readonly (readonly [
   string,
   string,
@@ -72,22 +17,13 @@ const PAGES: readonly (readonly [
     'value',
     'duplicate_value',
     { application: 'player', value: 'icon' },
-    (onChanged) => <ValuesPage {...shared} onChanged={onChanged} automations={[]} onChange={() => undefined} />,
+    (onChanged) => <ValuesPage {...PAGE} automations={[]} onChanged={onChanged} />,
   ],
   [
     'automation',
     'duplicate_automation',
     { id: 'pause' },
-    (onChanged) => (
-      <AutomationsPage
-        {...shared}
-        onChanged={onChanged}
-        automations={[automation]}
-        draftsError={null}
-        runtime
-        onEdit={() => undefined}
-      />
-    ),
+    (onChanged) => <AutomationsPage {...PAGE} onChanged={onChanged} />,
   ],
 ];
 
@@ -150,10 +86,6 @@ test.each(PAGES)(
     expect(duplicate.getAttribute('aria-busy')).toBe('true');
     fireEvent.click(duplicate);
     expect(copies).toBe(1);
-    await act(async () => {
-      pending.resolve(undefined);
-      await pending.promise;
-    });
   },
 );
 

@@ -4,47 +4,13 @@ import { mockIPC } from '@tauri-apps/api/mocks';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
-import type { AppSummary, OverlayView, ValueDef } from '../../src/lib/bindings.ts';
+import type { OverlayView, ValueDef } from '../../src/lib/bindings.ts';
 import { ValuesPage } from '../../src/pages/ValuesPage.tsx';
+import { ICON, PAGE, player } from './player.ts';
 
 const now = { width: 1280, height: 720 };
 const region = { x: 4, y: 5, width: 10, height: 10 };
-const unfixed: ValueDef = {
-  id: 'icon',
-  name: 'Playback icon',
-  origin: { kind: 'byHand' },
-  screen: {
-    windowSize: { width: 640, height: 480 },
-    region,
-    check: { kind: 'color', color: { red: 255, green: 255, blue: 255 }, tolerance: 10 },
-    fixes: [],
-  },
-};
-const fixed: ValueDef = { ...unfixed, screen: { ...unfixed.screen, fixes: [{ windowSize: now, region, images: [] }] } };
-
-function appWith(value: ValueDef): AppSummary {
-  return {
-    id: 'player',
-    error: null,
-    running: null,
-    windows: [1],
-    file: {
-      format: 1,
-      name: 'Player',
-      window: {
-        title: 'Player',
-        class: 'Window',
-        executable: 'Player.exe',
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat: 'none',
-      references: [],
-      values: [value],
-    },
-  };
-}
+const fixed: ValueDef = { ...ICON, screen: { ...ICON.screen, fixes: [{ windowSize: now, region, images: [] }] } };
 
 const view: OverlayView = {
   name: 'Player',
@@ -58,17 +24,11 @@ function Page({ saved = fixed }: { readonly saved?: ValueDef }) {
   const [value, setValue] = useState(saved);
   return (
     <ValuesPage
-      apps={[appWith(value)]}
-      automations={[]}
-      loadError={null}
+      {...PAGE}
+      apps={[player({ values: [value] }, [1])]}
       onChanged={async () => {
-        setValue(unfixed);
+        setValue(ICON);
       }}
-      onNew={() => undefined}
-      onChange={() => undefined}
-      drafts={[]}
-      onFinish={() => undefined}
-      onDeleteDraft={async () => {}}
     />
   );
 }

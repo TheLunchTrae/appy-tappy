@@ -85,10 +85,6 @@ test.each([
   fireEvent.click(button('Discard recording'));
   fireEvent.click(button('Discard recording'));
   expect(discards).toBe(1);
-  await act(async () => {
-    pending.resolve(undefined);
-    await pending.promise;
-  });
 });
 
 test('Discard drops a recording with no readings at once', async () => {

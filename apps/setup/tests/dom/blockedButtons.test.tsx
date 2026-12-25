@@ -5,15 +5,6 @@ import { SavedStates } from '../../src/components/ValueEdit.tsx';
 import type { ValueDef } from '../../src/lib/bindings.ts';
 import { EMPTY_DRAFT } from '../../src/lib/check.ts';
 
-/** The text of the notes that describe the button called `name`. */
-function described(name: string): string {
-  const ids = screen.getByRole('button', { name }).getAttribute('aria-describedby') ?? '';
-  return ids
-    .split(' ')
-    .map((id) => document.getElementById(id)?.textContent ?? '')
-    .join(' ');
-}
-
 test('Take the states again says why it waits and does nothing until it can', () => {
   const value: ValueDef = {
     id: 'icon',
@@ -36,9 +27,9 @@ test('Take the states again says why it waits and does nothing until it can', ()
       onRetake={onRetake}
     />
   );
-  const view = render(states('Select a screenshot that shows the first state.'));
-  fireEvent.click(screen.getByRole('button', { name: 'Take the states again' }));
-  expect(described('Take the states again')).toBe('Select a screenshot that shows the first state.');
+  const description = 'Select a screenshot that shows the first state.';
+  const view = render(states(description));
+  fireEvent.click(screen.getByRole('button', { name: 'Take the states again', description }));
   expect(onRetake).not.toHaveBeenCalled();
 
   view.rerender(states(null));
