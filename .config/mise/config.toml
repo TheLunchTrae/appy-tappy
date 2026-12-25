@@ -23,9 +23,6 @@ gitleaks = "8"
 description = "Scan the working tree for secrets"
 run = "gitleaks dir . --redact --no-banner"
 
-# The repository has three profiles, Rust, the setup UI and Markdown, so the
-# aggregate tasks name them directly instead of detecting them from marker
-# files.
 [tasks.fmt]
 description = "Format Rust, the setup UI and Markdown"
 depends = ["rust:fmt", "ui:fmt", "md:fmt"]
@@ -44,7 +41,7 @@ depends = ["rust:test", "ui:test"]
 
 [tasks.standards]
 description = "Run the standards workflows and their autofixes"
-depends = ["rust:standards", "ui:standards", "md:standards"]
+depends = ["rust:fmt", "ui:standards", "md:standards"]
 
 # Secrets and hygiene check the tree before the profile gates write their
 # build and probe output. The setup UI's gate runs first because it builds

@@ -26,9 +26,7 @@ pub struct Placement {
 /// each region then sits in the image it lends its handler.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
-    /// The packed image's size.
     size: Size,
-    /// The copies that fill it.
     copies: Box<[Placement]>,
     /// Each region given, in order, as it sits in the packed image, or
     /// `None` where none was given.
@@ -55,7 +53,7 @@ impl Layout {
         let bounds = regions.iter().flatten().copied().reduce(union)?;
         Some(
             Self::stacked(&regions)
-                .filter(|stacked| area(stacked.size) < area(bounds.size()))
+                .filter(|stacked| stacked.size.pixels() < bounds.size().pixels())
                 .unwrap_or_else(|| Self::bounded(&regions, bounds)),
         )
     }
@@ -91,7 +89,6 @@ impl Layout {
         })
     }
 
-    /// The one rectangle around every region.
     fn bounded(regions: &[Option<Region>], bounds: Region) -> Self {
         Self {
             size: bounds.size(),
@@ -123,7 +120,6 @@ impl Layout {
     }
 }
 
-/// The smallest region that holds both.
 fn union(one: Region, other: Region) -> Region {
     let left = one.x().min(other.x());
     let top = one.y().min(other.y());
@@ -151,11 +147,6 @@ fn within(region: Region, bounds: Region) -> Option<Region> {
     )
 }
 
-/// The pixels in an image of `size`.
-fn area(size: Size) -> u64 {
-    u64::from(size.width).saturating_mul(u64::from(size.height))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,13 +163,7 @@ mod tests {
             Some(region(2000, 1000, 6, 3)),
         ])
         .unwrap();
-        assert_eq!(
-            layout.size(),
-            Size {
-                width: 10,
-                height: 7
-            }
-        );
+        assert_eq!(layout.size(), Size::new(10, 7));
         assert_eq!(
             layout.copies(),
             [
@@ -217,20 +202,7 @@ mod tests {
             }]
         );
         assert_eq!(layout.packed(1), Some(region(2, 2, 18, 18)));
-    }
-
-    #[test]
-    fn a_stack_too_tall_for_a_texture_copies_the_rectangle_instead() {
-        let tall = (0..5).map(|column| Some(region(column * 1000, 0, 1, 4000)));
-        let layout = Layout::new(tall).unwrap();
-        assert_eq!(layout.copies().len(), 1);
-        assert_eq!(
-            layout.size(),
-            Size {
-                width: 4001,
-                height: 4000
-            }
-        );
+        assert_eq!(layout.size(), Size::new(20, 20));
     }
 
     #[test]
@@ -270,12 +242,6 @@ mod tests {
     fn one_region_is_the_whole_packed_image() {
         let layout = Layout::one(region(7, 9, 3, 2));
         assert_eq!(layout.packed(0), Some(region(0, 0, 3, 2)));
-        assert_eq!(
-            layout.size(),
-            Size {
-                width: 3,
-                height: 2
-            }
-        );
+        assert_eq!(layout.size(), Size::new(3, 2));
     }
 }

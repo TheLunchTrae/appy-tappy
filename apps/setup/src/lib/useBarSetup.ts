@@ -5,19 +5,9 @@ import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, us
 import type { BarReading } from './bindings.ts';
 import { detectBar, errorText, measureBar } from './api.ts';
 import type { Draft } from './check.ts';
-import {
-  type BarColors,
-  type DetectEvent,
-  type DetectKey,
-  type Detecting,
-  type Measured,
-  detectStep,
-  leftOutText,
-  measureKey,
-  measuredFor,
-} from './detect.ts';
+import { type BarColors, type DetectEvent, type DetectKey, type Detecting, detectStep, leftOutText } from './detect.ts';
 import { background } from './repeat.ts';
-import { ask } from './request.ts';
+import { useAnswer } from './request.ts';
 
 /** How long a measure waits after the last change before it is made, so a dragged region asks once. */
 const MEASURE_DELAY_MS = 150;
@@ -102,25 +92,11 @@ export function useBarSetup(
     }
     return filled === null || empty === null ? null : { filled, empty };
   }, [offered, filled, empty]);
-  const [made, setMade] = useState<Measured | null>(null);
-  const wanted = active && key !== null && colors !== null ? measureKey(key, colors) : null;
-  useEffect(() => {
-    if (wanted === null || key === null || colors === null) {
-      return undefined;
-    }
-    return ask(
-      async () => measureBar(key.region, key.drawnOn, colors.filled, colors.empty),
-      (measure) => {
-        setMade({ key: wanted, measure, error: null });
-      },
-      (error) => {
-        setMade({ key: wanted, measure: null, error: errorText(error) });
-      },
-      MEASURE_DELAY_MS,
-    );
-    // `wanted` spells out the key and the colors.
-  }, [wanted]);
-  const measure = measuredFor(made, wanted)?.measure ?? null;
+  const { answer: measure, error: measureError } = useAnswer(
+    active && key !== null && colors !== null ? { ...key, ...colors } : null,
+    async (asked) => measureBar(asked.region, asked.drawnOn, asked.filled, asked.empty),
+    MEASURE_DELAY_MS,
+  );
   return {
     detecting,
     canDetect: key !== null,
@@ -134,7 +110,7 @@ export function useBarSetup(
     colors,
     readings: measure?.readings ?? null,
     leftOut: measure === null ? null : leftOutText(measure.leftOut),
-    measureError: measuredFor(made, wanted)?.error ?? null,
+    measureError,
     swap: () => {
       setDraft((current) => ({ ...current, filled: current.empty, empty: current.filled }));
     },

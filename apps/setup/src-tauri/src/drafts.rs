@@ -10,7 +10,6 @@
 //! authoring files never hold an unfinished item. The page keeps what each
 //! flow had set up in the draft's `state`, which this side stores as it is.
 
-use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -18,7 +17,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-/// The file in a draft's folder that holds the draft.
 const DRAFT_FILE: &str = "draft.json";
 
 /// The end of the name of the folder a draft is written to before it takes
@@ -29,7 +27,6 @@ const SAVING: &str = ".saving";
 /// place; it is not a draft ID either.
 const OLD: &str = ".old";
 
-/// The longest draft ID.
 const MAX_ID_LEN: usize = 32;
 
 /// What a draft is of, which says which flow finishes it.
@@ -58,7 +55,6 @@ pub(crate) struct DraftDef {
     /// value a fix is of, or a reference. Null for a new one. A saved item
     /// has one draft at most.
     pub(crate) changes: Option<String>,
-    /// What the lists call it.
     pub(crate) name: String,
     /// What is still to do before it can be saved, a sentence each.
     pub(crate) missing: Vec<String>,
@@ -78,7 +74,6 @@ pub(crate) struct DraftShot {
     pub(crate) recorded: bool,
 }
 
-/// A saved draft, as the lists show it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -88,8 +83,6 @@ pub(crate) struct DraftSummary {
     pub(crate) draft: Option<DraftDef>,
     /// Why its file cannot be read, or null.
     pub(crate) problem: Option<String>,
-    /// How many screenshots it keeps.
-    pub(crate) screenshots: u32,
 }
 
 /// Whether `id` can name a draft: lowercase letters, digits and dashes, so
@@ -102,12 +95,10 @@ pub(crate) fn is_draft_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
-/// The error for an ID that cannot name a draft.
 fn bad_id() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "that is not a draft's ID")
 }
 
-/// The name of the file a draft keeps `shot` in.
 fn shot_name(shot: DraftShot) -> String {
     let kind = if shot.recorded { "recorded" } else { "shot" };
     format!("{kind}-{}.png", shot.index)
@@ -125,7 +116,6 @@ pub(crate) fn draft_shot(name: &str) -> Option<DraftShot> {
     (shot_name(shot) == name).then_some(shot)
 }
 
-/// The folder of drafts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DraftStore {
     folder: PathBuf,
@@ -136,7 +126,6 @@ impl DraftStore {
         Self { folder }
     }
 
-    /// The folder of the draft `id`.
     fn draft_folder(&self, id: &str) -> io::Result<PathBuf> {
         if is_draft_id(id) {
             Ok(self.folder.join(id))
@@ -148,10 +137,6 @@ impl DraftStore {
     /// Every draft, oldest first, after putting back any a stopped save left
     /// moved aside; a folder without a draft file, or one a save is still
     /// writing, is left out. No folder yet holds none.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from listing the folder.
     pub(crate) fn list(&self) -> io::Result<Vec<DraftSummary>> {
         self.tidy();
         let mut drafts = Vec::new();
@@ -163,12 +148,7 @@ impl DraftStore {
                 Ok(draft) => (Some(draft), None),
                 Err(error) => (None, Some(error)),
             };
-            drafts.push(DraftSummary {
-                screenshots: u32::try_from(shots(&folder).len()).unwrap_or(u32::MAX),
-                id,
-                draft,
-                problem,
-            });
+            drafts.push(DraftSummary { id, draft, problem });
         }
         // IDs are made from the time, so they sort in the order the drafts
         // were first saved.
@@ -186,11 +166,6 @@ impl DraftStore {
     /// disk, and only then swapped in for the old one, so a save that fails
     /// or stops partway leaves the old draft, or puts it back at the next
     /// list.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from writing a file, or from reading the folder
-    /// when `id` is new.
     pub(crate) fn save(
         &self,
         id: Option<&str>,
@@ -198,19 +173,14 @@ impl DraftStore {
         screenshots: &[(DraftShot, Vec<u8>)],
     ) -> io::Result<String> {
         let existing = self.list()?;
-        let id = if let Some(id) = id {
-            self.draft_folder(id)?;
-            id.to_owned()
-        } else {
-            let taken: HashSet<&str> = existing.iter().map(|summary| summary.id.as_str()).collect();
-            new_id(&taken)
-        };
-        let folder = self.draft_folder(&id)?;
-        // Each save has folders of its own, so one a stopped save left, and
-        // could not remove yet, never mixes with this one.
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos());
+        // Made from the time, so new IDs sort in the order drafts are made.
+        let id = id.map_or_else(|| format!("{stamp:016x}"), ToOwned::to_owned);
+        let folder = self.draft_folder(&id)?;
+        // Each save has folders of its own, so one a stopped save left, and
+        // could not remove yet, never mixes with this one.
         let staging = self.folder.join(format!("{id}.{stamp}{SAVING}"));
         fs::create_dir_all(&staging)?;
         for (shot, bytes) in screenshots {
@@ -323,13 +293,9 @@ impl DraftStore {
 
     /// The screenshots of the draft `id`, each a PNG with what its capture
     /// said of it, lowest index first.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from reading one.
     pub(crate) fn screenshots(&self, id: &str) -> io::Result<Vec<(DraftShot, Vec<u8>)>> {
         let folder = self.draft_folder(id)?;
-        shots(&folder)
+        shots(&folder)?
             .into_iter()
             .map(|shot| Ok((shot, fs::read(folder.join(shot_name(shot)))?)))
             .collect()
@@ -337,10 +303,6 @@ impl DraftStore {
 
     /// Removes the draft `id` with its screenshots. One that is already gone
     /// is fine.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from removing its folder.
     pub(crate) fn delete(&self, id: &str) -> io::Result<()> {
         let folder = self.draft_folder(id)?;
         // What a stopped save left goes first: without its `.saving` folder,
@@ -390,11 +352,6 @@ impl DraftStore {
     /// Deletes each draft that `gone` takes, such as those of an application
     /// that was removed, which nothing can finish. A draft that cannot be
     /// read is left, since nothing says what it is of.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from listing the folder or from the first delete
-    /// that fails.
     pub(crate) fn delete_where(&self, gone: impl Fn(&DraftDef) -> bool) -> io::Result<()> {
         for summary in self.list()? {
             if summary.draft.as_ref().is_some_and(&gone) {
@@ -422,31 +379,14 @@ fn read_draft(folder: &Path) -> Result<DraftDef, String> {
 
 /// The screenshots `folder` holds, lowest index first. A capture leaves the
 /// index of a screenshot the user removed empty, so the indexes can have
-/// gaps. A folder that cannot be listed holds none.
-fn shots(folder: &Path) -> Vec<DraftShot> {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut shots: Vec<DraftShot> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().to_str().and_then(draft_shot))
-        .collect();
+/// gaps.
+fn shots(folder: &Path) -> io::Result<Vec<DraftShot>> {
+    let mut shots = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        shots.extend(entry?.file_name().to_str().and_then(draft_shot));
+    }
     shots.sort_unstable_by_key(|shot| shot.index);
-    shots
-}
-
-/// A new draft ID that `taken` does not hold, made from the time so the IDs
-/// sort in the order drafts are made.
-fn new_id(taken: &HashSet<&str>) -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis());
-    // One more stamp than `taken` holds is sure to find one it doesn't.
-    let span = u128::try_from(taken.len()).unwrap_or(u128::MAX);
-    (now..=now.saturating_add(span))
-        .map(|stamp| format!("{stamp:016x}"))
-        .find(|id| !taken.contains(id.as_str()))
-        .unwrap_or_default()
+    Ok(shots)
 }
 
 #[cfg(test)]
@@ -464,7 +404,6 @@ mod tests {
         (DraftStore::new(folder.join("drafts")), folder)
     }
 
-    /// Screenshot `index`, which the user took.
     const fn taken(index: usize) -> DraftShot {
         DraftShot {
             index,
@@ -472,7 +411,6 @@ mod tests {
         }
     }
 
-    /// Screenshot `index`, which a recording of looks kept.
     const fn recorded(index: usize) -> DraftShot {
         DraftShot {
             index,
@@ -526,7 +464,6 @@ mod tests {
                 id: id.clone(),
                 draft: Some(saved.clone()),
                 problem: None,
-                screenshots: 3,
             }]
         );
         assert_eq!(
@@ -553,6 +490,7 @@ mod tests {
         store.delete(&id).expect("deletes");
         store.delete(&id).expect("one already gone is fine");
         assert_eq!(store.list().expect("lists"), []);
+        assert!(store.screenshots(&id).is_err(), "no folder to list");
         fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -577,6 +515,12 @@ mod tests {
         let again = store
             .save(None, &draft(DraftKind::Automation, Some("pause")), &[])
             .expect("saves");
+        let fix = store
+            .save(None, &draft(DraftKind::Fix, Some("health")), &[])
+            .expect("saves");
+        let other_fix = store
+            .save(None, &draft(DraftKind::Fix, Some("health")), &[])
+            .expect("saves");
         let ids: Vec<String> = store
             .list()
             .expect("lists")
@@ -587,39 +531,18 @@ mod tests {
             !ids.contains(&first),
             "the newer draft of pause replaced it"
         );
-        for kept in [&other, &new_one, &second_new, &reference, &again] {
+        for kept in [
+            &other,
+            &new_one,
+            &second_new,
+            &reference,
+            &again,
+            &fix,
+            &other_fix,
+        ] {
             assert!(ids.contains(kept), "{kept}");
         }
-        assert_eq!(ids.len(), 5);
-        fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
-    fn a_value_keeps_each_of_its_fix_drafts() {
-        let (store, root) = scratch("fixes");
-        let small = store
-            .save(
-                None,
-                &draft(DraftKind::Fix, Some("health")),
-                &[(taken(0), vec![1])],
-            )
-            .expect("saves");
-        let large = store
-            .save(
-                None,
-                &draft(DraftKind::Fix, Some("health")),
-                &[(taken(0), vec![2])],
-            )
-            .expect("saves");
-        assert_eq!(store.list().expect("lists").len(), 2);
-        assert_eq!(
-            store.screenshots(&small).expect("reads"),
-            [(taken(0), vec![1])]
-        );
-        assert_eq!(
-            store.screenshots(&large).expect("reads"),
-            [(taken(0), vec![2])]
-        );
+        assert_eq!(ids.len(), 7);
         fs::remove_dir_all(root).expect("clean up");
     }
 
@@ -841,6 +764,10 @@ mod tests {
         fs::write(&store.folder, b"not a folder").expect("writes");
         assert!(store.list().is_err());
         assert!(
+            store.pictures().is_err(),
+            "a click picture a draft may name does not count as unused"
+        );
+        assert!(
             store
                 .save(None, &draft(DraftKind::Value, None), &[])
                 .is_err()
@@ -872,14 +799,5 @@ mod tests {
         assert!(is_draft_id(&"a".repeat(MAX_ID_LEN)));
         assert!(!root.join("outside").exists());
         assert!(!root.exists(), "nothing was written");
-    }
-
-    #[test]
-    fn new_ids_skip_taken_ones_and_sort_by_time() {
-        let first = new_id(&HashSet::new());
-        let taken = HashSet::from([first.as_str()]);
-        let second = new_id(&taken);
-        assert_ne!(first, second);
-        assert!(is_draft_id(&first) && is_draft_id(&second));
     }
 }

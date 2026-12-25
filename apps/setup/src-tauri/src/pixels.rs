@@ -87,7 +87,7 @@ mod tests {
                 ]);
             }
         }
-        Image::new(Size { width, height }, bgra).expect("matching length")
+        Image::new(Size::new(width, height), bgra).expect("matching length")
     }
 
     fn header(bytes: &[u8]) -> (u32, u32) {

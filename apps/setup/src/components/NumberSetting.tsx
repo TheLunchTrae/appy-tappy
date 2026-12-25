@@ -9,7 +9,6 @@ interface NumberProps {
   readonly label: string;
   readonly note: string;
   readonly unit: string;
-  /** The saved number. */
   readonly saved: number;
   readonly min: number;
   readonly max: number;

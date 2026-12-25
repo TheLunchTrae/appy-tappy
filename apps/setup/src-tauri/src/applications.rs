@@ -1,10 +1,4 @@
 //! Adding, changing, and removing applications.
-//!
-//! The application editor makes an application, or renames one and changes
-//! how its window is found, how often that window changes size, and its
-//! anti-cheat class; the Applications page sets the class too and removes an
-//! application. A new application starts with no values; the Values page adds
-//! them to an application saved here.
 
 use appytappy_config::app_file::{AppFile, FORMAT, SizeChangesDef, WindowDef, WindowDefError};
 
@@ -15,15 +9,11 @@ use serde::Deserialize;
 use crate::automations;
 use crate::stores::Stores;
 
-/// An application's name, how to find its window, how often that window
-/// changes size, and its anti-cheat class, as the editor sends them.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AppSpec {
-    /// The name the user sees, such as `Example App`.
     pub(crate) name: String,
-    /// How to recognize the application's window.
     pub(crate) window: WindowDef,
     /// How often its window changes size, which decides whether its values
     /// scale to sizes they were not drawn at.
@@ -53,12 +43,14 @@ pub(crate) struct AntiCheatPick {
 pub(crate) fn apply(
     stores: &Stores,
     existing: Option<&str>,
-    spec: AppSpec,
+    mut spec: AppSpec,
 ) -> Result<AppFile, String> {
     let name = spec.name.trim();
     if name.is_empty() {
         return Err("Name the application first.".to_owned());
     }
+    // A space at either end shows nowhere in the field.
+    spec.window.executable = String::from(spec.window.executable.trim());
     spec.window.check().map_err(|error| {
         match error {
             WindowDefError::NoExecutable => "Fill in the executable.",
@@ -98,7 +90,7 @@ pub(crate) fn apply(
         .window
         .executable
         .trim()
-        .eq_ignore_ascii_case(spec.window.executable.trim())
+        .eq_ignore_ascii_case(&spec.window.executable)
     {
         file.checked = None;
     }
@@ -125,23 +117,18 @@ pub(crate) fn check_name_free(
     own: Option<&str>,
     name: &str,
 ) -> Result<(), String> {
-    match named(saved, own, name) {
-        Some(other) => Err(format!(
-            "Another application is already called {name}. Pick another name or edit {other}."
-        )),
-        None => Ok(()),
-    }
-}
-
-/// The name of the saved application other than `own` that is called `name`,
-/// if one is.
-fn named<'saved>(saved: &'saved [StoredApp], own: Option<&str>, name: &str) -> Option<&'saved str> {
-    saved
+    let other = saved
         .iter()
         .filter(|app| Some(app.id.as_str()) != own)
         .filter_map(|app| app.file.as_ref().ok())
-        .map(|file| file.name.as_str())
-        .find(|other| other.trim().eq_ignore_ascii_case(name))
+        .find(|other| other.name.trim().eq_ignore_ascii_case(name));
+    match other {
+        Some(other) => Err(format!(
+            "Another application is already called {name}. Pick another name or edit {}.",
+            other.name
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Checks that the application `app` is saved and that no automation
@@ -150,10 +137,8 @@ fn named<'saved>(saved: &'saved [StoredApp], own: Option<&str>, name: &str) -> O
 pub(crate) fn check_removable(stores: &Stores, app: &str) -> Result<(), String> {
     let found = stores
         .apps
-        .load()
+        .load_one(app)
         .map_err(|error| error.to_string())?
-        .into_iter()
-        .find(|each| each.id == app)
         .ok_or_else(|| "That application is no longer saved.".to_owned())?;
     let name = found
         .file
@@ -168,15 +153,12 @@ mod tests {
 
     use appytappy_config::app_file::FallbackDef;
 
-    use appytappy_config::action::MediaCommand;
-    use appytappy_config::automation_file::{
-        ActionDef, AutomationDef, AutomationsFile, TargetDef, WhenDef,
-    };
-    use appytappy_config::rule::Comparison;
+    use appytappy_config::automation_file::AutomationsFile;
     use appytappy_config::window_match::MustMatch;
     use appytappy_config::window_match::WindowFacts;
 
     use super::*;
+    use crate::automations::test_support::draft;
 
     fn stores(name: &str) -> (Stores, PathBuf) {
         crate::stores::scratch(&format!("applications-{name}"))
@@ -211,7 +193,7 @@ mod tests {
         let (stores, folder) = stores("save");
         let id = save(&stores, None, spec(" Example App ", "Example.exe")).expect("saves");
         assert_eq!(id, "example");
-        let mut changed = spec("Renamed", "Other.exe");
+        let mut changed = spec("Renamed", " Other.exe ");
         changed.window.must_match = MustMatch {
             title: true,
             class: true,
@@ -221,6 +203,7 @@ mod tests {
         assert_eq!(save(&stores, Some(&id), changed.clone()), Ok(id.clone()));
         let apps = stores.apps.load().expect("loads");
         assert_eq!(apps.len(), 1);
+        changed.window.executable = "Other.exe".to_owned();
         let file = apps[0].file.as_ref().expect("readable");
         assert_eq!(file.name, "Renamed");
         assert_eq!(file.window, changed.window);
@@ -367,24 +350,7 @@ mod tests {
         let (stores, folder) = stores("remove");
         let id = save(&stores, None, spec("Example App", "Example.exe")).expect("saves");
         let mut file = AutomationsFile::default();
-        file.automations.push(AutomationDef {
-            id: "pause_music".to_owned(),
-            name: "Pause music".to_owned(),
-            enabled: true,
-            when: WhenDef {
-                app: id.clone(),
-                value: "progress".to_owned(),
-                is: Comparison::AtLeast,
-                target: TargetDef::Number(80.0),
-            },
-            actions: vec![ActionDef::Media {
-                command: MediaCommand::Pause,
-                app: None,
-            }],
-            undo: Vec::new(),
-            cooldown_ms: 0,
-            release_ms: 1000,
-        });
+        file.automations.push(draft("Pause music"));
         stores.automations.save(&file).expect("saves automations");
         assert_eq!(
             check_removable(&stores, &id),

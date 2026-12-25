@@ -10,9 +10,10 @@ import type {
   ReferenceDef,
   ValueDef,
 } from './bindings.ts';
-import { type Draft, draftPictures, startingDraft, unfinished, valueChoices } from './automation.ts';
+import { errorText } from './api.ts';
+import { type Draft, EMPTY_DRAFT, draftPictures, buildAutomation, toDraft, valueChoices } from './automation.ts';
 import { finishedWith } from './captureDraft.ts';
-import { type Kept, type Resumed, type Saved, draftOfSaved, isKept, keep } from './drafts.ts';
+import { type DraftSaver, type Kept, type Resumed, draftOfSaved, draftProblem, isKept, keep } from './drafts.ts';
 import { type Held, held } from './unsaved.ts';
 
 /** A saved value to change, and its application's ID. */
@@ -54,7 +55,6 @@ export interface AutomationSetup {
   readonly app: string | null;
 }
 
-/** What a draft of an automation keeps. */
 type AutomationKept = Kept<'automation', AutomationSetup>;
 
 /** What a flow saved for the automation that opened it, as the automation's editor takes it. */
@@ -135,10 +135,6 @@ export interface ApplicationFlow {
  */
 export type Flow = AutomationFlow | ValueFlow | RefFlow | ApplicationFlow;
 
-/**
- * What a flow that saved made for the flow that opened it: the application it belongs to, and the value when it
- * saved one.
- */
 export interface Made {
   readonly app: string;
   readonly value: string | null;
@@ -185,8 +181,8 @@ export function valueFor(opener: AutomationFlow, app: string): ValueFlow {
 /**
  * The application flow opened for `opener`, to add an application or to change `existing`. The opener keeps
  * `chosen`, the application it shows chosen, so it shows again as the user left it. When `existing` has a draft of
- * changes among `drafts`, the flow finishes that draft, as **Finish draft** on the Applications page does, so the
- * saved application and its draft never change apart.
+ * changes among `drafts` that can be finished, the flow finishes that draft, as **Finish draft** on the Applications
+ * page does, so the saved application and its draft never change apart.
  */
 export function applicationFor(
   opener: Opener,
@@ -194,11 +190,12 @@ export function applicationFor(
   existing: AppSummary | null,
   drafts: readonly DraftSummary[] | null,
 ): ApplicationFlow {
+  const draft = existing === null ? null : draftOfSaved(drafts, 'application', existing.id);
   return {
     kind: 'application',
     existing,
     opener: { ...opener, app: chosen },
-    resumed: existing === null ? null : draftOfSaved(drafts, 'application', existing.id),
+    resumed: draft === null || draftProblem(draft.def, []) !== null ? null : draft,
   };
 }
 
@@ -223,12 +220,8 @@ export type After =
   | { readonly kind: 'page' };
 
 /**
- * What follows `flow`. `open` says the flow is still the one the window shows: a save that finishes after the user
- * left it for another changes nothing. A flow that waits under it shows again: with the saved application chosen,
- * and for an automation what was handed to it, or as it was left when the flow was canceled. A flow whose draft
- * was saved or deleted made nothing for the flow that waits, which shows again as it was left; with none waiting,
- * the page that lists the draft shows. A reference made for a value's draft opens that draft once it is saved, on
- * the value's check with the reference picked.
+ * What follows `flow`. `open` says that the window still shows it: a save that finishes after the user left it
+ * changes nothing. A reference made for a value's draft opens that draft once it is saved, with the reference picked.
  */
 export function afterFlow(flow: Flow, ended: Ended, open: boolean): After {
   if (!open) {
@@ -257,7 +250,6 @@ export function afterFlow(flow: Flow, ended: Ended, open: boolean): After {
   };
 }
 
-/** The page each kind of flow opens from. */
 const PAGE_NAMES: Readonly<Record<Flow['kind'], string>> = {
   automation: 'Automations',
   value: 'Values',
@@ -265,15 +257,13 @@ const PAGE_NAMES: Readonly<Record<Flow['kind'], string>> = {
   application: 'Applications',
 };
 
-/** A value flow as a breadcrumb names it: a new value, or the fix or the edit of a saved one. */
-function changeName(changing: Changing | null): string {
+export function changeName(changing: Changing | null): string {
   if (changing === null) {
     return 'New value';
   }
   return `${changing.how === 'fix' ? 'Fix' : 'Edit'} ${changing.value.name}`;
 }
 
-/** A waiting flow as a breadcrumb names it. */
 function crumbName(flow: Opener): string {
   switch (flow.kind) {
     case 'automation':
@@ -285,10 +275,6 @@ function crumbName(flow: Opener): string {
   }
 }
 
-/**
- * The way to `flow`, for its breadcrumb: the page the first flow opened from, then each flow that waits under
- * `flow`, such as Automations, New automation for a value made for a new automation.
- */
 export function trail(flow: Flow): readonly string[] {
   const under = waitingUnder(flow);
   return [PAGE_NAMES[(under[0] ?? flow).kind], ...under.map(crumbName)];
@@ -312,29 +298,30 @@ export function keptAutomation(def: DraftDef): AutomationSetup | null {
 
 /**
  * What the automation flow `flow` starts with, which leaving it loses nothing of: what the draft it finishes kept,
- * or else the saved automation it changes, or a new one.
+ * or else the saved automation it changes, or a new one. The saved automation's switch works while a draft of it
+ * waits, so whether it is on comes from the saved one.
  */
-export function startOf(flow: Pick<AutomationFlow, 'existing' | 'resumed'>): AutomationSetup {
-  const kept = flow.resumed === null ? null : keptAutomation(flow.resumed.def);
-  return kept ?? { draft: startingDraft(flow.existing), app: null };
+export function startOf({ existing, resumed }: Pick<AutomationFlow, 'existing' | 'resumed'>): AutomationSetup {
+  const kept = resumed === null ? null : keptAutomation(resumed.def);
+  if (kept === null) {
+    return { draft: existing === null ? EMPTY_DRAFT : toDraft(existing), app: null };
+  }
+  return existing === null ? kept : { ...kept, draft: { ...kept.draft, enabled: existing.enabled } };
 }
 
-/**
- * The automation flow `flow` as a draft keeps it, with `setup` as the editor has it now. `apps` are the saved
- * applications, which say what the automation still needs.
- */
 export function automationDraft(
   flow: Pick<AutomationFlow, 'existing'>,
   setup: AutomationSetup,
   apps: readonly AppSummary[],
 ): DraftDef {
   const typed = setup.draft.name.trim();
+  const built = buildAutomation(setup.draft, valueChoices(apps), '', apps);
   return {
     kind: 'automation',
     app: null,
     changes: flow.existing?.id ?? null,
     name: typed === '' ? (flow.existing?.name ?? 'New automation') : typed,
-    missing: [...unfinished(setup.draft, valueChoices(apps), apps)],
+    missing: built.ok ? [] : [...built.missing],
     pictures: [...draftPictures(setup.draft)],
     state: keep('automation', setup),
   };
@@ -429,7 +416,6 @@ export function heldInAll(flow: Flow | null, reported: Held): Held {
   return waitingUnder(flow).some(holdsWork) ? 'unsaved' : 'nothing';
 }
 
-/** What leaving each kind of flow before it is saved loses. */
 const LOST: Readonly<Record<Flow['kind'], string>> = {
   value: 'The screenshots, the region and any recording are lost.',
   reference: 'The screenshots, the boxes and any recording are lost.',
@@ -440,17 +426,14 @@ const LOST: Readonly<Record<Flow['kind'], string>> = {
 /** What leaving an edit of a saved value before it is saved loses: the value itself stays as it is saved. */
 const EDIT_LOST = 'The screenshots and the changes to this value are lost.';
 
-/** Whether `flow` edits a saved value in place, which is never saved as a draft. */
 function isEdit(flow: Flow): boolean {
   return flow.kind === 'value' && flow.changing?.how === 'edit';
 }
 
-/** What a draft calls the item `flow` makes or changes. */
 function draftNoun(flow: Flow): string {
   return flow.kind === 'value' && flow.changing !== null ? 'fix' : flow.kind;
 }
 
-/** The question before leaving a flow: what it asks, what it says, and whether it offers to save a draft. */
 export interface LeaveQuestion {
   readonly title: string;
   readonly text: string;
@@ -464,9 +447,14 @@ export interface LeaveQuestion {
  * flow can save its draft. Whatever a draft would keep is named, so the question never calls it lost for good; a
  * recording and an edit of a saved value are never kept, and the question says so.
  */
-export function leaveQuestion(flow: Flow, reported: Held, savable: boolean): LeaveQuestion {
+export function leaveQuestion(
+  flow: Flow,
+  reported: Held,
+  savable: boolean,
+  waiting = waitingUnder(flow),
+): LeaveQuestion {
   const here = reported === 'nothing' ? null : isEdit(flow) ? EDIT_LOST : LOST[flow.kind];
-  const waits = waitingUnder(flow).some(holdsWork);
+  const waits = waiting.some(holdsWork);
   const under = waits ? `The unsaved changes to the automation are lost${here === null ? '' : ' too'}.` : null;
   const keepsHere = here !== null && savable && !isEdit(flow);
   const kept = [keepsHere ? `this ${draftNoun(flow)}` : null, waits ? 'the automation' : null].filter(
@@ -487,112 +475,45 @@ export function leaveQuestion(flow: Flow, reported: Held, savable: boolean): Lea
 }
 
 /**
- * What the question before **Discard** or **Cancel** says and offers, when the open flow `flow` holds work: what it
- * loses, and what **Save as draft** keeps when `savable` says it can save its draft. Only the open flow ends: a flow
- * that waits under it shows again as it was left, so the question names none of its work.
+ * What the question before **Discard** or **Cancel** says and offers. Only the open flow ends: a flow that waits
+ * under it shows again as it was left, so the question names none of its work.
  */
 export function discardQuestion(flow: Flow, savable: boolean): LeaveQuestion {
-  const edit = isEdit(flow);
-  const drafts = savable && !edit;
-  const recording = flow.kind === 'value' || flow.kind === 'reference' ? ', without a recording' : '';
-  return {
-    title: 'Discard without saving?',
-    text: [
-      edit ? EDIT_LOST : LOST[flow.kind],
-      drafts ? `Save as draft keeps this ${draftNoun(flow)}${recording}.` : null,
-      edit ? 'An edit cannot be saved as a draft.' : null,
-    ]
-      .filter((part) => part !== null)
-      .join(' '),
-    drafts,
-  };
+  return { ...leaveQuestion(flow, 'unsaved', savable, []), title: 'Discard without saving?' };
+}
+
+/** What {@link keepDrafts} saves with, and whom it tells. */
+interface KeepSaves {
+  /** Saves the open flow's own draft, or null when it holds no work a draft keeps. */
+  readonly here: DraftSaver | null;
+  /** Saves the waiting automation's draft `def` over the draft `id`, or as a new one for null. */
+  readonly under: (id: string | null, def: DraftDef) => Promise<unknown>;
+  /** Hears the open flow once it knows the draft it saved. */
+  readonly adopt: (flow: Flow) => void;
 }
 
 /**
- * Leaving a stack of flows with **Save as draft**: nothing under way, the open flow's own draft saving, or the draft
- * of the automation that waits under it saving. `flow` is the open flow the saves are for, and `here` says the open
- * flow's own draft was saved on the way.
+ * Saves the drafts that leaving `flow` with **Save as draft** keeps, and answers null, or why one could not be saved.
+ * The open flow's own is first, then that of the automation that waits under it. The open flow comes to know the
+ * draft it saved (`resumed`), so when the automation's save fails and the user tries again, or saves the flow's item
+ * after all, the same draft is saved over or finished.
  */
-export type Keeping<Page> =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'here'; readonly flow: Flow; readonly target: Page }
-  | { readonly kind: 'under'; readonly flow: Flow; readonly target: Page; readonly here: boolean };
-
-/** What happens while leaving with drafts: the answer is pressed, or one of the two saves answers for `flow`. */
-export type KeepEvent<Page> =
-  | { readonly kind: 'asked'; readonly target: Page; readonly here: boolean }
-  | { readonly kind: 'here'; readonly flow: Flow; readonly result: Saved }
-  | { readonly kind: 'under'; readonly flow: Flow; readonly failed: string | null };
-
-/**
- * What a step asks of the window: save the open flow's draft, save the waiting automation's, show `flow` in place of
- * the open one because it now knows the draft it saved, show why a save failed, or leave for the page.
- */
-type KeepEffect<Page> =
-  | { readonly kind: 'saveHere'; readonly flow: Flow }
-  | { readonly kind: 'saveUnder'; readonly flow: Flow; readonly id: string | null; readonly def: DraftDef }
-  | { readonly kind: 'adopt'; readonly flow: Flow }
-  | { readonly kind: 'fail'; readonly text: string }
-  | { readonly kind: 'leave'; readonly target: Page };
-
-/** A step's outcome: the state that follows and what to do. */
-export interface KeepOutcome<Page> {
-  readonly state: Keeping<Page>;
-  readonly effects: readonly KeepEffect<Page>[];
-}
-
-/**
- * One step of leaving with **Save as draft**. `open` is the flow the window shows now, and `apps` the saved
- * applications. The open flow's draft is saved first, when `here` says it holds work that a draft keeps, and then
- * the draft of the automation that waits under it. The open flow comes to know the draft it saved (`resumed`), so
- * when the automation's save fails and the user tries again, or saves the flow's item after all, the same draft is
- * saved over or finished. An answer for a flow that is no longer the open one, or that no save is waiting for, is
- * dropped.
- */
-export function keepStep<Page>(
-  state: Keeping<Page>,
-  event: KeepEvent<Page>,
-  open: Flow | null,
-  apps: readonly AppSummary[],
-): KeepOutcome<Page> {
-  const idle: Keeping<Page> = { kind: 'idle' };
-  const under = (flow: Flow, target: Page, here: boolean, first: readonly KeepEffect<Page>[]): KeepOutcome<Page> => {
-    const waits = draftUnder(flow, apps);
-    return waits === null
-      ? { state: idle, effects: [{ kind: 'leave', target }] }
-      : {
-          state: { kind: 'under', flow, target, here },
-          effects: [...first, { kind: 'saveUnder', flow, id: waits.id, def: waits.def }],
-        };
-  };
-  if (event.kind === 'asked') {
-    if (state.kind !== 'idle' || open === null) {
-      return { state, effects: [] };
+export async function keepDrafts(flow: Flow, apps: readonly AppSummary[], saves: KeepSaves): Promise<string | null> {
+  if (saves.here !== null) {
+    const saved = await saves.here();
+    if ('failed' in saved) {
+      return `The draft could not be saved. ${saved.failed}`;
     }
-    return event.here
-      ? { state: { kind: 'here', flow: open, target: event.target }, effects: [{ kind: 'saveHere', flow: open }] }
-      : under(open, event.target, false, []);
+    saves.adopt({ ...flow, resumed: saved });
   }
-  if (state.kind !== event.kind || state.flow !== event.flow) {
-    return { state, effects: [] };
-  }
-  if (open !== state.flow) {
-    // The flow the saves were for is gone, so there is nothing to leave and no one to tell.
-    return { state: idle, effects: [] };
-  }
-  if (event.kind === 'here') {
-    if ('failed' in event.result) {
-      return { state: idle, effects: [{ kind: 'fail', text: `The draft could not be saved. ${event.result.failed}` }] };
+  const waits = draftUnder(flow, apps);
+  if (waits !== null) {
+    try {
+      await saves.under(waits.id, waits.def);
+    } catch (error: unknown) {
+      const here = saves.here === null ? '' : ' The draft of what shows here is saved.';
+      return `The automation's draft could not be saved. ${errorText(error)}${here}`;
     }
-    const knows: Flow = { ...state.flow, resumed: event.result };
-    return under(knows, state.target, true, [{ kind: 'adopt', flow: knows }]);
   }
-  if (event.failed !== null) {
-    const here = state.kind === 'under' && state.here ? ' The draft of what shows here is saved.' : '';
-    return {
-      state: idle,
-      effects: [{ kind: 'fail', text: `The automation's draft could not be saved. ${event.failed}${here}` }],
-    };
-  }
-  return { state: idle, effects: [{ kind: 'leave', target: state.target }] };
+  return null;
 }

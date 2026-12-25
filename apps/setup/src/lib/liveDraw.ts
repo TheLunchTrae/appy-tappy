@@ -5,6 +5,7 @@
 import { useCallback, useRef, useState } from 'react';
 
 import { type Rect, type Size, scaleRect } from './region.ts';
+import { background } from './repeat.ts';
 import type { Taken } from './useScreenshots.ts';
 
 /** A box drawn over the live view, in the pixels of the live frame of size `at`. */
@@ -19,66 +20,6 @@ export interface Placed {
   readonly box: LiveBox | null;
 }
 
-/** Where a press over the live view is. */
-export type LiveDraw =
-  | { readonly kind: 'idle' }
-  | {
-      readonly kind: 'pressed';
-      /** Which press this is, so the screenshot of an earlier one is not taken for it. */
-      readonly press: number;
-      readonly box: LiveBox | null;
-      /** The screenshot the press took, once it arrives, or null when taking it failed. */
-      readonly shot: Taken | null | 'taking';
-      /** Whether the pointer was let go. */
-      readonly released: boolean;
-    };
-
-export const LIVE_IDLE: LiveDraw = { kind: 'idle' };
-
-/** What the live view hears of. */
-export type LiveDrawEvent =
-  /** The main button went down over the live view, which starts taking screenshot `press`. */
-  | { readonly type: 'press'; readonly press: number }
-  /** The drag made `box`. */
-  | { readonly type: 'drew'; readonly box: LiveBox }
-  /** The pointer was let go or cancelled. */
-  | { readonly type: 'release' }
-  /** The screenshot press `press` took arrived, or null when taking it failed. */
-  | { readonly type: 'taken'; readonly press: number; readonly shot: Taken | null };
-
-/**
- * The press after `event`, and what it placed once it is done: when the pointer is let go and its screenshot has
- * arrived, in either order. A press while one is under way is ignored, and so is a screenshot of another press.
- */
-export function liveDraw(
-  state: LiveDraw,
-  event: LiveDrawEvent,
-): { readonly state: LiveDraw; readonly placed: Placed | null } {
-  if (event.type === 'press') {
-    return state.kind === 'idle'
-      ? { state: { kind: 'pressed', press: event.press, box: null, shot: 'taking', released: false }, placed: null }
-      : { state, placed: null };
-  }
-  if (state.kind === 'idle') {
-    return { state, placed: null };
-  }
-  let next = state;
-  switch (event.type) {
-    case 'drew':
-      next = state.released ? state : { ...state, box: event.box };
-      break;
-    case 'release':
-      next = { ...state, released: true };
-      break;
-    case 'taken':
-      next = event.press === state.press && state.shot === 'taking' ? { ...state, shot: event.shot } : state;
-      break;
-  }
-  return next.released && next.shot !== 'taking'
-    ? { state: LIVE_IDLE, placed: { shot: next.shot, box: next.box } }
-    : { state: next, placed: null };
-}
-
 /** What the stage shows of a press over the live view. */
 export interface LiveShown {
   /** Whether the live view holds still for a press under way. */
@@ -89,11 +30,14 @@ export interface LiveShown {
   readonly box: LiveBox | null;
 }
 
-/** What the stage shows for `state`. */
-export function liveShown(state: LiveDraw): LiveShown {
-  return state.kind === 'idle'
-    ? { frozen: false, shot: null, box: null }
-    : { frozen: true, shot: state.shot === 'taking' ? null : state.shot, box: state.released ? state.box : null };
+const NOTHING_SHOWN: LiveShown = { frozen: false, shot: null, box: null };
+
+/** A press over the live view under way. */
+interface Press {
+  /** The screenshot it takes, which answers null when taking it fails. */
+  readonly shot: Promise<Taken | null>;
+  box: LiveBox | null;
+  released: boolean;
 }
 
 /**
@@ -106,21 +50,6 @@ export function liveSizeAfter(current: Size | null, frame: Size, frozen: boolean
     return current;
   }
   return frame;
-}
-
-/** What decides whether a drag over the live view draws the value's region or a reference's box. */
-export interface LiveDrawScene {
-  /** Whether Where to read shows, or a reference is taught. */
-  readonly draws: boolean;
-  /** The size of the live frame shown, or null while a screenshot shows or no frame has arrived. */
-  readonly live: Size | null;
-  /** Whether a recording runs, a review covers the picture, or a click picks a color. */
-  readonly occupied: boolean;
-}
-
-/** The live frame the stage draws the value's region or a box over, or null when it draws none there. */
-export function liveDrawFrame({ draws, live, occupied }: LiveDrawScene): Size | null {
-  return draws && !occupied ? live : null;
 }
 
 /**
@@ -168,47 +97,45 @@ export function useLiveDraw(
   readonly drew: (box: LiveBox) => void;
   readonly release: () => void;
 } {
-  const state = useRef<LiveDraw>(LIVE_IDLE);
-  const presses = useRef(0);
-  const [rendered, setRendered] = useState<LiveDraw>(LIVE_IDLE);
+  const [shown, setShown] = useState(NOTHING_SHOWN);
+  const current = useRef<Press | null>(null);
   const placedRef = useRef(onPlaced);
   placedRef.current = onPlaced;
-  const send = useCallback((event: LiveDrawEvent): void => {
-    const next = liveDraw(state.current, event);
-    state.current = next.state;
-    setRendered(next.state);
-    if (next.placed !== null) {
-      placedRef.current(next.placed);
-    }
-  }, []);
-  const press = useCallback((): void => {
-    if (state.current.kind !== 'idle') {
+  const release = async (): Promise<void> => {
+    const press = current.current;
+    if (press === null || press.released) {
       return;
     }
-    presses.current += 1;
-    const id = presses.current;
-    send({ type: 'press', press: id });
-    take().then(
-      (shot) => {
-        send({ type: 'taken', press: id, shot });
-      },
-      () => {
-        send({ type: 'taken', press: id, shot: null });
-      },
-    );
-  }, [send, take]);
+    press.released = true;
+    setShown((now) => ({ ...now, box: press.box }));
+    const shot = await press.shot;
+    current.current = null;
+    setShown(NOTHING_SHOWN);
+    placedRef.current({ shot, box: press.box });
+  };
   return {
-    shown: liveShown(rendered),
-    isFrozen: useCallback(() => state.current.kind !== 'idle', []),
-    press,
-    drew: useCallback(
-      (box: LiveBox) => {
-        send({ type: 'drew', box });
-      },
-      [send],
-    ),
-    release: useCallback(() => {
-      send({ type: 'release' });
-    }, [send]),
+    shown,
+    isFrozen: useCallback(() => current.current !== null, []),
+    press: () => {
+      if (current.current !== null) {
+        return;
+      }
+      const shot = take().catch(() => null);
+      current.current = { shot, box: null, released: false };
+      setShown({ ...NOTHING_SHOWN, frozen: true });
+      background(
+        shot.then((taken) => {
+          setShown((now) => ({ ...now, shot: taken }));
+        }),
+      );
+    },
+    drew: (box) => {
+      if (current.current !== null && !current.current.released) {
+        current.current.box = box;
+      }
+    },
+    release: () => {
+      background(release());
+    },
   };
 }

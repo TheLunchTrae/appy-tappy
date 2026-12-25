@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 
 import type { LookRecordingView } from '../lib/bindings.ts';
 import { keptSummary, keptText } from '../lib/looks.ts';
+import { Problem } from './Problem.tsx';
 
 interface Props {
   readonly view: LookRecordingView | null;
@@ -45,11 +46,7 @@ export function LookPanel(props: Props) {
   const warn = (
     <>
       {view === null || view.problem === null ? null : <p className="warn">{view.problem}</p>}
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
+      <Problem text={error} />
     </>
   );
   if (view?.recording === true) {

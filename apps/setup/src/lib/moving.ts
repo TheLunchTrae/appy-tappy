@@ -66,15 +66,10 @@ export function movingContent(kind: CheckKind, mayMove: boolean): MovingContent 
   }
 }
 
-/** Whether the region is a reading area, which is what a value saves: never for a check that cannot read one. */
-export function isReadingArea(moving: MovingContent): boolean {
-  return moving.kind === 'area';
-}
-
 /** What the region is called on the screenshot: the value's name as typed, and whether it is a reading area. */
 export function regionLabel(valueName: string, moving: MovingContent): string {
   const name = valueName.trim();
-  if (!isReadingArea(moving)) {
+  if (moving.kind !== 'area') {
     return name === '' ? 'Region' : name;
   }
   return name === '' ? 'Reading area' : `${name} reading area`;
@@ -85,7 +80,7 @@ export function regionLabel(valueName: string, moving: MovingContent): string {
  * reading area is drawn around everywhere the value can show, at this size as at the first.
  */
 export function fixNote(moving: MovingContent, placed: boolean): string {
-  if (isReadingArea(moving)) {
+  if (moving.kind === 'area') {
     return placed
       ? 'Starts from the scaled reading area. Move or resize it so it covers everywhere the value can show at this size.'
       : 'Take a screenshot, then draw the reading area around everywhere the value can show at this size.';

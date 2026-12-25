@@ -6,9 +6,11 @@ use appytappy_config::signal::SignalName;
 use appytappy_config::window_match::{MustMatch, Pattern, WindowMatch};
 use appytappy_sources::screen::Rgb;
 use appytappy_sources::screen::check::{Check, ColorMatch};
+use appytappy_sources::screen::digits::DigitReader;
 use appytappy_sources::screen::saved::{SavedCheck, SavedValue};
 use appytappy_sources::screen::{Image, OutsideWindow, Region};
 
+use super::guesses::{Answer, Ask};
 use super::*;
 use crate::plan::{Labels, Runs, ValuePlan};
 
@@ -126,6 +128,33 @@ pub(super) fn frame(image: &Image, window_size: Size) -> Frame<'_> {
         received: Instant::now(),
         delay: Duration::ZERO,
     }
+}
+
+/// A bar, and beside it, when `hooked`, a hook, a shape unlike the bar.
+pub(super) fn bar(hooked: bool) -> Image {
+    frame_image(12, 7, |x, y| {
+        let hook = hooked && (x == 6 || (y == 5 && (6..10).contains(&x)));
+        (1..6).contains(&y) && ((1..3).contains(&x) || hook)
+    })
+}
+
+/// A reader that knows the [`bar`] as a 1, not the hook, and guesses.
+pub(super) fn knowing() -> DigitReader {
+    let mut reader = DigitReader::new();
+    reader.learn(&bar(false), "1").expect("one character");
+    reader.with_guesses(None, None)
+}
+
+/// Answers `ask` with `said`.
+pub(super) fn reply(ask: Ask, said: Result<&str, &str>) {
+    ask.reply
+        .send(Answer {
+            value: ask.value,
+            since: ask.since,
+            image: ask.image,
+            said: said.map(str::to_owned).map_err(str::to_owned),
+        })
+        .expect("the frame reader listens");
 }
 
 pub(super) fn outside(window_size: Size) -> io::Result<Frame<'static>> {

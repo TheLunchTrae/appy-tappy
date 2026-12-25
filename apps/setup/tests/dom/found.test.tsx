@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { act, renderHook } from '@testing-library/react';
 
 import { PICTURES, type FoundView, type RecordedText } from '../../src/lib/bindings.ts';
 import type { Box } from '../../src/lib/boxes.ts';
@@ -22,11 +22,6 @@ const found = (id: number, text: RecordedText = { kind: 'read', text: '12' }): F
   finds: [{ region: BOX.region, text, characters: [] }],
   more: 0,
   passed: 0,
-});
-
-afterEach(() => {
-  cleanup();
-  clearMocks();
 });
 
 test('a late picture from a replaced text search keeps the current search pictures', async () => {

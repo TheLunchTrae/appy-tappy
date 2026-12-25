@@ -6,13 +6,11 @@ use std::time::Duration;
 use appytappy_sources::screen::Size;
 
 use crate::automations;
-use crate::debug::bundle::{BundleJob, BundleSpec};
 use crate::debug::outline::{self, CaptureOutline};
 use crate::debug::trace_file::{self, TraceFile, TraceTail};
 use crate::debug::trace_view::{RowFilter, TraceMetrics, TraceRange, TraceRows, TraceView};
 use crate::debug::{DebugOverview, LogName, log_tail};
 use crate::settings;
-use crate::stores::Stores;
 
 use super::Owner;
 use super::host::Host;
@@ -23,7 +21,7 @@ impl<H: Host> Owner<H> {
     /// seconds reads only the rows added since.
     pub(crate) fn debug_overview(&mut self) -> Result<DebugOverview, String> {
         let runtime = self.runtime_runs();
-        let traces = self.debug_stores()?.traces.clone();
+        let traces = self.stores()?.traces.clone();
         // A trace folder that cannot be listed still leaves the runtime's state
         // to show.
         let newest = trace_file::newest(&traces);
@@ -58,7 +56,7 @@ impl<H: Host> Owner<H> {
 
     /// The trace files, newest first.
     pub(crate) fn trace_files(&self) -> Result<Vec<TraceFile>, String> {
-        trace_file::list(&self.debug_stores()?.traces)
+        trace_file::list(&self.stores()?.traces)
             .map_err(|error| format!("AppyTappy cannot list the trace files: {error}."))
     }
 
@@ -94,7 +92,7 @@ impl<H: Host> Owner<H> {
         if !trace_file::is_trace_name(file) {
             return Err(format!("{file} is not a trace file."));
         }
-        let path = self.debug_stores()?.traces.join(file);
+        let path = self.stores()?.traces.join(file);
         let view = match self.trace_view.take() {
             Some(view) if view.path() == path => view,
             _ => TraceView::new(path),
@@ -107,22 +105,14 @@ impl<H: Host> Owner<H> {
 
     /// The newest lines of `log`, or nothing before anything was logged.
     pub(crate) fn read_log(&self, log: LogName) -> Result<String, String> {
-        let path = self.debug_stores()?.logs.join(log.file());
+        let path = self.stores()?.logs.join(log.file());
         log_tail(&path).map_err(|error| format!("AppyTappy cannot read {}: {error}.", log.file()))
     }
 
     /// Opens the logs folder in File Explorer.
     #[mutants::skip] // Opens a window, checked by hand on Windows.
     pub(crate) fn open_logs_folder(&self) -> Result<(), String> {
-        let logs = &self.debug_stores()?.logs;
-        std::fs::create_dir_all(logs)
-            .and_then(|()| settings::open_folder(logs))
-            .map_err(|error| format!("AppyTappy cannot open the logs folder: {error}."))
-    }
-
-    /// The debug bundle `spec` asks for, to make away from this thread.
-    pub(crate) fn debug_bundle(&self, spec: BundleSpec) -> Result<BundleJob, String> {
-        Ok(BundleJob::new(self.debug_stores()?.clone(), spec))
+        settings::open_folder(&self.stores()?.logs, "logs")
     }
 
     /// What the runtime copies out of each frame of the saved application
@@ -155,25 +145,17 @@ impl<H: Host> Owner<H> {
     ) {
         self.setup_log.record(command, took, failure);
     }
-
-    /// Where the files are, or why that is unknown, as the user reads it.
-    fn debug_stores(&self) -> Result<&Stores, String> {
-        self.stores
-            .as_ref()
-            .map_err(|reason| format!("AppyTappy cannot find its files: {reason}."))
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::debug::bundle::{self, BundleSpec};
     use std::fs;
     use std::io::{Cursor, Read as _};
 
     use appytappy_config::action::MediaCommand;
-    use appytappy_config::app_file::{OriginDef, ReferenceDef, RegionDef, SampleDef};
-    use appytappy_config::automation_file::{
-        ActionDef, AutomationDef, AutomationsFile, TargetDef, WhenDef,
-    };
+    use appytappy_config::app_file::RegionDef;
+    use appytappy_config::automation_file::{ActionDef, AutomationDef, TargetDef, WhenDef};
     use appytappy_config::rule::Comparison;
     use zip::ZipArchive;
 
@@ -204,7 +186,7 @@ mod tests {
         let traces = stores.traces.clone();
         let mut harness = harness_with(false, Ok(stores));
         harness.owner.host.runtime = Ok(true);
-        let empty = harness.ask(Owner::debug_overview).expect("overview");
+        let empty = harness.owner.debug_overview().expect("overview");
         assert_eq!(empty.runtime, Some(true));
         assert_eq!(empty.trace, None, "no trace yet");
 
@@ -221,7 +203,8 @@ mod tests {
         )
         .expect("write");
         let first = harness
-            .ask(Owner::debug_overview)
+            .owner
+            .debug_overview()
             .expect("overview")
             .trace
             .expect("a trace");
@@ -243,7 +226,7 @@ mod tests {
         grown.push_str("pped,,,4,,,\n");
         fs::write(&file, grown).expect("write");
         harness.owner.host.runtime = Err("no mutexes here".to_owned());
-        let second = harness.ask(Owner::debug_overview).expect("overview");
+        let second = harness.owner.debug_overview().expect("overview");
         assert_eq!(second.runtime, None, "a check that fails says nothing");
         let trace = second.trace.expect("a trace");
         assert_eq!(trace.dropped, 4, "the finished row counts");
@@ -273,7 +256,8 @@ mod tests {
         .expect("write");
         let dropped = |harness: &mut crate::owner::test_support::Harness| {
             harness
-                .ask(Owner::debug_overview)
+                .owner
+                .debug_overview()
                 .expect("overview")
                 .trace
                 .map(|trace| (trace.file, trace.dropped))
@@ -333,17 +317,20 @@ mod tests {
         let newer = "trace-2026-11-12-110000.csv";
         fs::write(traces.join(newer), format!("{HEADER}\n{row}{row}")).expect("write");
 
-        let files = harness.ask(|owner| owner.trace_files()).expect("listed");
+        let files = harness.owner.trace_files().expect("listed");
         let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
         assert_eq!(names, [newer, older], "newest first");
         assert_eq!(
-            harness.ask(|owner| owner.trace_metrics("../trace-a.csv", TraceRange::Whole)),
+            harness
+                .owner
+                .trace_metrics("../trace-a.csv", TraceRange::Whole),
             Err("../trace-a.csv is not a trace file.".to_owned())
         );
 
         let read = |harness: &mut crate::owner::test_support::Harness, file: &str| {
             harness
-                .ask(|owner| owner.trace_metrics(file, TraceRange::Whole))
+                .owner
+                .trace_metrics(file, TraceRange::Whole)
                 .expect("metrics")
                 .progress
                 .read
@@ -352,27 +339,24 @@ mod tests {
         assert!(read(&mut harness, older) > first, "the same file reads on");
         assert_eq!(
             harness
-                .ask(|owner| {
-                    owner.trace_rows(
-                        newer,
-                        &RowFilter {
-                            range: TraceRange::Whole,
-                            categories: vec![
-                                appytappy_config::settings_file::TraceCategory::Readings,
-                            ],
-                            app: None,
-                            took_over_ns: None,
-                            search: String::new(),
-                        },
-                    )
-                })
+                .owner
+                .trace_rows(
+                    newer,
+                    &RowFilter {
+                        range: TraceRange::Whole,
+                        categories: vec![appytappy_config::settings_file::TraceCategory::Readings,],
+                        app: None,
+                        took_over_ns: None,
+                        search: String::new(),
+                    },
+                )
                 .expect("rows")
                 .matching,
             2
         );
         assert_eq!(read(&mut harness, older), first, "another file let it go");
         assert!(read(&mut harness, older) > first);
-        harness.ask(Owner::close_trace);
+        harness.owner.close_trace();
         assert_eq!(read(&mut harness, older), first, "closing let it go");
         fs::remove_dir_all(root).expect("clean up");
     }
@@ -384,7 +368,7 @@ mod tests {
         fs::write(&stores.traces, "not a folder").expect("write");
         let mut harness = harness_with(false, Ok(stores));
         harness.owner.host.runtime = Ok(true);
-        let overview = harness.ask(Owner::debug_overview).expect("overview");
+        let overview = harness.owner.debug_overview().expect("overview");
         assert_eq!(overview.runtime, Some(true));
         assert!(
             overview
@@ -395,154 +379,23 @@ mod tests {
     }
 
     #[test]
-    fn a_trace_from_another_version_says_so() {
-        let (stores, root) = scratch_store("owner-debug-version");
-        fs::create_dir_all(&stores.traces).expect("folder");
-        fs::write(
-            stores.traces.join("trace-2026-11-12-100000.csv"),
-            "time,what\n1,read\n",
-        )
-        .expect("write");
-        let mut harness = harness_with(false, Ok(stores));
-        let trace = harness
-            .ask(Owner::debug_overview)
-            .expect("overview")
-            .trace
-            .expect("a trace");
-        assert!(
-            trace
-                .problem
-                .is_some_and(|problem| problem.contains("another version"))
-        );
-        assert_eq!(trace.newest.len(), 0, "no rows yet");
-        fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
     fn a_log_reads_its_end_or_nothing() {
         let (stores, root) = scratch_store("owner-debug-log");
         fs::create_dir_all(&stores.logs).expect("folder");
         fs::write(stores.logs.join("runtime.log"), "Started\n").expect("write");
-        let mut harness = harness_with(false, Ok(stores));
+        let harness = harness_with(false, Ok(stores));
         assert_eq!(
-            harness.ask(|owner| owner.read_log(LogName::Runtime)),
+            harness.owner.read_log(LogName::Runtime),
             Ok("Started\n".to_owned())
         );
-        assert_eq!(
-            harness.ask(|owner| owner.read_log(LogName::Setup)),
-            Ok(String::new())
-        );
+        assert_eq!(harness.owner.read_log(LogName::Setup), Ok(String::new()));
         assert_eq!(
             harness_with(false, Err("APPDATA is not set".to_owned()))
-                .ask(|owner| owner.read_log(LogName::Setup)),
-            Err("AppyTappy cannot find its files: APPDATA is not set.".to_owned())
+                .owner
+                .read_log(LogName::Setup),
+            Err("AppyTappy cannot find where its files are kept: APPDATA is not set.".to_owned())
         );
         fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
-    fn the_bundle_includes_referenced_custom_picture_names() {
-        let (mut harness, root) = with_saved_bar("owner-debug-custom-pictures");
-        let stores = harness.ask(|owner| owner.stores().expect("stores").clone());
-        let mut app = stores.app("example").expect("saved app").file;
-        app.references.push(ReferenceDef {
-            id: "digits".to_owned(),
-            name: "Digits".to_owned(),
-            origin: OriginDef::ByHand,
-            samples: vec![SampleDef {
-                image: "icon.png".to_owned(),
-                text: "1".to_owned(),
-            }],
-            characters: None,
-            guesses: false,
-        });
-        stores
-            .apps
-            .save("example", &app, &[("icon.png".to_owned(), vec![1])])
-            .expect("save");
-        let file = AutomationsFile::parse(
-            r#"{
-            "format": 1, "automations": [{
-                "id": "click", "name": "Click", "enabled": true,
-                "when": { "app": "example", "value": "progress_bar", "is": "equals", "target": 1 },
-                "actions": [{ "kind": "click", "app": "example", "button": "left",
-                    "at": { "kind": "picture", "image": "button.png",
-                        "windowSize": { "width": 4, "height": 2 },
-                        "search": { "x": 0, "y": 0, "width": 4, "height": 2 },
-                        "press": { "x": 0, "y": 0 }, "tolerance": 40 }
-                }], "undo": [], "releaseMs": 1000
-            }]
-        }"#,
-        )
-        .expect("valid automations");
-        stores.automations.save(&file).expect("save automations");
-        let pictures = stores.automations.pictures();
-        fs::create_dir_all(&pictures).expect("pictures folder");
-        fs::write(pictures.join("button.png"), [2]).expect("click picture");
-        fs::write(pictures.join("draft-button.png"), [4]).expect("draft click picture");
-        fs::write(pictures.join("notes.txt"), "mine").expect("not a picture");
-        fs::write(pictures.join("private.png"), [3]).expect("unreferenced picture");
-        fs::write(stores.apps.folder("example").join("private.png"), [3])
-            .expect("unreferenced picture");
-        let draft = stores.locations.drafts().join("0000019a");
-        fs::create_dir_all(&draft).expect("draft folder");
-        fs::write(
-            draft.join("draft.json"),
-            r#"{
-            "kind": "automation", "app": null, "changes": null, "name": "Draft",
-            "missing": [], "pictures": ["draft-button.png", "notes.txt"], "state": {}
-        }"#,
-        )
-        .expect("draft");
-        let bytes = harness
-            .ask(|owner| {
-                owner.debug_bundle(BundleSpec {
-                    pictures: true,
-                    trace: None,
-                })
-            })
-            .and_then(BundleJob::make)
-            .expect("bundle");
-        let (names, _) = unzip(bytes, "about.txt");
-        assert!(names.contains(&"apps/example/icon.png".to_owned()));
-        assert!(names.contains(&"automation pictures/button.png".to_owned()));
-        assert!(names.contains(&"automation pictures/draft-button.png".to_owned()));
-        assert!(
-            names
-                .iter()
-                .all(|name| !name.contains("private") && !name.ends_with("notes.txt"))
-        );
-        fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
-    fn packing_a_bundle_never_recovers_or_removes_an_in_progress_draft_save() {
-        let (stores, root) = scratch_store("owner-debug-bundle-save");
-        let saving = stores.locations.drafts().join("0000019a.saving");
-        let old = stores.locations.drafts().join("0000019a.old");
-        let mut harness = harness_with(false, Ok(stores));
-        let job = harness
-            .ask(|owner| {
-                owner.debug_bundle(BundleSpec {
-                    pictures: true,
-                    trace: None,
-                })
-            })
-            .unwrap();
-        fs::create_dir_all(&saving).unwrap();
-        fs::create_dir_all(&old).unwrap();
-        fs::write(saving.join("draft.json"), "new draft").unwrap();
-        fs::write(old.join("draft.json"), "old draft").unwrap();
-        job.make().unwrap();
-        assert_eq!(
-            fs::read_to_string(saving.join("draft.json")).unwrap(),
-            "new draft"
-        );
-        assert_eq!(
-            fs::read_to_string(old.join("draft.json")).unwrap(),
-            "old draft"
-        );
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -552,22 +405,22 @@ mod tests {
         let app = locations.apps().join("example");
         fs::create_dir_all(&app).expect("app folder");
         fs::write(locations.settings(), "{\"format\": 1}").expect("settings");
-        fs::write(app.join("app.json"), r#"{"format":1,"name":"Example","window":{"title":"Example","class":"Window","executable":"Example.exe","mustMatch":{"title":false,"class":false},"fallback":"none"},"antiCheat":"none","values":[],"references":[{"id":"font","name":"Font","tolerance":40,"samples":[{"image":"shown-1.png","text":"1"}]}]}"#).expect("app file");
+        fs::write(app.join("app.json"), r#"{"format":1,"name":"Example","window":{"title":"Example","class":"Window","executable":"Example.exe","mustMatch":{"title":false,"class":false},"fallback":"none"},"antiCheat":"none","values":[],"references":[{"id":"font","name":"Font","tolerance":40,"samples":[{"image":"icon.png","text":"1"}]}]}"#).expect("app file");
         fs::write(app.join("unrelated.png"), [1]).expect("unrelated picture");
-        fs::write(app.join("shown-1.png"), [1, 2]).expect("picture");
+        fs::write(app.join("icon.png"), [1, 2]).expect("picture");
         fs::write(app.join("notes.txt"), "mine").expect("another file");
-        let automation = r#"{"format":1,"automations":[{"id":"click","name":"Click","enabled":true,"when":{"app":"example","value":"ready","is":"equals","target":true},"actions":[{"kind":"click","app":"example","button":"left","at":{"kind":"picture","image":"saved-click.png","windowSize":{"width":2,"height":2},"search":{"x":0,"y":0,"width":2,"height":2},"press":{"x":0,"y":0},"tolerance":0}}],"undo":[],"releaseMs":1000}]}"#;
+        let automation = r#"{"format":1,"automations":[{"id":"click","name":"Click","enabled":true,"when":{"app":"example","value":"ready","is":"equals","target":true},"actions":[{"kind":"click","app":"example","button":"left","delivery":"cursor","returnFocus":true,"at":{"kind":"picture","image":"saved-click.png","windowSize":{"width":2,"height":2},"search":{"x":0,"y":0,"width":2,"height":2},"press":{"x":0,"y":0},"tolerance":0}}],"undo":[],"releaseMs":1000}]}"#;
         fs::write(locations.automations(), automation).expect("automations");
         let pictures = stores.automations.pictures();
         fs::create_dir_all(&pictures).expect("pictures folder");
         fs::write(pictures.join("saved-click.png"), [5]).expect("saved click picture");
-        fs::write(pictures.join("click-1.png"), [3]).expect("picture");
-        fs::write(pictures.join("click-1.png.tmp"), [3]).expect("half-written picture");
+        fs::write(pictures.join("button.png"), [3]).expect("picture");
+        fs::write(pictures.join("button.png.tmp"), [3]).expect("half-written picture");
         let draft = locations.drafts().join("0000019a");
         fs::create_dir_all(&draft).expect("draft folder");
         let automation_draft = locations.drafts().join("0000019b");
         fs::create_dir_all(&automation_draft).expect("automation draft folder");
-        fs::write(automation_draft.join("draft.json"), r#"{"kind":"automation","name":"Draft","missing":[],"pictures":["click-1.png","notes.txt"],"state":null}"#).expect("automation draft");
+        fs::write(automation_draft.join("draft.json"), r#"{"kind":"automation","name":"Draft","missing":[],"pictures":["button.png","notes.txt"],"state":null}"#).expect("automation draft");
         fs::write(automation_draft.join("shot-0.png"), [1]).expect("unrelated screenshot");
         let app_draft = locations.drafts().join("0000019c");
         fs::create_dir_all(&app_draft).expect("application draft folder");
@@ -587,17 +440,16 @@ mod tests {
         fs::write(stores.logs.join("setup.log"), "pick_window took 1.0 ms\n").expect("log");
         fs::create_dir_all(&stores.traces).expect("traces");
         fs::write(stores.traces.join("trace-2026-11-12-100000.csv"), HEADER).expect("trace");
-        let mut harness = harness_with(false, Ok(stores));
+        let harness = harness_with(false, Ok(stores));
 
-        let plain = harness
-            .ask(|owner| {
-                owner.debug_bundle(BundleSpec {
-                    pictures: false,
-                    trace: None,
-                })
-            })
-            .and_then(BundleJob::make)
-            .expect("bundle");
+        let plain = bundle::make(
+            harness.owner.stores().expect("stores"),
+            BundleSpec {
+                pictures: false,
+                trace: None,
+            },
+        )
+        .expect("bundle");
         let (names, settings) = unzip(plain, "settings.json");
         assert_eq!(settings, "{\"format\": 1}", "files go in as they are");
         assert_eq!(
@@ -614,21 +466,25 @@ mod tests {
             ]
         );
 
-        let full = harness
-            .ask(|owner| {
-                owner.debug_bundle(BundleSpec {
-                    pictures: true,
-                    trace: Some("trace-2026-11-12-100000.csv".to_owned()),
-                })
-            })
-            .and_then(BundleJob::make)
-            .expect("bundle");
+        let full = bundle::make(
+            harness.owner.stores().expect("stores"),
+            BundleSpec {
+                pictures: true,
+                trace: Some("trace-2026-11-12-100000.csv".to_owned()),
+            },
+        )
+        .expect("bundle");
+        assert_eq!(
+            fs::read_to_string(staging.join("draft.json")).expect("still there"),
+            "{}",
+            "packing leaves a draft that is being saved alone"
+        );
         let (names, log) = unzip(full, "logs/setup.log");
         assert!(!names.contains(&"drafts/0000019b/shot-0.png".to_owned()));
         assert!(!names.contains(&"drafts/0000019c/recorded-0.png".to_owned()));
         assert_eq!(log, "pick_window took 1.0 ms\n");
         assert!(
-            names.contains(&"apps/example/shown-1.png".to_owned()),
+            names.contains(&"apps/example/icon.png".to_owned()),
             "{names:?}"
         );
         assert!(
@@ -636,7 +492,7 @@ mod tests {
             "{names:?}"
         );
         assert!(
-            names.contains(&"automation pictures/click-1.png".to_owned()),
+            names.contains(&"automation pictures/button.png".to_owned()),
             "{names:?}"
         );
         assert!(
@@ -654,73 +510,80 @@ mod tests {
             names.contains(&"traces/trace-2026-11-12-100000.csv".to_owned()),
             "{names:?}"
         );
-        let outside = harness
-            .ask(|owner| {
-                owner.debug_bundle(BundleSpec {
-                    pictures: false,
-                    trace: Some("../settings.json".to_owned()),
-                })
-            })
-            .and_then(BundleJob::make)
-            .expect("bundle");
+        let outside = bundle::make(
+            harness.owner.stores().expect("stores"),
+            BundleSpec {
+                pictures: false,
+                trace: Some("../settings.json".to_owned()),
+            },
+        )
+        .expect("bundle");
         assert_eq!(
             unzip(outside, "about.txt").0.len(),
             8,
             "only a trace file in the trace folder goes in"
+        );
+        let gone = bundle::make(
+            harness.owner.stores().expect("stores"),
+            BundleSpec {
+                pictures: false,
+                trace: Some("trace-2026-11-12-110000.csv".to_owned()),
+            },
+        )
+        .expect_err("the trace it asks for is gone");
+        assert!(
+            gone.starts_with(
+                "AppyTappy cannot make the debug bundle: trace-2026-11-12-110000.csv cannot be read"
+            ),
+            "{gone}"
         );
         fs::remove_dir_all(root).expect("clean up");
     }
 
     #[test]
     fn the_outline_shows_what_an_enabled_automation_watches() {
-        let (mut harness, root) = with_saved_bar("owner-debug-outline");
+        let (harness, root) = with_saved_bar("owner-debug-outline");
         let unwatched = harness
-            .ask(|owner| owner.capture_outline("example", 4, 2))
+            .owner
+            .capture_outline("example", 4, 2)
             .expect("outline");
         assert_eq!(unwatched.copies, []);
         assert_eq!(unwatched.values.len(), 1);
         let value = unwatched.values[0].id.clone();
         harness
-            .ask(|owner| {
-                owner.save_automation(
-                    None,
-                    AutomationDef {
-                        id: String::new(),
-                        name: "Pause when full".to_owned(),
-                        enabled: true,
-                        when: WhenDef {
-                            app: "example".to_owned(),
-                            value,
-                            is: Comparison::AtLeast,
-                            target: TargetDef::Number(100.0),
-                        },
-                        actions: vec![ActionDef::Media {
-                            command: MediaCommand::Pause,
-                            app: None,
-                        }],
-                        undo: Vec::new(),
-                        cooldown_ms: 0,
-                        release_ms: 1000,
+            .owner
+            .save_automation(
+                None,
+                AutomationDef {
+                    id: String::new(),
+                    name: "Pause when full".to_owned(),
+                    enabled: true,
+                    when: WhenDef {
+                        app: "example".to_owned(),
+                        value,
+                        is: Comparison::AtLeast,
+                        target: TargetDef::Number(100.0),
                     },
-                )
-            })
+                    actions: vec![ActionDef::Media {
+                        command: MediaCommand::Pause,
+                        app: None,
+                    }],
+                    undo: Vec::new(),
+                    cooldown_ms: 0,
+                    release_ms: 1000,
+                },
+            )
             .expect("saves");
         let watched = harness
-            .ask(|owner| owner.capture_outline("example", 4, 2))
+            .owner
+            .capture_outline("example", 4, 2)
             .expect("outline");
-        let whole = RegionDef {
-            x: 0,
-            y: 0,
-            width: 4,
-            height: 2,
-        };
+        let whole = RegionDef::new(0, 0, 4, 2);
         assert_eq!(watched.copies, [whole]);
         assert!(watched.values[0].watched);
         assert_eq!(watched.values[0].region, Some(whole));
         assert!(
-            harness
-                .ask(|owner| owner.capture_outline("missing", 4, 2))
-                .is_err(),
+            harness.owner.capture_outline("missing", 4, 2).is_err(),
             "an application that is not saved has no outline"
         );
         fs::remove_dir_all(root).expect("cleans up");

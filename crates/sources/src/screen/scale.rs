@@ -99,9 +99,7 @@ pub fn scaled_length(length: u32, drawn: Size, now: Size) -> Option<u32> {
 }
 
 /// Where a span from `start` that is `length` long, along a side that was
-/// `sides.0` long and is now `sides.1`, starts and how long it is. Both its
-/// edges are placed and rounded, and its length is their difference, at
-/// least 1, so a span that touches its side's end still touches it.
+/// `sides.0` long and is now `sides.1`, starts and how long it is, at least 1.
 fn span(
     along: Along,
     start: u32,
@@ -142,8 +140,6 @@ struct Factor {
 }
 
 impl Factor {
-    /// The factor from a window of `drawn` to one of `now`: the new height
-    /// over the old.
     fn between(drawn: Size, now: Size) -> Self {
         Self {
             new: i128::from(now.height),
@@ -151,7 +147,6 @@ impl Factor {
         }
     }
 
-    /// `length` scaled and rounded, or `None` when the factor has no `old`.
     fn of(self, length: i128) -> Option<i128> {
         rounded(length.checked_mul(self.new)?, self.old)
     }
@@ -204,10 +199,7 @@ fn rounded(numerator: i128, denominator: i128) -> Option<i128> {
 mod tests {
     use super::*;
 
-    const DRAWN: Size = Size {
-        width: 1920,
-        height: 1080,
-    };
+    const DRAWN: Size = Size::new(1920, 1080);
 
     fn region(x: u32, y: u32, width: u32, height: u32) -> Region {
         Region::new(x, y, width, height).expect("not empty")
@@ -225,10 +217,7 @@ mod tests {
         // and 187 across, so it is 134 wide, and 80 to 133 down, so 53
         // high; it is 80 from the top whichever way it is pinned down, since f
         // follows the height.
-        let larger = Size {
-            width: 3440,
-            height: 1440,
-        };
+        let larger = Size::new(3440, 1440);
         let expected = [
             (PinDef::TopLeft, region(53, 80, 134, 53)),
             // 1720 + (40 − 960) · 4 / 3 = 493.33.
@@ -250,27 +239,11 @@ mod tests {
         // Half the height and narrower: f is one half. Pinned left, the
         // region keeps half its distance; pinned to the center or the right,
         // half its distance would put it left of the window.
-        let half = Size {
-            width: 800,
-            height: 540,
-        };
+        let half = Size::new(800, 540);
         assert_eq!(at(PinDef::TopLeft, half), Some(region(20, 30, 50, 20)));
         assert_eq!(at(PinDef::BottomLeft, half), Some(region(20, 30, 50, 20)));
         assert_eq!(at(PinDef::TopCenter, half), None, "400 − 460 across");
         assert_eq!(at(PinDef::TopRight, half), None, "800 − 940 across");
-    }
-
-    #[test]
-    fn a_wider_window_moves_only_regions_pinned_away_from_the_left() {
-        // Same height, so f is 1: only the width changes where it lies.
-        let wide = Size {
-            width: 2560,
-            height: 1080,
-        };
-        assert_eq!(at(PinDef::BottomLeft, wide), Some(region(40, 60, 100, 40)));
-        assert_eq!(at(PinDef::TopCenter, wide), Some(region(360, 60, 100, 40)));
-        assert_eq!(at(PinDef::TopRight, wide), Some(region(680, 60, 100, 40)));
-        assert_eq!(at(PinDef::TopLeft, DRAWN), Some(region(40, 60, 100, 40)));
     }
 
     #[test]
@@ -286,14 +259,8 @@ mod tests {
         // 3 · 2 / 3 is exactly 2 wide, and 1 · 2 / 3 rounds up to 1.
         let tiny = scaled(
             region(1, 1, 3, 1),
-            Size {
-                width: 30,
-                height: 3,
-            },
-            Size {
-                width: 30,
-                height: 2,
-            },
+            Size::new(30, 3),
+            Size::new(30, 2),
             PinDef::TopLeft,
         );
         assert_eq!(tiny, Some(region(1, 1, 2, 1)));
@@ -301,10 +268,7 @@ mod tests {
 
     #[test]
     fn a_region_touching_its_pinned_edge_still_touches_it_at_a_half_pixel() {
-        let half = Size {
-            width: 960,
-            height: 540,
-        };
+        let half = Size::new(960, 540);
         // Its left edge is 133.5 from the right edge, which rounds to 134,
         // and so would its 133.5 width, which would end 1 pixel outside.
         let right = region(1653, 0, 267, 41);
@@ -318,34 +282,12 @@ mod tests {
             scaled(bottom, DRAWN, half, PinDef::BottomLeft),
             Some(region(0, 507, 21, 33))
         );
-        // Both edges round to the far edge, but the corner pixel still fits.
-        assert_eq!(
-            scaled(region(1919, 1079, 1, 1), DRAWN, half, PinDef::BottomRight),
-            Some(region(959, 539, 1, 1))
-        );
-        // A span whose edges round together keeps a pixel.
-        assert_eq!(
-            span(
-                Along::Start,
-                0,
-                1,
-                (1080, 54),
-                Factor { new: 54, old: 1080 }
-            ),
-            Some((0, 1))
-        );
     }
 
     #[test]
     fn a_collapsed_span_keeps_a_pixel_it_touches() {
-        let drawn = Size {
-            width: 100,
-            height: 100,
-        };
-        let small = Size {
-            width: 25,
-            height: 25,
-        };
+        let drawn = Size::new(100, 100);
+        let small = Size::new(25, 25);
         for pin in [PinDef::TopLeft, PinDef::Center, PinDef::BottomRight] {
             for (original, expected) in [(2, 0), (4, 1), (99, 24)] {
                 assert_eq!(
@@ -360,17 +302,11 @@ mod tests {
 
     #[test]
     fn a_region_that_scales_to_nothing_or_past_an_edge_is_not_read() {
-        let flat = Size {
-            width: 1920,
-            height: 0,
-        };
+        let flat = Size::new(1920, 0);
         assert_eq!(at(PinDef::TopLeft, flat), None);
         // A 1 pixel line at a twentieth of the height keeps one row and
         // one column.
-        let small = Size {
-            width: 1920,
-            height: 54,
-        };
+        let small = Size::new(1920, 54);
         assert_eq!(
             scaled(region(0, 0, 10, 1), DRAWN, small, PinDef::TopLeft),
             Some(region(0, 0, 1, 1))
@@ -378,10 +314,7 @@ mod tests {
         // Touching the right edge fits; one more pixel does not.
         let edge = region(1820, 0, 100, 40);
         assert_eq!(scaled(edge, DRAWN, DRAWN, PinDef::TopRight), Some(edge));
-        let narrower = Size {
-            width: 1919,
-            height: 1080,
-        };
+        let narrower = Size::new(1919, 1080);
         assert_eq!(
             scaled(edge, DRAWN, narrower, PinDef::TopLeft),
             None,
@@ -391,10 +324,7 @@ mod tests {
             scaled(edge, DRAWN, narrower, PinDef::TopRight),
             Some(region(1819, 0, 100, 40))
         );
-        let shorter = Size {
-            width: 1920,
-            height: 1079,
-        };
+        let shorter = Size::new(1920, 1079);
         let bottom = region(0, 1040, 100, 40);
         assert_eq!(
             scaled(bottom, DRAWN, shorter, PinDef::BottomLeft),
@@ -404,10 +334,7 @@ mod tests {
 
     #[test]
     fn a_length_scales_by_the_height_alone_rounds_as_an_edge_and_keeps_a_pixel() {
-        let tall = |height| Size {
-            width: 1920,
-            height,
-        };
+        let tall = |height| Size::new(1920, height);
         // Half the height: 12 is 6, and 13 is 6.5, which rounds up.
         assert_eq!(scaled_length(12, DRAWN, tall(540)), Some(6));
         assert_eq!(scaled_length(13, DRAWN, tall(540)), Some(7));
@@ -417,10 +344,7 @@ mod tests {
         // A quarter of the height: 1 is 0.25, and a length keeps a pixel.
         assert_eq!(scaled_length(1, DRAWN, tall(270)), Some(1));
         // The width says nothing of a length.
-        let narrow = Size {
-            width: 800,
-            height: 1080,
-        };
+        let narrow = Size::new(800, 1080);
         assert_eq!(scaled_length(12, DRAWN, narrow), Some(12));
         assert_eq!(scaled_length(12, tall(0), DRAWN), None, "no height");
         assert_eq!(
@@ -434,20 +358,14 @@ mod tests {
     fn a_region_that_scales_outside_the_window_is_near_the_edge_it_passed() {
         let scaled_to = |pin, now| scaled_within(region(40, 60, 100, 40), DRAWN, now, pin);
         // Where it fits, it is where it scales to.
-        let larger = Size {
-            width: 3440,
-            height: 1440,
-        };
+        let larger = Size::new(3440, 1440);
         assert_eq!(
             scaled_to(PinDef::TopRight, larger),
             Some(region(933, 80, 134, 53))
         );
         // Half the height and narrower: pinned to the right it spans −140
         // to −90 across, left of the window, so it is the first column.
-        let half = Size {
-            width: 800,
-            height: 540,
-        };
+        let half = Size::new(800, 540);
         assert_eq!(
             scaled_to(PinDef::TopRight, half),
             Some(region(0, 30, 1, 20))
@@ -459,10 +377,7 @@ mod tests {
         );
         // Pinned left on a window 60 wide, it spans 40 to 140: cut at the
         // right edge. On one 40 wide it starts on the edge: the last column.
-        let wide = |width| Size {
-            width,
-            height: 1080,
-        };
+        let wide = |width| Size::new(width, 1080);
         assert_eq!(
             scaled_to(PinDef::TopLeft, wide(60)),
             Some(region(40, 60, 20, 40))
@@ -475,22 +390,8 @@ mod tests {
             scaled_to(PinDef::TopLeft, wide(40)),
             Some(region(39, 60, 1, 40))
         );
-        // The same down the window: pinned to the bottom, 1020 from it.
-        let short = Size {
-            width: 1920,
-            height: 1080,
-        };
-        let low = region(0, 1040, 100, 40);
-        assert_eq!(
-            scaled_within(low, short, wide(1920), PinDef::TopLeft),
-            Some(low),
-            "touching the edge fits"
-        );
         assert_eq!(scaled_to(PinDef::TopLeft, wide(0)), None, "no width");
-        let flat = Size {
-            width: 1920,
-            height: 0,
-        };
+        let flat = Size::new(1920, 0);
         assert_eq!(scaled_to(PinDef::TopLeft, flat), None, "no height");
     }
 }

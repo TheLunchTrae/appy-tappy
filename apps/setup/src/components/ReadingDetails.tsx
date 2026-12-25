@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import type { ReadingDetails, WorkingsView } from '../lib/bindings.ts';
 import { durationText } from '../lib/debug.ts';
 import { useRepeat } from '../lib/repeat.ts';
 import { useSettings } from '../lib/settings.ts';
-import { averageDifference, channelsText, cssColor, distanceText, percentOf } from '../lib/workings.ts';
+import { averageDifference, channelsText, cssColor, percentOf } from '../lib/workings.ts';
 
 /** How long the details wait between reads. A read scores every glyph, so it runs less often than the reading. */
 const DETAILS_PAUSE_MS = 500;
@@ -24,10 +24,10 @@ function Characters({ workings }: { readonly workings: Extract<WorkingsView, { k
             <li key={index} className={best?.matches === true ? 'glyph-score' : 'glyph-score off'}>
               <span className="glyph-char">{best === null ? '?' : best.character}</span>
               <span className="glyph-close">
-                {best === null ? 'no glyphs' : `${distanceText(best)}${leftOut ? ', left out' : ''}`}
+                {best === null ? 'no glyphs' : `${best.distance} apart${leftOut ? ', left out' : ''}`}
               </span>
               <span className="note">
-                {runnerUp === null ? 'no other' : `next: ${runnerUp.character}, ${distanceText(runnerUp)}`}
+                {runnerUp === null ? 'no other' : `next: ${runnerUp.character}, ${runnerUp.distance} apart`}
               </span>
             </li>
           );
@@ -45,7 +45,6 @@ function Characters({ workings }: { readonly workings: Extract<WorkingsView, { k
   );
 }
 
-/** The check's scores, in the form its kind reads with. */
 function Workings({ workings }: { readonly workings: WorkingsView }) {
   switch (workings.kind) {
     case 'number':
@@ -97,42 +96,20 @@ function Workings({ workings }: { readonly workings: WorkingsView }) {
   }
 }
 
-/**
- * How a live reading came about, shown under it while debug details show: how long the check took, how old the frame
- * was, and the check's scores. `ask` reads them again, or is null while there is nothing to read.
- */
-export function ReadingDetailsBox({ ask }: { readonly ask: (() => Promise<ReadingDetails | null>) | null }) {
-  const { showDebug } = useSettings().settings;
+function Details({ ask }: { readonly ask: () => Promise<ReadingDetails | null> }) {
   const [details, setDetails] = useState<ReadingDetails | null>(null);
-  const active = showDebug && ask !== null;
-  // Whether the box still reads, so an answer that arrives after it stopped is dropped rather than shown when it
-  // starts again.
-  const reading = useRef(active);
-  useEffect(() => {
-    reading.current = active;
-    if (!active) {
-      setDetails(null);
-    }
-  }, [active]);
   useRepeat(
     async () => {
-      if (ask === null) {
-        return;
-      }
-      let answer: ReadingDetails | null;
       try {
-        answer = await ask();
+        setDetails(await ask());
       } catch {
-        answer = null;
-      }
-      if (reading.current) {
-        setDetails(answer);
+        setDetails(null);
       }
     },
     DETAILS_PAUSE_MS,
-    active,
+    true,
   );
-  if (!active || details === null) {
+  if (details === null) {
     return null;
   }
   return (
@@ -149,4 +126,13 @@ export function ReadingDetailsBox({ ask }: { readonly ask: (() => Promise<Readin
       {details.workings === null ? null : <Workings workings={details.workings} />}
     </section>
   );
+}
+
+/**
+ * How a live reading came about, shown under it while debug details show: how long the check took, how old the frame
+ * was, and the check's scores. `ask` reads them again, or is null while there is nothing to read.
+ */
+export function ReadingDetailsBox({ ask }: { readonly ask: (() => Promise<ReadingDetails | null>) | null }) {
+  const { showDebug } = useSettings().settings;
+  return showDebug && ask !== null ? <Details ask={ask} /> : null;
 }

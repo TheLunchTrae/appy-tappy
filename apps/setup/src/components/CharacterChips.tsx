@@ -1,4 +1,3 @@
-/** A reference's characters, each in a tile. */
 export function CharacterChips({
   characters,
   large = false,
@@ -57,7 +56,6 @@ export function MissingChips({
   );
 }
 
-/** The characters a value needs that a reference has yet to learn, in one line, or nothing when it has them all. */
 export function MissingNote({ characters }: { readonly characters: readonly string[] }) {
   return characters.length === 0 ? null : (
     <span className="missing-note">

@@ -42,13 +42,11 @@ struct ProcessIdInformation {
 /// real version.
 const FIXED_SIGNATURE: u32 = 0xFEEF_04BD;
 
-/// The build of `process`'s executable.
 pub(super) fn executable_build(process: ProcessId) -> io::Result<BuildDef> {
     let path = executable_path(process)?;
     build::read(&path, file_version(&path)?)
 }
 
-/// The path of `process`'s executable.
 fn executable_path(process: ProcessId) -> io::Result<PathBuf> {
     let mut units = vec![0_u16; 260];
     loop {
@@ -106,16 +104,7 @@ fn drives() -> Vec<(String, String)> {
             let written =
                 unsafe { QueryDosDeviceW(&HSTRING::from(drive.as_str()), Some(&mut target)) };
             // The target is a list of names; the first is the device.
-            (written > 0).then(|| {
-                let end = target
-                    .iter()
-                    .position(|&unit| unit == 0)
-                    .unwrap_or(target.len());
-                (
-                    drive,
-                    String::from_utf16_lossy(target.get(..end).unwrap_or_default()),
-                )
-            })
+            (written > 0).then(|| (drive, super::utf16_to_string(&target)))
         })
         .collect()
 }

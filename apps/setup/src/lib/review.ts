@@ -1,46 +1,27 @@
 import type { RecordedLabel, RecordedReading, RecordedShape, RecordingView } from './bindings.ts';
 import { fitsNeeds, mayBeNeeded } from './found.ts';
 import type { Picture } from './pixels.ts';
-import { andList, knownCharacters, labelCharacters } from './reference.ts';
+import { andList, knownCharacters, labelCharacters, named } from './reference.ts';
 import { sameSize, sizeText } from './sizes.ts';
 // Reviewing a recording: which readings the user keeps, what each shows, and what each adds.
 //
 // A recording keeps a reading for a shape no reading before it showed, and a reference learns one character for
 // each shape of a kept reading from the reading's text. So a reading is worth keeping in review for the shapes no
 // other kept reading teaches, and review says which those are.
-//
-// Review starts a reading left out when the others teach all its shapes. Three rules keep that from hiding anything.
-// A start is decided once, so Keep never changes under the user. Texts that give one shape two characters are
-// compared across every reading, kept or not, and neither is left out for the other. And a shape that only readings
-// left out could teach is named above the readings, with the readings to keep for it.
-//
-// A recording of the whole window also keeps text that is not the reference's, such as a menu's label in the same
-// color and size. A reading whose text shows none of the characters the reference needs starts left out too, and
-// says so. The user can still keep it.
 
-/** The user's choice for one reading in review. */
 export interface ReviewEntry {
   readonly keep: boolean;
   readonly text: string;
 }
 
-/** The time `ms` into a recording, as minutes and seconds, such as 1:05. */
 export function clock(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** How often a reading showed, such as "seen 3 times". */
 export function seen(times: number): string {
   return times === 1 ? 'seen once' : `seen ${times} times`;
-}
-
-/** `sizes` as a list of heights, such as "8 px", "8 px and 16 px", or "8 px, 16 px and 24 px". */
-function heights(sizes: readonly number[]): string {
-  const each = sizes.map((size) => `${size} px`);
-  const last = each.at(-1) ?? '';
-  return each.length < 2 ? last : `${each.slice(0, -1).join(', ')} and ${last}`;
 }
 
 /**
@@ -51,7 +32,8 @@ export function sizesNote(sizes: readonly number[]): string | null {
   if (sizes.length === 0) {
     return null;
   }
-  return sizes.length === 1 ? `text ${heights(sizes)} tall` : `text of ${sizes.length} sizes: ${heights(sizes)} tall`;
+  const heights = andList(sizes.map((size) => `${size} px`));
+  return sizes.length === 1 ? `text ${heights} tall` : `text of ${sizes.length} sizes: ${heights} tall`;
 }
 
 /**
@@ -92,15 +74,6 @@ export function sighted(shape: RecordedShape): string {
 }
 
 /**
- * The character of each of `reading`'s shapes, left to right, by `text`: null unless the text has one character for
- * each shape, since a reference can learn the reading only then.
- */
-export function named(reading: RecordedReading, text: string): readonly string[] | null {
-  const characters = labelCharacters(text);
-  return characters.length > 0 && characters.length === reading.shapes.length ? characters : null;
-}
-
-/**
  * Whether `text` is not the reference's, such as a menu's label: it has none of the characters among `needs`, the
  * ones the reference needs, and it is not a needed text misread either, every character of it a letter the text
  * reader often reads in place of a needed digit. So `SOS` may be `505` to a reference that needs digits, and
@@ -119,7 +92,7 @@ export function unrelated(text: string, needs: readonly string[]): boolean {
 
 /** Whether review keeps `reading` with a text that names its shapes, so that it teaches them. */
 function teaches(reading: RecordedReading, entry: ReviewEntry): boolean {
-  return entry.keep && named(reading, entry.text) !== null;
+  return entry.keep && named(entry.text, reading.shapes.length) !== null;
 }
 
 /**
@@ -208,7 +181,7 @@ export function disagreements(
   readings: readonly RecordedReading[],
   all: readonly ReviewEntry[],
 ): ReadonlyMap<number, string> {
-  const names = readings.map((reading, index) => named(reading, all[index]?.text ?? ''));
+  const names = readings.map((reading, index) => named(all[index]?.text ?? '', reading.shapes.length));
   // For each shape, each character a text gives it, at the shape's first place in that reading, and the first reading
   // whose text does. A whole-window recording keeps hundreds of readings and review runs this on each keystroke, so a
   // reading looks its shapes up here rather than going through every other reading.
@@ -240,13 +213,7 @@ export function disagreements(
       const character = own[place];
       // The first reading whose text gives the shape another character: the map holds each character in the order a
       // reading first gave it.
-      let other: readonly [string, number] | undefined;
-      for (const entry of firstNaming.get(shape) ?? []) {
-        if (entry[0] !== character) {
-          other = entry;
-          break;
-        }
-      }
+      const other = [...(firstNaming.get(shape) ?? [])].find(([theirs]) => theirs !== character);
       if (character !== undefined && other !== undefined) {
         const [theirs, at] = other;
         const when = clock(readings[at]?.firstMs ?? 0);
@@ -354,7 +321,7 @@ export function untaught(
   const covered = new Set<number>();
   readings.forEach((reading, index) => {
     const entry = all[index];
-    const names = entry === undefined || entry.keep ? null : named(reading, entry.text);
+    const names = entry === undefined || entry.keep ? null : named(entry.text, reading.shapes.length);
     const fresh = (adds[index] ?? []).filter(
       (place) =>
         !covered.has(reading.shapes[place] ?? -1) && (needs.length === 0 || mayBeNeeded(names?.[place] ?? '', needs)),
@@ -371,7 +338,6 @@ export function untaught(
   return { characters: knownCharacters(characters), readings: offered };
 }
 
-/** What to tell the user about the `characters` no kept reading teaches, or null without any. */
 export function untaughtNote(characters: readonly string[]): string | null {
   return characters.length === 0 ? null : `No kept reading teaches ${andList(characters)}.`;
 }
@@ -394,21 +360,19 @@ export interface Added {
   readonly shape: RecordedShape;
 }
 
-/** The shapes `reading` adds, at `places` in it, each with its character by `text` and how often it showed. */
 export function addedShapes(
   reading: RecordedReading,
   text: string,
   places: readonly number[],
   shapes: readonly RecordedShape[],
 ): readonly Added[] {
-  const characters = named(reading, text);
+  const characters = named(text, reading.shapes.length);
   return places.flatMap((place) => {
     const shape = shapes[reading.shapes[place] ?? -1];
     return shape === undefined ? [] : [{ character: characters?.[place] ?? null, shape }];
   });
 }
 
-/** The readings to keep, with their text, in the order they showed. One without text is left out. */
 export function keptLabels(all: readonly ReviewEntry[]): readonly RecordedLabel[] {
   return all.flatMap((entry, reading) => {
     const text = entry.text.trim();
@@ -416,11 +380,6 @@ export function keptLabels(all: readonly ReviewEntry[]): readonly RecordedLabel[
   });
 }
 
-/**
- * What a reading's tile says under it, if anything: why the check cannot learn it, that its text and another's
- * `clash` over a shape, that it is left out as text {@link unrelated} to the characters the reference `needs`, or
- * what the reader made of it.
- */
 export function tileNote(
   reading: RecordedReading,
   entry: ReviewEntry,
@@ -450,21 +409,6 @@ export function tileNote(
         ? 'No text found. Type it, or leave it out.'
         : null;
   }
-}
-
-/** The kept readings the check cannot learn, each by its index with why, from `answers` in the order of `recorded`. */
-export function flaggedReadings(
-  recorded: readonly RecordedLabel[],
-  answers: readonly (string | null)[],
-): ReadonlyMap<number, string> {
-  const found = new Map<number, string>();
-  answers.forEach((answer, position) => {
-    const label = recorded[position];
-    if (answer !== null && label !== undefined) {
-      found.set(label.reading, answer);
-    }
-  });
-  return found;
 }
 
 /**
@@ -514,76 +458,11 @@ export function keepBlocked(
   return checked ? null : 'Checking the readings…';
 }
 
-/**
- * The readings of recording `id` whose pixels were asked for, so each is asked for once while its ask stands, and how
- * many times each reading's ask failed.
- */
-export interface CropAsks {
-  readonly id: number;
-  readonly readings: ReadonlySet<number>;
-  readonly failures: ReadonlyMap<number, number>;
-}
-
-/** No reading's pixels asked for. */
-export const NO_CROP_ASKS: CropAsks = { id: -1, readings: new Set(), failures: new Map() };
-
-/**
- * How many times a reading's pixels are asked for when each ask fails, so a page whose asks cannot reach the owner
- * stops asking.
- */
-export const CROP_TRIES = 5;
-
-/**
- * The readings of recording `id`, of its `count`, whose pixels to ask for now: each one `asks` holds no ask for, which
- * is all of them for another recording than `asks`'s; and `asks` with their asks.
- */
-export function cropsToAsk(
-  asks: CropAsks,
-  id: number,
-  count: number,
-): { readonly asks: CropAsks; readonly indexes: readonly number[] } {
-  const same = asks.id === id;
-  const readings = new Set(same ? asks.readings : []);
-  const indexes: number[] = [];
-  for (let index = 0; index < count; index += 1) {
-    if (!readings.has(index)) {
-      readings.add(index);
-      indexes.push(index);
-    }
-  }
-  return { asks: { id, readings, failures: same ? asks.failures : new Map() }, indexes };
-}
-
-/**
- * `asks` after the ask for reading `index` of recording `of` failed, and whether to ask for it again. A failure of
- * another recording's ask is stale and changes nothing. A failed ask is taken back, so the next `cropsToAsk` asks
- * again, until the reading's asks failed `CROP_TRIES` times; it then stays asked for and is not asked for again.
- */
-export function cropAskFailed(
-  asks: CropAsks,
-  of: number,
-  index: number,
-): { readonly asks: CropAsks; readonly retry: boolean } {
-  if (asks.id !== of || !asks.readings.has(index)) {
-    return { asks, retry: false };
-  }
-  const failed = (asks.failures.get(index) ?? 0) + 1;
-  const failures = new Map(asks.failures).set(index, failed);
-  if (failed >= CROP_TRIES) {
-    return { asks: { ...asks, failures }, retry: false };
-  }
-  const readings = new Set(asks.readings);
-  readings.delete(index);
-  return { asks: { id: of, readings, failures }, retry: true };
-}
-
-/** Each recorded reading's pixels, by its index, for the recording `id`. */
 export interface Crops {
   readonly id: number;
   readonly pictures: ReadonlyMap<number, Picture>;
 }
 
-/** No recording's pixels. */
 export const NO_CROPS: Crops = { id: -1, pictures: new Map() };
 
 /**

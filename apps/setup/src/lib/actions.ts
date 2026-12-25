@@ -12,28 +12,17 @@ import {
   type UndoDef,
 } from './bindings.ts';
 import { type Guarded, clickBlocked, keysBlocked } from './antiCheat.ts';
-import { clickApps, clickName } from './click.ts';
-import {
-  appName,
-  hasControl,
-  openTarget,
-  soundFile,
-  spellKeys,
-  trimmed,
-  typedNumber,
-  typedPath,
-  utf8Bytes,
-} from './text.ts';
+import { clickName, savedApps } from './click.ts';
+import { andList } from './reference.ts';
+import { keysOf } from './tables.ts';
+import { hasControl, openTarget, soundFile, spellKeys, trimmed, typedNumber, typedPath, utf8Bytes } from './text.ts';
 
-/** `step` with its first letter in capitals, to start a sentence. */
 function capital(step: string): string {
   return `${step.charAt(0).toUpperCase()}${step.slice(1)}`;
 }
 
-/** The kinds of action, as the saved files name them. */
 export type ActionKind = ActionDef['kind'];
 
-/** A saved action of one kind. */
 type SavedAction<Kind extends ActionKind> = Extract<ActionDef, { readonly kind: Kind }>;
 
 /** Whose media or volume an action changes: the current player or the system, or one application. */
@@ -54,14 +43,11 @@ export interface ActionDraft {
   readonly app: string;
   /** The keys to press, such as `Ctrl+Shift+M`. */
   readonly keys: string;
-  /** What an open action opens, as typed: a full path or a web link. */
   readonly opens: string;
-  /** The WAV file a sound action plays, as typed. */
   readonly sound: string;
   /** The ID of the saved application a click clicks in, or empty before one is picked. */
   readonly clickApp: string;
   readonly button: ClickButtonDef;
-  /** How a click reaches its window. */
   readonly delivery: ClickDeliveryDef;
   /** Whether a click with the cursor gives the focus back to the window that was in front. */
   readonly returnFocus: boolean;
@@ -69,7 +55,6 @@ export interface ActionDraft {
   readonly at: ClickAtDef | null;
 }
 
-/** A new action row of `kind`. */
 export function newAction(key: number, kind: ActionKind = 'media'): ActionDraft {
   return {
     key,
@@ -94,11 +79,6 @@ export function unusedKey(actions: readonly ActionDraft[]): number {
   return actions.reduce((next, action) => Math.max(next, action.key + 1), 0);
 }
 
-/** The keys of `table` in its order, with their type, which `Object.keys` leaves as `string`. */
-function keysOf<Key extends string>(table: Readonly<Record<Key, unknown>>): readonly Key[] {
-  return Object.keys(table).filter((key): key is Key => key in table);
-}
-
 /** What each media command does, as an action's name, in the order the action menu offers them. */
 const MEDIA_NAMES: Readonly<Record<MediaCommand, string>> = {
   pause: 'Pause media',
@@ -107,7 +87,6 @@ const MEDIA_NAMES: Readonly<Record<MediaCommand, string>> = {
   previous: 'Previous track',
 };
 
-/** One choice of the action menu. */
 export interface ActionChoice {
   readonly label: string;
   /** What picking it sets on a row, which keeps everything else. */
@@ -139,7 +118,9 @@ function namedApp(draft: ActionDraft, step: string): { readonly app: string | nu
   if (hasControl(app)) {
     return `The application name in ${step} has a tab or line break in it. Remove it.`;
   }
-  return appName(app) === null ? `The application name in ${step} is too long to save. Shorten it.` : { app };
+  return utf8Bytes(app) > LIMITS.maxActionAppBytes
+    ? `The application name in ${step} is too long to save. Shorten it.`
+    : { app };
 }
 
 /**
@@ -271,58 +252,33 @@ const ACTION_KINDS: { readonly [Kind in ActionKind]: ActionEntry<Kind> & InputPo
     blocked: (draft, watched, apps) =>
       draft.clickApp === ''
         ? null
-        : clickBlocked(watched, clickApps(apps).find((app) => app.id === draft.clickApp) ?? null),
+        : clickBlocked(watched, savedApps(apps).find((app) => app.id === draft.clickApp) ?? null),
   },
 };
 
-/** The action menu's choices, in its order. */
 export const ACTION_CHOICES: readonly ActionChoice[] = keysOf(ACTION_KINDS).flatMap(
   (kind) => ACTION_KINDS[kind].choices,
 );
 
-/** Whether the row `action` is what `choice` picks, so the action menu shows that choice for it. */
 export function isPicked(choice: ActionChoice, action: ActionDraft): boolean {
   return choice.picks.kind === action.kind && (choice.picks.command ?? action.command) === action.command;
 }
 
-/**
- * Hands the saved `action` to `use` with its kind's entry: the one place a saved action meets its entry, since the
- * compiler cannot tell which entry an action of any kind indexes.
- */
-function described<Result>(
-  action: ActionDef,
-  use: <Kind extends ActionKind>(entry: ActionEntry<Kind>, action: SavedAction<Kind>) => Result,
-): Result {
-  switch (action.kind) {
-    case 'media':
-      return use(ACTION_KINDS.media, action);
-    case 'volume':
-      return use(ACTION_KINDS.volume, action);
-    case 'keys':
-      return use(ACTION_KINDS.keys, action);
-    case 'open':
-      return use(ACTION_KINDS.open, action);
-    case 'sound':
-      return use(ACTION_KINDS.sound, action);
-    case 'click':
-      return use(ACTION_KINDS.click, action);
-  }
+/** The entry of `kind`, typed by it: the compiler takes a saved action of any kind for its own kind's entry. */
+function entryOf<Kind extends ActionKind>(kind: Kind): ActionEntry<Kind> {
+  return ACTION_KINDS[kind];
 }
 
 /** An action in a few words, such as `Pause media · Player.exe`; `named` names a saved application by its ID. */
 export function actionText(action: ActionDef, named: (id: string) => string): string {
-  return described(action, (entry, saved) => entry.text(saved, named));
+  return entryOf(action.kind).text(action, named);
 }
 
-/** The editor's row of the saved `action`: a new row of its kind, with what the action says. */
 export function draftedAction(action: ActionDef, key: number): ActionDraft {
-  return described(action, (entry, saved) => ({ ...newAction(key, saved.kind), ...entry.drafted(saved) }));
+  return { ...newAction(key, action.kind), ...entryOf(action.kind).drafted(action) };
 }
 
-/**
- * The action the row `draft` describes, the automation's `step`, such as `action 2` or `undo step 1`, or the next
- * thing to fill in.
- */
+/** The action `draft` describes, or the next thing to fill in; `step` names it, such as `undo step 1`. */
 export function buildAction(draft: ActionDraft, step: string): ActionDef | string {
   return ACTION_KINDS[draft.kind].build(draft, step);
 }
@@ -381,19 +337,14 @@ function undoClauses(keys: readonly UndoKey[], undoable: boolean): readonly stri
   ];
 }
 
-/** `clauses` as a sentence's list of what undo puts back, such as `a, b and c`. */
-function putBack(clauses: readonly string[]): string {
-  return clauses.length < 2 ? clauses.join('') : `${clauses.slice(0, -1).join(', ')} and ${clauses.at(-1) ?? ''}`;
-}
-
 /** What undo does for `actions`, as a sentence, or null when none of them can be undone. */
 export function undoText(actions: readonly ActionDef[]): string | null {
-  const joined = putBack(undoClauses(actions.map(undoKey), true));
+  const joined = andList(undoClauses(actions.map(undoKey), true));
   return joined === '' ? null : `${joined.charAt(0).toUpperCase()}${joined.slice(1)}.`;
 }
 
 /** Everything putting back puts back, as a sentence, for an automation whose actions are not all filled in. */
-export const UNDO_PUTS_BACK = `Putting back puts back what it can: ${putBack(undoClauses(keysOf(UNDO_WORDS), true))}.`;
+export const UNDO_PUTS_BACK = `Putting back puts back what it can: ${andList(undoClauses(keysOf(UNDO_WORDS), true))}.`;
 
 /** The undo step that puts back what the actions changed, as the undo's menu names it. */
 export const PUT_BACK = 'Put back what it changed';
@@ -420,17 +371,14 @@ export interface UndoDraft extends ActionDraft {
   readonly putBack: boolean;
 }
 
-/** A new undo row: one that puts back, or a new action row of `kind`. */
 export function newUndo(key: number, putBack: boolean, kind: ActionKind = 'media'): UndoDraft {
   return { ...newAction(key, kind), putBack };
 }
 
-/** The editor's row of the saved undo step `step`. */
 export function draftedUndo(step: UndoDef, key: number): UndoDraft {
   return step === 'putBack' ? newUndo(key, true) : { ...draftedAction(step.action, key), putBack: false };
 }
 
-/** The undo step the row `draft` describes, undo step `position`, or the next thing to fill in. */
 export function buildUndo(draft: UndoDraft, position: number): { readonly step: UndoDef } | string {
   if (draft.putBack) {
     return { step: 'putBack' };
@@ -439,7 +387,6 @@ export function buildUndo(draft: UndoDraft, position: number): { readonly step: 
   return typeof action === 'string' ? action : { step: { action } };
 }
 
-/** The undo step `step` in a few words; `named` names a saved application by its ID. */
 export function undoStepText(step: UndoDef, named: (id: string) => string): string {
   return step === 'putBack' ? PUT_BACK : actionText(step.action, named);
 }

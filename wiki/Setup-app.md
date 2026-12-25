@@ -51,10 +51,9 @@ This page covers what the user guide leaves out.
   up by name. Until then the draft has no value and cannot be saved. The
   pages' lists are read on a timer, except while a screen holds the capture,
   and after each save; the reads are numbered, so an answer that arrives after
-  a newer one is dropped (`lib/reads.ts`), and the editor can tell what is
-  still on its way from what a newer read shows to be gone. When a flow shows
-  because another ended, the focus lands on the control the next step is taken
-  with (`lib/landing.ts`).
+  a newer one is dropped, and the editor can tell what is still on its way from
+  what a newer read shows to be gone. When a flow shows because another ended,
+  the focus lands on the control the next step is taken with (`lib/landing.ts`).
 - **Application editor.** A new application's match starts from the picked
   window's title, class, and executable and requires only the executable, with
   no fallback. An application that an automation uses cannot be removed. The
@@ -236,9 +235,7 @@ This page covers what the user guide leaves out.
   check's kind changes or a state check's states no longer line up with the
   fixes' pictures: each state has to keep its picture or its name, in the same
   place. A fix that stays keeps the reference it reads with, so a fix still
-  names a reference only when it differs from the value's. A value saved
-  without a `pin` keeps none while the edit names the side guessed from its
-  region, so an edit that changes nothing writes nothing. Two values of an
+  names a reference only when it differs from the value's. Two values of an
   application cannot share a name: `AppFile::check` refuses a file in which
   two values, or two references, have names that match with spaces at either
   end trimmed and ASCII letters' case ignored, as automations and applications
@@ -269,9 +266,7 @@ This page covers what the user guide leaves out.
   what a reference learned, to show what is left to teach, so finding text,
   recording, and what is missing go by it. A reference is set up only in its
   own capture, from the References page. The save shapes the list
-  (`expected_characters` in `check_spec.rs`) and caps it; the cap holds where
-  a list is set or changed, so a saved value with a longer list, written by
-  hand, still takes a fix or an edit that leaves the list alone.
+  (`expected_characters` in `check_spec.rs`).
   `lib/expected.ts` reads a saved list as one set of characters, so one
   written by hand shows as its characters and the next save writes it in
   order. The learned characters are those of the saved samples, the labeled
@@ -362,9 +357,8 @@ a `.` are shapes alike.
   shapes, so no frame is kept to count it. These are counts of what the
   recording saw. They are not a match score and say nothing of whether a label
   is right, so the UI shows them as counts and never as a percentage.
-- **Bounds.** Recording runs until the user stops it. The shapes it holds and
-  the readings it counts are bounded, the shapes by the glyphs a reference
-  learns. A frame that does not fit is not counted and makes the recording
+- **Bounds.** Recording runs until the user stops it. The shapes it holds are
+  bounded by the glyphs a reference learns. A frame that does not fit is not counted and makes the recording
   full: it keeps and counts no more, and its view says why in words. What the
   kept readings hold is not bounded by a number: a kept reading holds its crop
   at four bytes a pixel, so it grows with the region the user draws, to
@@ -750,19 +744,19 @@ so the runtime never reads them ([Drafts](#drafts)).
 Each application is a folder in `%APPDATA%\AppyTappy\apps\`, named by an ID
 made from its executable. The folder holds `app.json` and the pictures it
 needs: each reference's samples, named `ref-{reference}-{n}.png`, and each
-state check's pictures, named after its value and the state's place, such as
-`status-1.png`, transparent where the state's selection leaves the background
-out ([Saved pictures](Screen-regions.md#saved-pictures)). A fix's pictures add
-a number, such as `status-2-1.png`, and so do the pictures of a drawing whose
-states an edit took again. Each new set takes the smallest number no saved
-picture of the value has, so a save never overwrites a picture the saved file
-still names. The automations live in one file, `%APPDATA%\AppyTappy\automations.json`,
-and each names its value by application ID and value ID. The settings live in
+state check's pictures, named after its value, their set and the state's
+place, such as `status-1-1.png`, transparent where the state's selection
+leaves the background out ([Saved pictures](Screen-regions.md#saved-pictures)).
+A value's drawing is one set, and so is each of its fixes. Each new set takes
+the smallest number no saved picture of the value has, so a save never
+overwrites a picture the saved file still names. An import names the pictures
+of a value's drawing without the set, such as `status-1.png`. The automations
+live in one file, `%APPDATA%\AppyTappy\automations.json`, and each names its
+value by application ID and value ID. The settings live in
 `%APPDATA%\AppyTappy\settings.json`, and a setting the file leaves out takes
 its default. A click that looks for a picture names it by file name, and the
-picture is in the `clicks` folder beside `automations.json`.
-[Pictures kept](#pictures-kept) says what each picture holds and when it is
-removed.
+picture is in the `clicks` folder beside `automations.json`. [Pictures
+kept](#pictures-kept) says what each picture holds and when it is removed.
 
 `appytappy-config` owns the formats (`app_file.rs`, `automation_file.rs`,
 `settings_file.rs`), the IDs and picture file names (`names.rs`), and the
@@ -816,8 +810,8 @@ those files are saved again. An application's `overlay` is left out until the
 user first turns the panel on.
 
 Each save writes a temporary file and renames it over the old one, so a crash
-never leaves half a file; a later save in that folder removes a temporary file
-that a crash left between the two steps, once it is ten minutes old. A file
+never leaves half a file; a temporary file that a crash left between the two
+steps is replaced by the next save of the same file. A file
 that cannot be read is listed with the reason and left alone; an automations
 file that cannot be read as a whole, such as one with another format version,
 is not replaced: until it is fixed, the setup app saves no automations,
@@ -945,12 +939,11 @@ saved file is held to and takes nothing else from it:
 
 `pack` holds what it exports to the same rules. It packs each picture as it
 reads it and stops at the first that takes what the zip file holds past
-`MAX_SHARED_BYTES`, so it reads no picture after that one, and it reads no
-picture beyond one byte past `MAX_SHARED_BYTES`. It then reads back what it
-packed with `unpack` and refuses what that refuses, such as pictures that hold
-more bytes or pixels than an import reads. So what AppyTappy exports is what
-it imports; a property test packs and unpacks generated definitions. A refused
-export says what to change when the pixels are the cause.
+`MAX_SHARED_BYTES`, so it reads no picture after that one. It then reads back
+what it packed with `unpack` and refuses what that refuses, such as pictures
+that hold more bytes or pixels than an import reads. So what AppyTappy exports
+is what it imports. A refused export says what to change when the pixels are
+the cause.
 
 `read_shared` answers each application of the file with a name for a new
 application that no saved application, and no application before it in the
@@ -970,10 +963,10 @@ length. Then, for each application:
   application editor does (`AppStore::create`). It never writes into a folder
   that is there, and removes the folder again when the save fails. When the
   ID's name is taken by something the store does not list, a file or on
-  Windows a folder that differs only in case, it takes the next ID, and gives
-  up after a few. The import refuses a name that a saved application has, or
-  that another new application of the file takes. The page offers the file's
-  class in the dialog unless it is `none`, which only the user's own pick sets.
+  Windows a folder that differs only in case, it takes the next ID. The import
+  refuses a name that a saved application has, or that another new application
+  of the file takes. The page offers the file's class in the dialog unless it
+  is `none`, which only the user's own pick sets.
 - `into` adds its values and references to a saved application
   (`sharing::add_into`). Each takes an ID and a name the application does not
   use. A value's number check and fixes read with the new ID of the reference
@@ -1092,9 +1085,8 @@ by window size, so a value can have several, each finished from its own row.
 A fix draft copies how its value is read (`fixDraft`); once the value's
 check, colors, or states are edited, the draft no longer fits it, and its row
 says so and offers only **Delete** (`fixOutdated` in `lib/captureDraft.ts`).
-A reference draft takes its reference again from the application's file when
-it is finished (`refreshedEditing`), and only a reference's capture opens with
-a reference editor.
+A reference draft opens on the reference as it is saved now, and only a
+reference's capture opens with a reference editor.
 Removing an application deletes the drafts that belong to it, and deleting a
 value its fix drafts (`DraftStore::delete_where`), since nothing could finish
 them; that is best effort, and one that stays says it can only be deleted. Finishing a draft opens its flow; a value, fix,
@@ -1170,10 +1162,8 @@ and keeps them in `clicks` with the others.
 
 A number, bar fill, or color value saves no picture of its own. Nothing else
 AppyTappy writes holds pixels: the runtime's log and its [trace](Trace.md)
-hold names, readings, and timings as text, `setup.log` holds each command's
-name, time, and failure as text, never its arguments or its answer, and the
-[MCP server](Development.md#tools)'s `screen_sample` answers the colors of
-single points of the screen. A
+hold names, readings, and timings as text, and `setup.log` holds each command's
+name, time, and failure as text, never its arguments or its answer. A
 [debug bundle](#debug-page) copies the picture files above into the zip file
 the user saves, a draft's screenshots among them, and only when the user
 includes them. Each draft's `draft.json` goes in either way, as each
@@ -1193,9 +1183,8 @@ is the background the find's characters stand out from.
 
 - Each save of an application's file removes the pictures in its folder that
   the file as saved does not name (`AppStore::save`). So the pictures of a deleted value, fix, or reference
-  go with it; a save that fails takes back the pictures it wrote, since the
-  file still saved does not name them; and pictures left by a save that the
-  program ended in the middle of go with the application's next save.
+  go with it, and pictures left by a save that failed or that the program ended
+  in the middle of go with the application's next save.
 - A click's picture is written when its target is set up, before its
   automation is saved. Each save of the automations removes the click
   pictures that neither a saved automation nor a saved draft names, and so
@@ -1216,9 +1205,8 @@ is the background the find's characters stand out from.
   in those folders stays, such as one the user put there, and so does a
   picture that a file edited by hand names. Removing an application removes
   its folder with everything in it.
-- A temporary file that a crash left goes at the next save in its folder, as
-  [Saved files](#saved-files) describes, and one in `clicks` goes with the
-  click pictures.
+- A temporary file that a crash left is replaced by the next save of the same
+  file, as [Saved files](#saved-files) describes.
 - Nothing is removed when AppyTappy Setup starts. An application whose file
   cannot be read keeps every picture, and so do the click pictures while the
   automations file or the drafts folder cannot be read, since nothing says
@@ -1228,7 +1216,7 @@ is the background the find's characters stand out from.
   again or the user deletes it, which its row says. It keeps its own
   screenshots until it is deleted.
 - The uninstaller's **Delete the application data** removes the drafts folder
-  with the saved files and the logs ([Installer](Installer.md)).
+  with the saved files, the logs, and the traces ([Installer](Installer.md)).
 
 ## Debug page
 
@@ -1270,12 +1258,11 @@ The same setting adds debug details to the editors. The page asks for them
 only while `showDebug` is true, so with it off they cost nothing:
 
 - `explain_reading` and `explain_watched` score the region of the newest frame
-  that the value editor's check or the automation editor's watch read, with
-  `Check::explain` from `appytappy-sources`. A read decides with the same
-  scores, and the state marked as read comes from a read of the same region, so
-  the scores and the state marked as read always agree. A failed read keeps its
-  reason beside the scores, even when scoring succeeds; the runtime never asks
-  for them. The live reading above them is its own read, so it can come from a
+  that the value editor's check or the automation editor's watch read. A read
+  decides with the same scores, and the state marked as read comes from a read
+  of the same region, so the two always agree. A failed read keeps its reason
+  beside the scores, even when scoring succeeds; the runtime never asks for
+  them. The live reading above them is its own read, so it can come from a
   frame before or after. The page asks less often than it reads, as scoring a
   number checks each character against every glyph.
 - `capture_outline` builds the saved application's capture as the runtime
@@ -1283,13 +1270,14 @@ only while `showDebug` is true, so with it off they cost nothing:
   saved value with where it reads or why it does not. The page draws them over
   the screenshot and asks again when the window size or the saved file changes.
 - `window_scores` compares each window that the picker lists with the match
-  being edited, field by field, with the same matching the runtime uses. With
-  scores, the window list takes each window's label from its score, so the
-  label and the score come from the same read of the windows.
+  being edited, field by field, with the same matching the runtime uses. The
+  editor asks for it with debug details off too, since the window list's labels
+  come from it. The details add the score.
 
-Every command passes its own name to `ask` or `try_ask`, which a test in
-`bindings.rs` checks against the command table. `debug_bundle` passes its name
-to `record_command` once the bundle is packed instead. The work then records
+Every command passes its own name to `ask` or `try_ask`: the `commands!` macro
+does it for each of its rows, and a test in `bindings.rs` checks the commands
+written out. `debug_bundle` passes its name to `record_command` once the bundle
+is packed instead. The work then records
 how long the command took from being sent, and why it failed, in `SetupLog`,
 which the owner thread holds and opens only while `showDebug` is true. Loading
 or saving the settings opens or closes it.
@@ -1321,14 +1309,9 @@ UPDATE_BINDINGS=1 cargo test -p appytappy-setup bindings
 ```
 
 Every generated type is readonly all the way down. A `u64`, such as a window
-handle or a time, reaches the page as a `number`, and the test fails when a
-field would become a `bigint`, which JSON does not carry. The field says so
-with `#[cfg_attr(test, ts(type = "number"))]` in the setup app, or
-`#[cfg_attr(feature = "ts", ts(type = "number"))]` in `appytappy-config`,
-because only those builds derive the types. A command's own `u64` argument or
-answer is `U64AsNumber` in the table, or `OptionalU64AsNumber` when it can be
-missing, and a picture it answers as raw bytes is `Pixels`, which `api.ts`
-decodes. A file the page sends is `Upload<T>`, the command's only argument,
+handle or a time, reaches the page as a `number`, so it must stay below 2^53.
+A picture a command answers as raw bytes is `Pixels` in the table, which
+`api.ts` decodes. A file the page sends is `Upload<T>`, the command's only argument,
 which `api.ts` sends as the request's raw body with a `T` about it, as
 [Sharing](#sharing) describes. The page imports the types from
 `bindings.ts` and calls the commands through `api.ts`.
@@ -1337,7 +1320,9 @@ The file also holds what the page checks a draft against before it saves
 (`LIMITS`, `KEY_NAMES`, `SHORTCUT_KEYS`, `ACTIONS`, `TRACE_CATEGORIES`,
 `NO_STATE`, and `DEFAULT_SETTINGS`). The test reads them from
 `appytappy-config`, so the page and the save agree, and the save still checks
-everything again. The UI's formatting and lint checks skip both generated
+everything again. The test also writes `apps/setup/tests/parseCases.ts`, what
+the Rust side makes of sample texts and click spots, which the page's own
+readers must match. The UI's formatting and lint checks skip the generated
 files, and its unused-type check skips `bindings.ts`.
 
 What the page knows of each kind of check is one entry of `CHECKS` in
@@ -1371,7 +1356,9 @@ in the window itself. `PARSE_CASES` holds what the Rust side makes of a fixed
 list of samples, one for each way a parser accepts or refuses, and where
 sample spots land in sample windows, and
 `apps/setup/tests/parse-cases.test.ts` fails when the page reads one
-differently. A parser that gains a rule needs a sample for it in
+differently. An app name's rules and a path's or link's length and control
+characters have no samples: the action row checks them (`lib/actions.ts`), and
+its own tests cover them. A parser that gains a rule needs a sample for it in
 `bindings.rs`.
 
 ## Running it

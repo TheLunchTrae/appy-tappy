@@ -37,8 +37,8 @@ On the Automations page, select **New automation**. To change one, select
    While the value's application is open, the editor reads the value about
    twice a second and says what it reads now and whether the condition is
    true, so you can try a target before you save it. It says so when the
-   application is not open, or when the value doesn't read at the window's
-   [size](Values.md#window-size) now.
+   application is not open or is minimized, or when the value doesn't read at
+   the window's [size](Values.md#window-size) now.
 
 3. **Do, in order.** Add any number of [actions](#actions), and move them up
    or down.
@@ -129,7 +129,10 @@ recording, so to press Escape, type `Escape`.
 
 AppyTappy presses keys only into the application the automation watches, and
 only while that application's window is in front. If another window is in
-front, it presses nothing.
+front, it presses nothing. It also presses nothing while you hold a Ctrl, Alt,
+Shift, or Win key that isn't part of the key press, since the application would
+take the two together as another shortcut. The
+[log](Troubleshooting.md#appytappys-log) says so.
 
 Key presses work only for an application whose anti-cheat is set to **None**,
 on the Applications page or when you add or edit the application. Every

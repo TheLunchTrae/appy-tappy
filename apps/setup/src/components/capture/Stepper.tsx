@@ -1,6 +1,5 @@
 import type { Step } from '../../lib/captureDraft.ts';
 
-/** A step of setting up a value, as its tab names it. */
 export interface StepTab {
   readonly step: Step;
   readonly name: string;
@@ -17,7 +16,6 @@ export function stepTabs(picksReference: boolean): readonly StepTab[] {
   ];
 }
 
-/** What the button that goes on from the first step says. */
 export function nextFromWhere(picksReference: boolean): string {
   return picksReference ? 'Next: characters' : 'Next: how to read it';
 }
@@ -25,12 +23,10 @@ export function nextFromWhere(picksReference: boolean): string {
 interface Props {
   readonly tabs: readonly StepTab[];
   readonly current: Step;
-  /** Whether a step other than the current one has what it sets. */
   readonly done: (step: Step) => boolean;
   readonly onStep: (step: Step) => void;
 }
 
-/** The value's steps as tabs, numbered, with a tick on each finished one. */
 export function Stepper({ tabs, current, done, onStep }: Props) {
   return (
     <div className="stepper" role="group" aria-label="Steps">

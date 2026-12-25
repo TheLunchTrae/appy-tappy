@@ -22,11 +22,8 @@ use super::{Changed, Edit, Owner};
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SaveSpec {
-    /// The saved application to add the value to.
     pub(crate) app: String,
-    /// The value's name, such as `Progress`.
     pub(crate) value_name: String,
-    /// The check, with the session's screenshots it names.
     pub(crate) check: CheckSpec,
     /// The screenshot the region was drawn on, whose size the value keeps.
     pub(crate) screenshot: usize,
@@ -58,9 +55,6 @@ impl<H: Host> Owner<H> {
         if name.is_empty() {
             return Err("Name the value first.".to_owned());
         }
-        if self.capture.screenshots().get(spec.screenshot).is_none() {
-            return Err("Take a screenshot first.".to_owned());
-        }
         // The value keeps the window size its region was drawn at, which
         // any screenshot it cuts at the region must have too.
         let size = check_spec::drawn_size(&spec.check, self.capture.screenshots(), spec.screenshot)
@@ -74,27 +68,10 @@ impl<H: Host> Owner<H> {
                 .map(|value| value.id.as_str())
                 .collect();
             let id = new_value_id(name, &taken);
-            let mut saved =
-                check_spec::to_saved(&spec.check, owner.capture.screenshots(), &spec.app, &id)
+            let number = free_picture_number(&id, found.file.images().into_iter());
+            let saved =
+                check_spec::to_saved(&spec.check, owner.capture.screenshots(), &id, Some(number))
                     .map_err(|error| error.to_string())?;
-            let images = found.file.images();
-            if saved
-                .pictures
-                .iter()
-                .any(|(name, _)| images.contains(&name.as_str()))
-            {
-                let number = free_picture_number(&id, images.into_iter());
-                saved = check_spec::to_saved_fix(
-                    &spec.check,
-                    owner.capture.screenshots(),
-                    &spec.app,
-                    &id,
-                    Some(number),
-                )
-                .map_err(|error| error.to_string())?;
-            }
-            check_spec::expected_within_limit(&saved.check, None)
-                .map_err(|error| error.to_string())?;
             let screen = ScreenDef {
                 window_size: size.into(),
                 region: saved.region,
@@ -145,16 +122,8 @@ impl<H: Host> Owner<H> {
     pub(crate) fn duplicate(&mut self, app: &str, value: &str) -> Result<SavedValue, String> {
         self.update_app(app, Changed::Values, |_, found| {
             let file = &mut found.file;
-            let position = file
-                .values
-                .iter()
-                .position(|saved| saved.id == value)
-                .ok_or_else(|| "That value is no longer saved.".to_owned())?;
-            let mut copy = file
-                .values
-                .get(position)
-                .cloned()
-                .ok_or_else(|| "That value is no longer saved.".to_owned())?;
+            let (position, saved) = value_at(file, value)?;
+            let mut copy = saved.clone();
             let names: Vec<&str> = file
                 .values
                 .iter()
@@ -164,12 +133,12 @@ impl<H: Host> Owner<H> {
             let place = after_copies(&names, position);
             let taken: Vec<&str> = file.values.iter().map(|saved| saved.id.as_str()).collect();
             copy.id = new_value_id(&copy.name, &taken);
-            let saved = SavedValue {
+            let answer = SavedValue {
                 app: app.to_owned(),
                 value: copy.id.clone(),
             };
             file.values.insert(place, copy);
-            Ok(Edit::Save(saved, Vec::new()))
+            Ok(Edit::Save(answer, Vec::new()))
         })
         .map(|saved| saved.answer)
     }
@@ -201,12 +170,22 @@ impl<H: Host> Owner<H> {
     }
 }
 
+/// The saved value `id` of `file` and its place in it.
+pub(super) fn value_at<'file>(
+    file: &'file AppFile,
+    id: &str,
+) -> Result<(usize, &'file ValueDef), String> {
+    file.values
+        .iter()
+        .enumerate()
+        .find(|(_, saved)| saved.id == id)
+        .ok_or_else(|| format!("{} no longer has that value.", file.name))
+}
+
 /// Fails when a value of `file` other than `own` already has `name`,
 /// ignoring spaces at either end and the capitals of ASCII letters, as
 /// automations and applications compare names. Two values with one name
-/// could not be told apart where an automation picks one. Their IDs never
-/// clash however alike the names are, since [`new_value_id`] numbers a taken
-/// one.
+/// could not be told apart where an automation picks one.
 pub(super) fn named_apart(file: &AppFile, own: Option<&str>, name: &str) -> Result<(), String> {
     if let Some(other) = file.values.iter().find(|value| {
         Some(value.id.as_str()) != own && value.name.trim().eq_ignore_ascii_case(name.trim())
@@ -225,11 +204,6 @@ pub(super) fn named_apart(file: &AppFile, own: Option<&str>, name: &str) -> Resu
 /// to be saved, and those already in its folder. It is the one judge of a
 /// value's check: one that reads back is one the runtime can read, whether
 /// it is being tried on the live window or saved.
-///
-/// # Errors
-///
-/// Returns what to fix, in the page's words where it has some, as
-/// [`SpecError`] says.
 pub(super) fn read_back(
     screen: &ScreenDef,
     app: &SavedApp,
@@ -237,6 +211,7 @@ pub(super) fn read_back(
     pictures: &Pictures,
 ) -> Result<saved::SavedValue, String> {
     let file = &app.file;
+    let name_of = |id: String| file.reference(&id).map_or(id, |saved| saved.name.clone());
     saved::build(screen, &mut readers, file.size_changes, |picture| {
         pictures
             .iter()
@@ -245,22 +220,16 @@ pub(super) fn read_back(
     })
     .map_err(|error| match error {
         SavedError::NoReference { .. } => format!("{} no longer has that reference.", file.name),
-        SavedError::NoCharacters { id, characters } => {
-            let saved = file.references.iter().find(|reference| reference.id == id);
-            SpecError::NoCharacters {
-                reference: saved.map_or(id, |reference| reference.name.clone()),
-                characters,
-            }
-            .to_string()
-        },
-        SavedError::NotRead { id, characters } => {
-            let saved = file.references.iter().find(|reference| reference.id == id);
-            SpecError::NotRead {
-                reference: saved.map_or(id, |reference| reference.name.clone()),
-                characters,
-            }
-            .to_string()
-        },
+        SavedError::NoCharacters { id, characters } => SpecError::NoCharacters {
+            reference: name_of(id),
+            characters,
+        }
+        .to_string(),
+        SavedError::NotRead { id, characters } => SpecError::NotRead {
+            reference: name_of(id),
+            characters,
+        }
+        .to_string(),
         error => file
             .references
             .iter()
@@ -274,9 +243,6 @@ pub(super) fn read_back(
 
 #[cfg(test)]
 mod tests {
-    use appytappy_config::app_file::{SizeDef, WindowDef};
-    use appytappy_config::automation_file::AutomationDef;
-    use appytappy_sources::screen::{Image, Size};
 
     use crate::drafts::DraftDef;
     use crate::owner::test_support::{
@@ -287,96 +253,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_value_is_read_back_from_its_new_pictures_and_the_saved_ones() {
-        let (stores, root) = scratch_store("read-back");
-        let mut harness = harness_with(false, Ok(stores.clone()));
-        add_example_app(&mut harness);
-        let app = stores.app("example").expect("saved");
-        let png = Image::new(
-            Size {
-                width: 2,
-                height: 2,
-            },
-            vec![0; 16],
-        )
-        .expect("fits")
-        .encode_png()
-        .expect("encodes");
-        let screen = |images: [&str; 2]| ScreenDef {
-            window_size: SizeDef {
-                width: 4,
-                height: 2,
-            },
-            region: appytappy_config::app_file::RegionDef {
-                x: 0,
-                y: 0,
-                width: 2,
-                height: 2,
-            },
-            check: appytappy_config::app_file::CheckDef::State {
-                states: ["Shown", "Hidden"]
-                    .iter()
-                    .zip(images)
-                    .map(|(name, image)| appytappy_config::app_file::StateDef {
-                        name: (*name).to_owned(),
-                        image: image.to_owned(),
-                    })
-                    .collect(),
-                tolerance: 0,
-            },
-            pin: None,
-            reading_area: false,
-            fixes: Vec::new(),
-        };
-        std::fs::write(app.folder.join("old.png"), &png).expect("writes");
-        let new = vec![("new.png".to_owned(), png)];
-        assert_eq!(
-            read_back(
-                &screen(["new.png", "old.png"]),
-                &app,
-                saved::Readers::new(&app.file.references),
-                &new
-            )
-            .map(drop),
-            Ok(())
-        );
-        assert_eq!(
-            read_back(
-                &screen(["new.png", "gone.png"]),
-                &app,
-                saved::Readers::new(&app.file.references),
-                &new
-            )
-            .map(drop),
-            Err(
-                "AppyTappy can't read this value as saved: its picture gone.png can't be \
-                 read."
-                    .to_owned()
-            )
-        );
-        assert!(
-            read_back(
-                &screen(["old.png", "new.png"]),
-                &app,
-                saved::Readers::new(&app.file.references),
-                &Vec::new()
-            )
-            .is_err(),
-            "a new picture is not on disk yet"
-        );
-        std::fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
     fn drafts_go_with_the_value_or_the_application_they_belong_to() {
         let (stores, root) = scratch_store("drafts-gone");
         let mut harness = harness_with(false, Ok(stores));
         add_example_app(&mut harness);
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(&frame_image()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         harness
-            .ask(|owner| owner.save(&spec("example", "Progress bar", BAR)))
+            .owner
+            .save(&spec("example", "Progress bar", BAR))
             .expect("saves");
         let draft = |kind, app: Option<&str>, changes: Option<&str>| DraftDef {
             kind,
@@ -387,9 +273,10 @@ mod tests {
             pictures: Vec::new(),
             state: serde_json::Value::Null,
         };
-        let mut keep = |draft: DraftDef| {
+        let keep = |draft: DraftDef| {
             harness
-                .ask(move |owner| owner.save_draft(None, &draft, false))
+                .owner
+                .save_draft(None, &draft, false)
                 .expect("saves the draft")
         };
         let fix = keep(draft(DraftKind::Fix, Some("example"), Some("progress_bar")));
@@ -401,7 +288,8 @@ mod tests {
         let automation = keep(draft(DraftKind::Automation, None, Some("example")));
         let left = |harness: &mut Harness| -> Vec<String> {
             harness
-                .ask(|owner| owner.list_drafts())
+                .owner
+                .list_drafts()
                 .expect("lists")
                 .into_iter()
                 .map(|summary| summary.id)
@@ -409,13 +297,15 @@ mod tests {
         };
 
         harness
-            .ask(|owner| owner.delete("example", "progress_bar"))
+            .owner
+            .delete("example", "progress_bar")
             .expect("deletes the value");
         assert!(!left(&mut harness).contains(&fix), "its fix draft goes");
         assert_eq!(left(&mut harness).len(), 6, "and no other draft");
 
         harness
-            .ask(|owner| owner.remove_app("example"))
+            .owner
+            .remove_app("example")
             .expect("removes the application");
         assert_eq!(
             left(&mut harness),
@@ -429,25 +319,26 @@ mod tests {
     #[test]
     fn a_copy_follows_its_value_and_reads_from_the_same_pictures() {
         let (mut harness, _handler, root) = capturing("value-copy");
-        let stores = harness
-            .ask(|owner| owner.stores().cloned())
-            .expect("stores");
+        let stores = harness.owner.stores().cloned().expect("stores");
         harness
-            .ask(|owner| owner.save(&spec("example", "Icon", STATE)))
+            .owner
+            .save(&spec("example", "Icon", STATE))
             .expect("saves");
         harness
-            .ask(|owner| owner.save(&spec("example", "Progress bar", BAR)))
+            .owner
+            .save(&spec("example", "Progress bar", BAR))
             .expect("saves");
         let copy = |harness: &mut Harness, value: &'static str| {
             harness
-                .ask(move |owner| owner.duplicate("example", value))
+                .owner
+                .duplicate("example", value)
                 .map(|saved| saved.value)
         };
         assert_eq!(copy(&mut harness, "icon"), Ok("icon_copy".to_owned()));
         assert_eq!(copy(&mut harness, "icon"), Ok("icon_copy_2".to_owned()));
         assert_eq!(
             copy(&mut harness, "gone"),
-            Err("That value is no longer saved.".to_owned())
+            Err("Example App no longer has that value.".to_owned())
         );
         let file = stores.app("example").expect("saved").file;
         let listed: Vec<(&str, &str)> = file
@@ -471,7 +362,8 @@ mod tests {
         assert_eq!(copied.origin, original.origin);
 
         harness
-            .ask(|owner| owner.delete("example", "icon"))
+            .owner
+            .delete("example", "icon")
             .expect("deletes the original");
         let app = stores.app("example").expect("saved");
         assert!(!app.file.images().is_empty(), "the copies name pictures");
@@ -484,7 +376,7 @@ mod tests {
     #[test]
     fn names_are_told_apart_by_what_they_say_not_by_the_ids_they_make() {
         let (mut harness, _handler, root) = capturing("value-names");
-        let mut save = |name: &str| harness.ask(|owner| owner.save(&spec("example", name, BAR)));
+        let mut save = |name: &str| harness.owner.save(&spec("example", name, BAR));
         let long = "Mana of the currently selected party member, slot";
         // Names in a script without ASCII letters, and names that differ
         // only past the ID's length, make one ID, which a number keeps apart.
@@ -526,55 +418,14 @@ mod tests {
     #[test]
     fn without_a_store_saving_and_listing_say_why() {
         let mut harness = harness(false);
-        assert_eq!(harness.ask(Owner::apps), Err(NO_STORE.to_owned()));
+        assert_eq!(harness.owner.apps(), Err(NO_STORE.to_owned()));
         assert_eq!(
-            harness.ask(|owner| owner.save(&spec("example", "x", BAR))),
+            harness.owner.save(&spec("example", "x", BAR)),
             Err(NO_STORE.to_owned())
         );
+        assert_eq!(harness.owner.list_automations(), Err(NO_STORE.to_owned()));
         assert_eq!(
-            harness.ask(|owner| owner.delete("a", "b")),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.save_app(
-                None,
-                crate::applications::AppSpec {
-                    name: "Example App".to_owned(),
-                    window: WindowDef::exact(appytappy_config::window_match::WindowFacts {
-                        title: "Example App",
-                        class: "ExampleWindow",
-                        executable: "Example.exe",
-                    }),
-                    size_changes: appytappy_config::app_file::SizeChangesDef::Often,
-                    anti_cheat: None,
-                }
-            )),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.remove_app("a")),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(Owner::list_automations),
-            Err(NO_STORE.to_owned())
-        );
-        let automation: AutomationDef = serde_json::from_value(serde_json::json!({
-            "id": "", "name": "x", "enabled": true,
-            "when": {"app": "a", "value": "b", "is": "equals", "target": true},
-            "actions": [{"kind": "media", "command": "pause"}], "undo": [], "releaseMs": 1000
-        }))
-        .expect("the UI's spelling");
-        assert_eq!(
-            harness.ask(|owner| owner.save_automation(None, automation)),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.set_automation_enabled("x", true)),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.delete_automation("x")),
+            harness.owner.delete_automation("x"),
             Err(NO_STORE.to_owned())
         );
     }

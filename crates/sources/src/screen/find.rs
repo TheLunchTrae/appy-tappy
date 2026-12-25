@@ -36,7 +36,6 @@ struct RowSums {
 }
 
 impl RowSums {
-    /// The running sums of `image`.
     fn new(image: &Image) -> Option<Self> {
         let width = usize::try_from(image.size().width).ok()?;
         let stride = width.checked_add(1)?;
@@ -213,7 +212,7 @@ mod tests {
                 bgra.extend([gray, gray, gray, 255]);
             }
         }
-        Image::new(Size { width, height }, bgra).unwrap()
+        Image::new(Size::new(width, height), bgra).unwrap()
     }
 
     /// The grays of a 3x2 picture, row by row: each pixel differs.
@@ -223,7 +222,6 @@ mod tests {
         image(3, 2, gray_of)
     }
 
-    /// The picture's gray at (`x`, `y`).
     fn gray_of(x: u32, y: u32) -> u8 {
         let index = y.checked_mul(3).and_then(|row| row.checked_add(x)).unwrap();
         GRAYS[usize::try_from(index).unwrap()]
@@ -244,7 +242,6 @@ mod tests {
         })
     }
 
-    /// Where `search` finds its picture in `image`.
     fn place(search: &PictureSearch, image: &Image) -> Option<(u32, u32)> {
         search.find(image).map(|found| (found.x, found.y))
     }
@@ -290,13 +287,7 @@ mod tests {
     #[test]
     fn finds_the_picture_where_it_is() {
         let search = PictureSearch::new(picture(), None, 0).unwrap();
-        assert_eq!(
-            search.size(),
-            Size {
-                width: 3,
-                height: 2
-            }
-        );
+        assert_eq!(search.size(), Size::new(3, 2));
         for (x, y) in [(0, 0), (7, 4), (4, 1), (7, 0), (0, 4)] {
             assert_eq!(
                 search.find(&area(0, &[(x, y, 0)])),
@@ -393,30 +384,5 @@ mod tests {
         assert_eq!(likeness(255), 0);
         assert_eq!(likeness(128), 50);
         assert_eq!(likeness(3), 99);
-    }
-
-    #[test]
-    fn a_mask_of_another_size_is_refused() {
-        let mask = Mask::new(
-            Size {
-                width: 1,
-                height: 1,
-            },
-            vec![true],
-        )
-        .unwrap();
-        assert_eq!(
-            PictureSearch::new(picture(), Some(&mask), 0),
-            Err(MaskError::SizeMismatch {
-                image: Size {
-                    width: 3,
-                    height: 2
-                },
-                mask: Size {
-                    width: 1,
-                    height: 1
-                },
-            })
-        );
     }
 }

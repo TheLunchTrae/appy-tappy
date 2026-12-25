@@ -19,12 +19,10 @@ export interface Kept<Kind extends DraftKind, State> {
   readonly state: State;
 }
 
-/** `state` as a draft of `kind` keeps it. */
 export function keep<Kind extends DraftKind, State>(kind: Kind, state: State): Kept<Kind, State> {
   return { format: DRAFT_FORMAT, kind, state };
 }
 
-/** Whether `value` is what a flow of `kind` keeps in a draft of this format. */
 export function isKept<K extends Kept<DraftKind, unknown>>(value: unknown, kind: K['kind']): value is K {
   return (
     typeof value === 'object' &&
@@ -71,7 +69,6 @@ export function draftProblem(def: DraftDef, apps: readonly AppSummary[]): string
   return null;
 }
 
-/** What a draft row says is still to do. */
 export function unfinishedText(missing: readonly string[]): string {
   return missing.length === 0 ? 'Ready to finish.' : `Not finished. ${missing.join(' ')}`;
 }
@@ -112,7 +109,6 @@ export function draftsWith(drafts: readonly DraftSummary[] | null, app: string):
   ).length;
 }
 
-/** What removing an application takes with it: how many `values` and how many `drafts`. */
 export function removalLoses(values: number, drafts: number): string {
   const parts = [
     values === 0 ? null : values === 1 ? 'value' : `${String(values)} values`,
@@ -134,17 +130,13 @@ export type DraftSaver = () => Promise<Saved>;
 /** Hears the flow's way to save its draft, or null once the flow goes. */
 export type ReportDraft = (save: DraftSaver | null) => void;
 
-/** What {@link useDraft} gives a flow. */
 interface DraftSaving {
   /** Whether the draft is saving or being deleted. */
   readonly saving: boolean;
-  /** Why the last save or delete of the draft failed, or null. */
   readonly error: string | null;
   /** Saves the draft and keeps the flow open, for a flow that closes itself once the save worked. */
   readonly save: DraftSaver;
-  /** Saves the draft and, once that worked, closes the flow. */
   readonly saveAndClose: () => Promise<void>;
-  /** Deletes the draft the flow finishes and, once that worked, closes the flow without saving its item. */
   readonly discard: () => Promise<void>;
   /** Removes the draft the flow finished, once its item is saved. */
   readonly finished: () => Promise<void>;

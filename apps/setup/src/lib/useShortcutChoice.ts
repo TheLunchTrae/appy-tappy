@@ -1,5 +1,3 @@
-// Choosing a new screenshot shortcut from the next keys pressed on a button.
-
 import { type KeyboardEvent, useState } from 'react';
 
 import { errorText } from './api.ts';
@@ -10,15 +8,10 @@ import { accelerator, shortcutLabel } from './shortcut.ts';
 export function useShortcutChoice(): {
   /** The shortcut as the settings hold it, such as `F9` or `Control+Shift+S`. */
   readonly shortcut: string;
-  /** The shortcut as the button shows it, such as F9. */
   readonly label: string;
-  /** Whether the next keys pressed on the button become the shortcut. */
   readonly choosing: boolean;
-  /** Why the new shortcut could not be saved, or null. */
   readonly saveError: string | null;
-  /** Starts choosing, or stops without a new shortcut. */
   readonly toggle: () => void;
-  /** Stops choosing without a new shortcut, such as when focus leaves the button. */
   readonly cancel: () => void;
   /** The button's key handler: while choosing, Escape stops and a shortcut's keys become the shortcut. */
   readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;

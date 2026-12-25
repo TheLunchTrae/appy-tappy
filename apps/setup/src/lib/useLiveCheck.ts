@@ -1,6 +1,4 @@
-// The check the capture screen sets up on the live frame, and what it reads.
-
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { EditPreview } from './bindings.ts';
 import { errorText, readValue } from './api.ts';
@@ -22,7 +20,6 @@ const CHECK_DELAY_MS = 250;
 /** How long the live reading waits between reads. */
 const READING_PAUSE_MS = 120;
 
-/** The trial being set up on the live window. */
 export interface LiveCheck {
   readonly state: CheckState;
   /** What saving the edit that is set would do; null for any other check and until one is set. */
@@ -76,13 +73,9 @@ export function trialOf<Spec>(
 }
 
 /**
- * Tries `trial` on the live window once what it tries has not changed for a moment, and reads the window with it
- * while it is set. A trial with the same key as the one before is the same trial: an edit of the draft that leaves
- * the spec as it was, such as an empty box added or moved, tries nothing again, even after it failed: the Rust side
- * judges the spec against the saved files and the session's screenshots and recording, which such an edit leaves as
- * they were. It is tried again when `again`
- * changes, which says that the same trial may answer otherwise now, as an edit does once the window has another
- * size.
+ * Tries `trial` on the live window once what it tries has not changed for a moment. An edit of the draft that leaves
+ * the trial's key as it was tries nothing again, even after it failed, since the Rust side would judge it the same.
+ * It is tried again when `again` changes, which says that the same trial may answer otherwise now.
  */
 export function useLiveCheck(trial: Trial, again: string | null): LiveCheck {
   const [state, setState] = useState<CheckState>({ kind: 'idle' });
@@ -126,7 +119,7 @@ export function useLiveCheck(trial: Trial, again: string | null): LiveCheck {
     );
   }, [key, again, reads]);
 
-  const readNow = useCallback(async (): Promise<void> => {
+  const readNow = async (): Promise<void> => {
     const asked = inForce.current;
     let answer: ReadAnswer;
     try {
@@ -136,7 +129,7 @@ export function useLiveCheck(trial: Trial, again: string | null): LiveCheck {
     }
     const now = inForce.current;
     reads.change((shown) => afterRead(shown, asked, now, answer));
-  }, [reads]);
+  };
   useRepeat(readNow, READING_PAUSE_MS, state.kind === 'set');
   return { state, preview, reads };
 }

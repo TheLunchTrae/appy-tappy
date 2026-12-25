@@ -37,7 +37,6 @@ const RECENT_S: u64 = 600;
 /// few calls rather than holding the owner thread.
 const WINDOWS: usize = 2;
 
-/// Nanoseconds in a second.
 const NS_PER_S: u64 = 1_000_000_000;
 
 /// How many bars the frame to action chart aims for.
@@ -74,14 +73,12 @@ impl TraceRange {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TraceMetrics {
-    /// How much of the file is read.
     pub(crate) progress: ReadProgress,
     /// The categories the file holds rows of. A number of another category
     /// was not recorded.
     pub(crate) recorded: Vec<TraceCategory>,
     /// How long the range covers up to the newest row: from where it starts,
     /// or from the first row when that is later.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) span_ns: u64,
     /// From a frame arriving to the action it led to starting.
     pub(crate) frame_to_action: Option<Spread>,
@@ -91,20 +88,13 @@ pub(crate) struct TraceMetrics {
     pub(crate) rule_handling: Option<Spread>,
     /// How long each automation's actions took to run.
     pub(crate) action_run: Option<Spread>,
-    /// How many values were read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) reads: u64,
-    /// How many values changed.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) changes: u64,
     /// How many automations' actions started.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) actions: u64,
     /// How many automations' actions failed.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) failed: u64,
     /// How many records the trace dropped.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) dropped: u64,
     /// Each value read, by application and then name.
     pub(crate) values: Vec<ValueMetrics>,
@@ -120,13 +110,9 @@ pub(crate) struct TraceMetrics {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReadProgress {
-    /// The file's name.
     pub(crate) file: String,
-    /// The file's size.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) bytes: u64,
     /// How much of it is read. Less than `bytes` while it is read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) read: u64,
     /// Why its rows cannot be read, such as a trace from another version.
     pub(crate) problem: Option<String>,
@@ -135,25 +121,20 @@ pub(crate) struct ReadProgress {
     pub(crate) skipped: bool,
 }
 
-/// One value's numbers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ValueMetrics {
     pub(crate) app: String,
     pub(crate) name: String,
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) reads: u64,
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) changes: u64,
     /// When it last changed, in the whole trace.
-    #[cfg_attr(test, ts(type = "number | null"))]
     pub(crate) last_change_ns: Option<u64>,
     /// How long its check took.
     pub(crate) check: Option<Spread>,
 }
 
-/// One automation's numbers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -161,13 +142,10 @@ pub(crate) struct AutomationMetrics {
     pub(crate) app: String,
     pub(crate) name: String,
     /// How many times its actions started.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) ran: u64,
     /// How many times its cooldown held it back.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) held: u64,
     /// How many times its actions failed.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) failed: u64,
     /// From a frame arriving to its actions starting.
     pub(crate) frame_to_action: Option<Spread>,
@@ -180,17 +158,11 @@ pub(crate) struct AutomationMetrics {
 pub(crate) struct Chart {
     /// How long each bar spans; bar `n` counts the times from `n` bars to
     /// `n + 1`.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) bar_ns: u64,
-    /// How many times each bar counts.
-    #[cfg_attr(test, ts(type = "number[]"))]
     pub(crate) counts: Vec<u64>,
     /// How many times come after the last bar, as a few far slower times
     /// would leave the rest too thin to read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) over: u64,
-    /// How many times in all.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) samples: u64,
 }
 
@@ -206,7 +178,6 @@ pub(crate) struct RowFilter {
     /// The application, or `None` for every one.
     pub(crate) app: Option<String>,
     /// Only rows that took longer than this, in nanoseconds.
-    #[cfg_attr(test, ts(type = "number | null"))]
     pub(crate) took_over_ns: Option<u64>,
     /// Text the row's thread, event, application, item, value or detail
     /// holds, in any case; empty for any row.
@@ -218,18 +189,13 @@ pub(crate) struct RowFilter {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TraceRows {
-    /// How much of the file is read.
     pub(crate) progress: ReadProgress,
     /// The newest rows it picks, at most [`SHOWN`], oldest first.
     pub(crate) rows: Vec<TraceRow>,
-    /// How many rows it picks.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) matching: u64,
     /// How many rows are held to pick from, the newest [`ROWS`].
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) held: u64,
     /// How many rows were read.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) total: u64,
     /// The applications the held rows name, in order.
     pub(crate) apps: Vec<String>,
@@ -330,7 +296,6 @@ struct Tally {
 }
 
 impl Tally {
-    /// Adds `count` at `time_ns`.
     fn add(&mut self, time_ns: u64, count: u64) {
         self.total = self.total.saturating_add(count);
         let second = time_ns / NS_PER_S;
@@ -383,7 +348,6 @@ struct Samples {
 }
 
 impl Samples {
-    /// Adds `sample`, from `time_ns`.
     fn add(&mut self, time_ns: u64, sample: u64) {
         if self.kept.len() == SAMPLES {
             self.kept.pop_front();
@@ -411,7 +375,6 @@ impl Samples {
     }
 }
 
-/// One value's counts and times.
 #[derive(Debug, Default)]
 struct ValueStats {
     reads: Tally,
@@ -420,7 +383,6 @@ struct ValueStats {
     checks: Samples,
 }
 
-/// One automation's counts and times.
 #[derive(Debug, Default)]
 struct AutomationStats {
     ran: Tally,
@@ -482,7 +444,6 @@ impl TraceView {
         }
     }
 
-    /// The file this view reads.
     pub(crate) fn path(&self) -> &Path {
         self.reader.path()
     }
@@ -490,10 +451,6 @@ impl TraceView {
     /// Reads on from where the last update stopped, at most [`WINDOWS`]
     /// windows of rows. A file shorter than what was read was replaced, so
     /// it is read again from its start.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from reading the file.
     pub(crate) fn update(&mut self) -> io::Result<()> {
         for _ in 0..WINDOWS {
             let mut rows = Vec::new();
@@ -520,7 +477,6 @@ impl TraceView {
         *self = Self::reading(reader);
     }
 
-    /// Adds `row` to the counts, the times and the held rows.
     fn add(&mut self, row: &TraceRow) {
         let category = category(&row.event);
         let time = row.time_ns;
@@ -629,7 +585,6 @@ impl TraceView {
         }
     }
 
-    /// How much of the file is read.
     fn progress(&self) -> ReadProgress {
         ReadProgress {
             file: self.reader.file_name(),
@@ -647,7 +602,6 @@ impl TraceView {
             .map(|span| self.newest_ns.saturating_sub(span))
     }
 
-    /// The metrics over `range`.
     pub(crate) fn metrics(&self, range: TraceRange) -> TraceMetrics {
         let from = self.from(range);
         let mut sampled = false;
@@ -787,7 +741,7 @@ fn category(event: &str) -> TraceCategory {
         "read" => TraceCategory::Readings,
         "changed" | "received" => TraceCategory::Changes,
         "handled" | "fired" | "held" | "released" => TraceCategory::Rules,
-        "queued" | "started" | "done" => TraceCategory::Actions,
+        "queued" | "started" | "done" | "undoing" | "undone" => TraceCategory::Actions,
         _ => TraceCategory::Lifecycle,
     }
 }
@@ -844,9 +798,9 @@ fn round_up(width: u64) -> u64 {
 mod tests {
     use std::fs::{self, OpenOptions};
     use std::io::Write as _;
-    use std::{env, process};
 
     use crate::debug::trace_file::{HEADER, WINDOW};
+    use crate::stores::scratch_folder;
 
     use super::*;
 
@@ -854,13 +808,7 @@ mod tests {
 
     /// A fresh trace file named `name`, holding `rows` under the header.
     fn trace(name: &str, rows: &[String]) -> PathBuf {
-        let folder = env::temp_dir().join(format!("appytappy-view-{name}-{}", process::id()));
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a folder left by an earlier run may or may not exist"
-        )]
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("folder");
+        let folder = scratch_folder(&format!("view-{name}"));
         let path = folder.join("trace-2026-11-12-100000.csv");
         fs::write(&path, format!("{HEADER}\n{}", lines(rows))).expect("write");
         path
@@ -939,7 +887,6 @@ mod tests {
         }
     }
 
-    /// The items of `rows`, oldest first.
     fn items(rows: &TraceRows) -> Vec<&str> {
         rows.rows.iter().map(|row| row.item.as_str()).collect()
     }
@@ -959,6 +906,16 @@ mod tests {
                 row(40, "done", "heal", "", &(5 * MS).to_string(), "", "ok"),
                 started(50, "mute", 40),
                 row(60, "done", "mute", "", &(7 * MS).to_string(), "", "failed"),
+                row(62, "undoing", "mute", "", "", &(61 * MS).to_string(), ""),
+                row(
+                    64,
+                    "undone",
+                    "mute",
+                    "",
+                    &(9 * MS).to_string(),
+                    "",
+                    "failed",
+                ),
                 row(70, "dropped", "", "4", "", "", ""),
             ],
         );
@@ -1142,21 +1099,19 @@ mod tests {
     }
 
     #[test]
-    fn a_trace_s_own_rows_count_as_lifecycle_rows() {
-        for event in [
-            "start", "part", "dropped", "snapshot", "reading", "stopped", "reloaded",
+    fn each_row_is_filed_under_its_category() {
+        for (event, expected) in [
+            ("snapshot", TraceCategory::Lifecycle),
+            ("received", TraceCategory::Changes),
+            ("handled", TraceCategory::Rules),
+            ("fired", TraceCategory::Rules),
+            ("held", TraceCategory::Rules),
+            ("released", TraceCategory::Rules),
+            ("queued", TraceCategory::Actions),
+            ("undoing", TraceCategory::Actions),
+            ("undone", TraceCategory::Actions),
         ] {
-            assert_eq!(category(event), TraceCategory::Lifecycle, "{event}");
-        }
-        assert_eq!(category("read"), TraceCategory::Readings);
-        for event in ["changed", "received"] {
-            assert_eq!(category(event), TraceCategory::Changes, "{event}");
-        }
-        for event in ["handled", "fired", "held", "released"] {
-            assert_eq!(category(event), TraceCategory::Rules, "{event}");
-        }
-        for event in ["queued", "started", "done"] {
-            assert_eq!(category(event), TraceCategory::Actions, "{event}");
+            assert_eq!(category(event), expected, "{event}");
         }
     }
 

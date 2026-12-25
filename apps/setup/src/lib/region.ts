@@ -20,7 +20,6 @@ export interface Rect {
   readonly height: number;
 }
 
-/** A corner the user can drag. */
 export type Corner = 'nw' | 'ne' | 'sw' | 'se';
 
 function clamp(value: number, low: number, high: number): number {
@@ -43,7 +42,6 @@ export function bounding(rects: readonly Rect[]): Rect | null {
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-/** Whether `a` and `b` are the same rectangle, or both missing. */
 export function sameRect(a: Rect | null, b: Rect | null): boolean {
   if (a === null || b === null) {
     return a === b;
@@ -77,7 +75,6 @@ export function across(corner: Corner): Corner {
   }
 }
 
-/** Where `corner` of `rect` is. */
 export function cornerAt(rect: Rect, corner: Corner): Point {
   return {
     x: corner === 'nw' || corner === 'sw' ? rect.x : rect.x + rect.width,
@@ -125,9 +122,13 @@ export function pixelAt(point: Point, bounds: Size): Point {
   };
 }
 
-/** Whether `point` lies inside `rect`. */
 export function contains(rect: Rect, point: Point): boolean {
   return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
+}
+
+/** Whether `a` and `b` share any pixel. */
+export function overlaps(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
 /** The largest size with `content`'s shape that fits in `space`. */

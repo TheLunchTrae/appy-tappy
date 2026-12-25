@@ -8,8 +8,6 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-[dependencies]
-
 [dev-dependencies]
 # The policy tests tokenize Rust syntax, including attributes inside macro
 # bodies, without mistaking comments or literals for code, and read the JSON
@@ -17,9 +15,8 @@ publish.workspace = true
 proc-macro2 = "1.0.107"
 serde.workspace = true
 serde_json.workspace = true
-syn = { version = "3.0.9", features = ["full"] }
-# The policy tests read Cargo manifests: the lint wall each package inherits,
-# and any custom target path, which the source scan rejects.
+syn = { version = "3.0.9", features = ["full", "visit"] }
+# The policy tests read Cargo manifests.
 toml = "1.1.8"
 
 # The lint wall lives at workspace scope so growth cannot silently shed it:
@@ -27,7 +24,7 @@ toml = "1.1.8"
 # `[lints] workspace = true`; tests/allow_policy.rs rejects missing opt-ins.
 # Profiles are only honored in this root manifest.
 [workspace]
-members = ["apps/mcp", "apps/runtime", "apps/setup/src-tauri", "crates/*"]
+members = ["apps/runtime", "apps/setup/src-tauri", "crates/*"]
 
 # Member packages inherit these with `field.workspace = true`.
 [workspace.package]
@@ -38,12 +35,7 @@ license = "GPL-3.0-only"
 repository = "https://github.com/TheLunchTrae/appy-tappy"
 publish = false
 
-# Dependencies that more than one package uses, so each version is written
-# once; a package names one with `name.workspace = true` and adds its own
-# features. Versions are ranges, not exact pins: Cargo.lock pins what builds,
-# and `cargo update -p <crate>` moves it within the range without a manifest
-# edit. The workspace's own crates carry the workspace version above, which a
-# minor release bumps here too.
+# A new minor version of the workspace, above, goes on its own crates here too.
 [workspace.dependencies]
 appytappy-actions = { version = "0.1.1", path = "crates/actions" }
 appytappy-config = { version = "0.1.1", path = "crates/config" }
@@ -57,9 +49,6 @@ serde_json = "1.0.154"
 ts-rs = "12.0.1"
 windows = "0.62.2"
 
-# Agent-optimized posture: the lint groups below are denied, and the only
-# sanctioned escape is a per-site `#[expect(lint, reason = "...")]`;
-# `#[allow]` is banned below.
 [workspace.lints.rust]
 future_incompatible = { level = "deny", priority = -1 }
 # 2018-edition idioms: borrows stay visible in paths (`Formatter<'_>`, not
@@ -73,10 +62,9 @@ missing_debug_implementations = "deny"
 missing_docs = "deny"
 unexpected_cfgs = "deny"
 unreachable_pub = "deny"
-# `unsafe` is denied, not forbidden, so the Windows adapters in
-# `appytappy-sources` can call Win32 APIs (wiki/Architecture.md#unsafe-code).
-# Each unsafe block carries a reasoned `#[expect(unsafe_code)]` and a SAFETY
-# comment; every other crate root keeps `#![forbid(unsafe_code)]`.
+# Denied, not forbidden, so the Windows adapters in `appytappy-actions`,
+# `appytappy-platform` and `appytappy-sources` can call Win32 APIs; see
+# wiki/Architecture.md#unsafe-code.
 unsafe_code = "deny"
 
 [workspace.lints.rustdoc]
@@ -133,10 +121,8 @@ print_stdout = "deny"
 clone_on_ref_ptr = "deny"
 rc_buffer = "deny"
 
-# Every unsafe block states why it is sound.
 undocumented_unsafe_blocks = "deny"
 
-# Dependency hygiene.
 wildcard_dependencies = "deny"
 
 # Lossy casts (truncation, wrap, sign loss) are denied by pedantic above:

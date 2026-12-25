@@ -48,10 +48,11 @@ select {
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-  }
+/* A heading takes focus only to mark the place, such as after a deleted row. */
+h1:focus,
+h2:focus,
+h3:focus {
+  outline: none;
 }
 
 /* Shell */
@@ -84,11 +85,6 @@ select {
   cursor: pointer;
 }
 
-.tab:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
 /* A question in the nav or the capture bar keeps to one line beside the controls. */
 .nav .confirm-none,
 .bar .confirm-none {
@@ -113,7 +109,6 @@ select {
   flex-shrink: 0;
 }
 
-/* The update notice keeps to one line at the nav's end. */
 .update {
   display: flex;
   align-items: center;
@@ -122,7 +117,8 @@ select {
   font-size: 12px;
 }
 
-.tab[aria-current='page'] {
+.tab[aria-current='page'],
+.page-tabs .tab[aria-selected='true'] {
   color: var(--text);
   border-bottom-color: var(--capture);
   font-weight: 600;
@@ -161,13 +157,21 @@ select {
   color: var(--muted);
 }
 
-.page-head .end {
+.page-head .end,
+.bar .end {
   margin-left: auto;
   display: flex;
   gap: 8px;
 }
 
 /* Controls */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .btn {
   white-space: nowrap;
   padding: 6px 14px;
@@ -175,12 +179,6 @@ select {
   background: var(--raise);
   border: 1px solid var(--line);
   cursor: pointer;
-}
-
-.btn:disabled,
-.btn[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .btn.primary {
@@ -213,8 +211,9 @@ select {
   gap: 5px;
 }
 
-.field > span,
-.field > label {
+/* A label's look yields to a class of its own, such as a warning's. */
+:where(.field) > span,
+:where(.field) > label {
   font-size: 12px;
   color: var(--muted);
 }
@@ -225,11 +224,6 @@ select {
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 6px 10px;
-}
-
-.input:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .seg {
@@ -253,11 +247,6 @@ select {
   cursor: pointer;
 }
 
-.seg button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 .seg button[aria-pressed='true'] {
   background: var(--raise);
   color: var(--text);
@@ -272,17 +261,6 @@ select {
 .seg button[aria-pressed='true'] small {
   color: inherit;
   opacity: 0.8;
-}
-
-.toggle-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-
-.range .input {
-  width: 64px;
-  flex: none;
 }
 
 .pill {
@@ -365,14 +343,13 @@ select {
   border-bottom-right-radius: 7px;
 }
 
-/* The heading of a group of rows, such as an application's values. */
 .table .group th {
   background: var(--raise);
   font-size: inherit;
   color: var(--text);
 }
 
-.table .group small {
+:where(.table .group) small {
   color: var(--muted);
   font-weight: 400;
   margin-left: 8px;
@@ -398,8 +375,8 @@ select {
 
 .swatch {
   display: inline-block;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 3px;
   border: 1px solid var(--line);
   vertical-align: -2px;
@@ -495,16 +472,12 @@ select {
   font-weight: 600;
 }
 
-/* The windows that fit an application equally well, listed in the side panel only as tall as they are. */
-.side .window-list {
-  flex: none;
-}
-
-.side > .btn {
-  align-self: flex-start;
-}
-
-.window-list button:disabled {
+.window-list button:disabled,
+.tab:disabled,
+.btn:disabled,
+.btn[aria-disabled='true'],
+.input:disabled,
+.seg button:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -515,7 +488,6 @@ select {
   color: var(--capture);
 }
 
-/* What a capture's stage shows in place of the window while none is captured. */
 .window-absent {
   flex: 1;
   min-height: 0;
@@ -529,21 +501,10 @@ select {
 .window-absent > div {
   margin: auto;
   padding: 24px;
-  max-width: 460px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  align-items: flex-start;
 }
 
 .window-absent h2 {
-  font-size: 16px;
-  font-weight: 600;
   margin-bottom: 6px;
-}
-
-.window-absent p {
-  color: var(--muted);
 }
 
 .window-absent .window-list {
@@ -557,6 +518,7 @@ select {
 }
 
 .actions {
+  position: relative;
   margin-top: auto;
   display: flex;
   flex-wrap: wrap;
@@ -586,12 +548,6 @@ select {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-
-.bar .end {
-  margin-left: auto;
-  display: flex;
-  gap: 8px;
 }
 
 .crumb {
@@ -624,14 +580,12 @@ select {
   user-select: none;
 }
 
-/* A zoomed picture pans by scrolling. */
 .scroller {
   position: absolute;
   inset: 0;
   overflow: auto;
 }
 
-/* A drag with the right or the middle button holds the picture. */
 .scroller.panning,
 .scroller.panning * {
   cursor: grabbing;
@@ -703,7 +657,6 @@ select {
   pointer-events: none;
 }
 
-/* The inside of a region that can be moved. */
 .marquee .grip {
   position: absolute;
   inset: 0;
@@ -776,24 +729,14 @@ select {
   bottom: 6px;
 }
 
-.shade-box {
-  position: absolute;
-  pointer-events: none;
-}
-
-.shade-box canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-}
-
-/* The matching pixels preview: its tint lies on the screenshot's own pixels, under the region. */
+/* The matching pixels preview's tint, in .match-box, lies on the screenshot's own pixels, under the region. */
+.shade-box,
 .match-box {
   position: absolute;
   pointer-events: none;
 }
 
+.shade-box canvas,
 .match-box canvas {
   image-rendering: pixelated;
 }
@@ -820,10 +763,6 @@ div.match-answer {
 
 .match-key.striped {
   background: repeating-linear-gradient(135deg, currentcolor 0 2px, transparent 2px 4px);
-}
-
-.match-key.clear {
-  background: none;
 }
 
 .match-legend {
@@ -899,7 +838,6 @@ div.match-answer {
   right: 4px;
 }
 
-/* A reference's box other than the selected one: outlined only, and pressed to select it. */
 .other-box {
   position: absolute;
   box-shadow:
@@ -920,11 +858,6 @@ div.match-answer {
   line-height: 14px;
   padding: 0 5px;
   border-radius: 3px;
-}
-
-.surface:focus-visible {
-  outline: 2px solid var(--capture);
-  outline-offset: 2px;
 }
 
 .view-foot {
@@ -987,7 +920,6 @@ div.match-answer {
   place-items: center;
 }
 
-/* A draft's screenshot whose pixels failed to load says so in its tile. */
 .thumb .unloaded {
   padding: 4px;
   text-align: center;
@@ -1008,7 +940,6 @@ div.match-answer {
   flex: none;
 }
 
-/* A screenshot's number and time, after a dot when a recording kept it. */
 .thumb .when {
   display: flex;
   align-items: center;
@@ -1055,17 +986,8 @@ div.match-answer {
   flex: 1;
   display: flex;
   align-items: center;
-  background: var(--base);
-  border: 1px solid var(--line);
-  border-radius: 6px;
   padding: 5px 9px;
   font-variant-numeric: tabular-nums;
-}
-
-.colorpick .btn[aria-pressed='true'],
-.btn.pressable[aria-pressed='true'] {
-  border-color: var(--capture);
-  color: var(--capture);
 }
 
 .range {
@@ -1080,7 +1002,6 @@ div.match-answer {
 }
 
 .bar-readings {
-  margin: 0;
   padding: 0;
   list-style: none;
   display: flex;
@@ -1092,12 +1013,6 @@ div.match-answer {
 .range input {
   flex: 1;
   accent-color: var(--capture);
-}
-
-.range output {
-  width: 32px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 .reading {
@@ -1158,7 +1073,6 @@ div.match-answer {
   flex: none;
   width: 42px;
   height: 24px;
-  margin: 0;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -1266,7 +1180,6 @@ div.match-answer {
   border-color: var(--capture);
 }
 
-/* What the condition watches: the application, and the flows that add an application or make a value for it. */
 .watch-row {
   display: flex;
   flex-wrap: wrap;
@@ -1279,19 +1192,14 @@ div.match-answer {
   min-width: 0;
 }
 
-/* The next step toward a value to watch, said where the step is taken. */
-.guide {
+.guide,
+.run-note {
   max-width: 68ch;
 }
 
 /* The guide stays in the page while it has nothing to say, without the card's gap around it. */
 .guide:empty {
   margin-bottom: -10px;
-}
-
-/* What Run actions now says, under its button. */
-.run-note {
-  max-width: 68ch;
 }
 
 /* The note stays in the page while it has nothing to say, without the card's gap above it. */
@@ -1333,10 +1241,7 @@ div.match-answer {
 }
 
 /* A row that puts back has no fields, so its menu takes the first field's column too and its name fits. */
-.put-back-choice {
-  grid-column: span 2;
-}
-
+.put-back-choice,
 .put-back-row {
   grid-column: span 2;
 }
@@ -1378,7 +1283,8 @@ div.match-answer {
   font-variant-numeric: tabular-nums;
 }
 
-.btn.recording {
+.btn.recording,
+.btn[aria-pressed='true'] {
   border-color: var(--capture);
   color: var(--capture);
 }
@@ -1406,6 +1312,8 @@ div.match-answer {
   display: flex;
   align-items: center;
   gap: 10px;
+  font-size: 13px;
+  color: var(--text);
   cursor: pointer;
 }
 
@@ -1490,14 +1398,17 @@ div.match-answer {
   gap: 4px;
 }
 
-.with-hint > .hint-wrap > .tip {
+.with-hint > .hint-wrap > .tip,
+.risk-mark > .hint-wrap > .tip {
   right: auto;
   width: min(320px, 80vw);
   font-weight: 400;
 }
 
-/* A hint in a table opens toward the table's left, so explanations near its right edge stay on the page. */
-.table .with-hint > .hint-wrap > .tip {
+/* A hint in a table opens toward the table's left, so explanations near its right edge stay on the page. So does the
+   review's hint for the keys, which sits at that edge. */
+.table .with-hint > .hint-wrap > .tip,
+.sheet-head .end > .hint-wrap > .tip {
   left: auto;
   right: 0;
 }
@@ -1509,10 +1420,6 @@ div.match-answer {
 
 /* A hint among a panel's buttons opens above its ?, as wide as the row, so it never widens the panel or adds to its
    height, which would scroll the panel and move the buttons out from under the pointer. */
-.actions {
-  position: relative;
-}
-
 .actions .with-hint {
   position: static;
 }
@@ -1527,15 +1434,10 @@ div.match-answer {
   transform: translateY(calc(-100% - 24px));
 }
 
-.card > .with-hint + .set-row {
-  border-top: 0;
-}
-
 .tip .eg {
   color: var(--muted);
 }
 
-/* A field the window match uses: its name, its pattern and whether it must match. */
 .match-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1576,36 +1478,12 @@ div.match-answer {
   color: var(--capture);
 }
 
-/* How an application's window is found, a line for what must match and one for the rest. */
 .recog {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   font-size: 12px;
-}
-
-.table .recog {
-  display: table-cell;
 }
 
 .table .recog > span {
   display: block;
-}
-
-.row-actions {
-  white-space: nowrap;
-  text-align: right;
-}
-
-.row-actions .btn + .btn {
-  margin-left: 6px;
-}
-
-.row-actions .confirm-none {
-  min-width: 240px;
-  margin-left: auto;
-  white-space: normal;
-  text-align: left;
 }
 
 .editor-foot {
@@ -1620,7 +1498,6 @@ div.match-answer {
   margin-right: auto;
 }
 
-/* Read by screen readers, not shown. */
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -1630,16 +1507,7 @@ div.match-answer {
   white-space: nowrap;
 }
 
-/* A heading that takes focus after a deleted row only marks the place. */
-.page-head h1:focus {
-  outline: none;
-}
-
 /* Picture in picture: an application's live readings in a small panel of their own, kept on top */
-.panel-page #root {
-  height: 100vh;
-}
-
 .panel-card {
   display: flex;
   flex-direction: column;
@@ -1662,7 +1530,6 @@ div.match-answer {
 
 .panel-row dt {
   overflow: hidden;
-  color: var(--text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1685,21 +1552,7 @@ div.match-answer {
   text-align: left;
 }
 
-.panel-message {
-  color: var(--muted);
-  font-size: 12px;
-}
-
 /* Recording a number's region, and reviewing what it kept. */
-
-.pill.recording {
-  color: var(--text);
-  border-color: color-mix(in srgb, var(--live) 60%, var(--line));
-}
-
-.pill.recording .dot {
-  background: var(--live);
-}
 
 .marquee.recording {
   --outline: var(--live);
@@ -1723,30 +1576,13 @@ div.match-answer {
   border-color: color-mix(in srgb, var(--live) 55%, var(--line));
 }
 
-.record h3:focus {
-  outline: none;
-}
-
 .record h3 {
-  margin: 0;
   font-size: 13px;
   font-weight: 600;
 }
 
-.record p {
-  margin: 0;
-}
-
-.record .row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
 .found {
   list-style: none;
-  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -1803,12 +1639,7 @@ div.match-answer {
   margin-bottom: 2px;
 }
 
-.sheet-head h2:focus {
-  outline: none;
-}
-
-.sheet-head p {
-  margin: 0;
+:where(.sheet-head) p {
   color: var(--muted);
   max-width: 70ch;
 }
@@ -1823,18 +1654,11 @@ div.match-answer {
   gap: 6px;
 }
 
-/* The hint for the keys sits at the page's right edge, so it opens toward the left. */
-.sheet-head .end > .hint-wrap > .tip {
-  left: auto;
-  right: 0;
-}
-
 .sheet {
   flex: 1;
   min-height: 0;
   overflow: auto;
   list-style: none;
-  margin: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   gap: 10px;
@@ -1869,7 +1693,6 @@ div.match-answer {
   accent-color: var(--capture);
   width: 15px;
   height: 15px;
-  margin: 0;
 }
 
 .tile .meta {
@@ -1896,11 +1719,11 @@ div.match-answer {
   color: var(--warn);
 }
 
-.tile .input.bad {
+.tile .input.bad,
+.autofill .input.bad {
   border-color: var(--warn);
 }
 
-/* What a reading adds to the kept ones: each new character with how often it showed. */
 .tile .adds ul {
   list-style: none;
   margin: 4px 0 0;
@@ -1973,6 +1796,7 @@ div.match-answer {
 }
 
 .marked.empty {
+  margin: 0;
   width: 48px;
 }
 
@@ -1987,7 +1811,6 @@ div.match-answer {
   position: absolute;
   top: 0;
   bottom: 0;
-  box-sizing: border-box;
   border: 1.5px solid var(--capture);
   border-radius: 2px;
 }
@@ -2021,9 +1844,7 @@ div.match-answer {
   opacity: 0.45;
 }
 
-/* The characters a recording found so far, in rows of a name and its characters. */
 .discovered {
-  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2042,14 +1863,12 @@ div.match-answer {
 }
 
 .discovered dd {
-  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
   align-items: flex-start;
 }
 
-/* What only readings that are left out could teach, with the readings to keep for it. */
 .untaught {
   display: flex;
   flex-direction: column;
@@ -2065,51 +1884,15 @@ div.match-answer {
   color: var(--warn);
 }
 
-.untaught .row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 /* Characters only the text reader's guess shows: outlined, since the user has yet to check them. */
 .glyphs.unchecked .glyph {
   border: 1px dashed var(--muted);
   background: none;
-  background-clip: padding-box;
 }
 
 /* Text found like the selected box, to check before it teaches the reference. */
 .autofill {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 8px;
-  background: var(--base);
-  border: 1px solid color-mix(in srgb, var(--capture) 45%, var(--line));
-}
-
-.autofill h3 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.autofill h3:focus {
-  outline: none;
-}
-
-.autofill p {
-  margin: 0;
-}
-
-.autofill ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  border-color: color-mix(in srgb, var(--capture) 45%, var(--line));
 }
 
 .autofill li {
@@ -2119,16 +1902,21 @@ div.match-answer {
   align-items: center;
 }
 
-.autofill .n {
+.autofill .n,
+.box-list .pick,
+.step-tab .num {
   display: inline-grid;
   place-items: center;
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  border: 1px dashed var(--capture);
-  color: var(--capture);
   font-size: 11px;
   font-weight: 600;
+}
+
+.autofill .n {
+  border: 1px dashed var(--capture);
+  color: var(--capture);
 }
 
 .autofill .n.flagged {
@@ -2136,25 +1924,9 @@ div.match-answer {
   color: var(--warn);
 }
 
-.autofill .crop {
-  height: 34px;
-}
-
-/* Scaled down whole, since the row's height is not one a canvas can fill. */
-.autofill .crop canvas {
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: 34px;
-}
-
 /* Only the picture fades: typing text into an unkept find keeps it. */
 .autofill li.off .crop {
   opacity: 0.45;
-}
-
-.autofill .input.bad {
-  border-color: var(--warn);
 }
 
 .autofill .size,
@@ -2184,10 +1956,9 @@ div.match-answer {
   accent-color: var(--capture);
 }
 
-/* The boxes a reference learns from: each one's number, its pixels, what it shows, and its delete button. */
-.box-list {
+.box-list,
+.autofill ul {
   list-style: none;
-  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -2208,17 +1979,10 @@ div.match-answer {
 }
 
 .box-list .pick {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
   padding: 0;
-  border-radius: 50%;
   border: 1px solid var(--capture);
   background: none;
   color: var(--capture);
-  font-size: 11px;
-  font-weight: 600;
   cursor: pointer;
 }
 
@@ -2227,11 +1991,14 @@ div.match-answer {
   color: var(--on-capture);
 }
 
-.box-list .crop {
+.box-list .crop,
+.autofill .crop {
   height: 34px;
 }
 
-.box-list .crop canvas {
+/* Scaled down whole, since the row's height is not one a canvas can fill. */
+.box-list .crop canvas,
+.autofill .crop canvas {
   width: auto;
   height: auto;
   max-width: 100%;
@@ -2244,20 +2011,12 @@ div.match-answer {
   color: var(--muted);
 }
 
-/* The saved pictures a reference can't learn: each one's pixels, what it shows, its remove button, and why. */
 .box-list.unlearned li {
   grid-template-columns: 92px minmax(0, 1fr) auto;
 }
 
 .box-list.unlearned .where {
   grid-column: 1 / 4;
-}
-
-.autofill .row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
 }
 
 /*
@@ -2285,8 +2044,9 @@ div.match-answer {
   align-items: center;
 }
 
-/* Numbered outlines over the found text on the screenshot. */
-.found-marks {
+.found-marks,
+.record-spots,
+.capture-outlines {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -2325,12 +2085,6 @@ div.match-answer {
 
 /* Over the live window: the region a reference's recording records, and, dashed, where a recording of the whole
    window found text the last time it looked. */
-.record-spots {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
 .record-spots .place,
 .record-spots .spot {
   position: absolute;
@@ -2374,15 +2128,8 @@ div.match-answer {
 }
 
 .step-tab .num {
-  display: inline-grid;
-  place-items: center;
   flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
   background: var(--raise);
-  font-size: 11px;
-  font-weight: 600;
 }
 
 .step-tab[aria-current='step'] .num {
@@ -2400,7 +2147,6 @@ div.match-answer {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -2544,7 +2290,6 @@ div.match-answer {
   margin-top: 4px;
 }
 
-/* The characters a reference needs: presets to turn on, in rows that wrap. */
 .needs {
   display: flex;
   flex-wrap: wrap;
@@ -2574,20 +2319,6 @@ div.match-answer {
   color: var(--muted);
 }
 
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.field > label.toggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--text);
-}
-
 .range .input {
   flex: none;
   width: 72px;
@@ -2609,7 +2340,8 @@ div.match-answer {
   border-top: 1px solid var(--line);
 }
 
-.card h2 + .set-row {
+.card h2 + .set-row,
+.card > .with-hint + .set-row {
   border-top: 0;
 }
 
@@ -2647,33 +2379,11 @@ div.match-answer {
 
 .trace-record {
   flex: 1;
-  margin: 0;
   padding: 0;
   border: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.trace-record legend {
-  padding: 0;
-  margin-bottom: 4px;
-}
-
-.trace-category {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.trace-category input {
-  margin-top: 3px;
-}
-
-.trace-category .what {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 
 .note.path {
@@ -2687,18 +2397,17 @@ div.match-answer {
   font-variant-numeric: tabular-nums;
 }
 
-/* A question answered by picking one of a few options, each with what it means. */
 .choices {
   position: relative;
   border: 0;
   padding: 0;
-  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.choices legend {
+.choices legend,
+.trace-record legend {
   padding: 0;
   margin-bottom: 4px;
 }
@@ -2733,7 +2442,6 @@ div.match-answer {
   gap: 8px;
 }
 
-/* The side a value stays at, as a 3 by 3 grid of the window's sides and corners. */
 .pins {
   display: grid;
   grid-template-columns: repeat(3, 28px);
@@ -2757,7 +2465,6 @@ div.match-answer {
   background: var(--capture);
 }
 
-/* What a region keeps its distance from as the window changes size, over the screenshot. */
 .pin-guides {
   position: absolute;
   inset: 0;
@@ -2793,11 +2500,6 @@ div.match-answer {
   background: rgb(242 179 61 / 10%);
 }
 
-.name > .toggle {
-  font-size: 13px;
-  color: var(--text);
-}
-
 /* The notice under a side chosen by hand stays in the page while it has nothing to say, and takes no room then. */
 .pin-notice:not(:empty) {
   margin-top: 5px;
@@ -2810,7 +2512,6 @@ div.match-answer {
   gap: 5px;
 }
 
-/* A value's reading at the window's size now, or why it has none. */
 .now {
   display: flex;
   flex-wrap: wrap;
@@ -2875,7 +2576,6 @@ div.match-answer {
   background: var(--base);
 }
 
-/* A click's target and its tools take the target, application and level columns. */
 .click-row {
   grid-column: 2 / -1;
   display: flex;
@@ -2968,7 +2668,6 @@ div.match-answer {
   color: var(--capture);
 }
 
-/* A saved reference that may not read as its samples do. */
 .pill.risk {
   background: transparent;
   border: 1px solid var(--warn);
@@ -2985,22 +2684,16 @@ div.match-answer {
   vertical-align: middle;
 }
 
-.risk-mark > .hint-wrap > .tip {
-  right: auto;
-  width: min(320px, 80vw);
-  font-weight: 400;
-}
-
-tr.draft-row > td:not(.end):not(.row-actions) {
+tr.draft-row > td:not(.end) {
   opacity: 0.85;
 }
 
 .draft-missing {
   display: block;
   margin-top: 2px;
+  font-weight: 400;
 }
 
-/* What an unfinished item still needs, beside its save buttons. */
 .missing-list {
   margin: 0 auto 0 0;
   display: flex;
@@ -3009,12 +2702,10 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 }
 
 .missing-list ul {
-  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* Drafts that cannot be read, listed under the automations. */
 .draft-list {
   margin: 12px 0 0;
   padding: 0;
@@ -3084,7 +2775,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 }
 
 .logbox {
-  margin: 0;
   max-height: 320px;
   overflow: auto;
   padding: 10px;
@@ -3131,7 +2821,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
   color: var(--muted);
 }
 
-/* What a dialog says of a file, as names and what each is. */
 .facts {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -3147,7 +2836,12 @@ tr.draft-row > td:not(.end):not(.row-actions) {
   overflow-wrap: anywhere;
 }
 
-/* The automations a shared file holds, each with when it runs and what it does. */
+.import-app {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .import-automations ul {
   list-style: none;
   padding: 0;
@@ -3162,10 +2856,10 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 }
 
 .import-automations .chip {
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
-/* The one thing a dialog has the user settle, set apart from what it only shows. */
 .dialog .decide {
   padding: 10px 12px;
   border: 1px solid var(--line);
@@ -3177,19 +2871,11 @@ tr.draft-row > td:not(.end):not(.row-actions) {
   background: var(--panel);
 }
 
-/* How a value or a reference in the list was made, under its name. */
 .table .origin {
   display: block;
   overflow-wrap: anywhere;
 }
 
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-/* Debug details under a live reading. */
 .reading-details {
   display: flex;
   flex-direction: column;
@@ -3252,22 +2938,8 @@ tr.draft-row > td:not(.end):not(.row-actions) {
   gap: 6px;
 }
 
-.swatch {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-}
-
 .state-scores tr.read td {
   color: var(--holds);
-}
-
-.capture-outlines {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
 }
 
 .copy-outline {
@@ -3300,7 +2972,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 }
 
 .outline-unread {
-  margin: 0;
   padding-left: 18px;
 }
 
@@ -3317,12 +2988,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 
 .page-tabs .tab {
   padding: 8px 14px;
-}
-
-.page-tabs .tab[aria-selected='true'] {
-  color: var(--text);
-  border-bottom-color: var(--capture);
-  font-weight: 600;
 }
 
 .tab-panel {
@@ -3348,7 +3013,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 }
 
 .chart {
-  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -3403,7 +3067,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
   padding: 0;
   background: none;
   color: var(--outline);
-  font: inherit;
   cursor: pointer;
   text-decoration: underline dotted;
 }

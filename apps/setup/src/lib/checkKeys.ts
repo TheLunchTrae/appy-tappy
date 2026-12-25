@@ -7,7 +7,6 @@ import { labelCharacters } from './reference.ts';
  */
 export type KeyFocus = 'field' | 'typing' | 'control' | 'step';
 
-/** What the step under the key offers. */
 export interface StepKeys {
   readonly back: boolean;
   readonly skip: boolean;
@@ -15,7 +14,6 @@ export interface StepKeys {
   readonly character: string | null;
 }
 
-/** What a key press answers a step with. */
 export type KeyAnswer =
   /** The step's default button: Yes, Next, or Done. */
   | { readonly kind: 'primary' }
@@ -40,20 +38,12 @@ function accessLetter(event: Pick<Key, 'key' | 'code'>): string {
 }
 
 /**
- * What a key answers a step of the character check with, the way a Windows dialog would: Enter presses the default
- * button, Alt with a button's letter presses that button, and a character typed outside a field goes to the field
- * the step is about. Null for a key that is not the check's, so it does what it does anywhere else:
+ * What a key answers a step of the character check with, the way a Windows dialog would, or null for a key that is
+ * not the check's. A held key answers once, so holding Enter answers one step.
  *
- * - one that something with focus took and marked with preventDefault, or one a held key repeats, so holding Enter
- *   answers one step;
- * - Enter while a field or a control has focus, which keeps it;
- * - a character typed in a field, typed with Ctrl or the Windows key, which is a shortcut, or the same as the
- *   step's, which would change nothing;
- * - Alt with a letter whose button the step does not show.
- *
- * Alt with B or S while a field holds a character typed and not answered with yet makes that character the answer
- * and stays at the step. The button's click does the same, since pressing it takes focus from the field; going on
- * at once would drop what was typed. AltGr types a character on many keyboards, so it counts as neither Ctrl nor Alt.
+ * Alt with a button's letter while a field holds a character typed and not answered with yet makes that character
+ * the answer and stays at the step, since going on at once would drop what was typed. AltGr types a character on
+ * many keyboards, so it counts as neither Ctrl nor Alt.
  */
 export function checkKey(event: Key, focus: KeyFocus, step: StepKeys): KeyAnswer | null {
   const altGr = event.getModifierState('AltGraph');

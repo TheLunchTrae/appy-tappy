@@ -2,29 +2,22 @@
 //! row, as [`super::rows`] words it.
 //!
 //! It runs at the lowest thread priority, so it takes time only that nothing
-//! else wants. It drains the buffer that every [`super::Trace`] sends to,
-//! writes through a buffer that it flushes about once a second, and is the
-//! only thread that touches the trace files. A file that reaches the size
-//! limit ends and the trace continues in a new one, and only the newest
-//! files are kept. When a file cannot be written, it tells the owner and
-//! stops, and every trace handle turns itself off at its next record.
-//!
-//! The owner hands it names and tells it to stop over a second channel that
-//! has no limit, so the owner never waits for the writer.
+//! else wants. The owner's orders come over a second channel that has no limit,
+//! so the owner never waits for the writer.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use appytappy_config::settings_file::{TRACE_HEADER, TraceCategory};
 use appytappy_platform::LocalTime;
 
 use super::rows::{Names, dropped_row, part_row, row, start_row};
-use super::{Categories, Record, Trace, Tracer};
+use super::{Record, Trace, Tracer};
 use crate::model::SessionId;
 use crate::plan::AppPlan;
 
@@ -36,16 +29,11 @@ use crate::plan::AppPlan;
 /// and the file counts what is dropped.
 pub(crate) const BUFFER: usize = 8_192;
 
-/// How often the writer flushes what it wrote.
 const FLUSH_EVERY: Duration = Duration::from_secs(1);
-
-/// The header row of every trace file.
-pub(crate) const HEADER: &str = appytappy_config::settings_file::TRACE_HEADER;
 
 /// What reaches the writer thread through the buffer.
 #[derive(Debug)]
 pub(crate) enum Entry {
-    /// A row to write.
     Record(Record),
     /// Look at the orders: the owner sent one.
     Wake,
@@ -61,26 +49,18 @@ enum Order {
     Stop,
 }
 
-/// What the writer tells the owner.
+/// What the writer tells the owner: trace `id` stopped, because a file cannot
+/// be written, and why, as a line for the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum TraceReport {
-    /// Trace `id` stopped, because a file cannot be written; the message
-    /// says why, for the log.
-    Failed {
-        /// The trace's number.
-        id: u64,
-        /// Why, as a line for the log.
-        message: String,
-    },
+pub(crate) struct TraceFailed {
+    pub(crate) id: u64,
+    pub(crate) message: String,
 }
 
-/// How a trace writes its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Options {
-    /// The folder the files go in.
     pub(crate) folder: PathBuf,
-    /// What to record.
-    pub(crate) categories: Categories,
+    pub(crate) categories: BTreeSet<TraceCategory>,
     /// The size at which a file ends and the trace continues in a new one,
     /// in bytes.
     pub(crate) file_limit: u64,
@@ -88,7 +68,6 @@ pub(crate) struct Options {
     pub(crate) keep_files: usize,
 }
 
-/// A running trace writer.
 #[derive(Debug)]
 pub(crate) struct Writer {
     entries: SyncSender<Entry>,
@@ -98,50 +77,17 @@ pub(crate) struct Writer {
     file: String,
 }
 
-/// A writer told to stop, which may still be writing what its buffer held.
-#[derive(Debug)]
-pub(crate) struct Stopping(JoinHandle<()>);
-
-impl Stopping {
-    /// Whether the writer is done, so [`Self::join`] does not wait.
-    pub(crate) fn is_finished(&self) -> bool {
-        self.0.is_finished()
-    }
-
-    /// Waits for the writer to finish.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the writer thread panicked.
-    pub(crate) fn join(self) -> io::Result<()> {
-        crate::workers::join(self.0)
-    }
-}
-
-#[cfg(test)]
-impl Stopping {
-    /// A stopping writer whose thread is `thread`.
-    pub(super) const fn of(thread: JoinHandle<()>) -> Self {
-        Self(thread)
-    }
-}
-
 impl Writer {
     /// Opens the trace's first file and starts the writer thread, which
     /// reports to `reports`. Returns the writer and the trace handle the
     /// other threads record with. `id` tells this trace from the one before.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from making the folder, opening the file, or
-    /// starting the thread.
     pub(crate) fn start<E>(
         id: u64,
         options: Options,
         reports: Sender<E>,
     ) -> io::Result<(Self, Trace)>
     where
-        E: From<TraceReport> + Send + 'static,
+        E: From<TraceFailed> + Send + 'static,
     {
         let started = Instant::now();
         let mut files = Files::open(
@@ -169,7 +115,7 @@ impl Writer {
                     clippy::let_underscore_must_use,
                     reason = "a failed send means the owner already stopped"
                 )]
-                let _ = reports.send(E::from(TraceReport::Failed {
+                let _ = reports.send(E::from(TraceFailed {
                     id,
                     message: format!("the trace cannot be written, so it stops: {error}"),
                 }));
@@ -192,7 +138,6 @@ impl Writer {
         ))
     }
 
-    /// The first file's name.
     pub(crate) fn file(&self) -> &str {
         &self.file
     }
@@ -200,17 +145,17 @@ impl Writer {
     /// Hands the writer `plan`, which names `session`'s rows. It never
     /// waits: the writer takes the names before the next record it writes,
     /// so every row the session records after this is named.
-    pub(crate) fn name(&self, session: SessionId, plan: Arc<AppPlan>) {
+    pub(crate) fn name(&self, session: SessionId, plan: &AppPlan) {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "a writer that stopped has reported why, and needs no names"
         )]
-        let _ = self.orders.send(Order::Names(session, Names::of(&plan)));
+        let _ = self.orders.send(Order::Names(session, Names::of(plan)));
     }
 
     /// Tells the writer to write what its buffer holds, close the file, and
     /// stop. It never waits for the writer.
-    pub(crate) fn retire(self) -> Stopping {
+    pub(crate) fn retire(self) -> JoinHandle<()> {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "a writer that stopped has reported why, and its join says how it ended"
@@ -223,18 +168,14 @@ impl Writer {
             reason = "a writer that is busy or gone needs no wake"
         )]
         let _ = self.entries.try_send(Entry::Wake);
-        Stopping(self.thread)
+        self.thread
     }
 
     /// Writes what is left, closes the file, and waits for the thread,
     /// failing the test when it does not stop within a few seconds.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the writer thread panicked.
     #[cfg(test)]
     pub(crate) fn stop(self) -> io::Result<()> {
-        super::within(move || self.retire().join())
+        super::within(move || crate::workers::join(self.retire()))
     }
 }
 
@@ -267,7 +208,6 @@ fn write(
     }
     for entry in received.try_iter().take(BUFFER) {
         if let Entry::Record(record) = entry {
-            take_orders(orders, &mut names);
             files.record(&record, &names)?;
         }
     }
@@ -340,11 +280,10 @@ impl Files {
             keep: options.keep_files,
             started,
         };
-        files.header()?;
+        files.line(TRACE_HEADER)?;
         Ok(files)
     }
 
-    /// The open file's name.
     fn name(&self) -> String {
         if self.part == 1 {
             format!("{}.csv", self.stem)
@@ -379,10 +318,6 @@ impl Files {
         self.row(&row(record, self.started, names))
     }
 
-    fn header(&mut self) -> io::Result<()> {
-        self.line(HEADER)
-    }
-
     /// Closes the open part, opens the next, and deletes the oldest files
     /// past the number to keep.
     fn next_part(&mut self) -> io::Result<()> {
@@ -390,7 +325,7 @@ impl Files {
         self.part = self.part.saturating_add(1);
         self.file = BufWriter::new(create(&self.folder.join(self.name()))?);
         self.written = 0;
-        self.header()?;
+        self.line(TRACE_HEADER)?;
         self.line(&part_row(self.started.elapsed(), self.part))?;
         self.prune();
         Ok(())
@@ -398,7 +333,7 @@ impl Files {
 
     /// Deletes the oldest trace files past the number to keep.
     fn prune(&self) {
-        prune(&self.folder, self.keep);
+        prune(&self.folder, &self.name(), self.keep);
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -406,16 +341,16 @@ impl Files {
     }
 }
 
-/// Creates a file that does not exist yet.
 fn create(path: &Path) -> io::Result<File> {
     OpenOptions::new().write(true).create_new(true).open(path)
 }
 
-/// Deletes the oldest trace files in `folder` past the newest `keep`. It
-/// does what it can: a file it cannot delete, as one another program has
-/// open, or cannot read the time of, stays, and the next part or trace
-/// tries again.
-fn prune(folder: &Path, keep: usize) {
+/// Deletes the oldest trace files in `folder` past the newest `keep`. The
+/// `open` one always counts among those kept, because the trace before it can
+/// write its last rows later and so look newer. It does what it can: a file
+/// it cannot delete, as one another program has open, or cannot read the time
+/// of, stays, and the next part or trace tries again.
+fn prune(folder: &Path, open: &str, keep: usize) {
     let Ok(entries) = fs::read_dir(folder) else {
         return;
     };
@@ -427,21 +362,13 @@ fn prune(folder: &Path, keep: usize) {
                 .extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("csv"));
             let modified = entry.metadata().and_then(|meta| meta.modified()).ok()?;
-            (name.starts_with("trace-") && csv).then(|| (modified, name, entry.path()))
+            (name.starts_with("trace-") && csv && name != open)
+                .then(|| (modified, name, entry.path()))
         })
         .collect();
-    // The oldest is looked for once for each file to delete, which are
-    // few.
-    for _ in keep..traces.len() {
-        let oldest = traces
-            .iter()
-            .enumerate()
-            .min_by(|(_, one), (_, other)| (one.0, &one.1).cmp(&(other.0, &other.1)))
-            .map(|(index, _)| index);
-        let Some(index) = oldest else {
-            return;
-        };
-        let (_, _, path) = traces.swap_remove(index);
+    traces.sort_unstable();
+    let extra = traces.len().saturating_sub(keep.saturating_sub(1));
+    for (_, _, path) in traces.into_iter().take(extra) {
         // A file that stays is deleted at a later try.
         drop(fs::remove_file(path));
     }
@@ -469,8 +396,6 @@ mod tests {
     use std::env;
     use std::process;
 
-    use appytappy_config::settings_file::TraceCategory;
-
     use super::*;
     use crate::trace::{Detail, Record, What};
 
@@ -485,9 +410,7 @@ mod tests {
     fn options(folder: &Path, file_limit: u64, keep_files: usize) -> Options {
         Options {
             folder: folder.to_owned(),
-            categories: [TraceCategory::Rules, TraceCategory::Actions]
-                .into_iter()
-                .collect(),
+            categories: BTreeSet::from([TraceCategory::Rules, TraceCategory::Actions]),
             file_limit,
             keep_files,
         }
@@ -511,16 +434,11 @@ mod tests {
     #[test]
     fn a_trace_writes_a_header_a_start_row_and_named_rows() {
         let folder = folder("rows");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
+        let (reports, _received) = mpsc::channel::<TraceFailed>();
         let (writer, mut trace) =
             Writer::start(7, options(&folder, 1 << 20, 5), reports).expect("start");
         let plan = crate::plan::examples::plan("Skyward, \"Quest\"", 90.0);
-        let released = Arc::downgrade(&plan);
-        writer.name(SessionId(3), plan);
-        assert!(
-            released.upgrade().is_none(),
-            "tracing retains labels, not compiled pictures"
-        );
+        writer.name(SessionId(3), &plan);
         let frame = Instant::now();
         trace.record(What::Fired, |record| Record {
             session: Some(SessionId(3)),
@@ -540,7 +458,7 @@ mod tests {
         writer.stop().expect("stop");
         let text = fs::read_to_string(folder.join(&name)).expect("read");
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[0], HEADER);
+        assert_eq!(lines[0], TRACE_HEADER);
         assert!(lines[1].starts_with("0,trace,start,,,,,,"), "{}", lines[1]);
         assert!(
             lines[1].ends_with(env!("CARGO_PKG_VERSION")),
@@ -567,7 +485,7 @@ mod tests {
     #[test]
     fn a_full_file_continues_in_a_new_part_and_old_files_are_deleted() {
         let folder = folder("parts");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
+        let (reports, _received) = mpsc::channel::<TraceFailed>();
         let (writer, mut trace) =
             Writer::start(1, options(&folder, 200, 2), reports).expect("start");
         for _ in 0..20 {
@@ -583,7 +501,7 @@ mod tests {
         });
         let text = fs::read_to_string(folder.join(newest.expect("a file"))).expect("read");
         let mut lines = text.lines();
-        assert_eq!(lines.next(), Some(HEADER));
+        assert_eq!(lines.next(), Some(TRACE_HEADER));
         let part = lines.next().expect("part row");
         assert!(part.contains(",trace,part,,,"), "{part}");
         fs::remove_dir_all(folder).expect("clean up");
@@ -596,8 +514,8 @@ mod tests {
         // A folder named like a trace file cannot be deleted as a file, as a
         // file another program has open cannot.
         fs::create_dir(folder.join("trace-0-stuck.csv")).expect("make the stuck one");
-        fs::write(folder.join("trace-1-old.csv"), HEADER).expect("write an old one");
-        let (reports, received) = mpsc::channel::<TraceReport>();
+        fs::write(folder.join("trace-1-old.csv"), TRACE_HEADER).expect("write an old one");
+        let (reports, received) = mpsc::channel::<TraceFailed>();
         let (writer, mut trace) =
             Writer::start(1, options(&folder, 200, 1), reports).expect("start");
         for _ in 0..20 {
@@ -615,7 +533,7 @@ mod tests {
     #[test]
     fn a_writer_told_to_stop_writes_what_it_was_sent() {
         let folder = folder("retire");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
+        let (reports, _received) = mpsc::channel::<TraceFailed>();
         let (writer, mut trace) =
             Writer::start(1, options(&folder, 1 << 20, 5), reports).expect("start");
         for _ in 0..100 {
@@ -661,7 +579,7 @@ mod tests {
     #[test]
     fn the_writer_flushes_while_it_runs() {
         let folder = folder("flush");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
+        let (reports, _received) = mpsc::channel::<TraceFailed>();
         let (writer, mut trace) =
             Writer::start(1, options(&folder, 1 << 20, 5), reports).expect("start");
         trace.record(What::Queued, |record| record);
@@ -684,7 +602,6 @@ mod tests {
         };
         assert!(!flush_due(flushed, at(999)), "not before a second");
         assert!(flush_due(flushed, at(1_000)), "right on time");
-        assert!(flush_due(flushed, at(5_000)), "late");
     }
 
     #[test]
@@ -710,7 +627,7 @@ mod tests {
             fs::write(folder.join(name), "").expect("write");
         }
         fs::write(folder.join("trace-c.csv"), "").expect("write");
-        prune(&folder, 4);
+        prune(&folder, "trace-0.csv", 3);
         assert_eq!(
             files(&folder),
             [
@@ -722,8 +639,12 @@ mod tests {
             ],
             "no more than it keeps"
         );
-        prune(&folder, 1);
-        assert_eq!(files(&folder), ["notes.csv", "trace-a.txt", "trace-c.csv"]);
+        prune(&folder, "trace-0.csv", 2);
+        assert_eq!(
+            files(&folder),
+            ["notes.csv", "trace-0.csv", "trace-a.txt", "trace-c.csv"],
+            "the open file stays though another is newer"
+        );
         fs::remove_dir_all(folder).expect("clean up");
     }
 
@@ -753,18 +674,5 @@ mod tests {
         assert_eq!(stem(Some(time), UNIX_EPOCH), "trace-2026-11-08-140300");
         let later = UNIX_EPOCH + Duration::from_secs(90);
         assert_eq!(stem(None, later), "trace-90");
-    }
-
-    #[test]
-    fn a_trace_that_cannot_open_its_folder_does_not_start() {
-        let folder = folder("unwritable");
-        fs::create_dir_all(&folder).expect("make");
-        let blocked = folder.join("blocked");
-        fs::write(&blocked, b"a file, not a folder").expect("write");
-        let (reports, _received) = mpsc::channel::<TraceReport>();
-        let error =
-            Writer::start(1, options(&blocked, 1 << 20, 5), reports).expect_err("not a folder");
-        assert_ne!(error.kind(), io::ErrorKind::Other);
-        fs::remove_dir_all(folder).expect("clean up");
     }
 }

@@ -3,10 +3,6 @@
 
 use std::time::{Duration, Instant};
 
-/// When a recording records, and what is wrong with it, if anything.
-///
-/// It records from its start until it stops. Only a recording that can go
-/// on resumes; the time it shows counts only recording.
 #[derive(Debug)]
 pub(crate) struct Lifecycle {
     /// When it started, moved later by each pause so the time it shows
@@ -20,7 +16,6 @@ pub(crate) struct Lifecycle {
 }
 
 impl Lifecycle {
-    /// Recording since `started`.
     pub(crate) const fn new(started: Instant) -> Self {
         Self {
             started,
@@ -29,19 +24,15 @@ impl Lifecycle {
         }
     }
 
-    /// Whether it still records.
     pub(crate) const fn is_recording(&self) -> bool {
         self.stopped.is_none()
     }
 
-    /// How long it has recorded at `now`, or recorded in all once stopped.
     pub(crate) fn elapsed(&self, now: Instant) -> Duration {
         self.stopped
             .unwrap_or_else(|| now.saturating_duration_since(self.started))
     }
 
-    /// Why the latest frame could not be recorded, or why it stopped by
-    /// itself.
     pub(crate) fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
     }
@@ -52,7 +43,6 @@ impl Lifecycle {
         self.problem = problem;
     }
 
-    /// Stops recording at `at`; later frames are ignored.
     pub(crate) fn stop(&mut self, at: Instant) {
         if self.stopped.is_none() {
             self.stopped = Some(at.saturating_duration_since(self.started));

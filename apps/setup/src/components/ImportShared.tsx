@@ -19,10 +19,10 @@ import {
   originsText,
   sizeProblem,
 } from '../lib/sharing.ts';
+import { plural } from '../lib/words.ts';
 import { Dialog } from './Dialog.tsx';
 import { Hint } from './Hint.tsx';
 
-/** `names` as a count and a list, such as `2: Progress, Status`, or `None`. */
 function listed(names: readonly string[]): string {
   return names.length === 0 ? 'None' : `${names.length}: ${names.join(', ')}`;
 }
@@ -87,8 +87,7 @@ function Asking({ app, answer, index, busy, onTarget, onName, onClass }: AskingP
             value={answer.into ?? AS_NEW}
             disabled={busy}
             onChange={(event) => {
-              const picked = matches.find((match) => match.id === event.target.value);
-              onTarget(picked === undefined ? null : picked.id);
+              onTarget(event.target.value === AS_NEW ? null : event.target.value);
             }}
           >
             {matches.map((match) => (
@@ -225,12 +224,6 @@ function SharedAutomations({ view, answers }: AutomationsProps) {
   );
 }
 
-/** `count` of `one`, such as `1 value` or `2 values`. */
-function counted(count: number, one: string): string {
-  return `${count} ${one}${count === 1 ? '' : 's'}`;
-}
-
-/** What the file `file` holds, as the dialog's first sentence says it. */
 function holds(file: string, apps: readonly SharedAppView[]): string {
   const [only] = apps;
   if (apps.length !== 1 || only === undefined) {
@@ -239,8 +232,8 @@ function holds(file: string, apps: readonly SharedAppView[]): string {
   const values = only.file.values.length;
   const references = only.file.references.length;
   const parts = [
-    values === 0 ? null : counted(values, 'value'),
-    references === 0 ? null : counted(references, 'reference'),
+    values === 0 ? null : plural(values, 'value'),
+    references === 0 ? null : plural(references, 'reference'),
   ].filter((part) => part !== null);
   return parts.length === 0
     ? `${file} holds how AppyTappy finds ${only.file.name}.`
@@ -248,7 +241,6 @@ function holds(file: string, apps: readonly SharedAppView[]): string {
 }
 
 interface Props {
-  /** Called once an application was imported, to list it. */
   readonly onImported: () => Promise<void>;
 }
 
@@ -335,7 +327,7 @@ export function ImportShared({ onImported }: Props) {
                 {holds(state.file, state.view.apps)}{' '}
                 {state.view.automations.length === 0
                   ? 'An import adds to what you have and replaces nothing, and nothing uses its values until you make an automation with them.'
-                  : `It holds ${counted(state.view.automations.length, 'automation')} too, turned off. An import adds to what you have and replaces nothing.`}
+                  : `It holds ${plural(state.view.automations.length, 'automation')} too, turned off. An import adds to what you have and replaces nothing.`}
               </p>
               {state.view.apps.map((app, index) => {
                 const answer = state.answers[index];
@@ -361,7 +353,9 @@ export function ImportShared({ onImported }: Props) {
                 );
                 // One application needs no heading: the sentence above names it.
                 return state.view.apps.length === 1 ? (
-                  <div key={index}>{asking}</div>
+                  <div key={index} className="import-app">
+                    {asking}
+                  </div>
                 ) : (
                   <fieldset key={index} className="import-app">
                     <legend>{app.file.name}</legend>
@@ -379,7 +373,7 @@ export function ImportShared({ onImported }: Props) {
               {state.problem}
             </p>
           ) : null}
-          <div className="dialog-actions">
+          <div className="actions">
             <button type="button" className="btn" disabled={busy} onClick={close}>
               {state.kind === 'refused' ? 'Close' : 'Cancel'}
             </button>

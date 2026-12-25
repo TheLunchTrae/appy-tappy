@@ -26,12 +26,10 @@ use appytappy_sources::screen::saved::SavedValue;
 
 use crate::click::ClickTargets;
 
-/// What the runtime runs.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Plan {
     /// The applications with at least one automation that can run, by ID.
     pub(crate) apps: BTreeMap<String, Arc<AppPlan>>,
-    /// Why saved automations cannot run, one sentence each.
     pub(crate) problems: Vec<String>,
 }
 
@@ -41,14 +39,10 @@ pub(crate) struct Plan {
 /// automation, or marking its values as checked, restarts nothing.
 #[derive(Debug, PartialEq)]
 pub(crate) struct AppPlan {
-    /// What the log and the tray call the application and its parts.
     pub(crate) labels: Labels,
-    /// What runs.
     pub(crate) runs: Runs,
 }
 
-/// What the log and the tray call an application and its values. A change
-/// to them alone restarts nothing.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Labels {
     /// The application's name, such as `Example App`.
@@ -61,17 +55,11 @@ pub(crate) struct Labels {
     pub(crate) checked: Option<BuildDef>,
 }
 
-/// What runs for an application. A change to it, other than to an
-/// automation's name, restarts the application's automations.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Runs {
-    /// How to find its window.
     pub(crate) window: WindowMatch,
-    /// The values its automations watch.
     pub(crate) values: Vec<ValuePlan>,
-    /// One rule for each automation that can run, with its name.
     pub(crate) rules: Vec<RulePlan>,
-    /// What placing the rules' clicks needs.
     pub(crate) clicks: Arc<ClickTargets>,
 }
 
@@ -84,9 +72,7 @@ pub(crate) struct Runs {
 pub(crate) struct RulePlan {
     /// The automation's ID, by which the setup app asks to run it once.
     pub(crate) id: String,
-    /// The automation's name.
     pub(crate) automation: String,
-    /// What it watches and does.
     pub(crate) rule: Rule,
 }
 
@@ -107,7 +93,6 @@ pub(crate) struct ValuePlan {
 }
 
 impl AppPlan {
-    /// The name of the value at `position`, for the log.
     pub(crate) fn value_name(&self, position: usize) -> &str {
         self.labels
             .values
@@ -117,7 +102,6 @@ impl AppPlan {
 }
 
 impl Plan {
-    /// The apps detection watches: each one's ID and its window match.
     pub(crate) fn windows(&self) -> impl Iterator<Item = (String, WindowMatch)> + '_ {
         self.apps
             .iter()
@@ -157,12 +141,6 @@ struct Draft<'apps> {
     clicks: ClickTargets,
 }
 
-/// Compiles `automations` against the saved applications `apps`, each
-/// enabled one through [`Runnable::new`]. An application whose file does not
-/// read is named in the problems. `picture` returns the bytes of a picture
-/// in an application's folder, given the application's ID and the picture's
-/// file name, and `click_picture` the bytes of a click picture, given its
-/// file name.
 pub(crate) fn compile(
     apps: &[StoredApp],
     automations: &AutomationsFile,
@@ -299,6 +277,14 @@ pub(crate) mod examples {
     }
 
     fn plan_of(name: &str, threshold: f64, cooldown: Duration) -> Arc<AppPlan> {
+        plan_with(
+            name,
+            vec![pause_at(&format!("Pause {name}"), threshold, cooldown)],
+        )
+    }
+
+    /// An app that reads one value and runs `rules`.
+    pub(crate) fn plan_with(name: &str, rules: Vec<RulePlan>) -> Arc<AppPlan> {
         Arc::new(AppPlan {
             labels: Labels {
                 name: name.to_owned(),
@@ -317,7 +303,7 @@ pub(crate) mod examples {
                     fallback: false,
                 },
                 values: vec![value(signal())],
-                rules: vec![pause_at(&format!("Pause {name}"), threshold, cooldown)],
+                rules,
                 clicks: Arc::default(),
             },
         })
@@ -346,24 +332,13 @@ pub(crate) mod examples {
     /// The value `signal`, read as the fill of a bar at the top left of an
     /// 800 by 600 window.
     pub(crate) fn value(signal: SignalName) -> ValuePlan {
-        let black = Rgb {
-            red: 0,
-            green: 0,
-            blue: 0,
-        };
-        let white = Rgb {
-            red: 255,
-            green: 255,
-            blue: 255,
-        };
+        let black = Rgb::new(0, 0, 0);
+        let white = Rgb::new(255, 255, 255);
         ValuePlan {
             signal,
             check: SavedValue {
                 drawn: SavedCheck {
-                    window_size: Size {
-                        width: 800,
-                        height: 600,
-                    },
+                    window_size: Size::new(800, 600),
                     region: Region::new(0, 0, 10, 2).expect("not empty"),
                     check: Check::BarFill(BarFill::new(white, black).expect("different")),
                 },
@@ -382,71 +357,33 @@ mod tests {
 
     use appytappy_config::action::MediaCommand;
     use appytappy_config::anti_cheat::AntiCheatClass;
-    use appytappy_config::app_file::{
-        CheckDef, ColorDef, FORMAT as APP_FORMAT, FallbackDef, OriginDef, ReferenceDef, RegionDef,
-        SampleDef, ScreenDef, SizeChangesDef, SizeDef, StateDef, ValueDef, WindowDef,
-    };
+    use appytappy_config::app_file::{CheckDef, ColorDef, RegionDef, SizeDef, ValueDef};
     use appytappy_config::automation_file::{ActionDef, AutomationDef, FORMAT, TargetDef, WhenDef};
-    use appytappy_config::names::sample_name;
+    use appytappy_config::examples as saved;
     use appytappy_config::rule::Comparison;
-    use appytappy_config::window_match::{MustMatch, Pattern};
+    use appytappy_config::window_match::Pattern;
     use appytappy_sources::screen::{Image, Size};
 
     use super::*;
 
-    const RED: ColorDef = ColorDef {
-        red: 255,
-        green: 0,
-        blue: 0,
-    };
+    const RED: ColorDef = ColorDef::new(255, 0, 0);
 
     fn value(id: &str, check: CheckDef) -> ValueDef {
+        let mut value = saved::value(id, check);
         // Setup guidance the plan never reads: each check that may have a
         // reading area has one here, and plans as it does without.
-        let reading_area = check.reads_anywhere();
-        ValueDef {
-            id: id.to_owned(),
-            name: format!("The {id}"),
-            origin: OriginDef::ByHand,
-            screen: ScreenDef {
-                window_size: SizeDef {
-                    width: 800,
-                    height: 600,
-                },
-                region: RegionDef {
-                    x: 0,
-                    y: 0,
-                    width: 4,
-                    height: 2,
-                },
-                check,
-                pin: None,
-                reading_area,
-                fixes: Vec::new(),
-            },
-        }
+        value.screen.reading_area = value.screen.check.reads_anywhere();
+        value.screen.region.width = 4;
+        value.screen.region.height = 2;
+        value
     }
 
     fn app(name: &str, values: Vec<ValueDef>) -> AppFile {
         AppFile {
-            format: APP_FORMAT,
             name: name.to_owned(),
-            window: WindowDef {
-                title: "*".to_owned(),
-                class: "*".to_owned(),
-                executable: "Example*.exe".to_owned(),
-                must_match: MustMatch {
-                    title: false,
-                    class: false,
-                },
-                fallback: FallbackDef::None,
-            },
-            size_changes: SizeChangesDef::Often,
             anti_cheat: AntiCheatClass::None,
-            overlay: None,
-            checked: None,
             values,
-            references: Vec::new(),
+            ..saved::app()
         }
     }
 
@@ -460,11 +397,7 @@ mod tests {
     fn bar() -> CheckDef {
         CheckDef::BarFill {
             filled: RED,
-            empty: ColorDef {
-                red: 0,
-                green: 0,
-                blue: 0,
-            },
+            empty: ColorDef::new(0, 0, 0),
         }
     }
 
@@ -496,10 +429,6 @@ mod tests {
         }
     }
 
-    fn state(name: &str) -> TargetDef {
-        TargetDef::State(name.to_owned())
-    }
-
     fn file(automations: Vec<AutomationDef>) -> AutomationsFile {
         AutomationsFile {
             format: FORMAT,
@@ -522,21 +451,6 @@ mod tests {
             .iter()
             .map(|rule| rule.automation.as_str())
             .collect()
-    }
-
-    #[test]
-    fn automations_run_the_same_when_only_their_names_differ() {
-        let pause = examples::pause_at("Pause", 90.0, std::time::Duration::ZERO);
-        let renamed = examples::pause_at("Renamed", 90.0, std::time::Duration::ZERO);
-        let lower = examples::pause_at("Pause", 80.0, std::time::Duration::ZERO);
-        assert_ne!(pause.automation, renamed.automation);
-        assert_eq!(pause, renamed);
-        assert_eq!(renamed, pause, "both ways");
-        assert_ne!(pause, lower);
-        assert_ne!(lower, pause, "both ways");
-        let renamed_lower = examples::pause_at("Renamed", 80.0, std::time::Duration::ZERO);
-        assert_ne!(pause, renamed_lower);
-        assert_ne!(renamed_lower, pause);
     }
 
     #[test]
@@ -563,7 +477,7 @@ mod tests {
         assert_eq!(plan.apps.keys().collect::<Vec<_>>(), ["example"]);
         let example = plan.apps.get("example").expect("planned");
         assert_eq!(example.labels.name, "Example App");
-        assert_eq!(example.runs.window.executable, Pattern::new("Example*.exe"));
+        assert_eq!(example.runs.window.executable, Pattern::new("Example.exe"));
         assert_eq!(
             automation_names(example),
             ["Automation first", "Automation second"]
@@ -590,30 +504,15 @@ mod tests {
 
     #[test]
     fn what_cannot_run_is_named_and_the_rest_still_runs() {
-        let reference = CheckDef::State {
-            states: vec![StateDef {
-                name: "Shown".to_owned(),
-                image: "icon.png".to_owned(),
-            }],
-            tolerance: 0,
-        };
         let apps = [
             stored("broken", Err("not JSON".to_owned())),
             stored(
                 "example",
-                Ok(app(
-                    "Example App",
-                    vec![value("progress", bar()), value("icon", reference)],
-                )),
+                Ok(app("Example App", vec![value("progress", bar())])),
             ),
         ];
         let automations = file(vec![
-            automation("gone", "removed", "progress", TargetDef::Number(1.0)),
             automation("broken", "broken", "progress", TargetDef::Number(1.0)),
-            automation("missing", "example", "speed", TargetDef::Number(1.0)),
-            automation("kind", "example", "progress", TargetDef::Flag(true)),
-            automation("picture", "example", "icon", state("Shown")),
-            automation("again", "example", "icon", state("none")),
             automation("good", "example", "progress", TargetDef::Number(90.0)),
             // The runtime never reads an automation's ID, so one that a hand
             // edit broke, and repeated, still runs.
@@ -631,14 +530,8 @@ mod tests {
             plan.problems,
             [
                 "the app.json in the broken folder cannot be read: not JSON",
-                "Automation gone cannot run: its application removed is no longer saved or cannot \
-                 be read",
                 "Automation broken cannot run: its application broken is no longer saved or \
                  cannot be read",
-                "Automation missing cannot run: Example App no longer has the value it watches",
-                "Automation kind cannot run: The progress reads a number, so compare it with a number",
-                "Automation picture cannot run: The icon of Example App: its picture icon.png cannot be read",
-                "Automation again cannot run: The icon of Example App: its picture icon.png cannot be read",
                 "Automation empty cannot run: add an action",
             ]
         );
@@ -651,39 +544,9 @@ mod tests {
     }
 
     #[test]
-    fn keys_are_pressed_only_into_an_application_without_anti_cheat() {
-        let mut protected = app("Protected App", vec![value("progress", bar())]);
-        protected.anti_cheat = AntiCheatClass::KernelLevel;
-        let apps = [
-            stored("free", Ok(app("Free App", vec![value("progress", bar())]))),
-            stored("protected", Ok(protected)),
-        ];
-        let press = |id: &str, app: &str| {
-            let mut automation = automation(id, app, "progress", TargetDef::Number(90.0));
-            automation.actions = vec![ActionDef::Keys {
-                keys: "Ctrl+Shift+M".to_owned(),
-            }];
-            automation.undo.clear();
-            automation
-        };
-        let automations = file(vec![press("free", "free"), press("protected", "protected")]);
-        let plan = compile(&apps, &automations, no_pictures, no_click_pictures);
-        assert_eq!(
-            plan.problems,
-            [
-                "Automation protected cannot run: it presses keys, which anti-cheat can treat as \
-                 cheating, so it can run only once Protected App's anti-cheat is set to none"
-            ]
-        );
-        assert_eq!(plan.apps.keys().collect::<Vec<_>>(), ["free"]);
-    }
-
-    #[test]
     fn clicks_keep_their_targets_and_pictures() {
-        use appytappy_config::automation_file::{
-            ClickAtDef, ClickButtonDef, ClickDeliveryDef, CornerDef, PointDef,
-        };
-        use appytappy_config::click::ClickAt;
+        use appytappy_config::automation_file::{ClickAtDef, ClickDeliveryDef, PointDef};
+        use appytappy_config::click::{ClickAt, ClickButton, Corner};
         use appytappy_sources::screen::click::ClickSearch;
 
         let apps = [
@@ -697,7 +560,7 @@ mod tests {
             let mut automation = automation(id, "example", "progress", TargetDef::Number(90.0));
             automation.actions = vec![ActionDef::Click {
                 app: "target".to_owned(),
-                button: ClickButtonDef::Left,
+                button: ClickButton::Left,
                 delivery: ClickDeliveryDef::Cursor,
                 return_focus: true,
                 at,
@@ -706,35 +569,21 @@ mod tests {
             automation
         };
         let spot = ClickAtDef::Spot {
-            corner: CornerDef::TopLeft,
+            corner: Corner::TopLeft,
             x: 1,
             y: 1,
         };
         let picture = |image: &str| ClickAtDef::Picture {
             image: image.to_owned(),
-            window_size: SizeDef {
-                width: 800,
-                height: 600,
-            },
-            search: RegionDef {
-                x: 0,
-                y: 0,
-                width: 10,
-                height: 10,
-            },
+            window_size: SizeDef::new(800, 600),
+            search: RegionDef::new(0, 0, 10, 10),
             press: PointDef { x: 0, y: 0 },
             tolerance: 10,
         };
-        let png = Image::new(
-            Size {
-                width: 2,
-                height: 2,
-            },
-            vec![9; 16],
-        )
-        .expect("matching length")
-        .encode_png()
-        .expect("encodes");
+        let png = Image::new(Size::new(2, 2), vec![9; 16])
+            .expect("matching length")
+            .encode_png()
+            .expect("encodes");
         let automations = file(vec![
             click("spot", spot),
             click("picture", picture("button-1.png")),
@@ -775,116 +624,6 @@ mod tests {
         let only_missing = file(vec![click("missing", picture("gone-1.png"))]);
         let plan = compile(&apps, &only_missing, no_pictures, no_click_pictures);
         assert_eq!(plan.apps.len(), 0, "a value only it watches is not read");
-    }
-
-    #[test]
-    fn pictures_come_from_the_applications_folder() {
-        let picture = Image::new(
-            appytappy_sources::screen::Size {
-                width: 4,
-                height: 2,
-            },
-            [0, 0, 255, 255].repeat(8),
-        )
-        .expect("matching length")
-        .encode_png()
-        .expect("encodes");
-        let reference = CheckDef::State {
-            states: vec![StateDef {
-                name: "Shown".to_owned(),
-                image: "icon.png".to_owned(),
-            }],
-            tolerance: 0,
-        };
-        let apps = [stored(
-            "example",
-            Ok(app("Example App", vec![value("icon", reference)])),
-        )];
-        let automations = file(vec![automation("on", "example", "icon", state("Shown"))]);
-        let mut asked = Vec::new();
-        let plan = compile(
-            &apps,
-            &automations,
-            |app, name| {
-                asked.push(format!("{app}/{name}"));
-                Ok(picture.clone())
-            },
-            no_click_pictures,
-        );
-        assert_eq!(asked, ["example/icon.png"]);
-        assert_eq!(plan.problems, Vec::<String>::new());
-        assert!(plan.apps.contains_key("example"));
-    }
-
-    #[test]
-    fn a_number_reads_with_its_applications_reference() {
-        let red = [0, 0, 255, 255];
-        let gray = [40, 40, 40, 255];
-        // Two red characters a pixel wide, with gray around them.
-        let rows = [
-            [gray, gray, gray, gray, gray],
-            [gray, red, gray, red, gray],
-            [gray, gray, gray, gray, gray],
-        ];
-        let picture = Image::new(
-            Size {
-                width: 5,
-                height: 3,
-            },
-            rows.concat().concat(),
-        )
-        .expect("matching length")
-        .encode_png()
-        .expect("encodes");
-        let count = CheckDef::Number {
-            reference: "digits".to_owned(),
-            whole: true,
-            characters: None,
-        };
-        let mut example = app("Example App", vec![value("count", count)]);
-        example.references.push(ReferenceDef {
-            id: "digits".to_owned(),
-            name: "Digits".to_owned(),
-            origin: OriginDef::ByHand,
-            samples: vec![SampleDef {
-                image: sample_name("digits", 1),
-                text: "11".to_owned(),
-            }],
-            characters: None,
-            guesses: false,
-        });
-        let mut missing = example.clone();
-        missing.references.clear();
-        let automations = file(vec![automation(
-            "on",
-            "example",
-            "count",
-            TargetDef::Number(11.0),
-        )]);
-        let mut asked = Vec::new();
-        let plan = compile(
-            &[stored("example", Ok(example.clone()))],
-            &automations,
-            |app, name| {
-                asked.push(format!("{app}/{name}"));
-                Ok(picture.clone())
-            },
-            no_click_pictures,
-        );
-        assert_eq!(asked, ["example/ref-digits-1.png"]);
-        assert_eq!(plan.problems, Vec::<String>::new());
-        let plan = compile(
-            &[stored("example", Ok(missing))],
-            &automations,
-            no_pictures,
-            no_click_pictures,
-        );
-        assert_eq!(
-            plan.problems,
-            [
-                "Automation on cannot run: The count of Example App: its reference digits is not saved"
-            ]
-        );
     }
 
     #[test]

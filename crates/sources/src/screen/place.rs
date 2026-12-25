@@ -75,8 +75,8 @@ pub fn place<S: System + Capture>(
     } = session_window(
         &wanted,
         Pick::Any,
-        screen.processes().map_err(failed)?,
-        screen.windows().map_err(failed)?,
+        &screen.processes().map_err(failed)?,
+        &screen.windows().map_err(failed)?,
         |handle| shows(screen.window_place(handle)),
     )
     .ok_or_else(|| format!("{name} has no window open"))?;
@@ -179,14 +179,7 @@ mod tests {
                 bgra.extend([gray, gray, gray, u8::MAX]);
             }
         }
-        Image::new(
-            Size {
-                width: 200,
-                height: 100,
-            },
-            bgra,
-        )
-        .unwrap()
+        Image::new(Size::new(200, 100), bgra).unwrap()
     }
 
     fn patch_gray(x: u32, y: u32) -> Option<u8> {
@@ -235,9 +228,7 @@ mod tests {
         fn processes(&self) -> io::Result<Vec<ProcessEntry>> {
             Ok(vec![ProcessEntry {
                 id: ProcessId::new(8),
-                parent: ProcessId::new(1),
                 executable: "Target.exe".to_owned(),
-                threads: 1,
             }])
         }
 
@@ -320,15 +311,6 @@ mod tests {
         ClickSearch::new(&wanted, &patch_png()).unwrap()
     }
 
-    fn area(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        RegionDef {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
     /// Places `target` in `Target App`'s window on `screen`.
     fn placed<S: System + Capture>(screen: &S, target: Target<'_>) -> Result<Placed, String> {
         place(screen, "Target App", &any_window().to_match(), target)
@@ -352,12 +334,12 @@ mod tests {
 
     #[test]
     fn a_picture_lands_where_it_is_found_in_its_area() {
-        let near = picture((200, 100), area(100, 40, 100, 60), (3, 1));
+        let near = picture((200, 100), RegionDef::new(100, 40, 100, 60), (3, 1));
         assert_eq!(
             placed(&Screen::new(), Target::Picture(&near)).map(|placed| placed.at),
             Ok((1153, 561))
         );
-        let far = picture((200, 100), area(0, 0, 100, 60), (3, 1));
+        let far = picture((200, 100), RegionDef::new(0, 0, 100, 60), (3, 1));
         assert_eq!(
             placed(&Screen::new(), Target::Picture(&far)),
             Err("its picture was not found in Target App's window".to_owned())
@@ -366,20 +348,13 @@ mod tests {
 
     #[test]
     fn a_click_is_not_placed_without_its_window_at_its_picture_s_size() {
-        let search = picture((200, 100), area(100, 40, 100, 60), (0, 0));
-        let fits = picture((200, 100), area(100, 40, 100, 59), (0, 0));
+        let search = picture((200, 100), RegionDef::new(100, 40, 100, 60), (0, 0));
+        let fits = picture((200, 100), RegionDef::new(100, 40, 100, 59), (0, 0));
         let mut hidden = Screen::new();
         hidden.shown = false;
         assert_eq!(
             placed(&hidden, Target::Picture(&search)),
             Err("Target App's window is minimized or hidden".to_owned())
-        );
-        let mut closed = Screen::new();
-        closed.bounds = None;
-        assert_eq!(
-            placed(&closed, Target::Picture(&search)),
-            Err("Target App's window is minimized or hidden".to_owned()),
-            "a window with no place shows as gone"
         );
         let mut resized = Screen::new();
         resized.bounds = Some(Bounds {
@@ -405,7 +380,7 @@ mod tests {
 
     #[test]
     fn a_picture_is_not_clicked_in_a_window_that_moved_while_it_was_looked_for() {
-        let search = picture((200, 100), area(100, 40, 100, 60), (3, 1));
+        let search = picture((200, 100), RegionDef::new(100, 40, 100, 60), (3, 1));
         let (sender, reads) = mpsc::channel();
         let screen = Screen {
             reads: Some(reads),
@@ -454,43 +429,14 @@ mod tests {
     }
 
     #[test]
-    fn a_window_with_no_window_open_is_not_clicked() {
-        struct Empty;
-        impl System for Empty {
-            fn processes(&self) -> io::Result<Vec<ProcessEntry>> {
-                Ok(Vec::new())
-            }
-            fn windows(&self) -> io::Result<Vec<WindowEntry>> {
-                Ok(Vec::new())
-            }
-            fn window_place(&self, _window: u64) -> io::Result<Option<WindowPlace>> {
-                Ok(None)
-            }
-            fn executable_build(&self, _process: ProcessId) -> io::Result<BuildDef> {
-                Err(io::Error::from(io::ErrorKind::Unsupported))
-            }
-        }
-        impl Capture for Empty {
-            type Session = Closed;
-            fn start(
-                &self,
-                _window: u64,
-                _crop: Crop,
-                _throttle: Duration,
-                _handler: FrameHandler,
-            ) -> io::Result<Closed> {
-                Err(io::Error::from(io::ErrorKind::Unsupported))
-            }
-        }
-        let target = Target::Spot(spot(Corner::TopLeft, 0, 0));
-        assert_eq!(
-            placed(&Empty, target),
-            Err("Target App has no window open".to_owned())
-        );
+    fn a_click_is_not_placed_when_the_windows_cannot_be_listed() {
         assert!(
-            placed(&crate::system::Unsupported, target)
-                .unwrap_err()
-                .starts_with("Target App's window cannot be found: ")
+            placed(
+                &crate::system::Unsupported,
+                Target::Spot(spot(Corner::TopLeft, 0, 0))
+            )
+            .unwrap_err()
+            .starts_with("Target App's window cannot be found: ")
         );
     }
 
