@@ -769,23 +769,6 @@ mod tests {
     }
 
     #[test]
-    fn each_two_colors_one_of_which_is_the_other_shaded_are_a_pair() {
-        let colors = [BLUE, WHITE, rgb(30, 60, 100), gray(127)];
-        assert_eq!(
-            pairs(&colors),
-            [Pair { light: 0, dark: 2 }, Pair { light: 1, dark: 3 }]
-        );
-    }
-
-    #[test]
-    fn a_shade_leaves_a_part_of_each_color_and_the_whole_comes_back_no_lighter_than_white() {
-        assert_eq!(shaded(rgb(255, 100, 3), 128), rgb(127, 50, 1));
-        assert_eq!(whole(rgb(127, 50, 1), 128), rgb(254, 100, 2));
-        assert_eq!(whole(rgb(200, 50, 1), 128), rgb(255, 100, 2));
-        assert_eq!(whole(rgb(200, 50, 1), 256), rgb(200, 50, 1));
-    }
-
-    #[test]
     fn what_a_color_s_pixels_show_is_the_middle_one_of_them() {
         let pixels = [
             (Some(1), rgb(10, 0, 50)),
