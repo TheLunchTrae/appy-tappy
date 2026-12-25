@@ -398,7 +398,7 @@ impl SettingsStore {
     /// Returns an invalid-input error saying what to fix when the file does
     /// not pass [`SettingsFile::check`], or the error from a write.
     pub fn save(&self, file: &SettingsFile) -> io::Result<()> {
-        file.check().map_err(|error| invalid(error.to_string()))?;
+        file.check().map_err(invalid)?;
         replace_file(&self.path, file.to_json().as_bytes())
     }
 }

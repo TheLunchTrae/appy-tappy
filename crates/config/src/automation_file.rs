@@ -220,7 +220,6 @@ pub enum ActionDef {
         command: MediaCommand,
         /// The executable whose media session to control, such as
         /// `Player.exe`, or `None` for the session Windows considers current.
-        #[serde(default)]
         app: Option<String>,
     },
     /// Sets a volume.
@@ -229,7 +228,6 @@ pub enum ActionDef {
         percent: u8,
         /// The executable whose volume to set, such as `Player.exe`, or
         /// `None` for the whole system.
-        #[serde(default)]
         app: Option<String>,
     },
     /// Presses keys, which go to whichever window has the keyboard focus.
@@ -586,13 +584,6 @@ impl AutomationDef {
                 UndoDef::Action(action) => Some(action),
             }))
     }
-
-    /// Whether the automation watches the value `value` of the application
-    /// `app`.
-    #[must_use]
-    pub fn watches(&self, app: &str, value: &str) -> bool {
-        self.when.app == app && self.when.value == value
-    }
 }
 
 impl AutomationsFile {
@@ -671,7 +662,7 @@ impl AutomationsFile {
     ) -> impl Iterator<Item = &'file AutomationDef> {
         self.automations
             .iter()
-            .filter(move |automation| automation.watches(app, value))
+            .filter(move |automation| automation.when.app == app && automation.when.value == value)
     }
 }
 
