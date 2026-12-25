@@ -706,11 +706,9 @@ mod tests {
     use appytappy_config::rule::{Comparison, Condition, DEFAULT_RELEASE, Rule, UndoStep};
     use appytappy_engine::RuleIndex;
 
-    use appytappy_config::signal::SignalName;
-
     use super::*;
+    use crate::plan::Runs;
     use crate::plan::examples::{number, pause, plan, plan_with_cooldown, signal, value};
-    use crate::plan::{Labels, Runs};
 
     fn plans(apps: &[(&str, &Arc<AppPlan>)]) -> BTreeMap<String, Arc<AppPlan>> {
         apps.iter()
@@ -838,75 +836,33 @@ mod tests {
 
     #[test]
     fn values_out_of_sight_are_forgotten_but_their_automations_stay() {
-        // Pause while progress is high or a flag is set.
-        let flag = SignalName::new("flag").expect("valid");
-        let either = Condition::any(vec![
-            Condition::compare(signal(), Comparison::AtLeast, number(90.0)).expect("valid"),
-            Condition::compare(flag.clone(), Comparison::Equals, Value::Flag(true)).expect("valid"),
-        ])
-        .expect("valid");
-        let rule = Rule::new(
-            either,
-            pause(),
-            Duration::ZERO,
-            DEFAULT_RELEASE,
-            Box::new([UndoStep::PutBack]),
-        )
-        .expect("valid");
-        let base = plan("A", 90.0);
-        let a = Arc::new(AppPlan {
-            labels: Labels {
-                values: Vec::new(),
-                ..base.labels.clone()
-            },
-            runs: Runs {
-                window: base.runs.window.clone(),
-                values: vec![value(signal()), value(flag)],
-                rules: vec![RulePlan {
-                    id: "pause_a".to_owned(),
-                    automation: "Pause A".to_owned(),
-                    rule,
-                }],
-                clicks: Arc::default(),
-            },
-        });
-        // Where each value is among the values the reader reads.
-        let (progress, flag) = (0, 1);
+        let a = plan("A", 90.0);
         let mut model = Model::default();
-        let now = Instant::now();
         model.replan(plans(&[("a", &a)]));
         model.apply(started("a", 7));
-        assert_eq!(
-            model.sample(SessionId(0), ReaderNumber(0), flag, Value::Flag(false), now),
-            []
-        );
-        let fired = model.sample(SessionId(0), ReaderNumber(0), progress, number(95.0), now);
-        assert_eq!(kinds(&fired), ["run 0 Pause A"]);
+        let now = Instant::now();
+        let read = |model: &mut Model, value, at| {
+            kinds(&model.sample(SessionId(0), ReaderNumber(0), 0, number(value), at))
+        };
+        assert_eq!(read(&mut model, 95.0, now), ["run 0 Pause A"]);
+        assert_eq!(read(&mut model, 10.0, now), [""; 0]);
         model.forget(SessionId(9), ReaderNumber(0));
-        model.sample(SessionId(0), ReaderNumber(0), progress, number(10.0), now);
         assert_eq!(
             kinds(&model.recheck(held(now))),
             ["undo 0 Pause A"],
             "another session's forget"
         );
         let later = held(now);
-        let again = model.sample(SessionId(0), ReaderNumber(0), progress, number(95.0), later);
-        assert_eq!(kinds(&again), ["run 0 Pause A"]);
+        assert_eq!(read(&mut model, 95.0, later), ["run 0 Pause A"]);
+        assert_eq!(read(&mut model, 10.0, later), [""; 0]);
         model.forget(SessionId(0), ReaderNumber(0));
-        model.sample(SessionId(0), ReaderNumber(0), progress, number(10.0), later);
         assert_eq!(
             model.recheck(held(later)),
             [],
-            "the forgotten flag might be set, so the pause is not undone yet"
+            "the forgotten value might be high again, so the pause is not undone yet"
         );
         let known = held(later);
-        model.sample(
-            SessionId(0),
-            ReaderNumber(0),
-            flag,
-            Value::Flag(false),
-            known,
-        );
+        assert_eq!(read(&mut model, 10.0, known), [""; 0]);
         assert_eq!(kinds(&model.recheck(held(known))), ["undo 0 Pause A"]);
     }
 
