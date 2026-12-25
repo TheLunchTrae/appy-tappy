@@ -18,11 +18,11 @@
 //!
 //! The page also reads a typed path, link, key press, shortcut or app name
 //! itself, so the user sees what to fix as they type, and places a click's
-//! spot. The file holds what the Rust side makes of a fixed list of samples,
-//! one for each way a parser accepts or refuses, and a sample picture, and
-//! page tests check that the page reads every sample the same.
+//! spot. `apps/setup/tests/parseCases.ts` holds what the Rust side makes of
+//! a fixed list of samples, one for each way a parser accepts or refuses,
+//! and page tests check that the page reads every sample the same.
 //!
-//! The test renders both files and fails when a checked-in one differs, so
+//! The test renders the files and fails when a checked-in one differs, so
 //! the gate's `cargo test` catches drift. With `UPDATE_BINDINGS=1` set, it
 //! writes them instead.
 
@@ -104,9 +104,9 @@ fn source() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// A checked-in file of the page's, by its name in `src/lib`.
-fn page_file(name: &str) -> PathBuf {
-    source().join("../src/lib").join(name)
+/// A checked-in file of the page's, by its path in `apps/setup`.
+fn page_file(path: &str) -> PathBuf {
+    source().join("..").join(path)
 }
 
 /// How a command's argument or answer crosses to the page: the Rust type
@@ -514,11 +514,14 @@ fn declarations(cfg: &Config, commands: &[Command]) -> BTreeMap<String, String> 
     found.declared
 }
 
-/// `value` as its JSON text, which TypeScript reads as a literal. Every
-/// character beyond ASCII is escaped, so a sample's invisible or look-alike
-/// character shows in the file as its code.
+/// `value` as its JSON text, which TypeScript reads as a literal.
 fn literal(value: &impl Serialize) -> String {
-    let text = serde_json::to_string_pretty(value).expect("plain data serializes");
+    escaped(&serde_json::to_string_pretty(value).expect("plain data serializes"))
+}
+
+/// The JSON text `text` with every character beyond ASCII escaped, so a
+/// sample's invisible or look-alike character shows in the file as its code.
+fn escaped(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {
         if character.is_ascii() {
@@ -1059,10 +1062,6 @@ fn constants() -> String {
             crate::debug::trace_view::SAMPLES
         ),
         format!(
-            "/**\n * What the Rust side makes of sample paths, links, key presses, screenshot shortcuts, app names, labels and expected\n * characters: the text it keeps, or null when it refuses one; and where sample spots land in sample windows. The\n * page's own checks must read each the same.\n */\nexport const PARSE_CASES = {} as const;\n",
-            literal(&parse_cases())
-        ),
-        format!(
             "/** The settings a new install starts with. */\nexport const DEFAULT_SETTINGS: SettingsFile = {};\n",
             literal(&SettingsFile::default())
         ),
@@ -1081,8 +1080,33 @@ fn trimmed(text: &str) -> String {
     file
 }
 
-/// Each file by its name in `src/lib`, as the Rust side renders it.
-fn render() -> [(&'static str, String); 2] {
+/// `parseCases.ts`: what the parsers make of their samples, a sample to a
+/// line.
+fn parse_cases_file() -> String {
+    let mut lists = String::new();
+    for (parser, cases) in parse_cases().as_object().expect("cases by parser") {
+        writeln!(lists, "  {parser}: [").expect("a String takes any text");
+        for case in cases.as_array().expect("a list of cases") {
+            writeln!(lists, "    {},", escaped(&case.to_string()))
+                .expect("a String takes any text");
+        }
+        lists.push_str("  ],\n");
+    }
+    format!(
+        "// Generated from the setup app's Rust parsers by its bindings test. Do not edit it;\n\
+         // change the Rust side and run `{REGENERATE}`.\n\
+         \n\
+         /**\n \
+         * What the Rust side makes of sample paths, links, key presses, screenshot shortcuts, app names, labels and expected\n \
+         * characters: the text it keeps, or null when it refuses one; and where sample spots land in sample windows. The\n \
+         * page's own checks must read each the same.\n \
+         */\n\
+         export const PARSE_CASES = {{\n{lists}}} as const;\n"
+    )
+}
+
+/// Each file by its path in `apps/setup`, as the Rust side renders it.
+fn render() -> [(&'static str, String); 3] {
     let cfg = Config::new();
     let commands = commands(&cfg);
     let declared = declarations(&cfg, &commands);
@@ -1100,8 +1124,9 @@ fn render() -> [(&'static str, String); 2] {
     );
     let names = declared.into_keys().collect();
     [
-        ("bindings.ts", trimmed(&bindings)),
-        ("api.ts", trimmed(&api(&commands, &names))),
+        ("src/lib/bindings.ts", trimmed(&bindings)),
+        ("src/lib/api.ts", trimmed(&api(&commands, &names))),
+        ("tests/parseCases.ts", parse_cases_file()),
     ]
 }
 
@@ -1132,7 +1157,7 @@ fn bindings_match_the_rust_types() {
             );
         assert!(
             saved == rendered,
-            "apps/setup/src/lib/{name} differs from the Rust side at {differs}. Run `{REGENERATE}` and commit it."
+            "apps/setup/{name} differs from the Rust side at {differs}. Run `{REGENERATE}` and commit it."
         );
     }
 }

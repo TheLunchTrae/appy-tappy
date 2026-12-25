@@ -1334,7 +1334,9 @@ The file also holds what the page checks a draft against before it saves
 (`LIMITS`, `KEY_NAMES`, `SHORTCUT_KEYS`, `ACTIONS`, `TRACE_CATEGORIES`,
 `NO_STATE`, and `DEFAULT_SETTINGS`). The test reads them from
 `appytappy-config`, so the page and the save agree, and the save still checks
-everything again. The UI's formatting and lint checks skip both generated
+everything again. The test also writes `apps/setup/tests/parseCases.ts`, what
+the Rust side makes of sample texts and click spots, which the page's own
+readers must match. The UI's formatting and lint checks skip the generated
 files, and its unused-type check skips `bindings.ts`.
 
 What the page knows of each kind of check is one entry of `CHECKS` in
