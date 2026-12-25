@@ -14,26 +14,9 @@
 //! folder's number, as [`app_label`] spells it; the pictures their clicks
 //! look for are in [`CLICKS`].
 //!
-//! An imported file is a trust boundary. [`Shared::unpack`] takes only what
-//! [`SHARE_FILE`], each `app.json`, and [`AUTOMATIONS_FILE`] name, reads no
-//! more than [`MAX_SHARED_BYTES`] in all, decodes no picture until every
-//! picture's header says that together they hold no more pixels than
-//! [`LARGEST_PICTURE`], and holds each application to the rules a saved
-//! file is held to: [`AppFile::parse`], then `saved::build` for each value
-//! with one `saved::Readers` for its references, as the runtime reads them.
-//! Each automation is held to what the runtime asks of one it runs,
-//! `Runnable::new`, against the file's applications, apart from their
-//! anti-cheat class, which the importer sets, and with each value it watches
-//! read once with the applications rather than once for each automation.
-//! Each picture takes the name the setup app gives it, whatever the file
-//! calls it, so no two values or references share a picture and a later
-//! save in the setup app replaces only its own, and each click picture a
-//! name of its own in [`CLICKS`].
-//! [`add_into`] gives what an import adds to a saved application IDs, names
-//! and pictures of its own the same way.
-//! [`pack`] holds what it exports to the same rules: it stops at the first
-//! picture that takes the zip file past [`MAX_SHARED_BYTES`], and reads back
-//! what it packed, so a file AppyTappy exports is one it imports.
+//! An imported file is a trust boundary: [`Shared::unpack`] takes only what
+//! these files name, at most [`MAX_SHARED_BYTES`] and the pixels of one
+//! [`LARGEST_PICTURE`], and holds it to what the runtime asks of a saved file.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -99,7 +82,6 @@ fn entry_name(index: usize, name: &str) -> String {
     format!("{}/{name}", app_label(index))
 }
 
-/// The entry of the click picture `name`.
 fn click_entry(name: &str) -> String {
     format!("{CLICKS}/{name}")
 }
@@ -146,13 +128,6 @@ pub(crate) struct SharedApp {
 /// name the applications by [`app_label`], with the click pictures
 /// `click_picture` answers for, which [`Shared::unpack`] reads back. Each
 /// file is its saved application's, or a part of it.
-///
-/// # Errors
-///
-/// Returns a [`ShareError`] when a picture a file or an automation names is
-/// missing or cannot be read, when packing fails, or when
-/// [`Shared::unpack`] would refuse the file, such as one that holds more
-/// than [`MAX_SHARED_BYTES`].
 pub(crate) fn pack(
     apps: &[(AppFile, SavedApp)],
     automations: Vec<AutomationDef>,
@@ -240,16 +215,6 @@ fn pack_with(
 
 impl Shared {
     /// Reads a shared file's bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`ShareError`] when the bytes are not a zip file, hold too
-    /// much, hold no [`SHARE_FILE`] or one of another format, hold no
-    /// application, lack an `app.json` it lists or hold one that breaks a
-    /// rule of [`AppFile::parse`], lack a picture an `app.json` or an
-    /// automation names, hold a value or a reference the runtime could not
-    /// read, or hold an [`AUTOMATIONS_FILE`] that does not read or an
-    /// automation the runtime could not run.
     pub(crate) fn unpack(bytes: &[u8]) -> Result<Self, ShareError> {
         if bytes.len() > MAX_SHARED_BYTES {
             return Err(ShareError::TooLarge);
@@ -421,10 +386,6 @@ impl OpenApps {
 /// pictures `click_picture` answers for: what `Runnable::new` checks, apart
 /// from building the watched value's check, which reading the applications
 /// checks once for each value however many automations watch it.
-///
-/// # Errors
-///
-/// Returns what stops it, as `Runnable::new` says it.
 pub(crate) fn check_automation(
     automation: &AutomationDef,
     open: &OpenApps,
@@ -525,9 +486,7 @@ impl SharedApp {
 /// What [`add_into`] adds: the pictures to save beside the application, and
 /// the new ID of each value it added, by its ID in the shared file.
 pub(crate) struct Added {
-    /// The pictures the added values and references name.
     pub(crate) pictures: Pictures,
-    /// The added values' new IDs, by their IDs in the shared file.
     pub(crate) values: BTreeMap<String, String>,
 }
 
@@ -539,11 +498,6 @@ pub(crate) struct Added {
 /// `target`'s window, anti-cheat class, and overlay stay as they are, and so
 /// does its checked build, unless it has no value and `added` has: then it
 /// takes `added`'s.
-///
-/// # Errors
-///
-/// Returns a [`ShareError`] when a value cannot be read at `target`'s size
-/// changes, as the runtime would read it.
 pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Added, ShareError> {
     let SharedApp {
         file: mut adding,
@@ -620,7 +574,6 @@ pub(crate) fn add_into(target: &mut AppFile, added: SharedApp) -> Result<Added, 
     Ok(Added { pictures, values })
 }
 
-/// `owned` as string slices.
 fn as_strs(owned: &[String]) -> Vec<&str> {
     owned.iter().map(String::as_str).collect()
 }
@@ -806,38 +759,20 @@ pub(crate) enum ShareError {
     /// The zip file cannot be made.
     Pack(io::Error),
     /// The value named `name` cannot be read as saved.
-    Value {
-        /// The value's name.
-        name: String,
-        /// Why.
-        source: SavedError,
-    },
+    Value { name: String, source: SavedError },
     /// The reference named `name` cannot learn its pictures.
-    Reference {
-        /// The reference's name.
-        name: String,
-        /// Why.
-        source: SavedError,
-    },
+    Reference { name: String, source: SavedError },
     /// [`AUTOMATIONS_FILE`] cannot be used, such as one of another format.
     Automations(AutomationsError),
     /// The picture `image` that a click of the automation named `automation`
     /// looks for is not a PNG file.
     ClickPicture {
-        /// The automation's name.
         automation: String,
-        /// The picture's name.
         image: String,
-        /// Why.
         source: ImageError,
     },
     /// The automation named `name` cannot run with what the file holds.
-    Automation {
-        /// The automation's name.
-        name: String,
-        /// Why.
-        problem: Box<Problem>,
-    },
+    Automation { name: String, problem: Box<Problem> },
 }
 
 impl fmt::Display for ShareError {

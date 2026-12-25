@@ -16,11 +16,8 @@ use crate::drafts::DraftStore;
 /// Where the authoring files live.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Stores {
-    /// The applications' folders.
     pub(crate) apps: AppStore,
-    /// The automations' file.
     pub(crate) automations: AutomationStore,
-    /// The settings file.
     pub(crate) settings: SettingsStore,
     /// The drafts, which only the setup app reads.
     pub(crate) drafts: DraftStore,
@@ -80,19 +77,13 @@ impl Stores {
 /// A saved application: its file, and the folder its pictures are in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SavedApp {
-    /// The application's file.
     pub(crate) file: AppFile,
-    /// Its folder.
     pub(crate) folder: PathBuf,
 }
 
 impl SavedApp {
     /// The picture `name` in the application's folder, as the runtime reads
     /// it for a value's check.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from reading it.
     pub(crate) fn picture(&self, name: &str) -> io::Result<Vec<u8>> {
         fs::read(self.folder.join(name))
     }

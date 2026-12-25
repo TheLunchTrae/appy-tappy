@@ -53,11 +53,6 @@ pub(crate) struct Running<S> {
 }
 
 impl<S: CaptureSession> Running<S> {
-    /// Stops the capture.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error the capture's thread ended with.
     pub(crate) fn close(self) -> io::Result<()> {
         self.session.close()
     }
