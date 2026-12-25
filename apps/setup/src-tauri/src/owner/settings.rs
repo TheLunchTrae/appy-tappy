@@ -42,7 +42,7 @@ impl<H: Host> Owner<H> {
     /// Opens the trace folder in File Explorer.
     #[mutants::skip] // Opens a window, checked by hand on Windows.
     pub(crate) fn open_trace_folder(&self) -> Result<(), String> {
-        settings::open_trace_folder(self.traces()?)
+        settings::open_folder(self.traces()?, "trace")
     }
 
     /// The folder the runtime writes its trace files to, or why it is

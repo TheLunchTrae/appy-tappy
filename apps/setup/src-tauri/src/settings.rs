@@ -10,6 +10,7 @@ use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use appytappy_config::settings_file::SettingsFile;
 use serde::Serialize;
@@ -82,33 +83,14 @@ pub(crate) fn set_starts_with_windows(on: bool) -> Result<(), String> {
     })
 }
 
-/// Opens the trace folder `folder` in File Explorer. The folder is made
-/// first, so it opens before the first trace too.
+/// Opens `folder`, which is AppyTappy's folder of `what`, in File Explorer.
+/// The folder is made first, so it opens before anything is in it too.
 #[mutants::skip] // Opens a window, checked by hand on Windows.
-pub(crate) fn open_trace_folder(folder: &Path) -> Result<(), String> {
+pub(crate) fn open_folder(folder: &Path, what: &str) -> Result<(), String> {
     fs::create_dir_all(folder)
-        .and_then(|()| open_folder(folder))
-        .map_err(|error| format!("AppyTappy cannot open the trace folder: {error}."))
-}
-
-/// Shows `folder` in File Explorer.
-#[cfg(windows)]
-#[mutants::skip] // Opens a window, checked by hand on Windows.
-pub(crate) fn open_folder(folder: &Path) -> io::Result<()> {
-    std::process::Command::new("explorer.exe")
-        .arg(folder)
-        .spawn()
+        .and_then(|()| Command::new("explorer.exe").arg(folder).spawn())
         .map(drop)
-}
-
-/// Off Windows there is no File Explorer to show a folder in.
-#[cfg(not(windows))]
-#[mutants::skip] // The setup app runs only on Windows.
-pub(crate) fn open_folder(_folder: &Path) -> io::Result<()> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "folders open only on Windows",
-    ))
+        .map_err(|error| format!("AppyTappy cannot open the {what} folder: {error}."))
 }
 
 /// The runtime's program beside the setup app's program `setup`.
