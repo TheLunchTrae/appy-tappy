@@ -160,11 +160,6 @@ impl Bounds {
         self.bottom.saturating_sub(self.top)
     }
 
-    #[cfg(test)]
-    const fn width(self) -> u32 {
-        self.right.saturating_sub(self.left)
-    }
-
     const fn rows_meet(self, other: Self) -> bool {
         self.top < other.bottom && other.top < self.bottom
     }
@@ -1221,7 +1216,7 @@ mod tests {
             right: 6,
             bottom: 8,
         };
-        assert_eq!((bounds.width(), bounds.height()), (4, 5));
+        assert_eq!(bounds.height(), 5);
         assert!(bounds.meets(region(5, 7, 1, 1)));
         assert!(!bounds.meets(region(6, 3, 1, 1)));
         assert!(!bounds.meets(region(2, 8, 1, 1)));

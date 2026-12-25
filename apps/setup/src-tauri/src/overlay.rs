@@ -109,8 +109,7 @@ pub(crate) struct ValueView {
 }
 
 /// A picture-in-picture panel the setup app shows, for its window to open.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OverlayWindow {
     pub(crate) app: String,
     pub(crate) name: String,
