@@ -38,7 +38,7 @@ import {
   withState,
 } from '../lib/check.ts';
 import { boxNumber } from '../lib/boxes.ts';
-import { type Placed, liveDrawFrame, regionFromLiveBox, regionOverFrame, useLiveDraw } from '../lib/liveDraw.ts';
+import { type Placed, regionFromLiveBox, regionOverFrame, useLiveDraw } from '../lib/liveDraw.ts';
 import { boxTextId } from './BoxList.tsx';
 import { DraftButtons } from './DraftButtons.tsx';
 import { ReadWith } from './capture/ReadWith.tsx';
@@ -786,11 +786,13 @@ export function Capture({
   const sharedReference = fixedCheck?.kind === 'number' ? fixedCheck.reference : null;
   // The value's place, or a reference's box, is drawn over the live window, and the press takes the screenshot it
   // goes on.
-  const liveFrame = liveDrawFrame({
-    draws: editing !== null || step === 'where',
-    live: selected === null ? liveSize : null,
-    occupied: recordingNow !== null || sheeted || picking !== null,
-  });
+  const drawsOnLive =
+    (editing !== null || step === 'where') &&
+    selected === null &&
+    recordingNow === null &&
+    !sheeted &&
+    picking === null;
+  const liveFrame = drawsOnLive ? liveSize : null;
   const regionOnLive =
     liveFrame === null || editing !== null ? null : regionOverFrame(draft.region, regionSize, liveFrame);
   const regionShown = regionOnStage(step, draft.kind, recordingNow !== null);
