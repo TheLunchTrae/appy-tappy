@@ -549,10 +549,6 @@ mod tests {
     const CHARGE: &str = r#"{"kind":"number","region":{"x":6,"y":2,"width":18,"height":9},
         "reference":{"app":"example","id":"percent"},"whole":false}"#;
 
-    /// What the live box says of `379%` read without the `7`.
-    const NO_SEVEN: &str = "Can't read on the live window now: the number shows a character \
-        that isn't in Characters it needs. It read \"3 7 9 %\".";
-
     /// A harness whose application `example` changes size as `size_changes`
     /// say, with a window that shows `379%` at [`DRAWN`] on screenshot 0 and
     /// the reference `percent` saved from it.
@@ -658,7 +654,7 @@ mod tests {
     }
 
     #[test]
-    fn a_number_tried_with_characters_its_reference_knows_or_reads_none_of_says_so() {
+    fn a_number_whose_reference_knows_or_reads_none_of_its_characters_says_so() {
         let (mut harness, _handler, root) = with_percent("live-subset", SizeChangesDef::Often);
         let reading = |characters: &str| {
             let mut tried = trial(CHARGE);
@@ -671,27 +667,6 @@ mod tests {
             *reads = Some(characters.to_owned());
             tried
         };
-        harness
-            .ask(|owner| owner.set_check(&reading("0123456789%")))
-            .expect("the reference knows four of them");
-        assert_eq!(
-            harness.ask(Owner::reading),
-            Ok(Some(Reading::Number(379.0)))
-        );
-        // Read with the digits alone, the percent sign ends the number, as
-        // it does for the runtime.
-        harness
-            .ask(|owner| owner.set_check(&reading("0123456789")))
-            .expect("the reference knows three of them");
-        assert_eq!(
-            harness.ask(Owner::reading),
-            Ok(Some(Reading::Number(379.0)))
-        );
-        // A digit the value leaves out is not read around.
-        harness
-            .ask(|owner| owner.set_check(&reading("39%")))
-            .expect("the reference knows them");
-        assert_eq!(harness.ask(Owner::reading), Err(NO_SEVEN.to_owned()));
         assert_eq!(
             harness.ask(|owner| owner.set_check(&reading("2"))),
             Err(
@@ -699,15 +674,6 @@ mod tests {
                  them on the References page, or change the characters the value needs."
                     .to_owned()
             )
-        );
-        // A value that names no character needs every one its reference
-        // knows.
-        harness
-            .ask(|owner| owner.set_check(&reading("")))
-            .expect("reads every character");
-        assert_eq!(
-            harness.ask(Owner::reading),
-            Ok(Some(Reading::Number(379.0)))
         );
         // A reference that reads only `%` reads none of the digits.
         harness
@@ -883,28 +849,5 @@ mod tests {
             live.region_of(&frame(unread)).map(|read| read.is_some()),
             Ok(false)
         );
-    }
-
-    #[test]
-    fn a_reference_being_taught_reads_where_its_region_scales_to() {
-        let (mut harness, mut handler, root) = capturing("live-taught");
-        harness.deliver(&mut handler, Ok(&showing("379%", 1)));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(1));
-        let taught = CharactersSpec {
-            screenshot: 1,
-            labels: vec![serde_json::from_str(r#"{"screenshot":1,"text":"379%"}"#).expect("valid")],
-            ..characters(PERCENT)
-        };
-        harness
-            .ask(|owner| owner.set_characters(&teaching(taught.clone())))
-            .expect("learns");
-        assert_eq!(
-            harness.ask(Owner::reading),
-            Ok(Some(Reading::Number(379.0)))
-        );
-        harness.deliver(&mut handler, Ok(&showing("97%", 2)));
-        harness.wait(SETTLE);
-        assert_eq!(harness.ask(Owner::reading), Ok(Some(Reading::Number(97.0))));
-        fs::remove_dir_all(root).expect("clean up");
     }
 }

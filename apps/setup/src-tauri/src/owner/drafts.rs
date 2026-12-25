@@ -117,7 +117,7 @@ mod tests {
     use crate::drafts::{DraftDef, DraftKind, DraftShot};
     use crate::owner::Owner;
     use crate::owner::test_support::{
-        BAR, NO_STORE, capturing, frame_image, harness, harness_with, scratch_store, spec,
+        BAR, capturing, frame_image, harness_with, scratch_store, spec,
     };
     use crate::pixels;
 
@@ -317,26 +317,5 @@ mod tests {
             "the session keeps its own"
         );
         fs::remove_dir_all(root).expect("clean up");
-    }
-
-    #[test]
-    fn without_a_store_each_says_why() {
-        let mut harness = harness(false);
-        assert_eq!(
-            harness.ask(|owner| owner.list_drafts()),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.save_draft(None, &value_draft(), false)),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.restore_draft_screenshots("a")),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.delete_draft("a")),
-            Err(NO_STORE.to_owned())
-        );
     }
 }

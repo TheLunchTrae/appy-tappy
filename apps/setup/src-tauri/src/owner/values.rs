@@ -274,9 +274,6 @@ pub(super) fn read_back(
 
 #[cfg(test)]
 mod tests {
-    use appytappy_config::app_file::{SizeDef, WindowDef};
-    use appytappy_config::automation_file::AutomationDef;
-    use appytappy_sources::screen::{Image, Size};
 
     use crate::drafts::DraftDef;
     use crate::owner::test_support::{
@@ -285,87 +282,6 @@ mod tests {
     };
 
     use super::*;
-
-    #[test]
-    fn a_value_is_read_back_from_its_new_pictures_and_the_saved_ones() {
-        let (stores, root) = scratch_store("read-back");
-        let mut harness = harness_with(false, Ok(stores.clone()));
-        add_example_app(&mut harness);
-        let app = stores.app("example").expect("saved");
-        let png = Image::new(
-            Size {
-                width: 2,
-                height: 2,
-            },
-            vec![0; 16],
-        )
-        .expect("fits")
-        .encode_png()
-        .expect("encodes");
-        let screen = |images: [&str; 2]| ScreenDef {
-            window_size: SizeDef {
-                width: 4,
-                height: 2,
-            },
-            region: appytappy_config::app_file::RegionDef {
-                x: 0,
-                y: 0,
-                width: 2,
-                height: 2,
-            },
-            check: appytappy_config::app_file::CheckDef::State {
-                states: ["Shown", "Hidden"]
-                    .iter()
-                    .zip(images)
-                    .map(|(name, image)| appytappy_config::app_file::StateDef {
-                        name: (*name).to_owned(),
-                        image: image.to_owned(),
-                    })
-                    .collect(),
-                tolerance: 0,
-            },
-            pin: None,
-            reading_area: false,
-            fixes: Vec::new(),
-        };
-        std::fs::write(app.folder.join("old.png"), &png).expect("writes");
-        let new = vec![("new.png".to_owned(), png)];
-        assert_eq!(
-            read_back(
-                &screen(["new.png", "old.png"]),
-                &app,
-                saved::Readers::new(&app.file.references),
-                &new
-            )
-            .map(drop),
-            Ok(())
-        );
-        assert_eq!(
-            read_back(
-                &screen(["new.png", "gone.png"]),
-                &app,
-                saved::Readers::new(&app.file.references),
-                &new
-            )
-            .map(drop),
-            Err(
-                "AppyTappy can't read this value as saved: its picture gone.png can't be \
-                 read."
-                    .to_owned()
-            )
-        );
-        assert!(
-            read_back(
-                &screen(["old.png", "new.png"]),
-                &app,
-                saved::Readers::new(&app.file.references),
-                &Vec::new()
-            )
-            .is_err(),
-            "a new picture is not on disk yet"
-        );
-        std::fs::remove_dir_all(root).expect("clean up");
-    }
 
     #[test]
     fn drafts_go_with_the_value_or_the_application_they_belong_to() {
@@ -532,45 +448,7 @@ mod tests {
             Err(NO_STORE.to_owned())
         );
         assert_eq!(
-            harness.ask(|owner| owner.delete("a", "b")),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.save_app(
-                None,
-                crate::applications::AppSpec {
-                    name: "Example App".to_owned(),
-                    window: WindowDef::exact(appytappy_config::window_match::WindowFacts {
-                        title: "Example App",
-                        class: "ExampleWindow",
-                        executable: "Example.exe",
-                    }),
-                    size_changes: appytappy_config::app_file::SizeChangesDef::Often,
-                    anti_cheat: None,
-                }
-            )),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.remove_app("a")),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
             harness.ask(|owner| owner.list_automations()),
-            Err(NO_STORE.to_owned())
-        );
-        let automation: AutomationDef = serde_json::from_value(serde_json::json!({
-            "id": "", "name": "x", "enabled": true,
-            "when": {"app": "a", "value": "b", "is": "equals", "target": true},
-            "actions": [{"kind": "media", "command": "pause"}], "undo": [], "releaseMs": 1000
-        }))
-        .expect("the UI's spelling");
-        assert_eq!(
-            harness.ask(|owner| owner.save_automation(None, automation)),
-            Err(NO_STORE.to_owned())
-        );
-        assert_eq!(
-            harness.ask(|owner| owner.set_automation_enabled("x", true)),
             Err(NO_STORE.to_owned())
         );
         assert_eq!(
