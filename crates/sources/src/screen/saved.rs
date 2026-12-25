@@ -22,7 +22,6 @@ use appytappy_config::signal::StateName;
 
 use super::check::{BarFill, Check, ColorMatch, ImageMatch, StateMatch};
 use super::digits::{self, DigitReader, LearnError};
-use super::mask::Mask;
 use super::scale::scaled;
 use super::{EmptyRegion, Image, ImageError, Region, Size};
 
@@ -534,7 +533,10 @@ pub fn reader(
     let mut reader = DigitReader::new();
     for sample in &reference.samples {
         reader
-            .learn(&load(&sample.image, &mut picture)?, &sample.text)
+            .learn(
+                &load(&sample.image, &mut picture, Image::decode_png)?,
+                &sample.text,
+            )
             .map_err(|source| SavedError::Learn {
                 name: sample.image.clone(),
                 source,
@@ -551,7 +553,7 @@ fn state_picture(
     tolerance: u8,
     picture: &mut impl FnMut(&str) -> io::Result<Vec<u8>>,
 ) -> Result<ImageMatch, SavedError> {
-    let (saved, mask) = load_masked(name, picture)?;
+    let (saved, mask) = load(name, picture, Image::decode_png_masked)?;
     if saved.size() != size {
         return Err(SavedError::PictureSize {
             name: name.to_owned(),
@@ -566,33 +568,19 @@ fn state_picture(
     })
 }
 
-/// The picture `name` and the mask its transparent pixels make, decoded
-/// from the bytes `picture` returns for it. Only a state's picture is
-/// masked; a reference's samples are read as they look.
-fn load_masked(
+/// The picture `name`, from the bytes `picture` returns for it. Only a
+/// state's picture is decoded with its mask; a reference's samples are read
+/// as they look.
+fn load<Decoded>(
     name: &str,
     picture: &mut impl FnMut(&str) -> io::Result<Vec<u8>>,
-) -> Result<(Image, Option<Mask>), SavedError> {
+    decode: impl FnOnce(&[u8]) -> Result<Decoded, ImageError>,
+) -> Result<Decoded, SavedError> {
     let bytes = picture(name).map_err(|source| SavedError::Missing {
         name: name.to_owned(),
         source,
     })?;
-    Image::decode_png_masked(&bytes).map_err(|source| SavedError::Picture {
-        name: name.to_owned(),
-        source,
-    })
-}
-
-/// The picture `name`, decoded from the bytes `picture` returns for it.
-fn load(
-    name: &str,
-    picture: &mut impl FnMut(&str) -> io::Result<Vec<u8>>,
-) -> Result<Image, SavedError> {
-    let bytes = picture(name).map_err(|source| SavedError::Missing {
-        name: name.to_owned(),
-        source,
-    })?;
-    Image::decode_png(&bytes).map_err(|source| SavedError::Picture {
+    decode(&bytes).map_err(|source| SavedError::Picture {
         name: name.to_owned(),
         source,
     })
@@ -784,6 +772,7 @@ mod tests {
 
     use super::*;
     use crate::screen::digits::drawn::draw_in;
+    use crate::screen::mask::Mask;
 
     const OFTEN: SizeChangesDef = SizeChangesDef::Often;
 

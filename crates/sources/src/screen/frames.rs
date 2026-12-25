@@ -206,7 +206,7 @@ pub fn run_frames<S: FrameSource>(
         let next = if let Some(frame) = held.take_if(|_| now >= state.next_read) {
             state.read(source, frame, crop, handler)
         } else if state.again.is_some_and(|at| now >= at) {
-            state.reread(now, handler)
+            state.lend(now, Duration::ZERO, handler)
         } else {
             continue;
         };
@@ -283,16 +283,17 @@ impl FrameLoop {
         })
     }
 
-    /// Hands `handler` the frame in the buffer once more, as received at
-    /// `now`, and returns what the handler asks for next. Without a whole
-    /// frame in the buffer, nothing is handed over.
-    fn reread(&self, now: Instant, handler: &mut Handler<'_>) -> NextFrame {
+    /// Hands `handler` the frame in the buffer, as received at `received`,
+    /// `delay` after the system composed it, and returns what the handler
+    /// asks for next. Without a whole frame in the buffer, nothing is handed
+    /// over.
+    fn lend(&self, received: Instant, delay: Duration, handler: &mut Handler<'_>) -> NextFrame {
         match (self.shown, self.buffer.image()) {
             (Some(window_size), Some(image)) => handler(Ok(Frame {
                 window_size,
                 image,
-                received: now,
-                delay: Duration::ZERO,
+                received,
+                delay,
             })),
             (_, _) => NextFrame::After(Duration::ZERO),
         }
@@ -322,18 +323,10 @@ impl FrameLoop {
         source.release(held.frame);
         self.shown = copied.as_ref().ok().copied().flatten();
         match copied {
-            Ok(Some(window_size)) => match self.buffer.image() {
-                Some(image) => handler(Ok(Frame {
-                    window_size,
-                    image,
-                    received: held.received,
-                    delay: held.delay,
-                })),
-                None => NextFrame::After(Duration::ZERO),
-            },
-            // The system makes its frames at the window's new size from
-            // here on; the next frame has it.
-            Ok(None) => NextFrame::After(Duration::ZERO),
+            // Of a window that changed size there is nothing to lend yet. The
+            // system makes its frames at the new size from here on, and the
+            // next one has it.
+            Ok(_) => self.lend(held.received, held.delay, handler),
             Err(error) => match lost_device(source) {
                 Some(lost) => {
                     end(handler, lost);

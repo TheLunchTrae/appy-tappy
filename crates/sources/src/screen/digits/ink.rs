@@ -39,11 +39,7 @@ impl Ink {
     /// is.
     #[must_use]
     pub fn at(&self, x: u32, y: u32) -> bool {
-        x < self.size.width
-            && index(y)
-                .checked_mul(index(self.size.width))
-                .and_then(|start| self.inked.get(start.checked_add(index(x))?))
-                .is_some_and(|&inked| inked)
+        self.row(y).get(index(x)).is_some_and(|&inked| inked)
     }
 
     /// How many pixels of row `y` in `columns` are ink. The columns and

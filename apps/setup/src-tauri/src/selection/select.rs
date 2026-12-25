@@ -142,7 +142,7 @@ pub(crate) fn snap(image: &Image, rough: Region, tolerance: u8) -> Option<Select
 pub(crate) fn grow(image: &Image, x: u32, y: u32, tolerance: u8) -> Option<Selection> {
     let size = image.size();
     let seed = image.pixel(x, y)?;
-    let mut filled = vec![false; pixels(size)?];
+    let mut filled = vec![false; size.pixels_in_memory()?];
     let start = index(x, y, size)?;
     *filled.get_mut(start)? = true;
     let mut pending = vec![(x, y)];
@@ -177,7 +177,7 @@ pub(crate) fn grow(image: &Image, x: u32, y: u32, tolerance: u8) -> Option<Selec
 fn fill_holes(selection: &Selection) -> Selection {
     let region = selection.region;
     let size = region.size();
-    let mut outside = vec![false; pixels(size).unwrap_or_default()];
+    let mut outside = vec![false; size.pixels_in_memory().unwrap_or_default()];
     let mut pending = Vec::new();
     for (x, y) in edge(region) {
         let (column, row) = (x.saturating_sub(region.x()), y.saturating_sub(region.y()));
@@ -257,10 +257,6 @@ fn neighbors(x: u32, y: u32, size: Size) -> impl Iterator<Item = (u32, u32)> {
     ]
     .into_iter()
     .flatten()
-}
-
-fn pixels(size: Size) -> Option<usize> {
-    usize::try_from(size.pixels()).ok()
 }
 
 fn index(x: u32, y: u32, size: Size) -> Option<usize> {

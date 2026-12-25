@@ -19,7 +19,6 @@ use std::fmt;
 use std::io;
 use std::marker::PhantomData;
 use std::mem::size_of;
-use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -71,7 +70,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, SM_SWAPBUTTON, SMTO_ABORTIFHUNG, SMTO_BLOCK, SW_SHOWNOACTIVATE,
     SendMessageTimeoutW, SetCursorPos, SetForegroundWindow, WM_NCHITTEST, WindowFromPoint,
 };
-use windows::core::{GUID, IUnknown, Interface, PCWSTR, PWSTR, RuntimeType};
+use windows::core::{GUID, HSTRING, IUnknown, Interface, PCWSTR, PWSTR, RuntimeType};
 use windows_future::{AsyncStatus, IAsyncOperation};
 
 use crate::controls::{OneOpen, named_sessions, set_or_find_again};
@@ -711,8 +710,8 @@ impl Opener {
         if let Some(last) = self.waiting.start(JoinHandle::is_finished)? {
             wait_out(last);
         }
-        let file = wide(target.as_str().encode_utf16());
-        let folder = target.folder().map(|folder| wide(folder.encode_utf16()));
+        let file = HSTRING::from(target.as_str());
+        let folder = target.folder().map(HSTRING::from);
         let (done, outcome) = mpsc::channel();
         let thread = thread::Builder::new()
             .name("open".to_owned())
@@ -721,7 +720,7 @@ impl Opener {
                     clippy::let_underscore_must_use,
                     reason = "after a timeout nobody waits for the answer"
                 )]
-                let _ = done.send(shell_open(&file, folder.as_deref()));
+                let _ = done.send(shell_open(&file, folder.as_ref()));
             })?;
         match outcome.recv_timeout(OPEN_TIMEOUT) {
             Ok(opened) => {
@@ -765,14 +764,13 @@ fn play_file(file: &Path) -> bool {
     if !file.is_file() {
         return false;
     }
-    let name = wide(file.as_os_str().encode_wide());
     #[expect(unsafe_code, reason = "a Win32 call")]
-    // SAFETY: `name` is a nul-terminated UTF-16 path that lives through
-    // the call. For a file name, PlaySoundW copies the name before it
+    // SAFETY: the path is nul-terminated UTF-16 that lives through the
+    // call. For a file name, PlaySoundW copies the name before it
     // returns; only a sound in memory must outlive an asynchronous call.
     let started = unsafe {
         PlaySoundW(
-            PCWSTR(name.as_ptr()),
+            &HSTRING::from(file),
             None,
             SND_FILENAME | SND_ASYNC | SND_NODEFAULT,
         )
@@ -780,18 +778,12 @@ fn play_file(file: &Path) -> bool {
     started.as_bool()
 }
 
-/// UTF-16 `units` with the nul that ends a Windows string.
-fn wide(units: impl Iterator<Item = u16>) -> Vec<u16> {
-    units.chain([0]).collect()
-}
-
-/// Opens `file`, a nul-terminated UTF-16 path or link, with its default
-/// action and no arguments, showing no error dialog. A program starts in
-/// `folder`, a nul-terminated UTF-16 path, when one is given. It asks the
-/// opened window not to take the keyboard focus, though a program may take
-/// it anyway. It runs on a thread of its own in a single-threaded apartment,
-/// as the shell asks of its callers.
-fn shell_open(file: &[u16], folder: Option<&[u16]>) -> io::Result<()> {
+/// Opens `file`, a path or link, with its default action and no arguments,
+/// showing no error dialog. A program starts in `folder` when one is given.
+/// It asks the opened window not to take the keyboard focus, though a
+/// program may take it anyway. It runs on a thread of its own in a
+/// single-threaded apartment, as the shell asks of its callers.
+fn shell_open(file: &HSTRING, folder: Option<&HSTRING>) -> io::Result<()> {
     let _apartment = Apartment::join(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)?;
     let mut info = SHELLEXECUTEINFOW {
         cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).map_err(io::Error::other)?,
