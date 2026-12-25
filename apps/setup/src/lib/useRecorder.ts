@@ -70,8 +70,7 @@ export function keepsReading<View>(known: Known<View>, live: (view: View) => boo
 /**
  * A recording whose state `read` answers, kept current while `live` says its view still changes. Leaving the
  * component that uses it stops the recording it started, since it samples the window until it stops, by the number
- * its start answered (`ownTicket`), so the stop never stops a recording that took its place. Both must stay the same
- * functions.
+ * its start answered (`ownTicket`), so the stop never stops a recording that took its place.
  */
 export function useRecorder<View>(read: () => Promise<View | null>, live: (view: View) => boolean): Recorder<View> {
   const [known, tell] = useReducer(learn<View>, NOTHING_KNOWN);
