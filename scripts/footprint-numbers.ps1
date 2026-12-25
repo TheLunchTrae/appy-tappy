@@ -36,7 +36,7 @@ New-Item -ItemType Directory -Force -Path $samples | Out-Null
 # shows a number from `(10 + i) * 100` to `(10 + i) * 100 + 99`, so a reading
 # shows whether it is right.
 # `probe samples <folder>` writes the reference's example pictures instead.
-Add-Type -OutputType WindowsApplication -OutputAssembly $probeExe -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+Add-Type -IgnoreWarnings -OutputType WindowsApplication -OutputAssembly $probeExe -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -54,7 +54,7 @@ public class Probe : Form {
     const int Variants = 20;
     static readonly Color Ground = Color.FromArgb(30, 34, 46);
 
-    bool bars, movingGround;
+    bool movingGround;
     int count, moving, frame;
     Rectangle[] places;
     Bitmap[][] looks;
@@ -102,7 +102,7 @@ public class Probe : Form {
     }
 
     Probe(string title, bool bars, int count, int moving, bool movingGround) {
-        this.bars = bars; this.count = count; this.moving = moving; this.movingGround = movingGround;
+        this.count = count; this.moving = moving; this.movingGround = movingGround;
         Text = title;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
@@ -170,7 +170,10 @@ public class Probe : Form {
             Application.DoEvents();
             probe.Step();
             var now = clock.Elapsed.TotalMilliseconds;
-            if (now - reported > 5000) { File.WriteAllText(arguments[5], (probe.frame * 1000 / now).ToString("F1")); reported = now; }
+            if (now - reported > 5000) {
+                try { File.WriteAllText(arguments[5], (probe.frame * 1000 / now).ToString("F1")); } catch (IOException) { }
+                reported = now;
+            }
             next = Math.Max(next + 16, now);
             var left = (int)(next - now);
             if (left > 0) { Thread.Sleep(left); }
@@ -179,7 +182,7 @@ public class Probe : Form {
 }
 '@
 
-Add-Type -TypeDefinition @'
+Add-Type -IgnoreWarnings -TypeDefinition @'
 using System;
 using System.Diagnostics;
 using System.IO;
