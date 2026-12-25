@@ -16,15 +16,6 @@ pub(crate) const DISABLE: NonZeroU16 = NonZeroU16::MIN.saturating_add(1);
 
 pub(crate) const QUIT: NonZeroU16 = NonZeroU16::MIN.saturating_add(2);
 
-/// What the user asked for from the tray menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Command {
-    /// Let rules fire, or stop them.
-    SetEnabled(bool),
-    /// Stop the runtime.
-    Quit,
-}
-
 const CANNOT_RUN: &str = "Actions cannot run yet";
 
 pub(crate) fn menu(model: &Model) -> TrayMenu {
@@ -69,16 +60,6 @@ pub(crate) fn menu(model: &Model) -> TrayMenu {
         },
     ]);
     TrayMenu { tooltip, items }
-}
-
-/// What the menu item `id` asks for.
-pub(crate) fn command(id: NonZeroU16) -> Option<Command> {
-    match id {
-        ENABLE => Some(Command::SetEnabled(true)),
-        DISABLE => Some(Command::SetEnabled(false)),
-        QUIT => Some(Command::Quit),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -169,13 +150,5 @@ mod tests {
         model.set_enabled(true);
         model.set_actions_can_run(true);
         assert_eq!(menu(&model), menu(&Model::default()), "the line goes again");
-    }
-
-    #[test]
-    fn picks_enable_disable_or_quit() {
-        assert_eq!(command(ENABLE), Some(Command::SetEnabled(true)));
-        assert_eq!(command(DISABLE), Some(Command::SetEnabled(false)));
-        assert_eq!(command(QUIT), Some(Command::Quit));
-        assert_eq!(command(NonZeroU16::MAX), None);
     }
 }
