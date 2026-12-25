@@ -34,19 +34,6 @@ const PANEL_MIN: (f64, f64) = (160.0, 90.0);
 /// monitor's work area for it to open there: enough to grab its title bar.
 const PANEL_REACH: i64 = 48;
 
-/// A rectangle in physical screen pixels, such as a monitor's work area.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Area {
-    /// The left edge.
-    pub(crate) x: i32,
-    /// The top edge.
-    pub(crate) y: i32,
-    /// The width.
-    pub(crate) width: u32,
-    /// The height.
-    pub(crate) height: u32,
-}
-
 /// The label of `app`'s panel. Application IDs hold only lowercase
 /// letters, digits, dashes and underscores, which labels allow.
 pub(crate) fn label(app: &str) -> String {
@@ -96,13 +83,13 @@ pub(crate) fn sync<R: Runtime>(
         }
     }
     // Without the monitors, a panel opens where it was left.
-    let areas: Vec<Area> = handle
+    let areas: Vec<PanelDef> = handle
         .available_monitors()
         .unwrap_or_default()
         .iter()
         .map(|monitor| {
             let area = monitor.work_area();
-            Area {
+            PanelDef {
                 x: area.position.x,
                 y: area.position.y,
                 width: area.size.width,
@@ -145,7 +132,7 @@ fn open<R: Runtime>(
     handle: &AppHandle<R>,
     label: &str,
     overlay: &OverlayWindow,
-    areas: &[Area],
+    areas: &[PanelDef],
 ) -> tauri::Result<()> {
     // Where a panel opens, in logical pixels each way, before it goes back to
     // its saved place: off every screen, where Windows also puts minimized
@@ -186,14 +173,14 @@ fn open<R: Runtime>(
 /// monitors' work `areas`, or when the monitors could not be listed, since a
 /// panel moved to the middle would then save over the user's place;
 /// otherwise `None`, the middle of the screen.
-pub(crate) fn opens_at(saved: Option<PanelDef>, areas: &[Area]) -> Option<PanelDef> {
+pub(crate) fn opens_at(saved: Option<PanelDef>, areas: &[PanelDef]) -> Option<PanelDef> {
     saved.filter(|panel| areas.is_empty() || in_reach(*panel, areas))
 }
 
 /// Whether enough of `panel` lies in one of the monitors' work `areas` for
 /// the user to grab it, so a panel left on a monitor that was unplugged, or
 /// under the taskbar, opens where the user can reach it.
-pub(crate) fn in_reach(panel: PanelDef, areas: &[Area]) -> bool {
+pub(crate) fn in_reach(panel: PanelDef, areas: &[PanelDef]) -> bool {
     let overlap = |start: i32, length: u32, area_start: i32, area_length: u32| {
         let end = i64::from(start).saturating_add(i64::from(length));
         let area_end = i64::from(area_start).saturating_add(i64::from(area_length));
@@ -297,7 +284,7 @@ mod tests {
 
     #[test]
     fn a_panel_opens_where_it_was_only_while_the_user_can_reach_it() {
-        let area = |x, y| Area {
+        let area = |x, y| PanelDef {
             x,
             y,
             width: 1920,

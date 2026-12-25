@@ -54,7 +54,12 @@ impl<H: Host> Owner<H> {
     /// What the panel of the application `app` shows now, keeping where
     /// the user put the panels once they settled.
     pub(crate) fn overlay_state(&mut self, app: &str) -> Result<OverlayView, String> {
-        let view = self.overlay_view(app);
+        let stores = known(&self.stores);
+        let view = self
+            .overlays
+            .view(&self.host, (&self.messages, &mut self.tickets), app, || {
+                stores?.app(app)
+            });
         self.save_panels(Places::Settled);
         view
     }
@@ -92,14 +97,6 @@ impl<H: Host> Owner<H> {
                 (app, view)
             })
             .collect()
-    }
-
-    pub(super) fn overlay_view(&mut self, app: &str) -> Result<OverlayView, String> {
-        let stores = known(&self.stores);
-        self.overlays
-            .view(&self.host, (&self.messages, &mut self.tickets), app, || {
-                stores?.app(app)
-            })
     }
 
     /// Saves where the user put each panel that `places` names. A place
