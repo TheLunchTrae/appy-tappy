@@ -20,29 +20,10 @@ import {
   unusedKey,
 } from '../src/lib/actions.ts';
 import type { ActionDef, AntiCheatClass, AppSummary } from '../src/lib/bindings.ts';
+import { appFile, savedApp } from './fixtures.ts';
 
 function app(id: string, name: string, antiCheat: AntiCheatClass): AppSummary {
-  return {
-    id,
-    file: {
-      format: 1,
-      name,
-      window: {
-        title: name,
-        class: '',
-        executable: `${name}.exe`,
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat,
-      values: [],
-      references: [],
-    },
-    error: null,
-    windows: [],
-    running: null,
-  };
+  return savedApp(id, appFile(name, { antiCheat }));
 }
 
 /** A saved action of every kind and how it reads, so a kind the Rust side adds does not compile until it is here. */

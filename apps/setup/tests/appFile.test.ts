@@ -2,22 +2,9 @@ import { expect, test } from 'bun:test';
 
 import type { AppFile } from '../src/lib/bindings.ts';
 import { readAppFile } from '../src/lib/useAppFile.ts';
+import { appFile } from './fixtures.ts';
 
-const file: AppFile = {
-  format: 1,
-  name: 'Example App',
-  window: {
-    title: 'Example App',
-    class: 'ExampleWindow',
-    executable: 'Example.exe',
-    mustMatch: { title: false, class: false },
-    fallback: 'none',
-  },
-  sizeChanges: 'often',
-  antiCheat: 'unknown',
-  values: [],
-  references: [],
-};
+const file = appFile('Example App');
 
 /** A read that fails with `reason`, as a command that cannot read the file does. */
 async function failing(reason: unknown): Promise<AppFile | null> {

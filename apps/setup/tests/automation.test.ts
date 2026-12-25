@@ -16,6 +16,7 @@ import {
   valueChoices,
   withSource,
 } from '../src/lib/automation.ts';
+import { appFile, savedApp } from './fixtures.ts';
 
 const white = { red: 255, green: 255, blue: 255 };
 
@@ -50,27 +51,10 @@ const loaded = value('loaded', 'Loaded', {
 });
 
 const apps: readonly AppSummary[] = [
-  {
-    id: 'example',
-    file: {
-      format: 1,
-      name: 'Example App',
-      window: {
-        title: 'Example App',
-        class: 'ExampleWindow',
-        executable: 'Example.exe',
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat: 'unknown',
-      values: [progress, iconVisible, status, loaded],
-      references: [],
-    },
-    error: null,
-    windows: [7],
-    running: null,
-  },
+  savedApp(
+    'example',
+    appFile('Example App', { antiCheat: 'unknown', values: [progress, iconVisible, status, loaded] }),
+  ),
   { id: 'broken', file: null, error: 'the file is not valid', windows: [], running: null },
 ];
 
@@ -281,27 +265,7 @@ describe('buildAutomation', () => {
 });
 
 describe('input', () => {
-  const streaming: AppSummary = {
-    id: 'streaming',
-    file: {
-      format: 1,
-      name: 'Streaming app',
-      window: {
-        title: 'Streaming',
-        class: '',
-        executable: 'Streaming.exe',
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      antiCheat: 'none',
-      values: [],
-      references: [],
-      sizeChanges: 'often',
-    },
-    error: null,
-    windows: [],
-    running: null,
-  };
+  const streaming = savedApp('streaming', appFile('Streaming app'));
   const withAntiCheat = (watched: AntiCheatClass): readonly AppSummary[] => [
     ...apps.map((app) => (app.file === null ? app : { ...app, file: { ...app.file, antiCheat: watched } })),
     streaming,
