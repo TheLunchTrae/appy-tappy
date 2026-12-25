@@ -540,11 +540,10 @@ mod tests {
             "only a trace file in the trace folder goes in"
         );
         let gone = harness
-            .ask(|owner| {
-                owner.debug_bundle(BundleSpec {
-                    pictures: false,
-                    trace: Some("trace-2026-11-12-110000.csv".to_owned()),
-                })
+            .owner
+            .debug_bundle(BundleSpec {
+                pictures: false,
+                trace: Some("trace-2026-11-12-110000.csv".to_owned()),
             })
             .and_then(BundleJob::make)
             .expect_err("the trace it asks for is gone");

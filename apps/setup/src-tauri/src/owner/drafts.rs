@@ -278,7 +278,7 @@ mod tests {
             "without screenshots, nothing is left out"
         );
         assert_eq!(
-            harness.ask(|owner| owner.restore_draft_screenshots(&id)),
+            harness.owner.restore_draft_screenshots(&id),
             Ok(vec![DraftShot {
                 index: 0,
                 recorded: false
