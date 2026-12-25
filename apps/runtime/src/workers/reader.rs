@@ -799,8 +799,8 @@ fn find_window<S: System>(system: &S, job: &Job, reading: Option<u64>) -> io::Re
         match session_window(
             &job.plan.runs.window,
             pick(job, reading),
-            processes,
-            windows,
+            &processes,
+            &windows,
             shown,
         ) {
             Some(SessionWindow { entry, shown: true }) => Found::Shown(entry.handle),
@@ -834,8 +834,8 @@ fn moved_on<S: System>(system: &S, job: &Job, window: u64) -> Option<String> {
     match session_window(
         &job.plan.runs.window,
         pick(job, Some(window)),
-        processes,
-        windows,
+        &processes,
+        &windows,
         shown,
     ) {
         Some(picked) if picked.entry.handle == window => None,

@@ -524,7 +524,7 @@ fn start<H: Host>(
     let processes = host.processes().map_err(|error| error.to_string())?;
     let windows = host.windows().map_err(|error| error.to_string())?;
     let window = host
-        .read_window(&overlay.window_match, processes, windows)
+        .read_window(&overlay.window_match, &processes, &windows)
         .map(|read| read.entry.handle)
         .ok_or_else(|| format!("Open {} to see its values.", overlay.name))?;
     let messages = messages.clone();

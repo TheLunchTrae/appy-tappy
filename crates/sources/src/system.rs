@@ -229,8 +229,8 @@ pub struct SessionWindow {
 pub fn session_window(
     window: &WindowMatch,
     pick: Pick,
-    processes: Vec<ProcessEntry>,
-    windows: Vec<WindowEntry>,
+    processes: &[ProcessEntry],
+    windows: &[WindowEntry],
     mut shown: impl FnMut(u64) -> bool,
 ) -> Option<SessionWindow> {
     let best = best_windows(window, processes, windows);
@@ -244,7 +244,7 @@ pub fn session_window(
         ),
         Pick::Only { process, reading } => (Some(process), reading),
     };
-    let pool: Vec<WindowEntry> = best
+    let pool: Vec<&WindowEntry> = best
         .into_iter()
         .filter(|entry| owner.is_none_or(|owner| entry.process == owner))
         .collect();
@@ -253,8 +253,8 @@ pub fn session_window(
         .position(|entry| Some(entry.handle) == reading && shown(entry.handle))
         .or_else(|| pool.iter().position(|entry| shown(entry.handle)));
     let at = showing.unwrap_or(0);
-    pool.into_iter().nth(at).map(|entry| SessionWindow {
-        entry,
+    pool.get(at).map(|&entry| SessionWindow {
+        entry: entry.clone(),
         shown: showing.is_some(),
     })
 }
@@ -263,18 +263,18 @@ pub fn session_window(
 /// the order they are listed.
 ///
 /// Only windows of a process whose executable `window` fits count.
-fn best_windows(
+fn best_windows<'windows>(
     window: &WindowMatch,
-    processes: Vec<ProcessEntry>,
-    windows: Vec<WindowEntry>,
-) -> Vec<WindowEntry> {
+    processes: &[ProcessEntry],
+    windows: &'windows [WindowEntry],
+) -> Vec<&'windows WindowEntry> {
     let executables: BTreeMap<_, _> = processes
-        .into_iter()
+        .iter()
         .filter(|process| window.executable.matches(&process.executable))
-        .map(|process| (process.id, process.executable))
+        .map(|process| (process.id, &process.executable))
         .collect();
     let candidates: Vec<_> = windows
-        .into_iter()
+        .iter()
         .filter(|entry| entry.visible)
         .filter_map(|entry| {
             let executable = executables.get(&entry.process)?;
@@ -360,7 +360,7 @@ mod tests {
             process(2, "Other.exe"),
             process(3, "Example.exe"),
         ];
-        session_window(window, pick, processes, windows, |handle| {
+        session_window(window, pick, &processes, &windows, |handle| {
             !minimized.contains(&handle)
         })
         .map(|picked| (picked.entry.handle, picked.shown))
