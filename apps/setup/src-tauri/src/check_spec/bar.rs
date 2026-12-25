@@ -474,6 +474,25 @@ mod tests {
     }
 
     #[test]
+    fn colors_too_alike_and_a_region_unlike_a_bar_each_get_their_own_advice() {
+        for (reason, words) in [
+            (
+                NoBar::AlikeColors,
+                "On screenshot 3, the region's two main colors are too close",
+            ),
+            (
+                NoBar::NotABar,
+                "On screenshot 3, the region does not look like a bar",
+            ),
+        ] {
+            assert!(
+                advice(reason, 2, |number| number).starts_with(words),
+                "{reason:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_region_that_cannot_be_looked_at_is_refused() {
         let screenshots = [screenshot(30, 5)];
         let empty = RegionDef { width: 0, ..BAR };
