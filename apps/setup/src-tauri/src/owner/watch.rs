@@ -434,8 +434,7 @@ mod tests {
     use super::*;
 
     fn watch(owner: &mut Owner<FakeHost>, app: &str, value: &str) -> Result<u64, String> {
-        let (app, value) = (app.to_owned(), value.to_owned());
-        owner.watch(&app, &value)
+        owner.watch(app, value)
     }
 
     fn explain(owner: &Owner<FakeHost>, watch: u64) -> Result<Option<ReadingDetails>, String> {
@@ -447,7 +446,7 @@ mod tests {
         watch: u64,
         when: Option<WhenDef>,
     ) -> Result<Live, String> {
-        owner.watched_reading(watch, when.map(Box::new).as_deref())
+        owner.watched_reading(watch, when.as_ref())
     }
 
     /// The size of [`larger_image`].

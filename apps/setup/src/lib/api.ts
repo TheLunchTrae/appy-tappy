@@ -505,7 +505,7 @@ export async function deleteValue(application: string, value: string): Promise<v
   await invoke('delete_value', { application, value });
 }
 
-/** Saves a reference, over the one `spec.check.reference` names when it names one. */
+/** Saves a reference, over the one `spec.characters.reference` names when it names one. */
 export async function saveReference(spec: ReferenceSaveSpec): Promise<ReferenceRef> {
   return invoke<ReferenceRef>('save_reference', { spec });
 }

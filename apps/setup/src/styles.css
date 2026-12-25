@@ -2684,7 +2684,7 @@ div.match-answer {
   vertical-align: middle;
 }
 
-tr.draft-row > td:not(.end):not(.row-actions) {
+tr.draft-row > td:not(.end) {
   opacity: 0.85;
 }
 
