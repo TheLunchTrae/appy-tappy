@@ -368,9 +368,7 @@ mod tests {
 
     use appytappy_config::action::MediaCommand;
     use appytappy_config::anti_cheat::AntiCheatClass;
-    use appytappy_config::app_file::{
-        CheckDef, ColorDef, RegionDef, SizeDef, ValueDef,
-    };
+    use appytappy_config::app_file::{CheckDef, ColorDef, RegionDef, SizeDef, ValueDef};
     use appytappy_config::automation_file::{ActionDef, AutomationDef, FORMAT, TargetDef, WhenDef};
     use appytappy_config::examples as saved;
     use appytappy_config::rule::Comparison;
