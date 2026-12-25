@@ -446,7 +446,7 @@ export type Chart = DeepReadonly<{
  * How long each bar spans; bar `n` counts the times from `n` bars to
  * `n + 1`.
  */
-barNs: number, counts: number[],
+barNs: number, counts: Array<number>,
 /**
  * How many times come after the last bar, as a few far slower times
  * would leave the rest too thin to read.
@@ -521,12 +521,7 @@ whole: boolean,
  * the reference knows. The save lists each once, in order, as
  * [`expected_characters`] does.
  */
-characters?: string, } | { "kind": "barFill", region: RegionDef, filled: ColorDef, empty: ColorDef, } | { "kind": "color", region: RegionDef, color: ColorDef, tolerance: number, } | { "kind": "state", region: RegionDef,
-/**
- * The screenshot the region was drawn on; every state's screenshot
- * must have its window size.
- */
-drawnOn: number, states: Array<StateSpec>, tolerance: number, }>;
+characters?: string, } | { "kind": "barFill", region: RegionDef, filled: ColorDef, empty: ColorDef, } | { "kind": "color", region: RegionDef, color: ColorDef, tolerance: number, } | { "kind": "state", region: RegionDef, states: Array<StateSpec>, tolerance: number, }>;
 
 /**
  * The build of an application that its values were checked against, and
@@ -2342,7 +2337,6 @@ export const LIMITS = {
   "fastestReadMs": 1,
   "maxActionAppBytes": 256,
   "maxCooldownMs": 86400000,
-  "maxExpectedCharacters": 128,
   "maxReleaseMs": 3000,
   "maxSearchPixels": 160000,
   "maxSharedBytes": 16777216,

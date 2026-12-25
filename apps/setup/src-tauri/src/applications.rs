@@ -118,21 +118,18 @@ pub(crate) fn check_name_free(
     own: Option<&str>,
     name: &str,
 ) -> Result<(), String> {
-    match named(saved, own, name) {
-        Some(other) => Err(format!(
-            "Another application is already called {name}. Pick another name or edit {other}."
-        )),
-        None => Ok(()),
-    }
-}
-
-fn named<'saved>(saved: &'saved [StoredApp], own: Option<&str>, name: &str) -> Option<&'saved str> {
-    saved
+    let other = saved
         .iter()
         .filter(|app| Some(app.id.as_str()) != own)
         .filter_map(|app| app.file.as_ref().ok())
-        .map(|file| file.name.as_str())
-        .find(|other| other.trim().eq_ignore_ascii_case(name))
+        .find(|other| other.name.trim().eq_ignore_ascii_case(name));
+    match other {
+        Some(other) => Err(format!(
+            "Another application is already called {name}. Pick another name or edit {}.",
+            other.name
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Checks that the application `app` is saved and that no automation
@@ -141,10 +138,8 @@ fn named<'saved>(saved: &'saved [StoredApp], own: Option<&str>, name: &str) -> O
 pub(crate) fn check_removable(stores: &Stores, app: &str) -> Result<(), String> {
     let found = stores
         .apps
-        .load()
+        .load_one(app)
         .map_err(|error| error.to_string())?
-        .into_iter()
-        .find(|each| each.id == app)
         .ok_or_else(|| "That application is no longer saved.".to_owned())?;
     let name = found
         .file

@@ -64,10 +64,7 @@ fn main() -> ExitCode {
     // The text reader reads recorded readings on a thread of its own, and
     // ends once the owner drops its sender.
     let (jobs, inbox) = mpsc::channel();
-    let model = env::current_exe().map_or_else(
-        |_unknown| text::model_path(text::MODEL_FILE.as_ref()),
-        |program| text::model_path(&program),
-    );
+    let model = text::model_path(&env::current_exe().unwrap_or_default());
     let reader_messages = sender.clone();
     let Ok(reader_thread) = thread::Builder::new()
         .name("text reader".to_owned())

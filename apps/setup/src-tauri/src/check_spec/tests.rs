@@ -51,7 +51,6 @@ fn state(name: &str, screenshot: usize) -> StateSpec {
 fn states(region: RegionDef, states: Vec<StateSpec>, tolerance: u8) -> CheckSpec {
     CheckSpec::State {
         region,
-        drawn_on: 0,
         states,
         tolerance,
     }
@@ -209,7 +208,7 @@ fn teach(spec: &CharactersSpec, session: Session<'_>) -> Result<Taught, SpecErro
 /// `saved::build` makes of its saved form, or why there is none.
 fn read_back(spec: &CheckSpec, screenshots: &dyn Shots) -> Result<saved::SavedValue, SpecError> {
     let size = drawn_size(spec, screenshots, 0)?;
-    let saved = to_saved(spec, screenshots, "app", "tried")?;
+    let saved = to_saved(spec, screenshots, "app", "tried", None)?;
     let screen = ScreenDef {
         window_size: SizeDef {
             width: size.width,
@@ -256,7 +255,7 @@ fn each_state_is_cut_from_its_screenshot_at_the_region() {
     let swapped = Image::new(screenshot().size(), swapped.concat()).expect("matching length");
     let spec = states(left(), vec![state("Red", 0), state("Gray", 1)], 7);
     let screenshots = [screenshot(), swapped];
-    let saved = to_saved(&spec, &screenshots, "app", "status").expect("valid");
+    let saved = to_saved(&spec, &screenshots, "app", "status", None).expect("valid");
     assert_eq!(
         saved.check,
         CheckDef::State {
@@ -389,7 +388,7 @@ fn a_selected_image_keeps_only_what_was_selected() {
             0,
         )
     };
-    let saved = to_saved(&spec(whole()), &[screenshot()], "app", "icon").expect("valid");
+    let saved = to_saved(&spec(whole()), &[screenshot()], "app", "icon", None).expect("valid");
     let (picture, mask) =
         Image::decode_png_masked(&saved.pictures[0].1).expect("a PNG with a mask");
     assert_eq!(picture.size(), screenshot().size());
@@ -405,7 +404,7 @@ fn a_selected_image_keeps_only_what_was_selected() {
         height: 2,
     };
     assert_eq!(
-        to_saved(&spec(gray_half), &[screenshot()], "app", "icon").err(),
+        to_saved(&spec(gray_half), &[screenshot()], "app", "icon", None).err(),
         Some(SpecError::NothingSelected("Shown".to_owned())),
         "a region that holds none of the selection has nothing to compare"
     );
@@ -419,8 +418,8 @@ fn a_number_is_saved_with_its_applications_reference() {
         whole: true,
         characters: Some("% 1 1".to_owned()),
     };
-    let saved =
-        to_saved(&spec, &[], "app", "progress").expect("a value of the reference's application");
+    let saved = to_saved(&spec, &[], "app", "progress", None)
+        .expect("a value of the reference's application");
     assert_eq!(
         saved.check,
         CheckDef::Number {
@@ -434,7 +433,7 @@ fn a_number_is_saved_with_its_applications_reference() {
         "the reference keeps the pictures"
     );
     assert_eq!(
-        to_saved(&spec, &[], "other", "progress"),
+        to_saved(&spec, &[], "other", "progress", None),
         Err(SpecError::OtherApplication)
     );
 }
@@ -816,7 +815,7 @@ fn mistakes_come_back_as_errors_the_user_can_fix() {
     ];
     for (spec, expected) in checks {
         assert_eq!(
-            to_saved(&spec, &screenshots, "app", "value"),
+            to_saved(&spec, &screenshots, "app", "value", None),
             Err(expected),
             "{spec:?}"
         );
@@ -916,13 +915,6 @@ fn what_is_cut_at_a_region_has_the_size_it_was_drawn_at() {
          screenshot 1, which is 8x6. Take that state from a screenshot of that size."
     );
     assert_eq!(drawn_size(&image, &screenshots, 1), Ok(small.size()));
-    assert!(
-        matches!(
-            to_saved(&image, &screenshots, "app", "value"),
-            Err(SpecError::OtherSize { .. })
-        ),
-        "the saved form is refused too"
-    );
 }
 
 #[test]
@@ -998,55 +990,6 @@ fn expected_characters_are_listed_once_each_in_order() {
     );
     assert_eq!(expected_characters(""), None);
     assert_eq!(expected_characters(" \t\u{7}"), None);
-}
-
-#[test]
-fn a_list_of_expected_characters_is_held_to_the_most_where_it_is_set_or_changed() {
-    let needing = |characters: &str| CheckDef::Number {
-        reference: "digits".to_owned(),
-        whole: false,
-        characters: Some(characters.to_owned()),
-    };
-    let most: String = ('\u{100}'..).take(MAX_EXPECTED_CHARACTERS).collect();
-    let over = format!("{most}%");
-    assert_eq!(expected_within_limit(&needing(&most), None), Ok(()));
-    // A repeat or a space does not count toward the most.
-    assert_eq!(
-        expected_within_limit(&needing(&format!("{most} {most}")), None),
-        Ok(())
-    );
-    assert_eq!(
-        expected_within_limit(&needing(&over), None),
-        Err(SpecError::TooManyExpected)
-    );
-    assert_eq!(
-        expected_within_limit(&needing(&over), Some(&needing(&most))),
-        Err(SpecError::TooManyExpected),
-        "a list that grew past the most"
-    );
-    // A value saved with a longer list, such as one written by hand, keeps
-    // it through a save that leaves it as it is, in whatever order.
-    assert_eq!(
-        expected_within_limit(&needing(&over), Some(&needing(&format!("% {most}")))),
-        Ok(())
-    );
-    let bar = CheckDef::BarFill {
-        filled: ColorDef {
-            red: 1,
-            green: 2,
-            blue: 3,
-        },
-        empty: ColorDef {
-            red: 4,
-            green: 5,
-            blue: 6,
-        },
-    };
-    assert_eq!(expected_within_limit(&bar, Some(&needing(&over))), Ok(()));
-    assert_eq!(
-        SpecError::TooManyExpected.to_string(),
-        "A value needs at most 128 characters. Remove some."
-    );
 }
 
 #[test]

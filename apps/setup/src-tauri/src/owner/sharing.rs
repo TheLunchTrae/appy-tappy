@@ -231,10 +231,10 @@ impl<H: Host> Owner<H> {
             .map(|(_id, file)| file.name.clone())
             .collect();
         let apps = shared
-            .apps()
+            .apps
             .iter()
             .map(|app| {
-                let file = app.file().clone();
+                let file = app.file.clone();
                 let name = free_name(
                     &taken.iter().map(String::as_str).collect::<Vec<_>>(),
                     &file.name,
@@ -262,7 +262,7 @@ impl<H: Host> Owner<H> {
             .collect();
         Ok(SharedView {
             apps,
-            automations: shared.automations().to_vec(),
+            automations: shared.automations,
         })
     }
 
@@ -277,8 +277,8 @@ impl<H: Host> Owner<H> {
         spec: ImportSpec,
     ) -> Result<Vec<String>, String> {
         let from = file_label(&spec.from);
-        let (apps, shared_automations) = unpack(bytes, &from)?.into_parts();
-        if apps.len() != spec.apps.len() {
+        let shared = unpack(bytes, &from)?;
+        if shared.apps.len() != spec.apps.len() {
             return Err(format!(
                 "The import does not match {from}. Pick the file again."
             ));
@@ -288,8 +288,8 @@ impl<H: Host> Owner<H> {
         let mut new: Vec<(AppFile, Pictures)> = Vec::new();
         let mut adding: BTreeMap<String, Adding> = BTreeMap::new();
         let mut targets = Vec::new();
-        for (mut app, choice) in apps.into_iter().zip(spec.apps) {
-            for origin in app.file_mut().origins_mut() {
+        for (mut app, choice) in shared.apps.into_iter().zip(spec.apps) {
+            for origin in app.file.origins_mut() {
                 *origin = OriginDef::Imported { file: from.clone() };
             }
             match choice {
@@ -339,10 +339,9 @@ impl<H: Host> Owner<H> {
                 },
             }
         }
-        let (shared_automations, click_pictures) = shared_automations.into_parts();
         let ids = save_import(&stores.apps, &new, &adding, |created| {
-            let saved = relabel(shared_automations, &targets, created);
-            automations::add_imported(stores, saved, &click_pictures)
+            let saved = relabel(shared.automations, &targets, created);
+            automations::add_imported(stores, saved, &shared.click_pictures)
         })
         .map_err(|error| {
             format!("AppyTappy cannot import {from}: it could not be saved ({error}).")
@@ -650,6 +649,7 @@ fn file_label(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use appytappy_config::app_file::CheckDef;
     use appytappy_sources::screen::Image;
 
     use crate::owner::ReferenceSaveSpec;
@@ -785,14 +785,17 @@ mod tests {
         assert!(!expected.values.is_empty() && !expected.references.is_empty());
         for value in &mut expected.values {
             value.origin = from.clone();
+            if let CheckDef::State { states, .. } = &mut value.screen.check {
+                "icon_visible-1.png".clone_into(&mut states[0].image);
+            }
         }
         for reference in &mut expected.references {
             reference.origin = from.clone();
         }
         assert_eq!(imported.file, expected);
-        for picture in exported.file.images() {
+        for (new, picture) in expected.images().into_iter().zip(exported.file.images()) {
             assert_eq!(
-                imported.picture(picture).expect("its picture"),
+                imported.picture(new).expect("its picture"),
                 exported.picture(picture).expect("the picture"),
             );
         }
@@ -952,7 +955,7 @@ mod tests {
             after
                 .picture("icon_visible_2-1.png")
                 .expect("its own picture"),
-            before.picture("icon_visible-1.png").expect("the picture")
+            before.picture("icon_visible-1-1.png").expect("the picture")
         );
         assert_eq!(
             (
@@ -1121,11 +1124,11 @@ mod tests {
     fn an_application_that_could_not_be_imported_is_not_exported() {
         let (harness, root) = with_values("share-missing");
         let app = saved(&harness, "example");
-        std::fs::remove_file(app.folder.join("icon_visible-1.png")).expect("removes the picture");
+        std::fs::remove_file(app.folder.join("icon_visible-1-1.png")).expect("removes the picture");
         assert_eq!(
             export(&harness.owner, whole("example")),
             Err(
-                "AppyTappy cannot export Example App: the picture icon_visible-1.png of Example \
+                "AppyTappy cannot export Example App: the picture icon_visible-1-1.png of Example \
                  App is missing."
                     .to_owned()
             )

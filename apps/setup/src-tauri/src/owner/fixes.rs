@@ -71,7 +71,7 @@ impl<H: Host> Owner<H> {
             }
             same_kind(&value.screen.check, &spec.check)?;
             let number = free_picture_number(&value.id, file.images().into_iter());
-            let saved = check_spec::to_saved_fix(
+            let saved = check_spec::to_saved(
                 &spec.check,
                 owner.capture.screenshots(),
                 &spec.app,

@@ -647,7 +647,7 @@ pub(super) fn add_other_app(harness: &mut Harness) {
 }
 
 pub(super) const STATE: &str = r#"{"kind":"state","region":{"x":0,"y":0,"width":2,"height":2},
-    "drawnOn":0,"states":[{"name":"Shown","screenshot":0}],"tolerance":0}"#;
+    "states":[{"name":"Shown","screenshot":0}],"tolerance":0}"#;
 
 pub(super) const BAR: &str = r#"{"kind":"barFill","region":{"x":0,"y":0,"width":4,"height":2},
     "filled":{"red":255,"green":0,"blue":0},"empty":{"red":40,"green":40,"blue":40}}"#;

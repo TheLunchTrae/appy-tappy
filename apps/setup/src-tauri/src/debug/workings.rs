@@ -23,10 +23,8 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReadingDetails {
     /// How long the check took to read the region, in microseconds.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) took_us: u64,
     /// How long ago the frame it read arrived, in milliseconds.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) frame_age_ms: u64,
     /// The check's scores, or `None` when the region has none.
     pub(crate) workings: Option<WorkingsView>,
@@ -43,12 +41,7 @@ pub(crate) enum WorkingsView {
     Number { characters: Vec<CharacterView> },
     /// The bar's pixels near either color, and those nearer the filled one.
     #[serde(rename_all = "camelCase")]
-    BarFill {
-        #[cfg_attr(test, ts(type = "number"))]
-        filled: u64,
-        #[cfg_attr(test, ts(type = "number"))]
-        counted: u64,
-    },
+    BarFill { filled: u64, counted: u64 },
     /// The region's average color, the color looked for, and the tolerance.
     Color {
         average: ColorDef,
@@ -95,10 +88,8 @@ pub(crate) struct GlyphView {
 pub(crate) struct StateView {
     pub(crate) name: String,
     /// The summed difference of the compared channels.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) total: u64,
     /// How many channels were compared.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) channels: u64,
     /// The largest average difference that shows the state.
     pub(crate) tolerance: u8,

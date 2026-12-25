@@ -1,14 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
 import { LIMITS, NO_STATE } from '../src/lib/bindings.ts';
-import { TOO_MANY } from '../src/lib/expected.ts';
 import {
   type Draft,
   type DraftState,
   buildCharacters,
   buildReferenceSave,
   buildSpec,
-  savedNeeds,
   CHECKS,
   CHECK_KINDS,
   EMPTY_DRAFT,
@@ -74,7 +72,7 @@ describe('buildSpec', () => {
     });
   });
 
-  test('a number names the characters it needs once some are chosen, up to the most a value saves', () => {
+  test('a number names the characters it needs once some are chosen', () => {
     const number = { ...EMPTY_DRAFT, region, reference: 'percent' };
     expect(buildSpec({ ...number, characters: ['1', '2', '%'] }, 'example')).toEqual({
       ok: true,
@@ -84,20 +82,6 @@ describe('buildSpec', () => {
       ok: true,
       spec: { kind: 'number', region, reference: percent, whole: false },
     });
-    const most = Array.from({ length: LIMITS.maxExpectedCharacters }, (_, index) =>
-      String.fromCodePoint(0x100 + index),
-    );
-    expect(buildSpec({ ...number, characters: most }, 'example').ok).toBe(true);
-    const over = [...most, '%'];
-    expect(buildSpec({ ...number, characters: over }, 'example')).toEqual({ ok: false, next: TOO_MANY });
-    // A saved value keeps a longer list through an edit or a fix that leaves it as it is.
-    expect(buildSpec({ ...number, characters: over }, 'example', over).ok).toBe(true);
-    expect(buildSpec({ ...number, characters: over }, 'example', most)).toEqual({ ok: false, next: TOO_MANY });
-    expect(savedNeeds({ kind: 'number', reference: 'percent', whole: false, characters: '%1 1' })).toEqual(['1', '%']);
-    expect(savedNeeds({ kind: 'number', reference: 'percent', whole: false })).toEqual([]);
-    expect(savedNeeds({ kind: 'color', color: red, tolerance: 4 })).toBeNull();
-    // What needs a reference still comes first.
-    expect(buildSpec({ ...number, reference: null, characters: over }, 'example').ok).toBe(false);
   });
 
   test('builds a bar fill from both colors', () => {
@@ -129,7 +113,6 @@ describe('buildSpec', () => {
       spec: {
         kind: 'state',
         region,
-        drawnOn: 1,
         states: [
           { name: 'State 1', screenshot: 1 },
           { name: 'State 2', screenshot: 3 },
@@ -158,7 +141,6 @@ describe('buildSpec', () => {
       spec: {
         kind: 'state',
         region,
-        drawnOn: 3,
         states: [
           { name: 'State 1', screenshot: 2 },
           { name: 'State 2', screenshot: 3, selection: { tolerance: 30, steps } },

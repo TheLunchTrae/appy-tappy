@@ -269,9 +269,7 @@ This page covers what the user guide leaves out.
   what a reference learned, to show what is left to teach, so finding text,
   recording, and what is missing go by it. A reference is set up only in its
   own capture, from the References page. The save shapes the list
-  (`expected_characters` in `check_spec.rs`) and caps it; the cap holds where
-  a list is set or changed, so a saved value with a longer list, written by
-  hand, still takes a fix or an edit that leaves the list alone.
+  (`expected_characters` in `check_spec.rs`).
   `lib/expected.ts` reads a saved list as one set of characters, so one
   written by hand shows as its characters and the next save writes it in
   order. The learned characters are those of the saved samples, the labeled
@@ -750,19 +748,19 @@ so the runtime never reads them ([Drafts](#drafts)).
 Each application is a folder in `%APPDATA%\AppyTappy\apps\`, named by an ID
 made from its executable. The folder holds `app.json` and the pictures it
 needs: each reference's samples, named `ref-{reference}-{n}.png`, and each
-state check's pictures, named after its value and the state's place, such as
-`status-1.png`, transparent where the state's selection leaves the background
-out ([Saved pictures](Screen-regions.md#saved-pictures)). A fix's pictures add
-a number, such as `status-2-1.png`, and so do the pictures of a drawing whose
-states an edit took again. Each new set takes the smallest number no saved
-picture of the value has, so a save never overwrites a picture the saved file
-still names. The automations live in one file, `%APPDATA%\AppyTappy\automations.json`,
-and each names its value by application ID and value ID. The settings live in
+state check's pictures, named after its value, their set and the state's
+place, such as `status-1-1.png`, transparent where the state's selection
+leaves the background out ([Saved pictures](Screen-regions.md#saved-pictures)).
+A value's drawing is one set, and so is each of its fixes. Each new set takes
+the smallest number no saved picture of the value has, so a save never
+overwrites a picture the saved file still names. An import names the pictures
+of a value's drawing without the set, such as `status-1.png`. The automations
+live in one file, `%APPDATA%\AppyTappy\automations.json`, and each names its
+value by application ID and value ID. The settings live in
 `%APPDATA%\AppyTappy\settings.json`, and a setting the file leaves out takes
 its default. A click that looks for a picture names it by file name, and the
-picture is in the `clicks` folder beside `automations.json`.
-[Pictures kept](#pictures-kept) says what each picture holds and when it is
-removed.
+picture is in the `clicks` folder beside `automations.json`. [Pictures
+kept](#pictures-kept) says what each picture holds and when it is removed.
 
 `appytappy-config` owns the formats (`app_file.rs`, `automation_file.rs`,
 `settings_file.rs`), the IDs and picture file names (`names.rs`), and the
@@ -942,12 +940,11 @@ saved file is held to and takes nothing else from it:
 
 `pack` holds what it exports to the same rules. It packs each picture as it
 reads it and stops at the first that takes what the zip file holds past
-`MAX_SHARED_BYTES`, so it reads no picture after that one, and it reads no
-picture beyond one byte past `MAX_SHARED_BYTES`. It then reads back what it
-packed with `unpack` and refuses what that refuses, such as pictures that hold
-more bytes or pixels than an import reads. So what AppyTappy exports is what
-it imports; a property test packs and unpacks generated definitions. A refused
-export says what to change when the pixels are the cause.
+`MAX_SHARED_BYTES`, so it reads no picture after that one. It then reads back
+what it packed with `unpack` and refuses what that refuses, such as pictures
+that hold more bytes or pixels than an import reads. So what AppyTappy exports
+is what it imports. A refused export says what to change when the pixels are
+the cause.
 
 `read_shared` answers each application of the file with a name for a new
 application that no saved application, and no application before it in the
@@ -1312,14 +1309,9 @@ UPDATE_BINDINGS=1 cargo test -p appytappy-setup bindings
 ```
 
 Every generated type is readonly all the way down. A `u64`, such as a window
-handle or a time, reaches the page as a `number`, and the test fails when a
-field would become a `bigint`, which JSON does not carry. The field says so
-with `#[cfg_attr(test, ts(type = "number"))]` in the setup app, or
-`#[cfg_attr(feature = "ts", ts(type = "number"))]` in `appytappy-config`,
-because only those builds derive the types. A command's own `u64` argument or
-answer is `U64AsNumber` in the table, or `OptionalU64AsNumber` when it can be
-missing, and a picture it answers as raw bytes is `Pixels`, which `api.ts`
-decodes. A file the page sends is `Upload<T>`, the command's only argument,
+handle or a time, reaches the page as a `number`, so it must stay below 2^53.
+A picture a command answers as raw bytes is `Pixels` in the table, which
+`api.ts` decodes. A file the page sends is `Upload<T>`, the command's only argument,
 which `api.ts` sends as the request's raw body with a `T` about it, as
 [Sharing](#sharing) describes. The page imports the types from
 `bindings.ts` and calls the commands through `api.ts`.

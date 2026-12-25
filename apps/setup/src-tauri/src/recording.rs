@@ -661,11 +661,9 @@ fn millis(duration: Duration) -> u64 {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecordingView {
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) id: u64,
     pub(crate) recording: bool,
     /// How long it has recorded, or recorded in all once stopped.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) elapsed_ms: u64,
     /// Why it keeps and counts no more, once it is full.
     pub(crate) full: Option<String>,
@@ -714,7 +712,6 @@ pub(crate) struct Settings {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReadingView {
     /// When it first showed, from the start of the recording.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) first_ms: u64,
     pub(crate) seen: u32,
     /// The size of text a recording of the whole window took it for when

@@ -112,10 +112,7 @@ impl<H: Host> Owner<H> {
     /// Opens the logs folder in File Explorer.
     #[mutants::skip] // Opens a window, checked by hand on Windows.
     pub(crate) fn open_logs_folder(&self) -> Result<(), String> {
-        let logs = &self.stores()?.logs;
-        std::fs::create_dir_all(logs)
-            .and_then(|()| settings::open_folder(logs))
-            .map_err(|error| format!("AppyTappy cannot open the logs folder: {error}."))
+        settings::open_folder(&self.stores()?.logs, "logs")
     }
 
     /// What the runtime copies out of each frame of the saved application

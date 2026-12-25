@@ -9,11 +9,9 @@
 //! argument and answer types, and the test the argument names. The doc
 //! comments are the page's; they become the page functions' docs.
 //!
-//! An argument or answer is its Rust type, except for five the page reads
+//! An argument or answer is its Rust type, except for three the page reads
 //! or sends differently from their ts-rs type: `Pixels`, the raw bytes of a
-//! picture that the page decodes, `Bytes`, the raw bytes of a file,
-//! `U64AsNumber`, a `u64` the page takes as a number because it stays far
-//! below 2^53, `OptionalU64AsNumber`, one that can be missing, and
+//! picture that the page decodes, `Bytes`, the raw bytes of a file, and
 //! `Upload<T>`, a command's only argument: a file the page sends as the
 //! request's raw body, with a `T` about it, as `commands/upload.rs` reads
 //! them. The page's function takes the two as `file` and `about`.
@@ -26,12 +24,12 @@ macro_rules! with_commands {
             commands::list_windows() -> WindowList;
             /// Starts capturing `window` for the preview, and answers the capture's number. The session of capture
             /// `continues` goes on with its screenshots when the owner still holds it; any other pick starts a session.
-            commands::pick_window(window: U64AsNumber, continues: OptionalU64AsNumber) -> U64AsNumber;
+            commands::pick_window(window: u64, continues: Option<u64>) -> u64;
             /// Whether the picked window closed, which ended its capture for good.
             commands::capture_ended() -> bool;
             /// Stops capture `capture` and forgets the session's screenshots and check, unless another capture took
             /// its place.
-            commands::stop_capture(capture: U64AsNumber) -> ();
+            commands::stop_capture(capture: u64) -> ();
             /// The newest frame at most `maxWidth` wide, or null before one arrives.
             commands::preview(max_width: u32) -> Pixels;
             /// Keeps the newest frame as a screenshot and returns its index.
@@ -65,10 +63,10 @@ macro_rules! with_commands {
             /// Records the region of the picked window that `spec` names. With
             /// `more`, goes on with the stopped recording, which needs the same region and window size;
             /// otherwise starts a new one. Answers the recording's number, which going on keeps.
-            commands::start_recording(spec: RecordSpec, more: bool) -> U64AsNumber;
+            commands::start_recording(spec: RecordSpec, more: bool) -> u64;
             /// Stops recording `recording`, of readings or of looks, keeping what it recorded, unless another recording
             /// took its place.
-            commands::stop_recording(recording: U64AsNumber) -> ();
+            commands::stop_recording(recording: u64) -> ();
             /// Forgets the recording, of readings or of looks. The screenshots a recording of looks kept stay.
             commands::discard_recording() -> ();
             /// The recording of readings and its readings so far, or null without one.
@@ -77,12 +75,12 @@ macro_rules! with_commands {
             /// screenshot is kept each time the region shows a look that no screenshot of that window size shows yet.
             /// Two looks are the same when they differ by at most `tolerance` on average, as a state check compares.
             /// Answers the recording's number.
-            commands::start_look_recording(region: RegionDef, tolerance: u8, screenshot: usize) -> U64AsNumber;
+            commands::start_look_recording(region: RegionDef, tolerance: u8, screenshot: usize) -> u64;
             /// The recording of looks and the screenshots it kept so far, or null without one.
             commands::look_recording_state() -> Option<LookRecordingView>;
             /// A reading of recording `recording` at most `maxWidth` wide, or null for an unknown index or a replaced
             /// recording.
-            commands::recorded_reading(recording: U64AsNumber, index: usize, max_width: u32) -> Pixels;
+            commands::recorded_reading(recording: u64, index: usize, max_width: u32) -> Pixels;
             /// Why the reference `spec` teaches cannot learn each of its recorded readings, in order, or null for one it
             /// can.
             commands::review_problems(spec: CharactersSpec) -> Vec<Option<String>>;
@@ -103,7 +101,7 @@ macro_rules! with_commands {
             /// The search and the text read for each find so far, or null without one.
             commands::found_state() -> Option<FoundView>;
             /// A find of search `search` at most `maxWidth` wide, or null for an unknown index or a replaced search.
-            commands::found_picture(search: U64AsNumber, index: usize, max_width: u32) -> Pixels;
+            commands::found_picture(search: u64, index: usize, max_width: u32) -> Pixels;
             commands::forget_found() -> ();
             /// The characters the box `region` of screenshot `screenshot` shows, as a reference splits them,
             /// each with the name a find's or a recorded reading's character of the same shape has. None for an unknown
@@ -113,19 +111,19 @@ macro_rules! with_commands {
             commands::found_problems(spec: CharactersSpec, found: Vec<Label>) -> Vec<Option<String>>;
             /// Captures a saved value's region on its application's window, replacing any capture, and returns the
             /// watch's number.
-            commands::watch_value(application: String, value: String) -> U64AsNumber;
+            commands::watch_value(application: String, value: String) -> u64;
             /// What the watch's value reads now, and whether `when` holds for it. Fails once the watch was stopped or
             /// replaced.
-            commands::watched_reading(watch: U64AsNumber, when: Option<WhenDef>) -> Live;
+            commands::watched_reading(watch: u64, when: Option<WhenDef>) -> Live;
             /// How the watch's value reads now, for the debug details, or null while it does not read. Fails once the
             /// watch was stopped or replaced.
-            commands::explain_watched(watch: U64AsNumber) -> Option<ReadingDetails>;
+            commands::explain_watched(watch: u64) -> Option<ReadingDetails>;
             /// Stops the watch, unless another capture replaced it already.
-            commands::stop_watching(watch: U64AsNumber) -> ();
+            commands::stop_watching(watch: u64) -> ();
             /// How each open window compares with `window`: which fields match, and how the match takes it.
             commands::window_scores(window: WindowDef) -> Vec<WindowScore>;
             /// The window a new session would read for `window`, or null while none fits.
-            commands::read_window(window: WindowDef) -> OptionalU64AsNumber;
+            commands::read_window(window: WindowDef) -> Option<u64>;
             /// Keeps `region` of screenshot `screenshot` as a new click picture, comparing only what `selection` picks
             /// when it is given. One that no saved automation names goes the next time automations are saved, or with
             /// {@link forgetUnsavedClickPictures}.

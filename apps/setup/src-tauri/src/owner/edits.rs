@@ -226,7 +226,7 @@ impl<H: Host> Owner<H> {
                 // New pictures never take the name of one still saved, so a
                 // save that fails partway leaves the saved value readable.
                 let number = free_picture_number(&saved.id, file.images().into_iter());
-                let built = check_spec::to_saved_fix(
+                let built = check_spec::to_saved(
                     check,
                     self.capture.screenshots(),
                     &spec.app,
@@ -242,8 +242,6 @@ impl<H: Host> Owner<H> {
                 )
             },
         };
-        check_spec::expected_within_limit(&check, Some(&saved.screen.check))
-            .map_err(|error| error.to_string())?;
         let (fixes, dropped) = if fixes_suit(&saved.screen.check, &check) {
             (kept_fixes(&saved.screen, &check), Vec::new())
         } else {

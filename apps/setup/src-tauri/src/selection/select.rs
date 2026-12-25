@@ -28,18 +28,15 @@ pub(crate) struct Selection {
 
 impl Selection {
     /// The box around the selected pixels, in the screenshot's pixels.
-    #[must_use]
     pub(crate) const fn region(&self) -> Region {
         self.region
     }
 
-    #[must_use]
     pub(crate) const fn mask(&self) -> &Mask {
         &self.mask
     }
 
     /// Whether the pixel at (`x`, `y`) of the screenshot is selected.
-    #[must_use]
     pub(crate) fn contains(&self, x: u32, y: u32) -> bool {
         let (Some(column), Some(row)) = (
             x.checked_sub(self.region.x()),
@@ -57,7 +54,6 @@ impl Selection {
     }
 
     /// The pixels selected here or in `other`.
-    #[must_use]
     pub(crate) fn union(&self, other: &Self) -> Self {
         let left = self.region.x().min(other.region.x());
         let top = self.region.y().min(other.region.y());
@@ -76,7 +72,6 @@ impl Selection {
 
     /// The pixels selected here but not in `other`, or `None` when `other`
     /// covers them all.
-    #[must_use]
     pub(crate) fn without(&self, other: &Self) -> Option<Self> {
         trim(self.region, |x, y| {
             self.contains(x, y) && !other.contains(x, y)
@@ -86,7 +81,6 @@ impl Selection {
     /// The selected pixels of `region`, which may differ from the
     /// selection's own box, as after the user adjusts the box by hand. It is
     /// `None` when no pixel of `region` is selected.
-    #[must_use]
     pub(crate) fn mask_in(&self, region: Region) -> Option<Mask> {
         let kept = points(region).map(|(x, y)| self.contains(x, y)).collect();
         Mask::new(region.size(), kept).ok()
@@ -101,7 +95,6 @@ impl Selection {
 /// out, including background showing between and inside the thing's parts,
 /// such as inside the letter O. It is `None` when `rough` reaches past the
 /// image or holds only background.
-#[must_use]
 pub(crate) fn snap(image: &Image, rough: Region, tolerance: u8) -> Option<Selection> {
     if !rough.fits(image.size()) {
         return None;
@@ -138,7 +131,6 @@ pub(crate) fn snap(image: &Image, rough: Region, tolerance: u8) -> Option<Select
 /// It takes the pixels connected to the point, side by side, whose colors
 /// are within `tolerance` of its color, and fills any holes they enclose. It
 /// is `None` when the point is outside the image.
-#[must_use]
 pub(crate) fn grow(image: &Image, x: u32, y: u32, tolerance: u8) -> Option<Selection> {
     let size = image.size();
     let seed = image.pixel(x, y)?;

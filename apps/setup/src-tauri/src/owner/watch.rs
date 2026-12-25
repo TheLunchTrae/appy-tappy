@@ -875,7 +875,7 @@ mod tests {
         let save = |owner: &mut Owner<FakeHost>, spec| owner.save(&spec);
         save(&mut harness.owner, spec("example", "Icon visible", STATE)).expect("saves");
         let folder = apps.folder("example");
-        let picture = folder.join("icon_visible-1.png");
+        let picture = folder.join("icon_visible-1-1.png");
         let bytes = std::fs::read(&picture).expect("saved picture");
         std::fs::remove_file(&picture).expect("remove");
         let missing = watch(&mut harness.owner, "example", "icon_visible").expect_err("no picture");

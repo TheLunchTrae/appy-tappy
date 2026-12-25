@@ -52,7 +52,7 @@ fn left() -> RegionDef {
 /// The state `Shown`: the 2 by 2 pixels of screenshot 0 that hold the top
 /// of [`text_frame`]'s first stroke.
 const STATE: &str = r#"{"kind":"state","region":{"x":1,"y":1,"width":2,"height":2},
-    "drawnOn":0,"states":[{"name":"Shown","screenshot":0}],"tolerance":0}"#;
+    "states":[{"name":"Shown","screenshot":0}],"tolerance":0}"#;
 
 /// Every file under `folder`, as its path from there with `/` between the
 /// parts and its size when it is a picture, sorted.
@@ -143,7 +143,7 @@ fn with_everything_saved(name: &str) -> (Harness, FrameHandler, Stores, PathBuf,
         app: "example".to_owned(),
         value: "icon_visible".to_owned(),
         check: serde_json::from_str(
-            r#"{"kind":"state","region":{"x":2,"y":0,"width":4,"height":4},"drawnOn":1,
+            r#"{"kind":"state","region":{"x":2,"y":0,"width":4,"height":4},
                 "states":[{"name":"Shown","screenshot":1}],"tolerance":0}"#,
         )
         .expect("valid JSON"),
@@ -205,11 +205,11 @@ fn each_saved_picture_holds_only_what_reads_its_region() {
             ("AppyTappy/apps/example/app.json".to_owned(), None),
             (
                 "AppyTappy/apps/example/icon_visible-1-1.png".to_owned(),
-                fixed
+                small
             ),
             (
-                "AppyTappy/apps/example/icon_visible-1.png".to_owned(),
-                small
+                "AppyTappy/apps/example/icon_visible-2-1.png".to_owned(),
+                fixed
             ),
             ("AppyTappy/apps/example/ref-digits-1.png".to_owned(), sample),
             ("AppyTappy/apps/example/ref-digits-2.png".to_owned(), sample),

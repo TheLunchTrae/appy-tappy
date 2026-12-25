@@ -14,7 +14,7 @@ import {
   type StateSpec,
 } from './bindings.ts';
 import { type Box, boxLabels } from './boxes.ts';
-import { TOO_MANY, expectedSet, tooMany } from './expected.ts';
+import { expectedSet } from './expected.ts';
 import { AUTOMATIC, type PinChoice } from './pin.ts';
 import type { Color } from './pixels.ts';
 import { type Rect, type Size, sameRect } from './region.ts';
@@ -464,8 +464,7 @@ export const CHECKS: { readonly [Kind in CheckKind]: CheckEntry<Kind> } = {
           ? { ...spec, selection: { tolerance: draft.colorMatch, steps: state.steps } }
           : spec;
       });
-      const { drawnOn, tolerance } = draft;
-      return { ok: true, spec: { kind: 'state', region, drawnOn, states, tolerance } };
+      return { ok: true, spec: { kind: 'state', region, states, tolerance: draft.tolerance } };
     },
     summary: (check) => ({ name: `State: ${check.states.map((state) => state.name).join(', ')}`, colors: [] }),
     kept: (check) => ({ tolerance: check.tolerance, stateNames: check.states.map((state) => state.name) }),
@@ -499,23 +498,11 @@ export function checkSummary(check: CheckDef, references: readonly ReferenceDef[
   return described(check, (entry, saved) => entry.summary(saved, references));
 }
 
-/** The characters the saved `check` needs, as a draft holds them, or null for a check that is no number. */
-export function savedNeeds(check: CheckDef): readonly string[] | null {
-  return check.kind === 'number' ? expectedSet(check.characters ?? '') : null;
-}
-
-/**
- * The check `draft` describes for the saved application `app`, or the next thing it needs. A number's characters are
- * held to the most a value saves where they are set or changed: `saved` is what the value the draft changes or fixes
- * needs already, from {@link savedNeeds}, which stays however long it is.
- */
-export function buildSpec(draft: Draft, app: string, saved: readonly string[] | null = null): Built {
-  if (draft.region === null) {
-    return missing('Draw a region on a screenshot.');
-  }
-  const built = CHECKS[draft.kind].build(draft, draft.region, app);
-  const changed = saved === null || saved.join('') !== draft.characters.join('');
-  return built.ok && draft.kind === 'number' && changed && tooMany(draft.characters) ? missing(TOO_MANY) : built;
+/** The check `draft` describes for the saved application `app`, or the next thing it needs. */
+export function buildSpec(draft: Draft, app: string): Built {
+  return draft.region === null
+    ? missing('Draw a region on a screenshot.')
+    : CHECKS[draft.kind].build(draft, draft.region, app);
 }
 
 export function stateOn(draft: Draft, screenshot: number | null): number {
