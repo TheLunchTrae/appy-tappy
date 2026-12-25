@@ -78,11 +78,6 @@ select {
   cursor: pointer;
 }
 
-.tab:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
 /* A question in the nav or the capture bar keeps to one line beside the controls. */
 .nav .confirm-none,
 .bar .confirm-none {
@@ -115,7 +110,8 @@ select {
   font-size: 12px;
 }
 
-.tab[aria-current='page'] {
+.tab[aria-current='page'],
+.page-tabs .tab[aria-selected='true'] {
   color: var(--text);
   border-bottom-color: var(--capture);
   font-weight: 600;
@@ -154,7 +150,8 @@ select {
   color: var(--muted);
 }
 
-.page-head .end {
+.page-head .end,
+.bar .end {
   margin-left: auto;
   display: flex;
   gap: 8px;
@@ -175,12 +172,6 @@ select {
   background: var(--raise);
   border: 1px solid var(--line);
   cursor: pointer;
-}
-
-.btn:disabled,
-.btn[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .btn.primary {
@@ -228,11 +219,6 @@ select {
   padding: 6px 10px;
 }
 
-.input:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 .seg {
   display: grid;
   grid-auto-flow: column;
@@ -252,11 +238,6 @@ select {
   font-size: 12px;
   color: var(--muted);
   cursor: pointer;
-}
-
-.seg button:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .seg button[aria-pressed='true'] {
@@ -387,8 +368,8 @@ select {
 
 .swatch {
   display: inline-block;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 3px;
   border: 1px solid var(--line);
   vertical-align: -2px;
@@ -484,7 +465,12 @@ select {
   font-weight: 600;
 }
 
-.window-list button:disabled {
+.window-list button:disabled,
+.tab:disabled,
+.btn:disabled,
+.btn[aria-disabled='true'],
+.input:disabled,
+.seg button:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -508,21 +494,10 @@ select {
 .window-absent > div {
   margin: auto;
   padding: 24px;
-  max-width: 460px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  align-items: flex-start;
 }
 
 .window-absent h2 {
-  font-size: 16px;
-  font-weight: 600;
   margin-bottom: 6px;
-}
-
-.window-absent p {
-  color: var(--muted);
 }
 
 .window-absent .window-list {
@@ -536,6 +511,7 @@ select {
 }
 
 .actions {
+  position: relative;
   margin-top: auto;
   display: flex;
   flex-wrap: wrap;
@@ -565,12 +541,6 @@ select {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-
-.bar .end {
-  margin-left: auto;
-  display: flex;
-  gap: 8px;
 }
 
 .crumb {
@@ -752,24 +722,14 @@ select {
   bottom: 6px;
 }
 
-.shade-box {
-  position: absolute;
-  pointer-events: none;
-}
-
-.shade-box canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-}
-
-/* The matching pixels preview: its tint lies on the screenshot's own pixels, under the region. */
+/* The matching pixels preview's tint, in .match-box, lies on the screenshot's own pixels, under the region. */
+.shade-box,
 .match-box {
   position: absolute;
   pointer-events: none;
 }
 
+.shade-box canvas,
 .match-box canvas {
   image-rendering: pixelated;
 }
@@ -1236,17 +1196,14 @@ div.match-answer {
   min-width: 0;
 }
 
-.guide {
+.guide,
+.run-note {
   max-width: 68ch;
 }
 
 /* The guide stays in the page while it has nothing to say, without the card's gap around it. */
 .guide:empty {
   margin-bottom: -10px;
-}
-
-.run-note {
-  max-width: 68ch;
 }
 
 /* The note stays in the page while it has nothing to say, without the card's gap above it. */
@@ -1288,10 +1245,7 @@ div.match-answer {
 }
 
 /* A row that puts back has no fields, so its menu takes the first field's column too and its name fits. */
-.put-back-choice {
-  grid-column: span 2;
-}
-
+.put-back-choice,
 .put-back-row {
   grid-column: span 2;
 }
@@ -1447,14 +1401,17 @@ div.match-answer {
   gap: 4px;
 }
 
-.with-hint > .hint-wrap > .tip {
+.with-hint > .hint-wrap > .tip,
+.risk-mark > .hint-wrap > .tip {
   right: auto;
   width: min(320px, 80vw);
   font-weight: 400;
 }
 
-/* A hint in a table opens toward the table's left, so explanations near its right edge stay on the page. */
-.table .with-hint > .hint-wrap > .tip {
+/* A hint in a table opens toward the table's left, so explanations near its right edge stay on the page. So does the
+   review's hint for the keys, which sits at that edge. */
+.table .with-hint > .hint-wrap > .tip,
+.sheet-head .end > .hint-wrap > .tip {
   left: auto;
   right: 0;
 }
@@ -1466,10 +1423,6 @@ div.match-answer {
 
 /* A hint among a panel's buttons opens above its ?, as wide as the row, so it never widens the panel or adds to its
    height, which would scroll the panel and move the buttons out from under the pointer. */
-.actions {
-  position: relative;
-}
-
 .actions .with-hint {
   position: static;
 }
@@ -1482,10 +1435,6 @@ div.match-answer {
   /* Its own line's place, moved up by itself and the 24 pixel ? button, so its bottom meets the ? and the pointer
      can move onto it. */
   transform: translateY(calc(-100% - 24px));
-}
-
-.card > .with-hint + .set-row {
-  border-top: 0;
 }
 
 .tip .eg {
@@ -1758,12 +1707,6 @@ div.match-answer {
   gap: 6px;
 }
 
-/* The hint for the keys sits at the page's right edge, so it opens toward the left. */
-.sheet-head .end > .hint-wrap > .tip {
-  left: auto;
-  right: 0;
-}
-
 .sheet {
   flex: 1;
   min-height: 0;
@@ -1831,7 +1774,8 @@ div.match-answer {
   color: var(--warn);
 }
 
-.tile .input.bad {
+.tile .input.bad,
+.autofill .input.bad {
   border-color: var(--warn);
 }
 
@@ -2036,15 +1980,6 @@ div.match-answer {
   margin: 0;
 }
 
-.autofill ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .autofill li {
   display: grid;
   grid-template-columns: 18px 20px 92px minmax(0, 1fr);
@@ -2069,25 +2004,9 @@ div.match-answer {
   color: var(--warn);
 }
 
-.autofill .crop {
-  height: 34px;
-}
-
-/* Scaled down whole, since the row's height is not one a canvas can fill. */
-.autofill .crop canvas {
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: 34px;
-}
-
 /* Only the picture fades: typing text into an unkept find keeps it. */
 .autofill li.off .crop {
   opacity: 0.45;
-}
-
-.autofill .input.bad {
-  border-color: var(--warn);
 }
 
 .autofill .size,
@@ -2117,7 +2036,8 @@ div.match-answer {
   accent-color: var(--capture);
 }
 
-.box-list {
+.box-list,
+.autofill ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -2159,11 +2079,14 @@ div.match-answer {
   color: var(--on-capture);
 }
 
-.box-list .crop {
+.box-list .crop,
+.autofill .crop {
   height: 34px;
 }
 
-.box-list .crop canvas {
+/* Scaled down whole, since the row's height is not one a canvas can fill. */
+.box-list .crop canvas,
+.autofill .crop canvas {
   width: auto;
   height: auto;
   max-width: 100%;
@@ -2216,7 +2139,9 @@ div.match-answer {
   align-items: center;
 }
 
-.found-marks {
+.found-marks,
+.record-spots,
+.capture-outlines {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -2255,12 +2180,6 @@ div.match-answer {
 
 /* Over the live window: the region a reference's recording records, and, dashed, where a recording of the whole
    window found text the last time it looked. */
-.record-spots {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
 .record-spots .place,
 .record-spots .spot {
   position: absolute;
@@ -2524,7 +2443,8 @@ div.match-answer {
   border-top: 1px solid var(--line);
 }
 
-.card h2 + .set-row {
+.card h2 + .set-row,
+.card > .with-hint + .set-row {
   border-top: 0;
 }
 
@@ -2570,11 +2490,6 @@ div.match-answer {
   gap: 6px;
 }
 
-.trace-record legend {
-  padding: 0;
-  margin-bottom: 4px;
-}
-
 .trace-category {
   display: flex;
   align-items: flex-start;
@@ -2612,7 +2527,8 @@ div.match-answer {
   gap: 6px;
 }
 
-.choices legend {
+.choices legend,
+.trace-record legend {
   padding: 0;
   margin-bottom: 4px;
 }
@@ -2889,12 +2805,6 @@ div.match-answer {
   vertical-align: middle;
 }
 
-.risk-mark > .hint-wrap > .tip {
-  right: auto;
-  width: min(320px, 80vw);
-  font-weight: 400;
-}
-
 tr.draft-row > td:not(.end):not(.row-actions) {
   opacity: 0.85;
 }
@@ -3156,22 +3066,8 @@ tr.draft-row > td:not(.end):not(.row-actions) {
   gap: 6px;
 }
 
-.swatch {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-}
-
 .state-scores tr.read td {
   color: var(--holds);
-}
-
-.capture-outlines {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
 }
 
 .copy-outline {
@@ -3221,12 +3117,6 @@ tr.draft-row > td:not(.end):not(.row-actions) {
 
 .page-tabs .tab {
   padding: 8px 14px;
-}
-
-.page-tabs .tab[aria-selected='true'] {
-  color: var(--text);
-  border-bottom-color: var(--capture);
-  font-weight: 600;
 }
 
 .tab-panel {
