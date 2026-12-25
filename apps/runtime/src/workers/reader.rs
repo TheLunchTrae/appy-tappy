@@ -972,9 +972,7 @@ mod tests {
         fn start(placing: bool, framed: Option<Size>) -> (Arc<Self>, Desk) {
             let process = |id, executable: &str| ProcessEntry {
                 id: ProcessId::new(id),
-                parent: ProcessId::new(1),
                 executable: executable.to_owned(),
-                threads: 1,
             };
             let processes = vec![
                 process(7, "Other.exe"),
@@ -1670,9 +1668,7 @@ mod tests {
                 .into_iter()
                 .map(|id| ProcessEntry {
                     id: ProcessId::new(id),
-                    parent: ProcessId::new(1),
                     executable: "Example.exe".to_owned(),
-                    threads: 1,
                 })
                 .collect())
         }
