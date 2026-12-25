@@ -318,42 +318,8 @@ mod tests {
     use appytappy_config::signal::Number;
     use appytappy_sources::screen::Size;
 
+    use super::super::examples::{bar, knowing, reply};
     use super::*;
-
-    /// A 12 by 7 picture, black on white: a bar, and beside it, when
-    /// `hooked`, a hook, a shape unlike the bar.
-    fn picture(hooked: bool) -> Image {
-        let size = Size {
-            width: 12,
-            height: 7,
-        };
-        let bgra = (0..7_u32)
-            .flat_map(|y| (0..12_u32).map(move |x| (x, y)))
-            .flat_map(|(x, y)| {
-                let bar = (1..3).contains(&x);
-                let hook = hooked && (x == 6 || (y == 5 && (6..10).contains(&x)));
-                let level = if (1..6).contains(&y) && (bar || hook) {
-                    0
-                } else {
-                    255
-                };
-                [level, level, level, 255]
-            })
-            .collect();
-        Image::new(size, bgra).expect("a 12 by 7 image")
-    }
-
-    /// A bar and a hook: a 1 and a shape [`knowing`] has not learned.
-    fn mark() -> Image {
-        picture(true)
-    }
-
-    /// A reader that knows the bar as a 1, and guesses.
-    fn knowing() -> DigitReader {
-        let mut reader = DigitReader::new();
-        reader.learn(&picture(false), "1").expect("one character");
-        reader.with_guesses(None, None)
-    }
 
     /// Guesses for one value, the questions its text reader gets, and a
     /// mark for each time its thread started.
@@ -367,18 +333,6 @@ mod tests {
         (Guesses::new(1, start), asked, starts)
     }
 
-    /// Answers `ask` with `said`.
-    fn reply(ask: Ask, said: Result<&str, &str>) {
-        ask.reply
-            .send(Answer {
-                value: ask.value,
-                since: ask.since,
-                image: ask.image,
-                said: said.map(str::to_owned).map_err(str::to_owned),
-            })
-            .expect("the guesses listen");
-    }
-
     fn asking(guesses: &Guesses) -> Option<Asking> {
         guesses.values.first().map(|guess| guess.asking)
     }
@@ -388,13 +342,13 @@ mod tests {
         let (mut guesses, asked, starts) = guesses();
         let now = Instant::now();
         assert!(!guesses.asked());
-        guesses.ask(0, &knowing(), &mark(), now);
+        guesses.ask(0, &knowing(), &bar(true), now);
         assert!(guesses.asked());
-        guesses.ask(0, &knowing(), &mark(), now + Duration::from_secs(29));
+        guesses.ask(0, &knowing(), &bar(true), now + Duration::from_secs(29));
         assert_eq!(asked.try_iter().count(), 1);
         assert_eq!(starts.try_iter().count(), 1);
         // An answer that never comes is asked for again.
-        guesses.ask(0, &knowing(), &mark(), now + ANSWER_WITHIN);
+        guesses.ask(0, &knowing(), &bar(true), now + ANSWER_WITHIN);
         assert_eq!(asked.try_iter().count(), 1);
         assert_eq!(
             starts.try_iter().count(),
@@ -407,7 +361,7 @@ mod tests {
     fn a_value_asks_nothing_for_a_reference_that_does_not_guess_or_a_region_without_ink() {
         let (mut guesses, asked, starts) = guesses();
         let now = Instant::now();
-        guesses.ask(0, &DigitReader::new(), &mark(), now);
+        guesses.ask(0, &DigitReader::new(), &bar(true), now);
         let blank = Image::new(
             Size {
                 width: 1,
@@ -418,7 +372,7 @@ mod tests {
         .expect("one pixel");
         guesses.ask(0, &knowing(), &blank, now);
         // A value the frame reader does not have.
-        guesses.ask(1, &knowing(), &mark(), now);
+        guesses.ask(1, &knowing(), &bar(true), now);
         assert_eq!(asked.try_iter().count(), 0);
         assert_eq!(starts.try_iter().count(), 0);
         assert_eq!(asking(&guesses), Some(Asking::Ready));
@@ -430,14 +384,14 @@ mod tests {
         let reader = knowing();
         let mut now = Instant::now();
         for wait in [1, 2, 4, 8, 16, 32, 60, 60].map(Duration::from_secs) {
-            guesses.ask(0, &reader, &mark(), now);
+            guesses.ask(0, &reader, &bar(true), now);
             // One character for the two marks.
             reply(asked.try_recv().expect("it asks"), Ok("1"));
             assert_eq!(guesses.hear(now, |_| Some(&reader)), []);
             assert!(guesses.reader(0).is_none());
             assert!(!guesses.asked());
             // Nothing is asked until the wait is over.
-            guesses.ask(0, &reader, &mark(), now + (wait / 2));
+            guesses.ask(0, &reader, &bar(true), now + (wait / 2));
             assert_eq!(asked.try_iter().count(), 0, "after {wait:?}");
             now += wait;
         }
@@ -448,15 +402,15 @@ mod tests {
         let (mut guesses, asked, _starts) = guesses();
         let reader = knowing();
         let now = Instant::now();
-        guesses.ask(0, &reader, &mark(), now);
+        guesses.ask(0, &reader, &bar(true), now);
         reply(asked.try_recv().expect("it asks"), Ok("17"));
         assert_eq!(guesses.hear(now, |_| Some(&reader)), []);
         let taught = guesses.reader(0).expect("a guessed reader").clone();
-        assert_eq!(taught.read(&mark(), false).ok(), Number::new(17.0));
+        assert_eq!(taught.read(&bar(true), false).ok(), Number::new(17.0));
         // The next guess builds on the guessed reader, not on the one the
         // check reads with: a second answer for a shape it now knows
         // teaches nothing, and the value waits.
-        guesses.ask(0, &reader, &mark(), now);
+        guesses.ask(0, &reader, &bar(true), now);
         reply(
             asked.try_recv().expect("it may ask again at once"),
             Ok("17"),
@@ -471,14 +425,14 @@ mod tests {
         let (mut guesses, asked, _starts) = guesses();
         let reader = knowing();
         let now = Instant::now();
-        guesses.ask(0, &reader, &mark(), now);
+        guesses.ask(0, &reader, &bar(true), now);
         let ask = asked.try_recv().expect("it asks");
         // An answer for a value the frame reader does not have is dropped.
         ask.reply
             .send(Answer {
                 value: 5,
                 since: now,
-                image: mark(),
+                image: bar(true),
                 said: Err("no model".to_owned()),
             })
             .expect("the guesses listen");
@@ -487,9 +441,9 @@ mod tests {
             guesses.hear(now, |_| Some(&reader)),
             [(0, "no model".to_owned())]
         );
-        guesses.ask(0, &reader, &mark(), now);
+        guesses.ask(0, &reader, &bar(true), now);
         assert_eq!(asked.try_iter().count(), 0);
-        guesses.ask(0, &reader, &mark(), now + FIRST_WAIT);
+        guesses.ask(0, &reader, &bar(true), now + FIRST_WAIT);
         assert_eq!(asked.try_iter().count(), 1);
     }
 
@@ -501,7 +455,7 @@ mod tests {
         let good = |since: Instant| Answer {
             value: 0,
             since,
-            image: mark(),
+            image: bar(true),
             said: Ok("17".to_owned()),
         };
         // One that comes while the value has asked nothing.
@@ -510,8 +464,8 @@ mod tests {
         assert_eq!(asking(&guesses), Some(Asking::Ready));
         // One to a question the value asked before its last.
         let again = now + ANSWER_WITHIN;
-        guesses.ask(0, &reader, &mark(), now);
-        guesses.ask(0, &reader, &mark(), again);
+        guesses.ask(0, &reader, &bar(true), now);
+        guesses.ask(0, &reader, &bar(true), again);
         guesses.reply.send(good(now)).expect("the guesses listen");
         assert_eq!(guesses.hear(again, |_| Some(&reader)), []);
         assert!(guesses.reader(0).is_none());
@@ -534,13 +488,13 @@ mod tests {
         let mut guesses = Guesses::new(1, start);
         let reader = knowing();
         let now = Instant::now();
-        guesses.ask(0, &reader, &mark(), now);
+        guesses.ask(0, &reader, &bar(true), now);
         assert_eq!(asked.try_iter().count(), 1);
         assert_eq!(guesses.hear(now, |_| Some(&reader)), []);
         // No thread starts: the value waits, and the next frame says why.
         drop(asked);
         let later = now + ANSWER_WITHIN;
-        guesses.ask(0, &reader, &mark(), later);
+        guesses.ask(0, &reader, &bar(true), later);
         assert_eq!(asking(&guesses), Some(waiting(later, FIRST_WAIT)));
         assert!(guesses.asked(), "the frame reader has a problem to hear");
         assert_eq!(
@@ -556,7 +510,7 @@ mod tests {
         Ask {
             value,
             since,
-            image: mark(),
+            image: bar(true),
             line: Line {
                 width: 1,
                 height: 1,

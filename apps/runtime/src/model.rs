@@ -679,8 +679,7 @@ mod tests {
     use appytappy_engine::RuleIndex;
 
     use super::*;
-    use crate::plan::Runs;
-    use crate::plan::examples::{number, pause, plan, plan_with_cooldown, signal, value};
+    use crate::plan::examples::{number, pause, plan, plan_with_cooldown, signal};
 
     fn plans(apps: &[(&str, &Arc<AppPlan>)]) -> BTreeMap<String, Arc<AppPlan>> {
         apps.iter()
@@ -881,20 +880,8 @@ mod tests {
             steps.clone(),
         )
         .expect("valid");
-        let base = plan("A", 90.0);
-        let a = Arc::new(AppPlan {
-            labels: base.labels.clone(),
-            runs: Runs {
-                window: base.runs.window.clone(),
-                values: vec![value(signal())],
-                rules: vec![RulePlan {
-                    id: "pause_a".to_owned(),
-                    automation: "Pause A".to_owned(),
-                    rule,
-                }],
-                clicks: Arc::default(),
-            },
-        });
+        let mut a = plan("A", 90.0);
+        Arc::get_mut(&mut a).expect("unshared").runs.rules[0].rule = rule;
         let mut model = Model::default();
         let now = Instant::now();
         model.replan(plans(&[("a", &a)]));
@@ -966,38 +953,6 @@ mod tests {
             model.active_automations(),
             ["Pause A", "Pause B"],
             "listed app by app, whichever started first"
-        );
-    }
-
-    #[test]
-    fn renaming_a_click_target_keeps_the_session_and_fired_rule() {
-        let mut model = Model::default();
-        let make = |name: &str, executable: &str| {
-            let mut plan = plan("A", 90.0);
-            let mut target: appytappy_config::app_file::AppFile = appytappy_config::app_file::AppFile::parse(
-                r#"{"format":1,"name":"Target","window":{"title":"*","class":"*","executable":"Target.exe","mustMatch":{"title":false,"class":false},"fallback":"none"},"sizeChanges":"often","antiCheat":"none","values":[],"references":[]}"#
-            ).unwrap();
-            name.clone_into(&mut target.name);
-            executable.clone_into(&mut target.window.executable);
-            Arc::get_mut(&mut Arc::get_mut(&mut plan).unwrap().runs.clicks)
-                .unwrap()
-                .add(&[("target", &target)], []);
-            plan
-        };
-        model.replan(plans(&[("a", &make("Target", "Target.exe"))]));
-        model.apply(started("a", 7));
-        let now = Instant::now();
-        model.sample(SessionId(0), ReaderNumber(0), 0, number(95.0), now);
-        assert_eq!(
-            model.replan(plans(&[("a", &make("Renamed", "Target.exe"))])),
-            []
-        );
-        model.sample(SessionId(0), ReaderNumber(0), 0, number(10.0), now);
-        assert_eq!(kinds(&model.recheck(held(now))), ["undo 0 Pause A"]);
-        assert_eq!(
-            kinds(&model.replan(plans(&[("a", &make("Renamed", "Other.exe"))]))),
-            ["stop 0 A", "read 1 A"],
-            "a different click window changes what runs"
         );
     }
 

@@ -640,7 +640,7 @@ fn read_saved(
             .files
             .then(|| plan::load(&stores.apps, &stores.automations)),
     };
-    let reloaded = reloads.reloaded(model, read, now, || stores.enabled.load());
+    let reloaded = reloads.reloaded(model, read, now, stores.enabled.load());
     for line in &reloaded.notes {
         note(log, line);
     }
@@ -1027,7 +1027,6 @@ mod tests {
     use std::time::Duration;
 
     use appytappy_config::process::ProcessId;
-    use appytappy_config::window_match::{MustMatch, Pattern, WindowMatch};
 
     use super::*;
     use crate::model;
@@ -1035,9 +1034,8 @@ mod tests {
 
     #[test]
     fn events_update_the_model_and_the_log_until_quit() {
-        let folder = env::temp_dir().join(format!("appytappy-handle-{}", process::id()));
-        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).ok();
-        let enabled = EnabledStore::new(folder.join("enabled.txt"));
+        let mut scratch = Scratch::new("handle");
+        let enabled = &scratch.stores.enabled;
         let mut model = Model::default();
         let started = Event::from(Change::Started {
             app: "example".to_owned(),
@@ -1059,7 +1057,7 @@ mod tests {
         for event in [
             started, problem, failed, cannot_run, disable, unknown, ended,
         ] {
-            steps.push(handle(&mut model, &mut log, &enabled, event));
+            steps.push(handle(&mut model, &mut scratch.log, enabled, event));
         }
         let disabled = model.enabled();
         let kept_disabled = enabled.load();
@@ -1072,11 +1070,10 @@ mod tests {
             Event::DetectionEnded,
         ];
         for event in ends {
-            steps.push(handle(&mut model, &mut log, &enabled, event));
+            steps.push(handle(&mut model, &mut scratch.log, enabled, event));
         }
         let kept_enabled = enabled.load();
-        let written = fs::read_to_string(folder.join("runtime.log")).expect("read");
-        fs::remove_dir_all(&folder).expect("clean up");
+        let written = scratch.log();
         let carry = || Step::Carry(Vec::new());
         let picked = || Step::Picked(Vec::new());
         assert_eq!(
@@ -1210,10 +1207,10 @@ mod tests {
             }))
             .expect("queue the unreadable frame");
         let mut timer = OwnerTimer::default();
-        let enabled = EnabledStore::new(scratch.folder.join("enabled.txt"));
+        let enabled = &scratch.stores.enabled;
         let event = timer.next(&events, &sender, Some(due)).expect("the frame");
         assert_eq!(
-            handle(&mut model, &mut scratch.log, &enabled, event),
+            handle(&mut model, &mut scratch.log, enabled, event),
             Step::Carry(Vec::new())
         );
         sender
@@ -1226,7 +1223,7 @@ mod tests {
             panic!("the queued timer: {event:?}");
         };
         assert_eq!(
-            handle(&mut model, &mut scratch.log, &enabled, event),
+            handle(&mut model, &mut scratch.log, enabled, event),
             Step::Due(at, Vec::new())
         );
         assert_eq!(model.next_due(), None, "the reading is unknown");
@@ -1240,16 +1237,16 @@ mod tests {
             .expect("a time before the cooldown");
         let mut model = with_held_rule(start);
         let due = model.next_due().expect("the rule is held");
-        let enabled = EnabledStore::new(scratch.folder.join("enabled.txt"));
+        let enabled = &scratch.stores.enabled;
 
         assert_eq!(
-            handle(&mut model, &mut scratch.log, &enabled, Event::Due(start)),
+            handle(&mut model, &mut scratch.log, enabled, Event::Due(start)),
             Step::Due(start, Vec::new()),
             "a marker queued before this rule was due must not run it"
         );
         assert_eq!(model.next_due(), Some(due));
         assert!(
-            matches!(handle(&mut model, &mut scratch.log, &enabled, Event::Due(due)),
+            matches!(handle(&mut model, &mut scratch.log, enabled, Event::Due(due)),
                 Step::Due(_, orders) if matches!(orders.as_slice(), [Order::Run { .. }])),
             "a marker queued after the deadline can run the rule"
         );
@@ -1257,8 +1254,7 @@ mod tests {
 
     #[test]
     fn a_value_s_problem_is_logged_with_its_newest_name() {
-        let folder = env::temp_dir().join(format!("appytappy-value-names-{}", process::id()));
-        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).ok();
+        let mut scratch = Scratch::new("value-names");
         let named = |app: &str, value: &str| {
             let mut plan = app_plan(app, &["Pause"]);
             Arc::get_mut(&mut plan).expect("unshared").labels.values = vec![value.to_owned()];
@@ -1278,13 +1274,12 @@ mod tests {
                 problem: "cannot be read: too dark".to_owned(),
             })
         };
-        let enabled = EnabledStore::new(folder.join("enabled.txt"));
-        handle(&mut model, &mut log, &enabled, started);
-        handle(&mut model, &mut log, &enabled, problem());
+        let enabled = &scratch.stores.enabled;
+        handle(&mut model, &mut scratch.log, enabled, started);
+        handle(&mut model, &mut scratch.log, enabled, problem());
         assert_eq!(model.replan(named("Renamed", "Health")), []);
-        handle(&mut model, &mut log, &enabled, problem());
-        let written = fs::read_to_string(folder.join("runtime.log")).expect("read");
-        fs::remove_dir_all(&folder).expect("clean up");
+        handle(&mut model, &mut scratch.log, enabled, problem());
+        let written = scratch.log();
         let problems: Vec<&str> = written
             .lines()
             .filter(|line| line.contains("too dark"))
@@ -1306,9 +1301,9 @@ mod tests {
 
     #[test]
     fn only_the_reader_that_reads_a_session_is_logged_as_unseeing_or_ended() {
-        let folder = env::temp_dir().join(format!("appytappy-reader-ended-{}", process::id()));
-        let mut log = Log::open(&folder, "runtime", LOG_LIMIT).ok();
-        let enabled = EnabledStore::new(folder.join("enabled.txt"));
+        let mut scratch = Scratch::new("reader-ended");
+        let enabled = &scratch.stores.enabled;
+        let path = scratch.folder.join("logs").join("runtime.log");
         let mut model = Model::default();
         model.replan(BTreeMap::from([(
             "example".to_owned(),
@@ -1319,13 +1314,13 @@ mod tests {
             process: ProcessId::new(7),
             executable: "Example.exe".to_owned(),
         });
-        handle(&mut model, &mut log, &enabled, started);
+        handle(&mut model, &mut scratch.log, enabled, started);
         let session = SessionId(0);
         let unseen = |reader| Event::from(Reading::Unseen { session, reader });
         let ended = |reader| Event::from(Reading::Ended { session, reader });
         // The log's lines about the session's reader, without their times.
         let said = || -> Vec<String> {
-            fs::read_to_string(folder.join("runtime.log"))
+            fs::read_to_string(&path)
                 .expect("read")
                 .lines()
                 .filter_map(|line| line.split_once("Example App: its "))
@@ -1336,11 +1331,11 @@ mod tests {
         let nothing = || Step::Carry(Vec::new());
 
         assert_eq!(
-            handle(&mut model, &mut log, &enabled, unseen(stale)),
+            handle(&mut model, &mut scratch.log, enabled, unseen(stale)),
             nothing()
         );
         assert_eq!(
-            handle(&mut model, &mut log, &enabled, ended(stale)),
+            handle(&mut model, &mut scratch.log, enabled, ended(stale)),
             nothing()
         );
         assert_eq!(
@@ -1351,19 +1346,17 @@ mod tests {
         assert_eq!(model.next_due(), None, "and no reader starts for it");
 
         assert_eq!(
-            handle(&mut model, &mut log, &enabled, unseen(reads)),
+            handle(&mut model, &mut scratch.log, enabled, unseen(reads)),
             nothing()
         );
         assert_eq!(
-            handle(&mut model, &mut log, &enabled, ended(reads)),
+            handle(&mut model, &mut scratch.log, enabled, ended(reads)),
             Step::Carry(vec![Order::StopReading(session, "Example App".to_owned())]),
             "the reader that ended is joined, which logs why it ended"
         );
         assert!(model.next_due().is_some(), "a reader starts after a wait");
-        let lines = said();
-        fs::remove_dir_all(&folder).expect("clean up");
         assert_eq!(
-            lines,
+            said(),
             [
                 "values can no longer be seen, so they are read again before any automation \
                  runs or is undone",
@@ -1373,34 +1366,11 @@ mod tests {
         );
     }
 
-    /// An app plan named `name` that reads no value, with an automation of
-    /// each name in `automations`.
+    /// An app plan named `name`, with an automation of each name in
+    /// `automations`.
     pub(super) fn app_plan(name: &str, automations: &[&str]) -> Arc<plan::AppPlan> {
-        Arc::new(plan::AppPlan {
-            labels: plan::Labels {
-                name: name.to_owned(),
-                values: Vec::new(),
-                checked: None,
-            },
-            runs: plan::Runs {
-                window: WindowMatch {
-                    title: Pattern::new("*"),
-                    class: Pattern::new("*"),
-                    executable: Pattern::new("Example.exe"),
-                    must_match: MustMatch {
-                        title: true,
-                        class: true,
-                    },
-                    fallback: false,
-                },
-                values: Vec::new(),
-                rules: automations
-                    .iter()
-                    .map(|&name| plan::examples::pause_at(name, 90.0, Duration::ZERO))
-                    .collect(),
-                clicks: Arc::default(),
-            },
-        })
+        let rule = |&name: &&str| plan::examples::pause_at(name, 90.0, Duration::ZERO);
+        plan::examples::plan_with(name, automations.iter().map(rule).collect())
     }
 
     /// The saved files in a scratch folder, which it removes when dropped.
@@ -1461,7 +1431,7 @@ mod tests {
 
     const NO_AUTOMATIONS: &str = "{\"format\":1,\"automations\":[]}";
 
-    const SETTINGS_ONLY: Stale = Stale {
+    pub(super) const SETTINGS_ONLY: Stale = Stale {
         files: false,
         settings: true,
     };
@@ -1521,31 +1491,7 @@ mod tests {
     fn settings_turn_the_trace_on_and_off_while_readers_keep_their_values() {
         let mut scratch = Scratch::new("trace");
         scratch.write("settings.json", r#"{"format":1,"trace":{"on":true}}"#);
-        let mut model = Model::default();
-        model.replan(BTreeMap::from([(
-            "a".to_owned(),
-            plan::examples::plan_with_cooldown("Example App", Duration::from_secs(60)),
-        )]));
-        model.apply(Change::Started {
-            app: "a".to_owned(),
-            process: ProcessId::new(7),
-            executable: "Example.exe".to_owned(),
-        });
-        let at = Instant::now();
-        let released = at
-            .checked_add(appytappy_config::rule::DEFAULT_RELEASE)
-            .expect("a test time fits in an Instant");
-        for (progress, at) in [(95.0, at), (10.0, at), (95.0, released)] {
-            if at == released {
-                model.recheck(released);
-            }
-            model.frame(
-                SessionId(0),
-                ReaderNumber(0),
-                [(0, Some(plan::examples::number(progress)))],
-                at,
-            );
-        }
+        let mut model = with_held_rule(Instant::now());
         let held = model.next_due();
         assert!(held.is_some(), "held back by its cooldown");
         let mut reloads = Reloads::default();
@@ -1982,7 +1928,7 @@ mod tests {
 
     /// A model that runs the automation Mute, with the ID `mute`, of an
     /// attached application.
-    fn muting() -> Model {
+    pub(super) fn muting() -> Model {
         let mut model = Model::default();
         model.replan(BTreeMap::from([(
             "a".to_owned(),
@@ -2026,7 +1972,7 @@ mod tests {
                 ..Read::default()
             },
             Instant::now(),
-            || true,
+            true,
         );
         assert!(
             answer_once(&model, &settings_only, "mute").is_ok(),

@@ -430,7 +430,7 @@ pub(crate) fn run<E: From<Change>>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::mpsc;
     use std::thread;
 
@@ -477,7 +477,7 @@ mod tests {
         }
     }
 
-    fn window(handle: u64, process: u32, title: &str, visible: bool) -> WindowEntry {
+    pub(crate) fn window(handle: u64, process: u32, title: &str, visible: bool) -> WindowEntry {
         WindowEntry {
             handle,
             process: ProcessId::new(process),
@@ -498,6 +498,23 @@ mod tests {
             id: ProcessId::new(id),
             executable: executable.to_owned(),
         }
+    }
+
+    /// Two copies of the app, the one with the lower ID last.
+    fn copies() -> Vec<ProcessEntry> {
+        vec![entry(42, "Example.exe"), entry(40, "Example.exe")]
+    }
+
+    /// The window of each of [`copies`], copy 40's in front.
+    fn both_windows() -> Vec<WindowEntry> {
+        vec![
+            window(5, 40, "Example App", true),
+            window(6, 42, "Example App", true),
+        ]
+    }
+
+    fn only_42() -> Vec<WindowEntry> {
+        vec![window(6, 42, "Example App", true)]
     }
 
     fn watching(apps: &[(&str, &str)]) -> Watchlist {
@@ -797,21 +814,8 @@ mod tests {
             Sent(Change),
             Read(ProcessId),
         }
-        let started = |app: &str, process| Change::Started {
-            app: app.to_owned(),
-            process: ProcessId::new(process),
-            executable: "Example.exe".to_owned(),
-        };
-        let exited = || Change::Exited {
-            app: "two".to_owned(),
-            process: ProcessId::new(2),
-        };
-        let found = || vec![started("one", 1), exited(), started("three", 3)];
-        let build = || BuildDef {
-            version: Some("1.0.0.0".to_owned()),
-            size: 6,
-            modified: 1,
-        };
+        let started = |app: &str, id| started_as(app, id, "Example.exe");
+        let found = || vec![started("one", 1), exited(2), started("three", 3)];
         let (log, steps) = mpsc::channel();
         let reads = log.clone();
         let mut identify = |process: ProcessId| {
@@ -837,7 +841,7 @@ mod tests {
                 Step::Sent(started("one", 1)),
                 Step::Read(ProcessId::new(1)),
                 identified("one", Ok(build())),
-                Step::Sent(exited()),
+                Step::Sent(exited(2)),
                 Step::Sent(started("three", 3)),
                 Step::Read(ProcessId::new(3)),
                 identified("three", Err("unreadable".to_owned())),
@@ -863,27 +867,25 @@ mod tests {
     fn a_minimized_copy_with_the_lower_id_gives_way_to_the_one_that_shows() {
         let now = Instant::now();
         let mut lifecycle = Lifecycle::new(example_app(), now);
-        let copies = || vec![entry(40, "Example.exe"), entry(42, "Example.exe")];
         // Copy 40's window is listed first but minimized; copy 42's shows.
-        let windows = || {
-            Ok(vec![
-                window(5, 40, "Example App", true),
-                window(6, 42, "Example App", true),
-            ])
-        };
         let shown = |handle| handle != 5;
         assert_eq!(
-            lifecycle.scan(Ok(copies()), windows, shown, now),
+            lifecycle.scan(Ok(copies()), || Ok(both_windows()), shown, now),
             [started(42)],
             "the copy whose window the reader reads"
         );
         assert_eq!(
-            lifecycle.scan(Ok(copies()), windows, all_shown, now),
+            lifecycle.scan(Ok(copies()), || Ok(both_windows()), all_shown, now),
             [],
             "copy 40's window showing again does not take the session"
         );
         assert_eq!(
-            lifecycle.scan(Ok(copies()), windows, |handle| handle != 6, now),
+            lifecycle.scan(
+                Ok(copies()),
+                || Ok(both_windows()),
+                |handle| handle != 6,
+                now
+            ),
             [],
             "nor does copy 42's window being minimized"
         );
@@ -898,14 +900,10 @@ mod tests {
             [started(42)]
         );
         // The second copy got a lower, reused ID, and its window is in front.
-        let both = || vec![entry(40, "Example.exe"), entry(42, "Example.exe")];
-        let windows = || {
-            Ok(vec![
-                window(5, 40, "Example App", true),
-                window(6, 42, "Example App", true),
-            ])
-        };
-        assert_eq!(lifecycle.scan(Ok(both()), windows, all_shown, now), []);
+        assert_eq!(
+            lifecycle.scan(Ok(copies()), || Ok(both_windows()), all_shown, now),
+            []
+        );
         assert_eq!(
             lifecycle.scan_unlisted(Ok(vec![entry(40, "Example.exe")]), now),
             [exited(42), started(40)]
@@ -916,41 +914,46 @@ mod tests {
     fn a_copy_whose_window_is_replaced_keeps_the_session_for_a_while() {
         let now = Instant::now();
         let mut lifecycle = Lifecycle::new(example_app(), now);
-        let copies = || Ok(vec![entry(40, "Example.exe"), entry(42, "Example.exe")]);
-        let both = || {
-            Ok(vec![
-                window(5, 40, "Example App", true),
-                window(6, 42, "Example App", true),
-            ])
-        };
         // Copy 40 goes full screen: its old window closed, and the new one is
         // not listed yet.
-        let only_42 = || Ok(vec![window(6, 42, "Example App", true)]);
         assert_eq!(
-            lifecycle.scan(copies(), both, all_shown, now),
+            lifecycle.scan(Ok(copies()), || Ok(both_windows()), all_shown, now),
             [started(40)]
         );
         let gap = later(now, SETTLE);
         assert_eq!(
-            lifecycle.scan(copies(), only_42, all_shown, gap),
+            lifecycle.scan(Ok(copies()), || Ok(only_42()), all_shown, gap),
             [],
             "one snapshot without its window does not hand the session over"
         );
         let back = later(gap, RESCAN);
-        assert_eq!(lifecycle.scan(copies(), both, all_shown, back), []);
+        assert_eq!(
+            lifecycle.scan(Ok(copies()), || Ok(both_windows()), all_shown, back),
+            []
+        );
         let gone = later(back, SETTLE);
         assert_eq!(
-            lifecycle.scan(copies(), only_42, all_shown, gone),
+            lifecycle.scan(Ok(copies()), || Ok(only_42()), all_shown, gone),
             [],
             "its window came back, so the wait starts again"
         );
         assert_eq!(
-            lifecycle.scan(copies(), only_42, all_shown, later(gone, SETTLE)),
+            lifecycle.scan(
+                Ok(copies()),
+                || Ok(only_42()),
+                all_shown,
+                later(gone, SETTLE)
+            ),
             [],
             "nor does a second one soon after"
         );
         assert_eq!(
-            lifecycle.scan(copies(), only_42, all_shown, later(gone, OWNER_GRACE)),
+            lifecycle.scan(
+                Ok(copies()),
+                || Ok(only_42()),
+                all_shown,
+                later(gone, OWNER_GRACE)
+            ),
             [exited(40), started(42)],
             "after the grace, the copy that owns the window takes over"
         );
@@ -960,16 +963,8 @@ mod tests {
     fn the_grace_starts_only_while_another_copy_runs() {
         let now = Instant::now();
         let mut lifecycle = Lifecycle::new(example_app(), now);
-        let copies = || Ok(vec![entry(40, "Example.exe"), entry(42, "Example.exe")]);
-        let both = || {
-            Ok(vec![
-                window(5, 40, "Example App", true),
-                window(6, 42, "Example App", true),
-            ])
-        };
-        let only_42 = || Ok(vec![window(6, 42, "Example App", true)]);
         assert_eq!(
-            lifecycle.scan(copies(), both, all_shown, now),
+            lifecycle.scan(Ok(copies()), || Ok(both_windows()), all_shown, now),
             [started(40)]
         );
         // Copy 42 exits for a while, so no window is listed.
@@ -980,7 +975,7 @@ mod tests {
         );
         let back = later(alone, OWNER_GRACE);
         assert_eq!(
-            lifecycle.scan(copies(), only_42, all_shown, back),
+            lifecycle.scan(Ok(copies()), || Ok(only_42()), all_shown, back),
             [],
             "the grace starts when copy 42 is back and owns the only window"
         );
@@ -990,22 +985,20 @@ mod tests {
     fn an_app_watched_again_forgets_which_process_owned_its_window() {
         let now = Instant::now();
         let mut lifecycle = Lifecycle::new(example_app(), now);
-        let both = || Ok(vec![entry(42, "Example.exe"), entry(40, "Example.exe")]);
-        let app_window = || Ok(vec![window(6, 42, "Example App", true)]);
         let hidden = || Ok(vec![window(6, 42, "Example App", false)]);
         assert_eq!(
-            lifecycle.scan(both(), app_window, all_shown, now),
+            lifecycle.scan(Ok(copies()), || Ok(only_42()), all_shown, now),
             [started(42)]
         );
         assert_eq!(lifecycle.watch(watching(&[]), now), [exited(42)]);
         lifecycle.watch(example_app(), now);
         assert_eq!(
-            lifecycle.scan(both(), hidden, all_shown, now),
+            lifecycle.scan(Ok(copies()), hidden, all_shown, now),
             [started(40)],
             "while no window fits, the lowest ID"
         );
         assert_eq!(
-            lifecycle.scan(both(), app_window, all_shown, now),
+            lifecycle.scan(Ok(copies()), || Ok(only_42()), all_shown, now),
             [exited(40), started(42)],
             "process 40 never owned the window, so it gets no grace"
         );

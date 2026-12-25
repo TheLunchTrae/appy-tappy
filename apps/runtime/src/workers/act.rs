@@ -439,12 +439,9 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use appytappy_actions::{
-        Input, MEDIA_RETRY, MediaSession, MouseEvent, MouseMessage, Press, Stroke, VOLUME_RETRY,
-        Volume,
-    };
+    use appytappy_actions::{MEDIA_RETRY, MediaSession, VOLUME_RETRY, Volume};
     use appytappy_config::action::{
-        MediaCommand, MediaTarget, Modifier, OpenTarget, VolumeLevel, VolumeTarget,
+        MediaCommand, MediaTarget, OpenTarget, VolumeLevel, VolumeTarget,
     };
     use appytappy_config::click::{ClickAt, ClickButton, Corner, Spot};
     use appytappy_config::process::ProcessId;
@@ -466,116 +463,7 @@ mod tests {
         volume: Option<VolumeLevel>,
         /// Whether setting the volume fails, as on a disconnected device.
         unplugged: bool,
-        input: Posts,
-    }
-
-    /// Input with no keyboard and no cursor, whose every window is 200 by
-    /// 100 at (1000, 500) on the screen, has no child, takes every click in
-    /// its client area, and keeps each message posted to it.
-    #[derive(Default)]
-    struct Posts(Vec<(u64, MouseEvent, (i16, i16))>);
-
-    fn no_input<T>() -> io::Result<T> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
-    impl Input for Posts {
-        fn focused_process(&mut self) -> io::Result<Option<ProcessId>> {
-            Ok(None)
-        }
-
-        fn held_modifiers(&mut self) -> io::Result<Vec<Modifier>> {
-            no_input()
-        }
-
-        fn send_strokes(&mut self, _strokes: &[Stroke]) -> io::Result<usize> {
-            no_input()
-        }
-
-        fn front_window(&mut self) -> io::Result<Option<u64>> {
-            no_input()
-        }
-
-        fn window_at(&mut self, _x: i32, _y: i32) -> io::Result<Option<u64>> {
-            no_input()
-        }
-
-        fn bring_to_front(&mut self, _window: u64) -> io::Result<bool> {
-            no_input()
-        }
-
-        fn cursor(&mut self) -> io::Result<(i32, i32)> {
-            no_input()
-        }
-
-        fn move_cursor(&mut self, _x: i32, _y: i32) -> io::Result<()> {
-            no_input()
-        }
-
-        fn buttons_held(&mut self) -> io::Result<bool> {
-            no_input()
-        }
-
-        fn send_presses(&mut self, _presses: &[Press]) -> io::Result<usize> {
-            no_input()
-        }
-
-        fn hold(&mut self, _time: Duration) {}
-
-        fn own_place(&mut self, _window: u64, x: i32, y: i32) -> io::Result<(i32, i32)> {
-            Ok((x, y))
-        }
-
-        fn client_point(&mut self, _window: u64, x: i32, y: i32) -> io::Result<(i32, i32)> {
-            Ok((
-                x.checked_sub(1000).expect("on the screen"),
-                y.checked_sub(500).expect("on the screen"),
-            ))
-        }
-
-        fn client_size(&mut self, _window: u64) -> io::Result<(i32, i32)> {
-            Ok((200, 100))
-        }
-
-        fn top_child(&mut self, _window: u64) -> io::Result<Option<u64>> {
-            Ok(None)
-        }
-
-        fn below(&mut self, _window: u64) -> io::Result<Option<u64>> {
-            Ok(None)
-        }
-
-        fn style(&mut self, _window: u64) -> io::Result<u32> {
-            // Visible, and not disabled.
-            Ok(0x1000_0000)
-        }
-
-        fn bounds(&mut self, _window: u64) -> io::Result<(i32, i32, i32, i32)> {
-            Ok((1000, 500, 1200, 600))
-        }
-
-        fn hit_test(
-            &mut self,
-            _window: u64,
-            _at: (i16, i16),
-            _wait: Duration,
-        ) -> io::Result<usize> {
-            // The place is in the window's client area.
-            Ok(1)
-        }
-
-        fn now(&mut self) -> Instant {
-            Instant::now()
-        }
-
-        fn class_style(&mut self, _window: u64) -> io::Result<u32> {
-            Ok(0)
-        }
-
-        fn post(&mut self, window: u64, message: MouseMessage) -> io::Result<()> {
-            self.0.push((window, message.event, message.at));
-            Ok(())
-        }
+        input: appytappy_actions::Unsupported,
     }
 
     impl OnePlayer {
@@ -586,7 +474,7 @@ mod tests {
                 refusals: 0,
                 volume: None,
                 unplugged: false,
-                input: Posts::default(),
+                input: appytappy_actions::Unsupported,
             }
         }
     }
@@ -594,9 +482,9 @@ mod tests {
     impl Controls for OnePlayer {
         type Media = ();
         type Volume = ();
-        type Input = Posts;
+        type Input = appytappy_actions::Unsupported;
 
-        fn input(&mut self) -> &mut Posts {
+        fn input(&mut self) -> &mut Self::Input {
             &mut self.input
         }
 
@@ -671,13 +559,14 @@ mod tests {
     }
 
     fn fire(actions: Box<[Action]>) -> Job {
+        fire_as(OWNER, AUTOMATION, actions)
+    }
+
+    fn fire_as(owner: Owner, automation: &str, actions: Box<[Action]>) -> Job {
         Job::Run {
-            owner: OWNER,
-            automation: AUTOMATION.to_owned(),
-            watched: Watched {
-                process: ProcessId::new(7),
-                executable: "Example.exe".to_owned(),
-            },
+            owner,
+            automation: automation.to_owned(),
+            watched: watched(),
             actions,
             clicks: Arc::default(),
             keeps: Keeps::ForRelease,
@@ -1060,7 +949,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_sent_as_messages_is_logged_as_sent_not_as_done() {
+    fn a_placed_click_reaches_the_input_and_only_one_sent_as_messages_is_logged() {
         let (commands, _sent) = mpsc::channel();
         let (mut worker, _notes) = Worker::start(once(OnePlayer::new(commands)), Instant::now());
         let click = posted_click();
@@ -1069,32 +958,31 @@ mod tests {
         if let Job::Run { clicks, .. } = &mut job {
             *clicks = Arc::new(targets);
         }
-        let done = worker.job(job, &crate::click::tests::Screen::new(), Instant::now);
         assert_eq!(
-            done.notes,
+            worker
+                .job(job, &crate::click::tests::Screen, Instant::now)
+                .notes,
             [format!(
-                "{AUTOMATION}: action 1 sent its click to Target App's window; nothing tells \
-                 AppyTappy whether Target App acted on it"
+                "{AUTOMATION}: action 1 failed: the operating system failed: AppyTappy presses \
+                 keys and clicks on Windows only"
             )]
         );
-        assert!(!done.failed, "a click that was sent did not fail");
-        let (left, at) = (appytappy_actions::MouseButton::Left, (10, 5));
-        assert_eq!(
-            controls(&mut worker).input.0,
-            [
-                (9, MouseEvent::Move, at),
-                (9, MouseEvent::Down(left), at),
-                (9, MouseEvent::Up(left), at)
-            ]
-        );
-        let cursor = PlacedClick {
+        let placed = |delivery| PlacedClick {
             window: 9,
             process: ProcessId::new(8),
             app: "Target App".to_owned(),
             at: (0, 0),
             button: ClickButton::Left,
-            delivery: ClickDelivery::Cursor { return_focus: true },
+            delivery,
         };
+        assert_eq!(
+            sent(&placed(ClickDelivery::Message)).as_deref(),
+            Some(
+                "sent its click to Target App's window; nothing tells AppyTappy whether Target \
+                 App acted on it"
+            )
+        );
+        let cursor = placed(ClickDelivery::Cursor { return_focus: true });
         assert_eq!(sent(&cursor), None, "a click with the cursor needs no line");
     }
 
@@ -1143,15 +1031,7 @@ mod tests {
         assert_eq!(controls(&mut worker).volume, Some(percent(50)));
         // A later automation that puts back finds the undo's change permanent.
         let later = (SessionId(1), RuleIndex(1));
-        let job = Job::Run {
-            owner: later,
-            automation: "Later".to_owned(),
-            watched: watched(),
-            actions: Box::new([volume(10)]),
-            clicks: Arc::default(),
-            keeps: Keeps::ForRelease,
-            cause: None,
-        };
+        let job = fire_as(later, "Later", Box::new([volume(10)]));
         worker.job(job, &Unsupported, Instant::now);
         let put_back = Box::new([UndoStep::PutBack]);
         worker.job(
