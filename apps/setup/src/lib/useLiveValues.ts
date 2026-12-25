@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { AppSummary, OverlayView } from './bindings.ts';
 import { errorText, liveValues } from './api.ts';
-import { background } from './repeat.ts';
-import { ask } from './request.ts';
+import { background, useOnChange, useRepeat } from './repeat.ts';
+import { useNewest } from './request.ts';
 
 /** How often the Values page asks what each running application's values read. */
 const LIVE_MS = 1000;
@@ -41,42 +41,32 @@ export function useLiveValues(apps: readonly AppSummary[] | null): ReadonlyMap<s
     readonly views: ReadonlyMap<string, LiveApp>;
   } | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let cancel: () => void;
-    const poll = (): void => {
-      const show = (views: ReadonlyMap<string, LiveApp>): void => {
+  const { begin } = useNewest();
+  const poll = useCallback(async (): Promise<void> => {
+    const current = begin();
+    const show = (views: ReadonlyMap<string, LiveApp>): void => {
+      if (current()) {
         setLive({ apps: wanted, views });
-        if (wanted.length > 0) {
-          timer = setTimeout(poll, LIVE_MS);
-        }
-      };
-      cancel = ask(
-        async () => pollLiveValues(wanted, () => active),
-        (results) => {
-          show(
-            new Map(
-              results.map(([app, result]): [string, LiveApp] => [
-                app,
-                'Ok' in result ? { kind: 'view', view: result.Ok } : { kind: 'error', message: result.Err },
-              ]),
-            ),
-          );
-        },
-        (error) => {
-          const failed: LiveApp = { kind: 'error', message: errorText(error) };
-          show(new Map(wanted.map((app) => [app, failed])));
-        },
+      }
+    };
+    try {
+      const results = await pollLiveValues(wanted, current);
+      show(
+        new Map(
+          results.map(([app, result]): [string, LiveApp] => [
+            app,
+            'Ok' in result ? { kind: 'view', view: result.Ok } : { kind: 'error', message: result.Err },
+          ]),
+        ),
       );
-    };
-    poll();
-    return () => {
-      active = false;
-      cancel();
-      clearTimeout(timer);
-    };
-  }, [wanted]);
+    } catch (error: unknown) {
+      const failed: LiveApp = { kind: 'error', message: errorText(error) };
+      show(new Map(wanted.map((app) => [app, failed])));
+    }
+  }, [begin, wanted]);
+  useRepeat(poll, LIVE_MS, wanted.length > 0);
+  // Asks at once about a changed list, which also releases the captures it no longer needs.
+  useOnChange(poll);
   useEffect(
     () => () => {
       background(pollLiveValues([]));

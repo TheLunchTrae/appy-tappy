@@ -1491,22 +1491,6 @@ div.match-answer {
   display: block;
 }
 
-.row-actions {
-  white-space: nowrap;
-  text-align: right;
-}
-
-.row-actions .btn + .btn {
-  margin-left: 6px;
-}
-
-.row-actions .confirm-none {
-  min-width: 240px;
-  margin-left: auto;
-  white-space: normal;
-  text-align: left;
-}
-
 .editor-foot {
   display: flex;
   align-items: center;

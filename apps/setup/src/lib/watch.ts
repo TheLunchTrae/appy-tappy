@@ -2,19 +2,9 @@
 
 import type { AppSummary } from './bindings.ts';
 import { type Draft, type ValueChoice, findValue } from './automation.ts';
+import { type SavedApp, savedApps } from './click.ts';
 import type { Handed } from './flow.ts';
 import { sentence } from './matching.ts';
-
-/** A saved application an automation can watch. */
-export interface WatchApp {
-  readonly id: string;
-  readonly name: string;
-}
-
-/** The saved applications whose files read, in the order they are listed. */
-export function watchApps(apps: readonly AppSummary[]): readonly WatchApp[] {
-  return apps.flatMap((app) => (app.file === null ? [] : [{ id: app.id, name: app.file.name }]));
-}
 
 /** What the editor knows of what to watch. */
 export interface Watching {
@@ -55,12 +45,12 @@ export type WatchStep =
    * The chosen application has no value. `lost` says a flow just saved one, and a read since then answered
    * without it.
    */
-  | { readonly kind: 'value'; readonly app: WatchApp; readonly lost: boolean }
+  | { readonly kind: 'value'; readonly app: SavedApp; readonly lost: boolean }
   /** None of the application's values is picked. `lost` is as for `value`. */
-  | { readonly kind: 'pick'; readonly app: WatchApp; readonly values: readonly ValueChoice[]; readonly lost: boolean }
+  | { readonly kind: 'pick'; readonly app: SavedApp; readonly values: readonly ValueChoice[]; readonly lost: boolean }
   | {
       readonly kind: 'ready';
-      readonly app: WatchApp;
+      readonly app: SavedApp;
       readonly values: readonly ValueChoice[];
       readonly choice: ValueChoice;
     };
@@ -70,7 +60,7 @@ export type WatchStep =
  * one saved.
  */
 export function watchStep({ apps, choices, listed, readError, draft, chosen, handed }: Watching): WatchStep {
-  const saved = watchApps(apps);
+  const saved = savedApps(apps);
   const [only, ...others] = saved;
   const id = chosen ?? draft.source?.app ?? (others.length === 0 ? only?.id : undefined);
   if (id === undefined) {

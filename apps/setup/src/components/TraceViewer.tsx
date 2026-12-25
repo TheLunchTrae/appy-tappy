@@ -9,14 +9,14 @@ import {
   type TraceFile,
   type TraceMetrics,
   type TraceRange,
+  TRACE_CATEGORIES,
   TRACE_SAMPLES,
 } from '../lib/bindings.ts';
 import { closeTrace, errorText, traceFiles, traceMetrics, traceRows } from '../lib/api.ts';
 import { durationText, elapsedText, sizeText } from '../lib/debug.ts';
-import { background, useOnChange, useRepeat } from '../lib/repeat.ts';
+import { background, useOnChange, usePolled, useRepeat } from '../lib/repeat.ts';
 import { useNewest } from '../lib/request.ts';
 import {
-  CATEGORIES,
   RANGES,
   barText,
   chartBars,
@@ -29,6 +29,7 @@ import {
   tookOverNs,
 } from '../lib/trace.ts';
 import { Problem } from './Problem.tsx';
+import { CATEGORIES } from './RuntimeTrace.tsx';
 
 /** How often the metrics and rows read the chosen trace on. */
 const REFRESH_MS = 1000;
@@ -85,18 +86,8 @@ export function useTraceFiles(active: boolean): {
   readonly file: string | null;
   readonly pick: (file: string) => void;
 } {
-  const [files, setFiles] = useState<readonly TraceFile[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { answer: files, error } = usePolled(traceFiles, 3 * REFRESH_MS, active);
   const [picked, setPicked] = useState<string | null>(null);
-  const list = useCallback(async (): Promise<void> => {
-    try {
-      setFiles(await traceFiles());
-      setError(null);
-    } catch (failure: unknown) {
-      setError(errorText(failure));
-    }
-  }, []);
-  useRepeat(list, 3 * REFRESH_MS, active);
   // The page lets go of the file it read as it leaves its trace tabs, so a trace it showed is not held.
   useEffect(
     () => () => {
@@ -370,11 +361,8 @@ export function TraceMetricsTab({ file, range }: { readonly file: string; readon
   );
 }
 
-/** Every kind of row, as the rows start. */
-const EVERY_CATEGORY: readonly TraceCategory[] = CATEGORIES.map((each) => each.category);
-
 export function TraceRowsTab({ file, range }: { readonly file: string; readonly range: TraceRange }) {
-  const [categories, setCategories] = useState<readonly TraceCategory[]>(EVERY_CATEGORY);
+  const [categories, setCategories] = useState<readonly TraceCategory[]>(TRACE_CATEGORIES);
   const [app, setApp] = useState<string | null>(null);
   const [took, setTook] = useState('');
   const [search, setSearch] = useState('');
@@ -402,20 +390,20 @@ export function TraceRowsTab({ file, range }: { readonly file: string; readonly 
     <>
       <div className="row-filters">
         <div className="seg kinds" role="group" aria-label="Kinds of row">
-          {CATEGORIES.map((each) => (
+          {TRACE_CATEGORIES.map((kind) => (
             <button
-              key={each.category}
+              key={kind}
               type="button"
-              aria-pressed={categories.includes(each.category)}
+              aria-pressed={categories.includes(kind)}
               onClick={() => {
                 setCategories((current) =>
-                  current.includes(each.category)
-                    ? current.filter((category) => category !== each.category)
-                    : EVERY_CATEGORY.filter((category) => category === each.category || current.includes(category)),
+                  current.includes(kind)
+                    ? current.filter((category) => category !== kind)
+                    : TRACE_CATEGORIES.filter((category) => category === kind || current.includes(category)),
                 );
               }}
             >
-              {each.name}
+              {CATEGORIES[kind].name}
             </button>
           ))}
         </div>

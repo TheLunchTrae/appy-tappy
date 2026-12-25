@@ -9,12 +9,12 @@ import {
   type ValueDef,
   type ValueView,
 } from '../lib/bindings.ts';
-import { deleteValue, duplicateValue, errorText, markChecked, removeFix } from '../lib/api.ts';
+import { deleteValue, duplicateValue, markChecked, removeFix } from '../lib/api.ts';
 import { keptByAutomations, usedBy } from '../lib/automation.ts';
 import { readingText } from '../lib/reading.ts';
 import { buildState, checkedText } from '../lib/build.ts';
 import { DeleteActions } from '../components/DeleteActions.tsx';
-import { DuplicateButton, useCopies } from '../components/DuplicateButton.tsx';
+import { DuplicateButton } from '../components/DuplicateButton.tsx';
 import { ExportShared } from '../components/ExportShared.tsx';
 import { ImportShared } from '../components/ImportShared.tsx';
 import { Hint } from '../components/Hint.tsx';
@@ -24,7 +24,9 @@ import { MARK_CHECKED_HINT } from '../lib/hints.ts';
 import { hex } from '../lib/pixels.ts';
 import { originText } from '../lib/sharing.ts';
 import { background } from '../lib/repeat.ts';
-import { focusIsFree, useRowGone } from '../lib/focus.ts';
+import { focusIsFree } from '../lib/focus.ts';
+import { useInFlight } from '../lib/useInFlight.ts';
+import { usePageActions } from '../lib/usePageActions.ts';
 import {
   FIX_HINT,
   NOW_HINT,
@@ -432,71 +434,19 @@ export function ValuesPage({
   onFinish,
   onDeleteDraft,
 }: Props) {
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const { heading, error, confirming, setConfirming, run, remove, removeDraft } = usePageActions(
+    onChanged,
+    onDeleteDraft,
+  );
   const [exporting, setExporting] = useState<{ readonly app: AppSummary; readonly value: ValueDef } | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const live = useLiveValues(apps);
 
-  // Answers whether the fix is removed; the page says why when it is not.
-  const unfix = async (app: string, value: string, size: SizeDef): Promise<boolean> => {
-    try {
-      await removeFix(app, value, size.width, size.height);
-      setActionError(null);
-      // The question stays until the fix is gone, so its buttons take no press meanwhile.
-      await onChanged();
-      return true;
-    } catch (error: unknown) {
-      setActionError(errorText(error));
-      return false;
-    }
-  };
-
-  const { heading, rowGone } = useRowGone<HTMLHeadingElement>();
-  // The row says why when this fails.
-  const remove = async (app: string, value: string): Promise<void> => {
-    await deleteValue(app, value);
-    setActionError(null);
-    // The question stays until the row is gone, so its buttons take no press meanwhile.
-    await onChanged();
-    setConfirming((current) => (current === `${app}/${value}` ? null : current));
-    rowGone();
-  };
-
-  const copies = useCopies();
-  const duplicate = (app: string, value: string): void => {
-    copies.duplicate(`${app}/${value}`, async () => {
-      try {
-        await duplicateValue(app, value);
-        setActionError(null);
-        await onChanged();
-      } catch (error: unknown) {
-        setActionError(errorText(error));
-      }
-    });
-  };
-
-  const markAsChecked = async (app: string): Promise<void> => {
-    try {
-      await markChecked(app);
-      setActionError(null);
-      await onChanged();
-    } catch (error: unknown) {
-      setActionError(errorText(error));
-    }
-  };
+  const copies = useInFlight();
 
   const rows: DraftRows = {
     apps: apps ?? [],
     onFinish,
-    onDelete: async (id) => {
-      try {
-        await onDeleteDraft(id);
-        setActionError(null);
-        rowGone();
-      } catch (error: unknown) {
-        setActionError(errorText(error));
-      }
-    },
+    onDelete: removeDraft,
   };
   const orphans = valueDrafts(drafts, apps ?? [], null);
   const total =
@@ -519,7 +469,7 @@ export function ValuesPage({
         </div>
       </div>
       <Problem text={loadError} />
-      <Problem text={actionError} />
+      <Problem text={error} />
       {apps !== null && total === 0 && apps.every((app) => app.error === null) ? (
         <div className="empty">
           <h2>No values yet</h2>
@@ -558,16 +508,16 @@ export function ValuesPage({
               live={live.get(app.id) ?? null}
               confirming={confirming}
               onConfirm={setConfirming}
-              onDelete={(value) => remove(app.id, value)}
-              copying={(value) => copies.copying(`${app.id}/${value}`)}
+              onDelete={(value) => remove(`${app.id}/${value}`, () => deleteValue(app.id, value))}
+              copying={(value) => copies.busy(`${app.id}/${value}`)}
               onDuplicate={(value) => {
-                duplicate(app.id, value);
+                copies.run(`${app.id}/${value}`, () => run(() => duplicateValue(app.id, value)));
               }}
               onExport={(value) => {
                 setExporting({ app, value });
               }}
               onMarkChecked={() => {
-                background(markAsChecked(app.id));
+                background(run(() => markChecked(app.id)));
               }}
               onFix={(value) => {
                 onChange({ app: app.id, value, how: 'fix' });
@@ -575,7 +525,7 @@ export function ValuesPage({
               onEdit={(value) => {
                 onChange({ app: app.id, value, how: 'edit' });
               }}
-              onRemoveFix={(value, size) => unfix(app.id, value, size)}
+              onRemoveFix={(value, size) => run(() => removeFix(app.id, value, size.width, size.height))}
               drafts={valueDrafts(drafts, apps, app.id)}
               rows={rows}
             />

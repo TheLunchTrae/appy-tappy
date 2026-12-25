@@ -1089,9 +1089,8 @@ by window size, so a value can have several, each finished from its own row.
 A fix draft copies how its value is read (`fixDraft`); once the value's
 check, colors, or states are edited, the draft no longer fits it, and its row
 says so and offers only **Delete** (`fixOutdated` in `lib/captureDraft.ts`).
-A reference draft takes its reference again from the application's file when
-it is finished (`refreshedEditing`), and only a reference's capture opens with
-a reference editor.
+A reference draft opens on the reference as it is saved now, and only a
+reference's capture opens with a reference editor.
 Removing an application deletes the drafts that belong to it, and deleting a
 value its fix drafts (`DraftStore::delete_where`), since nothing could finish
 them; that is best effort, and one that stays says it can only be deleted. Finishing a draft opens its flow; a value, fix,

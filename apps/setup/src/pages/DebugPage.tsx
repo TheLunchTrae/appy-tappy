@@ -1,9 +1,9 @@
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
 import type { DebugOverview, LogName, TraceRange, TraceSummary } from '../lib/bindings.ts';
 import { debugOverview, errorText, openLogsFolder, readLog } from '../lib/api.ts';
 import { durationText, elapsedText } from '../lib/debug.ts';
-import { background, useRepeat } from '../lib/repeat.ts';
+import { background, usePolled } from '../lib/repeat.ts';
 import { endText, traceRecords, useSettings } from '../lib/settings.ts';
 import { logLines } from '../lib/trace.ts';
 import { Problem } from '../components/Problem.tsx';
@@ -143,17 +143,7 @@ function TraceCard({ trace, problem }: { readonly trace: TraceSummary | null; re
 
 /** The end of `log`, read again every few seconds, with only the lines that hold `search`. */
 function LogText({ log, search }: { readonly log: LogName; readonly search: string }) {
-  const [text, setText] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const read = useCallback(async (): Promise<void> => {
-    try {
-      setText(await readLog(log));
-      setError(null);
-    } catch (failure: unknown) {
-      setError(errorText(failure));
-    }
-  }, [log]);
-  useRepeat(read, REFRESH_MS, true);
+  const { answer: text, error } = usePolled(() => readLog(log), REFRESH_MS);
   const box = useRef<HTMLPreElement>(null);
   // The newest lines are at the bottom, so the box follows them while it shows the bottom, and stays put while the
   // user reads further up.
@@ -267,19 +257,9 @@ function TraceTab({ tab }: { readonly tab: 'metrics' | 'rows' }) {
 
 export function DebugPage() {
   const [tab, setTab] = useState<Tab>('overview');
-  const [overview, setOverview] = useState<DebugOverview | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { answer: overview, error, refresh } = usePolled(debugOverview, REFRESH_MS, tab === 'overview');
   const [folderError, setFolderError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
-  const refresh = useCallback(async (): Promise<void> => {
-    try {
-      setOverview(await debugOverview());
-      setError(null);
-    } catch (failure: unknown) {
-      setError(errorText(failure));
-    }
-  }, []);
-  useRepeat(refresh, REFRESH_MS, tab === 'overview');
   // The arrow keys, Home and End move between the tabs, as a list of tabs does elsewhere.
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>): void => {
     const at = TABS.findIndex((each) => each.tab === tab);

@@ -35,13 +35,12 @@ import {
   readsState,
   readsText,
   undoActions,
-  unfinished,
   valueChoices,
   withSource,
 } from '../lib/automation.ts';
-import { clickApps, returnsFocus, targetSummary } from '../lib/click.ts';
+import { savedApps, returnsFocus, targetSummary } from '../lib/click.ts';
 import { type AutomationFlow, automationDraft, startOf } from '../lib/flow.ts';
-import { ACTIONS_HINT, COOLDOWN_HINT, DRAFT_HINT, RELEASE_HINT, UNDO_HINT, WHEN_HINT } from '../lib/hints.ts';
+import { ACTIONS_HINT, COOLDOWN_HINT, RELEASE_HINT, UNDO_HINT, WHEN_HINT } from '../lib/hints.ts';
 import { editorLanding, useLanding } from '../lib/landing.ts';
 import { background, useRepeat } from '../lib/repeat.ts';
 import { ask, useMounted } from '../lib/request.ts';
@@ -50,14 +49,14 @@ import { type LiveWatchEvent, NOT_WATCHING, liveWatchStep } from '../lib/liveWat
 import { type LiveState, liveAnnouncement, liveText } from '../lib/reading.ts';
 import { ClickPictureThumb } from '../components/ClickPictureThumb.tsx';
 import { ClickTarget } from '../components/ClickTarget.tsx';
-import { DeleteDraft } from '../components/Drafts.tsx';
+import { DraftButtons } from '../components/DraftButtons.tsx';
 import { Hint } from '../components/Hint.tsx';
 import { RuntimeWarning } from '../components/RuntimeWarning.tsx';
 import { ReadingDetailsBox } from '../components/ReadingDetails.tsx';
 import { type Held, held, useReportHeld } from '../lib/unsaved.ts';
 import { type ReportDraft, useDraft } from '../lib/drafts.ts';
 import { actionKeys } from '../lib/shortcut.ts';
-import { arrived, returned, watchApps, watchGuide, watchStep, watching } from '../lib/watch.ts';
+import { arrived, returned, watchGuide, watchStep, watching } from '../lib/watch.ts';
 
 interface KeysFieldProps {
   readonly label: string;
@@ -198,7 +197,7 @@ interface ClickFieldsProps {
 }
 
 function ClickFields({ action, label, apps, onChange, onTarget }: ClickFieldsProps) {
-  const choices = clickApps(apps);
+  const choices = savedApps(apps);
   const known = choices.some((choice) => choice.id === action.clickApp);
   const hintApp = `hint-click-app-${action.key}`;
   const hintTarget = `hint-click-target-${action.key}`;
@@ -560,7 +559,7 @@ export function AutomationEditor({
   );
 
   const choices = useMemo(() => valueChoices(apps), [apps]);
-  const saved = useMemo(() => watchApps(apps), [apps]);
+  const saved = useMemo(() => savedApps(apps), [apps]);
   // The value a flow just saved is picked as soon as the saved values list it. The state is set while rendering,
   // so no frame shows the card between the two.
   const landed = arrived({ choices, chosen: chosenApp, handed });
@@ -577,7 +576,6 @@ export function AutomationEditor({
   const built = buildAutomation(draft, choices, existing?.id ?? '', apps);
   // While what a flow saved is still read, nothing is saved, whatever the draft would build.
   const arriving = step.kind === 'arriving';
-  const missing = unfinished(draft, choices, apps);
   const typedWhen = choice === null ? null : buildWhen(draft, choice);
   const liveWhen = typeof typedWhen === 'string' ? null : typedWhen;
   const undoWords = built.ok ? undoText(built.automation.actions) : null;
@@ -1122,7 +1120,7 @@ export function AutomationEditor({
               <>
                 <span className="note">Save it as a draft to finish later. Before it can run:</span>
                 <ul>
-                  {missing.map((part) => (
+                  {built.missing.map((part) => (
                     <li key={part} className="warn">
                       {part}
                     </li>
@@ -1137,25 +1135,16 @@ export function AutomationEditor({
           <button type="button" className="btn" disabled={busy} onClick={onCancel}>
             Cancel
           </button>
-          {resumed === null ? null : (
-            <DeleteDraft changes={existing !== null} disabled={busy} onDelete={drafting.discard} />
-          )}
-          <span className="with-hint">
-            <button
-              type="button"
-              className="btn"
-              disabled={holds !== 'unsaved'}
-              aria-describedby="hint-draft"
-              onClick={() => {
-                background(drafting.saveAndClose());
-              }}
-            >
-              Save as draft
-            </button>
-            <Hint topic="Save as draft" id="hint-draft">
-              {DRAFT_HINT}
-            </Hint>
-          </span>
+          <DraftButtons
+            resumed={resumed !== null}
+            changes={existing !== null}
+            busy={busy}
+            unsaved={holds === 'unsaved'}
+            onDelete={drafting.discard}
+            onSave={() => {
+              background(drafting.saveAndClose());
+            }}
+          />
           <button
             type="button"
             className="btn primary"

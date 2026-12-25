@@ -81,13 +81,7 @@ export function DeleteDraft({ of = null, changes, disabled, onDelete }: DeletePr
     );
   }
   return (
-    <button
-      ref={control}
-      type="button"
-      className={of === null ? 'btn' : 'btn small'}
-      disabled={disabled}
-      onClick={ask}
-    >
+    <button ref={control} type="button" className={of === null ? 'btn' : 'btn small'} disabled={disabled} onClick={ask}>
       Delete draft{of === null ? null : <span className="visually-hidden"> of {of}</span>}
     </button>
   );

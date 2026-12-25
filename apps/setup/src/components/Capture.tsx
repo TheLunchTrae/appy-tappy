@@ -1,6 +1,14 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { DraftShot, ReferenceDef, ReferenceRef, ReferenceTrial, TrialSpec, ValueDef } from '../lib/bindings.ts';
+import type {
+  AppFile,
+  DraftShot,
+  ReferenceDef,
+  ReferenceRef,
+  ReferenceTrial,
+  TrialSpec,
+  ValueDef,
+} from '../lib/bindings.ts';
 import {
   editValue,
   errorText,
@@ -32,7 +40,7 @@ import {
 import { boxNumber } from '../lib/boxes.ts';
 import { type Placed, liveDrawFrame, regionFromLiveBox, regionOverFrame, useLiveDraw } from '../lib/liveDraw.ts';
 import { boxTextId } from './BoxList.tsx';
-import { DraftButtons } from './capture/DraftButtons.tsx';
+import { DraftButtons } from './DraftButtons.tsx';
 import { Problem } from './Problem.tsx';
 import { ReadWith } from './capture/ReadWith.tsx';
 import { useLanding } from '../lib/landing.ts';
@@ -75,7 +83,6 @@ import {
   captureMissing,
   keptForReference,
   referenceForValue,
-  refreshedEditing,
   restoreSetup,
   regionOnStage,
   shownOnStep,
@@ -86,7 +93,6 @@ import { type ReportDraft, type Resumed, isKept, keep, saveBeside, useDraft } fr
 import { background } from '../lib/repeat.ts';
 import { type Made, savedNote } from '../lib/flow.ts';
 import { type Held, held, useReportHeld } from '../lib/unsaved.ts';
-import { useAppFile } from '../lib/useAppFile.ts';
 import { useBarSetup } from '../lib/useBarSetup.ts';
 import { useBoxes } from '../lib/useBoxes.ts';
 import { type Trial, trialOf, useLiveCheck } from '../lib/useLiveCheck.ts';
@@ -156,6 +162,8 @@ function startSetup(mode: CaptureMode, resumed: Resumed | null, restored: Restor
 interface Props {
   /** The saved application the value or reference belongs to. */
   readonly choice: { readonly app: string; readonly name: string };
+  /** The application's file, or null until it is found or while it cannot be read. */
+  readonly file: AppFile | null;
   /**
    * What shows in place of the window while it is not captured, and why what needs the window waits, or null once it
    * is captured. Everything that needs no window goes on without it.
@@ -196,6 +204,7 @@ interface Props {
 
 export function Capture({
   choice,
+  file,
   absent,
   windowNotes,
   onWindowFailed,
@@ -232,25 +241,8 @@ export function Capture({
   const windowless = absent?.reason ?? null;
   const page = useRef<HTMLElement>(null);
   useLanding(landing.owed, landing.target, page);
-  const appFile = useAppFile(appId);
-  const { file } = appFile;
   const [step, setStep] = useState<Step>(opening.setup.step);
   const [editing, setEditing] = useState<Editing | null>(start.editing);
-  // A draft that kept the reference editor open copied the reference as it was saved then. Once the application's
-  // file is read, the editor goes on from the reference as it is saved now, which is also what leaving loses
-  // nothing of.
-  const savedNow = useRef((restored?.screenshots ?? null) === null);
-  useEffect(() => {
-    if (file === null || savedNow.current) {
-      return;
-    }
-    savedNow.current = true;
-    setEditing((current) => refreshedEditing(current, file.references));
-    setStart((began) => ({
-      ...began,
-      editing: refreshedEditing(began.editing, file.references),
-    }));
-  }, [file]);
   const [picking, setPicking] = useState<ColorTarget | null>(null);
   const [tool, setTool] = useState<SelectTool>('box');
   const [valueName, setValueName] = useState(start.valueName);
@@ -457,7 +449,7 @@ export function Capture({
 
   const shownOn = regionScreenshot(selected, draft.drawnOn, full, shots.at(-1)?.index ?? null);
   const native = shownOn === null ? undefined : full.get(shownOn);
-  const outline = useCaptureOutline(appId, native, appFile.file);
+  const outline = useCaptureOutline(appId, native, file);
 
   const pick = (point: Point): void => {
     if (picking === null || shownPicture === null) {
@@ -1166,7 +1158,6 @@ export function Capture({
             <>
               {picksReference ? reading : null}
               {picksReference ? referencePicker : howFields[draft.kind]()}
-              <Problem text={appFile.error} />
               {makesNew ? (
                 <p className="note">
                   {keepsWithoutReference

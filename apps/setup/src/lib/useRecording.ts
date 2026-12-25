@@ -3,11 +3,11 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 
 import type { ExampleSpec, RecordingSettings, RecordingView } from './bindings.ts';
-import { discardRecording, recordedReading, recordingState, startRecording, stopRecording } from './api.ts';
+import { recordedReading, recordingState, startRecording } from './api.ts';
 import type { Picture } from './pixels.ts';
 import { background } from './repeat.ts';
 import { type CropAsks, type Crops, cropAskFailed, cropsToAsk, NO_CROP_ASKS, NO_CROPS, withCrop } from './review.ts';
-import { useRecorder } from './useRecorder.ts';
+import { type Recorder, useRecorder } from './useRecorder.ts';
 
 /** Whether the recording's state still changes: it records, or the text reader is still reading a reading. */
 function stillRead(view: RecordingView): boolean {
@@ -35,28 +35,17 @@ type Recordable = Omit<RecordingSettings, 'windowSize'> & {
  * pixels. Leaving the component that uses it stops the recording it started, since it samples the window until it
  * stops.
  */
-export function useRecording(active = true): {
-  readonly view: RecordingView | null;
+export function useRecording(active = true): Omit<Recorder<RecordingView>, 'start'> & {
   /** Each recorded reading's pixels, by its index, once they arrive. */
   readonly crops: ReadonlyMap<number, Picture>;
-  /** Why the last start, stop, or discard failed, until the next one succeeds. */
-  readonly commandError: string | null;
-  /** Why the recording's state could not be read, until it next is. */
-  readonly pollError: string | null;
-  readonly clearCommandError: () => void;
   /**
    * Starts a new recording of `settings`, or with `more` goes on with the stopped one; `onStarted` runs once it has
-   * started. It is a callback, not an answer like `stop`'s, so it runs before the recording's state is read and still
-   * runs when that read fails.
+   * started.
    */
   readonly start: (settings: Recordable, more: boolean, onStarted: () => void) => Promise<void>;
-  /** Stops the recording it started, keeping its readings; true once it stopped. */
-  readonly stop: () => Promise<boolean>;
-  /** Forgets the recording and its readings; true once it is gone. */
-  readonly discard: () => Promise<boolean>;
 } {
   const recorder = useRecorder(recordingState, stillRead, active);
-  const { view, command, show, forget, started } = recorder;
+  const { view } = recorder;
   // Each recorded reading's pixels, for the recording they belong to.
   const [crops, setCrops] = useState<Crops>(NO_CROPS);
   useEffect(() => {
@@ -100,51 +89,31 @@ export function useRecording(active = true): {
   // The owner refuses to go on with other settings rather than start over,
   // so kept readings and review edits are never dropped without a discard.
   const start = async (settings: Recordable, more: boolean, onStarted: () => void): Promise<void> => {
-    await command(async (current) => {
-      const { app, region, drawnOn, scope, examples } = settings;
-      const recording = await startRecording({ app, region, screenshot: drawnOn, scope, examples }, more);
-      if (!current()) {
-        await stopRecording(recording);
-        return;
-      }
-      started(recording);
-      if (!more) {
-        // A new recording replaced the old one, whose readings' pixels go with it.
-        setCrops(NO_CROPS);
-      }
-      onStarted();
-      await recorder.readState();
-    });
+    const { app, region, drawnOn, scope, examples } = settings;
+    await recorder.start(
+      async () => startRecording({ app, region, screenshot: drawnOn, scope, examples }, more),
+      () => {
+        if (!more) {
+          // A new recording replaced the old one, whose readings' pixels go with it.
+          setCrops(NO_CROPS);
+        }
+        onStarted();
+      },
+    );
   };
 
-  const stop = async (): Promise<boolean> =>
-    command(async (current) => {
-      await recorder.stop();
-      if (current()) {
-        const stopped = await recordingState();
-        if (current()) {
-          show(stopped);
-        }
-      }
-    });
-
-  const discard = async (): Promise<boolean> =>
-    command(async (current) => {
-      await discardRecording();
-      if (current()) {
-        forget();
-        setCrops(NO_CROPS);
-      }
-    });
+  const discard = async (): Promise<boolean> => {
+    const gone = await recorder.discard();
+    if (gone) {
+      setCrops(NO_CROPS);
+    }
+    return gone;
+  };
 
   return {
-    view,
+    ...recorder,
     crops: crops.id === recordingId ? crops.pictures : new Map<number, Picture>(),
-    commandError: recorder.commandError,
-    pollError: recorder.pollError,
-    clearCommandError: recorder.clearCommandError,
     start,
-    stop,
     discard,
   };
 }

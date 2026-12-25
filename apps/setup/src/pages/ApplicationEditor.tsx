@@ -11,7 +11,7 @@ import type {
 } from '../lib/bindings.ts';
 import { errorText, listWindows, saveApp } from '../lib/api.ts';
 import { AntiCheatMenu } from '../components/AntiCheatMenu.tsx';
-import { DeleteDraft } from '../components/Drafts.tsx';
+import { DraftButtons } from '../components/DraftButtons.tsx';
 import { Hint } from '../components/Hint.tsx';
 import {
   type AppKept,
@@ -38,7 +38,7 @@ import { background } from '../lib/repeat.ts';
 import { SIZE_CHANGES, SIZE_CHANGES_HINT, SIZE_CHANGE_TEXT } from '../lib/sizes.ts';
 import { type Held, held, useReportHeld } from '../lib/unsaved.ts';
 import { type ReportDraft, type Resumed, isKept, keep, useDraft } from '../lib/drafts.ts';
-import { ANTI_CHEAT_HINT, DRAFT_HINT } from '../lib/hints.ts';
+import { ANTI_CHEAT_HINT } from '../lib/hints.ts';
 import { pickAntiCheat, shownAntiCheat } from '../lib/antiCheat.ts';
 import { Problem } from '../components/Problem.tsx';
 import { Trail } from '../components/Trail.tsx';
@@ -359,26 +359,17 @@ export function ApplicationEditor({
             <button type="button" className="btn" disabled={busy || drafting.saving} onClick={onCancel}>
               Cancel
             </button>
-            {resumed === null ? null : (
-              <DeleteDraft changes={existing !== null} disabled={busy || drafting.saving} onDelete={drafting.discard} />
-            )}
-            <span className="with-hint">
-              <button
-                type="button"
-                className="btn"
-                disabled={holds !== 'unsaved'}
-                aria-describedby="hint-draft"
-                onClick={() => {
-                  setSaveError(null);
-                  background(drafting.saveAndClose());
-                }}
-              >
-                Save as draft
-              </button>
-              <Hint topic="Save as draft" id="hint-draft">
-                {DRAFT_HINT}
-              </Hint>
-            </span>
+            <DraftButtons
+              resumed={resumed !== null}
+              changes={existing !== null}
+              busy={busy || drafting.saving}
+              unsaved={holds === 'unsaved'}
+              onDelete={drafting.discard}
+              onSave={() => {
+                setSaveError(null);
+                background(drafting.saveAndClose());
+              }}
+            />
             <button
               type="button"
               className="btn primary"

@@ -30,7 +30,7 @@ use appytappy_config::action::{
     OpenTarget, SoundFile,
 };
 use appytappy_config::anti_cheat::AntiCheatClass;
-use appytappy_config::app_file::{AppFile, MAX_STATES, SizeDef, WindowDef, is_label_character};
+use appytappy_config::app_file::{MAX_STATES, SizeDef, WindowDef, is_label_character};
 use appytappy_config::automation_file::{
     ActionDef, AutomationDef, ClickAtDef, ClickDeliveryDef, MAX_COOLDOWN_MS, WhenDef,
 };

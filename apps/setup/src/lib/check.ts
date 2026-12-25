@@ -19,6 +19,7 @@ import { AUTOMATIC, type PinChoice } from './pin.ts';
 import type { Color } from './pixels.ts';
 import { type Rect, type Size, sameRect } from './region.ts';
 import { sameSize, sizeText } from './sizes.ts';
+import { keysOf } from './tables.ts';
 import { DEFAULT_COLOR_MATCH, withStep } from './selection.ts';
 
 export type CheckKind = CheckDef['kind'];
@@ -246,7 +247,7 @@ export type Built<Spec = CheckSpec> =
   | { readonly ok: true; readonly spec: Spec }
   | { readonly ok: false; readonly next: string };
 
-function missing(next: string): { readonly ok: false; readonly next: string } {
+export function missing(next: string): { readonly ok: false; readonly next: string } {
   return { ok: false, next };
 }
 
@@ -471,13 +472,8 @@ export const CHECKS: { readonly [Kind in CheckKind]: CheckEntry<Kind> } = {
   },
 };
 
-/**
- * The kinds of check, in the order the capture screen offers them, which is the table's. Every key is a kind; the
- * filter is there only to give the keys their type, which `Object.keys` leaves as `string`.
- */
-export const CHECK_KINDS: readonly CheckKind[] = Object.keys(CHECKS).filter(
-  (kind): kind is CheckKind => kind in CHECKS,
-);
+/** In the order the capture screen offers them. */
+export const CHECK_KINDS = keysOf(CHECKS);
 
 /**
  * Hands the saved `check` to `use` with its kind's entry: the one place a saved check meets its entry, since the

@@ -4,7 +4,7 @@ import type { AppSummary, DraftDef, ReferenceDef, ValueDef } from './bindings.ts
 import { type Built, type CheckKind, type Draft, EMPTY_DRAFT, NEEDS_REFERENCE, fixDraft } from './check.ts';
 import { type Kept, type Resumed, draftProblem, isKept, keep } from './drafts.ts';
 import { DIGITS, expectedSet } from './expected.ts';
-import { referenceCharacters } from './reference.ts';
+import { labelCharacters, referenceCharacters } from './reference.ts';
 import { NAME_THE_REFERENCE } from './teaching.ts';
 import { sameContent } from './unsaved.ts';
 
@@ -117,24 +117,7 @@ export function keptSetup(def: DraftDef): CaptureSetup | null {
 
 /** The characters a reference draft has labeled so far, each once, in the order its boxes list them. */
 export function labeledCharacters(setup: CaptureSetup): string {
-  const seen = new Set<string>();
-  for (const { text } of setup.draft.boxes) {
-    for (const character of text.replaceAll(/\s/gu, '')) {
-      seen.add(character);
-    }
-  }
-  return [...seen].join(' ');
-}
-
-/**
- * `editing`, the reference editor a draft kept open, on the reference as `references` have it saved now: what the
- * draft copied may have been taught more, or deleted, since. A reference that is gone is made as a new one.
- */
-export function refreshedEditing(editing: Editing | null, references: readonly ReferenceDef[]): Editing | null {
-  const id = editing?.existing?.id;
-  return editing === null || id === undefined
-    ? editing
-    : { ...editing, existing: references.find((reference) => reference.id === id) ?? null };
+  return [...new Set(setup.draft.boxes.flatMap(({ text }) => labelCharacters(text)))].join(' ');
 }
 
 /** Whether the fix draft `def` no longer fits `value`, since a fix reads its value the way that was first drawn. */

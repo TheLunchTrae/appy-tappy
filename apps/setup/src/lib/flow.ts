@@ -10,7 +10,7 @@ import type {
   ReferenceDef,
   ValueDef,
 } from './bindings.ts';
-import { type Draft, draftPictures, startingDraft, unfinished, valueChoices } from './automation.ts';
+import { type Draft, draftPictures, buildAutomation, startingDraft, valueChoices } from './automation.ts';
 import { finishedWith } from './captureDraft.ts';
 import { type Kept, type Resumed, type Saved, draftOfSaved, draftProblem, isKept, keep } from './drafts.ts';
 import { type Held, held } from './unsaved.ts';
@@ -256,7 +256,7 @@ const PAGE_NAMES: Readonly<Record<Flow['kind'], string>> = {
   application: 'Applications',
 };
 
-function changeName(changing: Changing | null): string {
+export function changeName(changing: Changing | null): string {
   if (changing === null) {
     return 'New value';
   }
@@ -314,12 +314,13 @@ export function automationDraft(
   apps: readonly AppSummary[],
 ): DraftDef {
   const typed = setup.draft.name.trim();
+  const built = buildAutomation(setup.draft, valueChoices(apps), '', apps);
   return {
     kind: 'automation',
     app: null,
     changes: flow.existing?.id ?? null,
     name: typed === '' ? (flow.existing?.name ?? 'New automation') : typed,
-    missing: [...unfinished(setup.draft, valueChoices(apps), apps)],
+    missing: built.ok ? [] : [...built.missing],
     pictures: [...draftPictures(setup.draft)],
     state: keep('automation', setup),
   };
@@ -445,9 +446,14 @@ export interface LeaveQuestion {
  * flow can save its draft. Whatever a draft would keep is named, so the question never calls it lost for good; a
  * recording and an edit of a saved value are never kept, and the question says so.
  */
-export function leaveQuestion(flow: Flow, reported: Held, savable: boolean): LeaveQuestion {
+export function leaveQuestion(
+  flow: Flow,
+  reported: Held,
+  savable: boolean,
+  waiting = waitingUnder(flow),
+): LeaveQuestion {
   const here = reported === 'nothing' ? null : isEdit(flow) ? EDIT_LOST : LOST[flow.kind];
-  const waits = waitingUnder(flow).some(holdsWork);
+  const waits = waiting.some(holdsWork);
   const under = waits ? `The unsaved changes to the automation are lost${here === null ? '' : ' too'}.` : null;
   const keepsHere = here !== null && savable && !isEdit(flow);
   const kept = [keepsHere ? `this ${draftNoun(flow)}` : null, waits ? 'the automation' : null].filter(
@@ -468,25 +474,11 @@ export function leaveQuestion(flow: Flow, reported: Held, savable: boolean): Lea
 }
 
 /**
- * What the question before **Discard** or **Cancel** says and offers, when the open flow `flow` holds work: what it
- * loses, and what **Save as draft** keeps when `savable` says it can save its draft. Only the open flow ends: a flow
- * that waits under it shows again as it was left, so the question names none of its work.
+ * What the question before **Discard** or **Cancel** says and offers. Only the open flow ends: a flow that waits
+ * under it shows again as it was left, so the question names none of its work.
  */
 export function discardQuestion(flow: Flow, savable: boolean): LeaveQuestion {
-  const edit = isEdit(flow);
-  const drafts = savable && !edit;
-  const recording = flow.kind === 'value' || flow.kind === 'reference' ? ', without a recording' : '';
-  return {
-    title: 'Discard without saving?',
-    text: [
-      edit ? EDIT_LOST : LOST[flow.kind],
-      drafts ? `Save as draft keeps this ${draftNoun(flow)}${recording}.` : null,
-      edit ? 'An edit cannot be saved as a draft.' : null,
-    ]
-      .filter((part) => part !== null)
-      .join(' '),
-    drafts,
-  };
+  return { ...leaveQuestion(flow, 'unsaved', savable, []), title: 'Discard without saving?' };
 }
 
 /**

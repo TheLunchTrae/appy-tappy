@@ -14,7 +14,7 @@
 // an answer it is left as it is, and the shape counts as not answered again, so its step asks once more.
 
 import type { ShownCharacter } from './bindings.ts';
-import { labelCharacters } from './reference.ts';
+import { labelCharacters, named } from './reference.ts';
 
 /** One place a reference would learn characters from. */
 export interface Place {
@@ -159,12 +159,6 @@ function joinKey(place: Place): string {
   return [placeKey(place), ...place.characters.map((shown) => shown.shape)].join(' ');
 }
 
-/** The character `place`'s text gives each of its shapes, or null unless it has one character for each. */
-function named(place: Place): readonly string[] | null {
-  const characters = labelCharacters(place.text);
-  return characters.length > 0 && characters.length === place.characters.length ? characters : null;
-}
-
 /** Whether `place` shows a shape the user said is no character, so the reference cannot learn it. */
 function setAside(place: Place, answers: Answers): boolean {
   return place.characters.some((character) => answers.get(character.shape) === null);
@@ -200,7 +194,7 @@ function ticked(place: Place, left: ReadonlySet<string>): boolean {
 export function steps(places: readonly Place[], given: Given, needs: readonly string[]): readonly Step[] {
   const uses = new Map<string, { spots: Spot[]; votes: Map<string, number> }>();
   places.forEach((place, at) => {
-    const characters = named(place);
+    const characters = named(place.text, place.characters.length);
     if (characters === null || !asked(place, given.left)) {
       return;
     }
@@ -245,7 +239,7 @@ export function unfitted(places: readonly Place[], given: Given): readonly numbe
     asked(place, given.left) &&
     !place.reading &&
     !blank(place) &&
-    named(place) === null &&
+    named(place.text, place.characters.length) === null &&
     !setAside(place, given.answers)
       ? [at]
       : [],
@@ -314,7 +308,7 @@ function changes(places: readonly Place[], given: Given, touched: ReadonlySet<st
     const aside = setAside(place, given.answers);
     const whole = aside ? null : answeredText(place, given.answers);
     let { text } = place;
-    if (named(place) !== null) {
+    if (named(place.text, place.characters.length) !== null) {
       // Spaces the text had stay where they were.
       text = rewritten(
         place.text,
@@ -515,7 +509,7 @@ export function turn(
   } else if (event.kind === 'confirm' && cursor.at === 'unfitted') {
     for (const index of listed(cursor, places)) {
       const place = places[index];
-      const characters = place === undefined ? null : named(place);
+      const characters = place === undefined ? null : named(place.text, place.characters.length);
       place?.characters.forEach((shown, position) => {
         const character = characters?.[position];
         if (character !== undefined && !answers.has(shown.shape)) {
@@ -601,7 +595,7 @@ export function progress(
 export function unconfirmed(places: readonly Place[], answers: Answers): readonly string[] {
   const said = new Map<string, string | null>();
   for (const place of places) {
-    const characters = place.typed ? named(place) : null;
+    const characters = place.typed ? named(place.text, place.characters.length) : null;
     place.characters.forEach((shown, at) => {
       const character = characters?.[at];
       if (character !== undefined && !said.has(shown.shape)) {
@@ -617,7 +611,7 @@ export function unconfirmed(places: readonly Place[], answers: Answers): readonl
     if (place.typed || place.reading || blank(place)) {
       continue;
     }
-    const characters = named(place);
+    const characters = named(place.text, place.characters.length);
     if (characters === null) {
       for (const character of labelCharacters(place.text)) {
         found.add(character);

@@ -19,7 +19,7 @@ import {
   DELIVERY_WORDS,
   SEARCH_MARGIN,
   SEARCH_SIDE,
-  clickApps,
+  savedApps,
   middle,
   placeSpot,
   returnsFocus,
@@ -177,7 +177,7 @@ function TargetStage({
   const { liveError, shownPicture } = stage;
   const { shots, full, selected, setSelected } = stage.screenshots;
 
-  const choices = clickApps(apps);
+  const choices = savedApps(apps);
   const file = apps.find((candidate) => candidate.id === app)?.file ?? null;
   // The application's file as the lists last read it, which the window is picked by.
   const latestFile = useRef(file);
@@ -835,7 +835,7 @@ interface Props {
 }
 
 export function ClickTarget({ apps, automation, watched, initial, onCancel, onUse }: Props) {
-  const choices = clickApps(apps);
+  const choices = savedApps(apps);
   const [app, setApp] = useState(() => (initial.app === '' ? (choices[0]?.id ?? '') : initial.app));
   const [button, setButton] = useState<ClickButtonDef>(initial.button);
   const [delivery, setDelivery] = useState<ClickDeliveryDef>(initial.delivery);

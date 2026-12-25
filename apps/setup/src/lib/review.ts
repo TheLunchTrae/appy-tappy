@@ -1,7 +1,7 @@
 import type { RecordedLabel, RecordedReading, RecordedShape, RecordingView } from './bindings.ts';
 import { fitsNeeds, mayBeNeeded } from './found.ts';
 import type { Picture } from './pixels.ts';
-import { andList, knownCharacters, labelCharacters } from './reference.ts';
+import { andList, knownCharacters, labelCharacters, named } from './reference.ts';
 import { sameSize, sizeText } from './sizes.ts';
 // Reviewing a recording: which readings the user keeps, what each shows, and what each adds.
 //
@@ -24,13 +24,6 @@ export function seen(times: number): string {
   return times === 1 ? 'seen once' : `seen ${times} times`;
 }
 
-/** `sizes` as a list of heights, such as "8 px", "8 px and 16 px", or "8 px, 16 px and 24 px". */
-function heights(sizes: readonly number[]): string {
-  const each = sizes.map((size) => `${size} px`);
-  const last = each.at(-1) ?? '';
-  return each.length < 2 ? last : `${each.slice(0, -1).join(', ')} and ${last}`;
-}
-
 /**
  * The text a recording of the whole window looks for, by its `sizes`, such as "text 8 px tall" or "text of 2 sizes:
  * 8 px and 16 px tall"; null for a recording of one place, which looks for no size.
@@ -39,7 +32,8 @@ export function sizesNote(sizes: readonly number[]): string | null {
   if (sizes.length === 0) {
     return null;
   }
-  return sizes.length === 1 ? `text ${heights(sizes)} tall` : `text of ${sizes.length} sizes: ${heights(sizes)} tall`;
+  const heights = andList(sizes.map((size) => `${size} px`));
+  return sizes.length === 1 ? `text ${heights} tall` : `text of ${sizes.length} sizes: ${heights} tall`;
 }
 
 /**
@@ -80,15 +74,6 @@ export function sighted(shape: RecordedShape): string {
 }
 
 /**
- * The character of each of `reading`'s shapes, left to right, by `text`: null unless the text has one character for
- * each shape, since a reference can learn the reading only then.
- */
-export function named(reading: RecordedReading, text: string): readonly string[] | null {
-  const characters = labelCharacters(text);
-  return characters.length > 0 && characters.length === reading.shapes.length ? characters : null;
-}
-
-/**
  * Whether `text` is not the reference's, such as a menu's label: it has none of the characters among `needs`, the
  * ones the reference needs, and it is not a needed text misread either, every character of it a letter the text
  * reader often reads in place of a needed digit. So `SOS` may be `505` to a reference that needs digits, and
@@ -107,7 +92,7 @@ export function unrelated(text: string, needs: readonly string[]): boolean {
 
 /** Whether review keeps `reading` with a text that names its shapes, so that it teaches them. */
 function teaches(reading: RecordedReading, entry: ReviewEntry): boolean {
-  return entry.keep && named(reading, entry.text) !== null;
+  return entry.keep && named(entry.text, reading.shapes.length) !== null;
 }
 
 /**
@@ -196,7 +181,7 @@ export function disagreements(
   readings: readonly RecordedReading[],
   all: readonly ReviewEntry[],
 ): ReadonlyMap<number, string> {
-  const names = readings.map((reading, index) => named(reading, all[index]?.text ?? ''));
+  const names = readings.map((reading, index) => named(all[index]?.text ?? '', reading.shapes.length));
   // For each shape, each character a text gives it, at the shape's first place in that reading, and the first reading
   // whose text does. A whole-window recording keeps hundreds of readings and review runs this on each keystroke, so a
   // reading looks its shapes up here rather than going through every other reading.
@@ -342,7 +327,7 @@ export function untaught(
   const covered = new Set<number>();
   readings.forEach((reading, index) => {
     const entry = all[index];
-    const names = entry === undefined || entry.keep ? null : named(reading, entry.text);
+    const names = entry === undefined || entry.keep ? null : named(entry.text, reading.shapes.length);
     const fresh = (adds[index] ?? []).filter(
       (place) =>
         !covered.has(reading.shapes[place] ?? -1) && (needs.length === 0 || mayBeNeeded(names?.[place] ?? '', needs)),
@@ -387,7 +372,7 @@ export function addedShapes(
   places: readonly number[],
   shapes: readonly RecordedShape[],
 ): readonly Added[] {
-  const characters = named(reading, text);
+  const characters = named(text, reading.shapes.length);
   return places.flatMap((place) => {
     const shape = shapes[reading.shapes[place] ?? -1];
     return shape === undefined ? [] : [{ character: characters?.[place] ?? null, shape }];
@@ -430,21 +415,6 @@ export function tileNote(
         ? 'No text found. Type it, or leave it out.'
         : null;
   }
-}
-
-/** The kept readings the check cannot learn, each by its index with why, from `answers` in the order of `recorded`. */
-export function flaggedReadings(
-  recorded: readonly RecordedLabel[],
-  answers: readonly (string | null)[],
-): ReadonlyMap<number, string> {
-  const found = new Map<number, string>();
-  answers.forEach((answer, position) => {
-    const label = recorded[position];
-    if (answer !== null && label !== undefined) {
-      found.set(label.reading, answer);
-    }
-  });
-  return found;
 }
 
 /**

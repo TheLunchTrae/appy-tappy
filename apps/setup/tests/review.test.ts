@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { RecordedReading } from '../src/lib/bindings.ts';
+import { named } from '../src/lib/reference.ts';
 import * as review from '../src/lib/review.ts';
 import {
   NO_CROPS,
@@ -10,12 +11,10 @@ import {
   clock,
   disagreements,
   editAll,
-  flaggedReadings,
   keepBlocked,
   keptAdditions,
   keptLabels,
   keptNote,
-  named,
   reviewOrder,
   seen,
   sighted,
@@ -140,12 +139,12 @@ describe('what a reading adds', () => {
   const all = (readings: readonly RecordedReading[]): boolean[] => readings.map(() => true);
 
   test('a text names the shapes only with one character for each', () => {
-    expect(named(read('', [5, 6]), '8 7')).toEqual(['8', '7']);
-    expect(named(read('', [5, 6]), '87%')).toBeNull();
-    expect(named(read('', [5, 6]), '8')).toBeNull();
-    expect(named(read('', []), ' ')).toBeNull();
+    expect(named('8 7', 2)).toEqual(['8', '7']);
+    expect(named('87%', 2)).toBeNull();
+    expect(named('8', 2)).toBeNull();
+    expect(named(' ', 0)).toBeNull();
     // One character of two UTF-16 units is one shape.
-    expect(named(read('', [5]), '😀')).toEqual(['😀']);
+    expect(named('😀', 1)).toEqual(['😀']);
   });
 
   test('each shape counts for the first reading that teaches it', () => {
@@ -445,11 +444,6 @@ describe('reviewing the kept readings', () => {
     { reading: 1, text: '1' },
     { reading: 4, text: '4' },
   ];
-
-  test('flags each reading by its index, from answers in the order of the kept ones', () => {
-    expect([...flaggedReadings(kept, [null, 'Its 4 has another shape.'])]).toEqual([[4, 'Its 4 has another shape.']]);
-    expect(flaggedReadings(kept, [null, null, 'Extra.']).size).toBe(0);
-  });
 
   test('Keep waits for the check, and for every flagged reading to be fixed or left out', () => {
     expect(keepBlocked(kept, new Map(), false)).toBe('Checking the readings…');

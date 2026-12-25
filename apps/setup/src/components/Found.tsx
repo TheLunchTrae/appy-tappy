@@ -5,6 +5,7 @@ import { CHECK_CHARACTERS_HINT, FIND_LIKE_HINT, FOUND_HINT } from '../lib/hints.
 import { background } from '../lib/repeat.ts';
 import type { Finder } from '../lib/useFound.ts';
 import type { Size } from '../lib/region.ts';
+import { plural } from '../lib/words.ts';
 import { Crop } from './canvas.tsx';
 import { Hint } from './Hint.tsx';
 import { Problem } from './Problem.tsx';
@@ -15,10 +16,6 @@ interface PanelProps {
   readonly onFind: () => void;
   /** Opens the check of the finds' characters, or null while it is open. */
   readonly onCheck: (() => void) | null;
-}
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 function placeholder(row: FoundRow): string {

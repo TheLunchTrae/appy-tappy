@@ -27,13 +27,10 @@ import {
   tileNote,
   untaughtNote,
 } from '../lib/review.ts';
+import { plural } from '../lib/words.ts';
 
 /** How many of the newest readings the panel lists while recording. */
 const LISTED = 6;
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 interface DiscardProps {
   readonly label: string;
@@ -49,8 +46,8 @@ export function DiscardRecording({ label, readings, onDiscard }: DiscardProps) {
   if (asking) {
     return (
       <Question {...answers} label="Discard the recording?" keepLabel="Keep recording" actLabel="Discard recording">
-        Discard the recording? You lose its {plural(readings, 'reading', 'readings')}, with any text you typed and any
-        readings you kept in review.
+        Discard the recording? You lose its {plural(readings, 'reading')}, with any text you typed and any readings you
+        kept in review.
       </Question>
     );
   }
@@ -76,7 +73,7 @@ export function DiscardRecording({ label, readings, onDiscard }: DiscardProps) {
 function spotsNote(count: number): string {
   return count === 0
     ? 'The window shows no text like it right now.'
-    : `Text like it shows in ${plural(count, 'place', 'places')} right now, outlined on the window.`;
+    : `Text like it shows in ${plural(count, 'place')} right now, outlined on the window.`;
 }
 
 /**
@@ -337,8 +334,7 @@ export function RecordPanel(props: PanelProps) {
           {view.settings.scope === 'window' ? 'Recording the whole window' : 'Recording'}
         </h3>
         <p aria-live="polite">
-          {plural(view.shapes.length, 'different shape', 'different shapes')} so far, in{' '}
-          {plural(count, 'kept reading', 'kept readings')}.
+          {plural(view.shapes.length, 'different shape')} so far, in {plural(count, 'kept reading')}.
         </p>
         <TextSizes view={view} lead="Looking for" id="hint-record-sizes" />
         <Following view={view} />
@@ -436,7 +432,7 @@ function Adds({
     return <span className="meta">Adds nothing: other kept readings show its characters.</span>;
   }
   if (added.some((each) => each.character === null)) {
-    return <span className="meta">Shows {plural(added.length, 'shape', 'shapes')} no kept reading has.</span>;
+    return <span className="meta">Shows {plural(added.length, 'shape')} no kept reading has.</span>;
   }
   return (
     <span className="meta adds">
