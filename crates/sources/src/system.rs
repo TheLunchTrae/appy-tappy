@@ -91,6 +91,20 @@ pub trait System {
     /// Returns the operating system's error.
     fn windows(&self) -> io::Result<Vec<WindowEntry>>;
 
+    /// Lists the visible top-level windows of processes whose executable
+    /// `fits`, each with that executable, in the order [`System::windows`]
+    /// lists them. This default filters the full lists of processes and
+    /// windows; a system that can name one process's executable answers
+    /// without them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error.
+    fn windows_of(&self, fits: &dyn Fn(&str) -> bool) -> io::Result<Vec<(WindowEntry, String)>> {
+        let processes = self.processes()?;
+        Ok(windows_of_processes(fits, &processes, &self.windows()?))
+    }
+
     /// Where `window` is and whether it shows, or `None` once it closed.
     /// It asks only about that window, so it is cheap enough to call many
     /// times a second.
@@ -210,9 +224,27 @@ pub fn session_window(
     pick: Pick,
     processes: &[ProcessEntry],
     windows: &[WindowEntry],
+    shown: impl FnMut(u64) -> bool,
+) -> Option<SessionWindow> {
+    let fits = |executable: &str| window.executable.matches(executable);
+    session_window_among(
+        window,
+        pick,
+        windows_of_processes(&fits, processes, windows),
+        shown,
+    )
+}
+
+/// [`session_window`] among `candidates`, the application's visible windows
+/// as [`System::windows_of`] lists them.
+#[must_use]
+pub fn session_window_among(
+    window: &WindowMatch,
+    pick: Pick,
+    candidates: Vec<(WindowEntry, String)>,
     mut shown: impl FnMut(u64) -> bool,
 ) -> Option<SessionWindow> {
-    let best = best_windows(window, processes, windows);
+    let best = best_windows(window, candidates);
     let (owner, reading) = match pick {
         Pick::Any => (None, None),
         Pick::Prefer(process) => (
@@ -223,7 +255,7 @@ pub fn session_window(
         ),
         Pick::Only { process, reading } => (Some(process), reading),
     };
-    let pool: Vec<&WindowEntry> = best
+    let pool: Vec<WindowEntry> = best
         .into_iter()
         .filter(|entry| owner.is_none_or(|owner| entry.process == owner))
         .collect();
@@ -231,35 +263,38 @@ pub fn session_window(
         .iter()
         .position(|entry| Some(entry.handle) == reading && shown(entry.handle))
         .or_else(|| pool.iter().position(|entry| shown(entry.handle)));
-    let at = showing.unwrap_or(0);
-    pool.get(at).map(|&entry| SessionWindow {
-        entry: entry.clone(),
+    let entry = pool.into_iter().nth(showing.unwrap_or(0))?;
+    Some(SessionWindow {
+        entry,
         shown: showing.is_some(),
     })
 }
 
-/// The visible windows that `window` fits best, all with the same fit, in
-/// the order they are listed.
-///
-/// Only windows of a process whose executable `window` fits count.
-fn best_windows<'windows>(
-    window: &WindowMatch,
+/// The visible ones of `windows` whose process, among `processes`, has an
+/// executable that `fits`, each with that executable.
+pub(crate) fn windows_of_processes(
+    fits: &dyn Fn(&str) -> bool,
     processes: &[ProcessEntry],
-    windows: &'windows [WindowEntry],
-) -> Vec<&'windows WindowEntry> {
+    windows: &[WindowEntry],
+) -> Vec<(WindowEntry, String)> {
     let executables: BTreeMap<_, _> = processes
         .iter()
-        .filter(|process| window.executable.matches(&process.executable))
+        .filter(|process| fits(&process.executable))
         .map(|process| (process.id, &process.executable))
         .collect();
-    let candidates: Vec<_> = windows
+    windows
         .iter()
         .filter(|entry| entry.visible)
         .filter_map(|entry| {
             let executable = executables.get(&entry.process)?;
-            Some((entry, executable))
+            Some((entry.clone(), (*executable).clone()))
         })
-        .collect();
+        .collect()
+}
+
+/// Those of `candidates` that `window` fits best, all with the same fit, in
+/// the order they are listed.
+fn best_windows(window: &WindowMatch, candidates: Vec<(WindowEntry, String)>) -> Vec<WindowEntry> {
     let ranked = window.rank(candidates.iter().map(|(entry, executable)| WindowFacts {
         title: &entry.title,
         class: &entry.class,
