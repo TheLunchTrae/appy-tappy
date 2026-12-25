@@ -18,7 +18,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-/// The file in a draft's folder that holds the draft.
 const DRAFT_FILE: &str = "draft.json";
 
 /// The end of the name of the folder a draft is written to before it takes
@@ -29,7 +28,6 @@ const SAVING: &str = ".saving";
 /// place; it is not a draft ID either.
 const OLD: &str = ".old";
 
-/// The longest draft ID.
 const MAX_ID_LEN: usize = 32;
 
 /// What a draft is of, which says which flow finishes it.
@@ -58,7 +56,6 @@ pub(crate) struct DraftDef {
     /// value a fix is of, or a reference. Null for a new one. A saved item
     /// has one draft at most.
     pub(crate) changes: Option<String>,
-    /// What the lists call it.
     pub(crate) name: String,
     /// What is still to do before it can be saved, a sentence each.
     pub(crate) missing: Vec<String>,
@@ -78,7 +75,6 @@ pub(crate) struct DraftShot {
     pub(crate) recorded: bool,
 }
 
-/// A saved draft, as the lists show it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -88,7 +84,6 @@ pub(crate) struct DraftSummary {
     pub(crate) draft: Option<DraftDef>,
     /// Why its file cannot be read, or null.
     pub(crate) problem: Option<String>,
-    /// How many screenshots it keeps.
     pub(crate) screenshots: u32,
 }
 
@@ -102,12 +97,10 @@ pub(crate) fn is_draft_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
-/// The error for an ID that cannot name a draft.
 fn bad_id() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "that is not a draft's ID")
 }
 
-/// The name of the file a draft keeps `shot` in.
 fn shot_name(shot: DraftShot) -> String {
     let kind = if shot.recorded { "recorded" } else { "shot" };
     format!("{kind}-{}.png", shot.index)
@@ -125,7 +118,6 @@ pub(crate) fn draft_shot(name: &str) -> Option<DraftShot> {
     (shot_name(shot) == name).then_some(shot)
 }
 
-/// The folder of drafts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DraftStore {
     folder: PathBuf,
@@ -136,7 +128,6 @@ impl DraftStore {
         Self { folder }
     }
 
-    /// The folder of the draft `id`.
     fn draft_folder(&self, id: &str) -> io::Result<PathBuf> {
         if is_draft_id(id) {
             Ok(self.folder.join(id))
@@ -148,10 +139,6 @@ impl DraftStore {
     /// Every draft, oldest first, after putting back any a stopped save left
     /// moved aside; a folder without a draft file, or one a save is still
     /// writing, is left out. No folder yet holds none.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from listing the folder.
     pub(crate) fn list(&self) -> io::Result<Vec<DraftSummary>> {
         self.tidy();
         let mut drafts = Vec::new();
@@ -186,11 +173,6 @@ impl DraftStore {
     /// disk, and only then swapped in for the old one, so a save that fails
     /// or stops partway leaves the old draft, or puts it back at the next
     /// list.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from writing a file, or from reading the folder
-    /// when `id` is new.
     pub(crate) fn save(
         &self,
         id: Option<&str>,
@@ -323,10 +305,6 @@ impl DraftStore {
 
     /// The screenshots of the draft `id`, each a PNG with what its capture
     /// said of it, lowest index first.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from reading one.
     pub(crate) fn screenshots(&self, id: &str) -> io::Result<Vec<(DraftShot, Vec<u8>)>> {
         let folder = self.draft_folder(id)?;
         shots(&folder)
@@ -337,10 +315,6 @@ impl DraftStore {
 
     /// Removes the draft `id` with its screenshots. One that is already gone
     /// is fine.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from removing its folder.
     pub(crate) fn delete(&self, id: &str) -> io::Result<()> {
         let folder = self.draft_folder(id)?;
         // What a stopped save left goes first: without its `.saving` folder,
@@ -390,11 +364,6 @@ impl DraftStore {
     /// Deletes each draft that `gone` takes, such as those of an application
     /// that was removed, which nothing can finish. A draft that cannot be
     /// read is left, since nothing says what it is of.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from listing the folder or from the first delete
-    /// that fails.
     pub(crate) fn delete_where(&self, gone: impl Fn(&DraftDef) -> bool) -> io::Result<()> {
         for summary in self.list()? {
             if summary.draft.as_ref().is_some_and(&gone) {
@@ -464,7 +433,6 @@ mod tests {
         (DraftStore::new(folder.join("drafts")), folder)
     }
 
-    /// Screenshot `index`, which the user took.
     const fn taken(index: usize) -> DraftShot {
         DraftShot {
             index,
@@ -472,7 +440,6 @@ mod tests {
         }
     }
 
-    /// Screenshot `index`, which a recording of looks kept.
     const fn recorded(index: usize) -> DraftShot {
         DraftShot {
             index,

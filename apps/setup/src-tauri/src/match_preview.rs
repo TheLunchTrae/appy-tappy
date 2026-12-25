@@ -4,10 +4,6 @@
 //! Each rule asks the function its reader asks: a bar
 //! [`BarFill::classify`], and a color check [`Rgb::near`]. So the tint shows
 //! what the reader will take, at the tolerance's edge too.
-//!
-//! A color check compares its region's average color, not each pixel, so its
-//! answer carries that average, how far it is, and what the check reads on
-//! the screenshot beside the pixels that are near on their own.
 
 use appytappy_config::app_file::CheckDefError;
 use appytappy_sources::screen::check::{BarFill, BarPixel, ColorMatch, average};
@@ -39,7 +35,6 @@ pub(crate) enum MatchRule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct Layer {
-    /// How many pixels are of this kind.
     count: usize,
     /// The runs of them in the rectangle, each as the index of its first
     /// pixel and of the pixel after its last, row by row from the top, as a
@@ -48,7 +43,6 @@ pub(crate) struct Layer {
 }
 
 impl Layer {
-    /// A layer with no pixel yet.
     const fn new() -> Self {
         Self {
             count: 0,
@@ -56,7 +50,6 @@ impl Layer {
         }
     }
 
-    /// Adds the run of pixels from `start` up to `end`.
     fn push(&mut self, start: usize, end: usize) {
         self.count = self.count.saturating_add(end.saturating_sub(start));
         if self
@@ -77,19 +70,18 @@ impl Layer {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum MatchView {
-    /// The pixels a bar counts as filled and as empty; the rest are neither.
-    BarFill { filled: Layer, empty: Layer },
+    BarFill {
+        filled: Layer,
+        empty: Layer,
+    },
     /// The pixels within a color check's tolerance on their own, and what
     /// the check itself compares: the rectangle's average color.
     Color {
-        /// The pixels that are near the color on their own.
         near: Layer,
-        /// The rectangle's average color.
         average: ColorDef,
         /// The largest difference between the average's red, green, and
         /// blue and the color's, which the tolerance bounds.
         distance: u8,
-        /// Whether the check reads yes on this rectangle.
         matches: bool,
     },
 }

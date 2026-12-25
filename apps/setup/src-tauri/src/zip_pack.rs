@@ -49,10 +49,6 @@ impl ZipPack {
     }
 
     /// Adds `bytes` as `name`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from packing.
     pub(crate) fn add(&mut self, name: &str, bytes: &[u8]) -> io::Result<()> {
         self.start(name)?;
         self.zip.write_all(bytes)
@@ -74,10 +70,6 @@ impl ZipPack {
 
     /// Adds the file at `path` as `name`. It is copied into the zip a piece
     /// at a time, so only its packed bytes are held.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from reading the file, or from packing.
     pub(crate) fn file(&mut self, name: &str, path: &Path) -> io::Result<()> {
         let mut file = File::open(path)?;
         self.start(name)?;
@@ -85,10 +77,6 @@ impl ZipPack {
     }
 
     /// Adds the file at `path` as `name`, when there is one.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from reading a file that is there, or from packing.
     pub(crate) fn file_if_there(&mut self, name: &str, path: &Path) -> io::Result<()> {
         match self.file(name, path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -98,10 +86,6 @@ impl ZipPack {
 
     /// Adds each file in `folder` whose name `wanted` takes, under `name`.
     /// A folder that is not there adds nothing.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from listing the folder, reading a file, or packing.
     pub(crate) fn folder(
         &mut self,
         name: &str,
@@ -129,10 +113,6 @@ impl ZipPack {
     }
 
     /// The zip file's bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from packing.
     pub(crate) fn finish(self) -> io::Result<Vec<u8>> {
         self.zip
             .finish()

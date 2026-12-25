@@ -1,10 +1,4 @@
 //! Adding, changing, and removing applications.
-//!
-//! The application editor makes an application, or renames one and changes
-//! how its window is found, how often that window changes size, and its
-//! anti-cheat class; the Applications page sets the class too and removes an
-//! application. A new application starts with no values; the Values page adds
-//! them to an application saved here.
 
 use appytappy_config::app_file::{AppFile, FORMAT, SizeChangesDef, WindowDef, WindowDefError};
 
@@ -15,15 +9,11 @@ use serde::Deserialize;
 use crate::automations;
 use crate::stores::Stores;
 
-/// An application's name, how to find its window, how often that window
-/// changes size, and its anti-cheat class, as the editor sends them.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AppSpec {
-    /// The name the user sees, such as `Example App`.
     pub(crate) name: String,
-    /// How to recognize the application's window.
     pub(crate) window: WindowDef,
     /// How often its window changes size, which decides whether its values
     /// scale to sizes they were not drawn at.
@@ -136,8 +126,6 @@ pub(crate) fn check_name_free(
     }
 }
 
-/// The name of the saved application other than `own` that is called `name`,
-/// if one is.
 fn named<'saved>(saved: &'saved [StoredApp], own: Option<&str>, name: &str) -> Option<&'saved str> {
     saved
         .iter()

@@ -29,7 +29,6 @@ pub(crate) struct WindowChoice {
     /// reads. The UI does not need it.
     #[serde(skip)]
     pub(crate) process: ProcessId,
-    /// The window's title.
     pub(crate) title: String,
     /// The window's class name, which a window match can use.
     pub(crate) class: String,
@@ -107,7 +106,6 @@ pub(crate) fn list(
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WindowFit {
-    /// The window's handle.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) handle: u64,
     /// Whether it is taken only because no window qualifies.
@@ -163,14 +161,10 @@ pub(crate) fn matching(
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WindowScore {
-    /// The window's handle.
     #[cfg_attr(test, ts(type = "number"))]
     pub(crate) handle: u64,
-    /// Whether its title matches the title's pattern.
     pub(crate) title: bool,
-    /// Whether its class matches the class's pattern.
     pub(crate) class: bool,
-    /// Whether its executable matches the executable's pattern.
     pub(crate) executable: bool,
     /// How the match takes it, or `None` when it does not.
     pub(crate) fit: Option<WindowFit>,

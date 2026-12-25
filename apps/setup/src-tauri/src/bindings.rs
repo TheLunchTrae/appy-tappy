@@ -9,19 +9,6 @@
 //! arguments under the keys Tauri reads; the test checks those keys against
 //! the command's own parameters.
 //!
-//! `bindings.ts` also holds what the page checks a draft against before it
-//! saves: `appytappy-config`'s limits, the keys a key press and the
-//! screenshot shortcut can name, what each kind of action does, the trace
-//! categories, and the default settings. The save still checks everything
-//! again. It holds how a picture-in-picture panel's label starts and how a
-//! picture's bytes start, which the page reads too.
-//!
-//! The page also reads a typed path, link, key press, shortcut or app name
-//! itself, so the user sees what to fix as they type, and places a click's
-//! spot. The file holds what the Rust side makes of a fixed list of samples,
-//! one for each way a parser accepts or refuses, and a sample picture, and
-//! page tests check that the page reads every sample the same.
-//!
 //! The test renders both files and fails when a checked-in one differs, so
 //! the gate's `cargo test` catches drift. With `UPDATE_BINDINGS=1` set, it
 //! writes them instead.
@@ -99,12 +86,10 @@ use appytappy_config::app_file::{ColorDef, RegionDef};
 /// The command to write the files again.
 const REGENERATE: &str = "UPDATE_BINDINGS=1 cargo test -p appytappy-setup bindings";
 
-/// The setup app's source folder.
 fn source() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// A checked-in file of the page's, by its name in `src/lib`.
 fn page_file(name: &str) -> PathBuf {
     source().join("../src/lib").join(name)
 }
@@ -166,7 +151,6 @@ impl<T: TS + 'static> Wire for Upload<T> {
     }
 }
 
-/// How the page sends a command's argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sent {
     /// As JSON, under the argument's name.
@@ -199,7 +183,6 @@ impl Wire for OptionalU64AsNumber {
     fn visit(_found: &mut Declarations<'_>) {}
 }
 
-/// One row of the command table.
 struct Command {
     /// The module that defines it, `commands` or `updates`.
     module: &'static str,
@@ -207,13 +190,11 @@ struct Command {
     /// The page's doc comment, a line at a time.
     docs: Vec<&'static str>,
     args: Vec<Arg>,
-    /// The answer's TypeScript type.
     answer: String,
     /// Visits the types of its arguments and answer.
     visit: fn(&mut Declarations<'_>),
 }
 
-/// One argument of a command.
 struct Arg {
     name: &'static str,
     /// Its TypeScript type, or that of what is said about an upload.
@@ -231,7 +212,6 @@ fn answers<T, F: Future<Output = Result<T, String>>>(command: F) -> F {
 /// types; the compiler checks the call, so nothing runs.
 fn signature<F>(_calls: F) {}
 
-/// The command table's rows, in its order.
 fn commands(cfg: &Config) -> Vec<Command> {
     macro_rules! rows {
         ($($(#[doc = $doc:literal])* $module:ident::$name:ident($($arg:ident: $ty:ty),* $(,)?) -> $answer:ty;)*) => {
@@ -950,7 +930,6 @@ fn max_tolerance() -> u64 {
     highest
 }
 
-/// The limits and facts the page checks a draft against.
 fn constants() -> String {
     let limits = json!({
         "maxActionAppBytes": MAX_APP_NAME_LEN,

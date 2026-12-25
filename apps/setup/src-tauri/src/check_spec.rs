@@ -40,7 +40,6 @@ pub(crate) use error::{Cut, SpecError};
 pub(crate) struct ReferenceRef {
     /// The application's ID.
     pub(crate) app: String,
-    /// The reference's ID in the application's file.
     pub(crate) id: String,
 }
 
@@ -163,11 +162,8 @@ pub(crate) type Pictures = Vec<(String, Vec<u8>)>;
 /// and the pictures it names, each as a file name and PNG bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SavedCheck {
-    /// The region the check reads.
     pub(crate) region: RegionDef,
-    /// The check.
     pub(crate) check: CheckDef,
-    /// The pictures `check` names.
     pub(crate) pictures: Pictures,
 }
 
@@ -281,11 +277,6 @@ pub(crate) fn to_saved_fix(
 /// The window size of screenshot `drawn_on`, the one the region of `spec`
 /// was drawn on, once every screenshot that a state of `spec` is taken from
 /// has that size too.
-///
-/// # Errors
-///
-/// Returns [`SpecError::NoScreenshot`] for a screenshot that does not exist,
-/// or [`SpecError::OtherSize`] naming the first screenshot of another size.
 pub(crate) fn drawn_size(
     spec: &CheckSpec,
     screenshots: &dyn Shots,
@@ -379,11 +370,6 @@ fn to_region(region: RegionDef) -> Result<Region, SpecError> {
 
 /// The region `region` describes and the window size of the screenshot it
 /// was drawn on, `screenshot`, which must hold it.
-///
-/// # Errors
-///
-/// Returns [`SpecError::EmptyRegion`], [`SpecError::NoScreenshot`], or
-/// [`SpecError::Outside`].
 pub(crate) fn drawn(
     screenshots: &dyn Shots,
     region: RegionDef,

@@ -1,12 +1,5 @@
 //! Finding a bar fill check's colors on the session's screenshots, and
 //! what two colors read on them.
-//!
-//! [`detect`] proposes the colors, or says why it proposes none, and
-//! [`measure`] reads each screenshot with two colors. Both look at screenshots with the window size of the one
-//! the region was drawn on, since the region means another spot on a window
-//! of another size: that one and the newest [`MAX_OTHERS`] others, which
-//! bounds what a call costs the owner thread. Both go through the bar reader
-//! the value reads with once it is saved.
 
 use std::iter;
 
@@ -164,11 +157,6 @@ fn frames(
 
 /// The colors of the bar in `region`, which was drawn on screenshot
 /// `drawn_on`, or why none are proposed.
-///
-/// # Errors
-///
-/// Returns [`SpecError::EmptyRegion`], [`SpecError::NoScreenshot`], or
-/// [`SpecError::Outside`] when there is no such region to look at.
 pub(crate) fn detect(
     screenshots: &[Option<Image>],
     region: RegionDef,
@@ -216,11 +204,6 @@ pub(crate) fn detect(
 
 /// What a bar of the colors `filled` and `empty` reads in `region` on each
 /// screenshot looked at.
-///
-/// # Errors
-///
-/// Returns what [`detect`] does, or [`CheckDefError::SameColors`] for two
-/// colors that are the same.
 pub(crate) fn measure(
     screenshots: &[Option<Image>],
     region: RegionDef,
