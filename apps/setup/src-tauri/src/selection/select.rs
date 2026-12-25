@@ -181,16 +181,25 @@ fn flood(
     spreads: impl Fn(u32, u32) -> bool,
 ) -> Option<Vec<bool>> {
     let mut filled = vec![false; size.pixels_in_memory()?];
-    let mut pending: Vec<(u32, u32)> = seeds.into_iter().collect();
-    while let Some((x, y)) = pending.pop() {
-        // A pattern, not a test of the slot, keeps each pixel from spreading
-        // twice, so no mutant of the test can make this fill loop until
-        // memory runs out.
+    let mut pending: Vec<(u32, u32)> = Vec::new();
+    // A pixel is marked before it is listed, so a large plain picture lists
+    // each one once. A pattern, not a test of the slot, finds the unmarked
+    // ones, so no mutant of the test can make this fill loop until memory
+    // runs out.
+    let mut reach = |(x, y): (u32, u32), pending: &mut Vec<(u32, u32)>| {
         if let Some(slot @ &mut false) = index(x, y, size).and_then(|at| filled.get_mut(at))
             && spreads(x, y)
         {
             *slot = true;
-            pending.extend(neighbors(x, y, size));
+            pending.push((x, y));
+        }
+    };
+    for seed in seeds {
+        reach(seed, &mut pending);
+    }
+    while let Some((x, y)) = pending.pop() {
+        for neighbor in neighbors(x, y, size) {
+            reach(neighbor, &mut pending);
         }
     }
     Some(filled)
