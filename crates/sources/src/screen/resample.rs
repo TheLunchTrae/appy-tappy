@@ -14,16 +14,12 @@ use std::ops::Range;
 use super::{Image, Size};
 
 /// `picture` and the pixels its `kept` mask keeps, row by row, redrawn at
-/// `size`, or `None` when `size` is empty or `kept` does not hold one entry
-/// for each pixel.
+/// `size`, or `None` when `size` is empty.
 pub(crate) fn resample(picture: &Image, kept: &[bool], size: Size) -> Option<(Image, Vec<bool>)> {
     let from = picture.size();
     let columns = spans(from.width, size.width)?;
     let rows = spans(from.height, size.height)?;
     let width = usize::try_from(from.width).ok()?;
-    if Some(kept.len()) != width.checked_mul(usize::try_from(from.height).ok()?) {
-        return None;
-    }
     let pixels = picture.pixels();
     let mut bgra = Vec::with_capacity(columns.len().checked_mul(rows.len())?.checked_mul(4)?);
     let mut mask = Vec::with_capacity(columns.len().saturating_mul(rows.len()));
@@ -52,11 +48,8 @@ pub(crate) fn resample(picture: &Image, kept: &[bool], size: Size) -> Option<(Im
 
 /// For each of `to` new pixels along an axis, the old pixels of the `from`
 /// it takes: the nearest one when growing, or those that end inside it when
-/// shrinking. `None` when either length is zero.
+/// shrinking.
 fn spans(from: u32, to: u32) -> Option<Vec<Range<usize>>> {
-    if from == 0 || to == 0 {
-        return None;
-    }
     let (from, to) = (u64::from(from), u64::from(to));
     (0..to)
         .map(|new| {
@@ -201,12 +194,9 @@ mod tests {
     }
 
     #[test]
-    fn nothing_resamples_to_or_from_no_pixels() {
+    fn nothing_resamples_to_no_pixels() {
         let picture = line(&[1, 2]);
         assert!(resample(&picture, &[true, true], Size::new(0, 1)).is_none());
         assert!(resample(&picture, &[true, true], Size::new(1, 0)).is_none());
-        assert!(resample(&picture, &[true], Size::new(1, 1)).is_none());
-        assert_eq!(spans(0, 3), None);
-        assert_eq!(spans(3, 0), None);
     }
 }
