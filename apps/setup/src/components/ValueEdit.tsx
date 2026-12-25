@@ -85,7 +85,7 @@ export function SavedStates({ value, draft, retakeBlocked, onDraft, onRetake }: 
           To change a state&apos;s picture, or to add or remove a state, take the states again: each one from a
           screenshot at {sizeText(value.screen.windowSize)} that shows it.
         </span>
-        <div className="choices">
+        <div className="row">
           <button
             type="button"
             className="btn small"

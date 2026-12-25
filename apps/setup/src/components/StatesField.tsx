@@ -209,7 +209,7 @@ export function StatesField({ draft, full, selected, masks, reads, position, onD
             ))}
           </ul>
         )}
-        <div className="choices">
+        <div className="row">
           <button
             type="button"
             className="btn small"

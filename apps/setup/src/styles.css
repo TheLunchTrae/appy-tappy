@@ -167,7 +167,7 @@ select {
   gap: 8px;
 }
 
-/* Controls, or a control and its note, side by side. */
+/* Controls */
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -175,7 +175,6 @@ select {
   gap: 8px;
 }
 
-/* Controls */
 .btn {
   white-space: nowrap;
   padding: 6px 14px;
