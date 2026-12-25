@@ -19,7 +19,7 @@ use crate::recording::Recorder;
 use crate::screenshots::Screenshots;
 use crate::selection::{self, SelectionSpec, SelectionView};
 use crate::ticket::{Running, Ticket, Tickets};
-use crate::window_list::{self, WindowChoice, WindowFit, WindowList, WindowScore};
+use crate::window_list::{self, WindowList, WindowScore};
 use crate::words::sentence;
 use appytappy_config::app_file::{ColorDef, RegionDef};
 
@@ -561,34 +561,16 @@ impl<H: Host> Owner<H> {
             .map_err(|error| error.to_string())
     }
 
-    /// The running windows that `window` matches, the one a new session
-    /// would read first.
-    pub(crate) fn match_windows(&self, window: &WindowDef) -> Result<Vec<WindowFit>, String> {
-        let (offered, read) = self.offered_and_read(window)?;
-        Ok(window_list::matching(&offered, window, read))
-    }
-
-    /// How each open window compares with `window`, for the debug details.
+    /// How each window the user can pick compares with `window`, and how
+    /// the match takes it.
     pub(crate) fn window_scores(&self, window: &WindowDef) -> Result<Vec<WindowScore>, String> {
-        let (offered, read) = self.offered_and_read(window)?;
-        Ok(window_list::scores(&offered, window, read))
-    }
-
-    /// The windows the user can pick, and the one a new session would read
-    /// for `window`, if any.
-    fn offered_and_read(
-        &self,
-        window: &WindowDef,
-    ) -> Result<(Vec<WindowChoice>, Option<u64>), String> {
         let (processes, windows) = self.desktop()?;
         let read = self
             .host
             .read_window(&window.to_match(), processes.clone(), windows.clone())
             .map(|read| read.entry.handle);
-        Ok((
-            window_list::list(windows, &processes, self.own_process).windows,
-            read,
-        ))
+        let offered = window_list::list(windows, &processes, self.own_process).windows;
+        Ok(window_list::scores(&offered, window, read))
     }
 
     /// The window a new session would read for `window`, or `None` while
@@ -614,7 +596,7 @@ mod tests {
         trial,
     };
     use crate::pixels;
-    use crate::window_list::WindowFit;
+
     use appytappy_config::app_file::RegionDef;
 
     use super::*;
@@ -876,30 +858,23 @@ mod tests {
             executable: "Example.exe",
         });
         // The two copies fit equally well, so each ties with the one read.
-        let fit = |handle, best| WindowFit {
-            handle,
-            fallback: false,
-            best,
-            tied: true,
-        };
-        assert_eq!(
-            harness.owner.match_windows(&window),
-            Ok(vec![fit(7, true), fit(6, false)])
-        );
-        assert_eq!(harness.owner.read_window(&window), Ok(Some(7)));
-        let scores = harness.owner.window_scores(&window).expect("scores");
-        assert_eq!(
+        let scored = |owner: &Owner<FakeHost>| {
+            let scores = owner.window_scores(&window).expect("scores");
             scores
                 .iter()
-                .map(|score| (score.handle, score.fit.map(|fit| fit.best)))
-                .collect::<Vec<_>>(),
-            [(6, Some(false)), (7, Some(true))],
+                .map(|score| (score.handle, score.fit.map(|fit| (fit.best, fit.tied))))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            scored(&harness.owner),
+            [(6, Some((false, true))), (7, Some((true, true)))],
             "each listed window, with the one the runtime reads marked"
         );
+        assert_eq!(harness.owner.read_window(&window), Ok(Some(7)));
         harness.owner.host.minimized = true;
         assert_eq!(
-            harness.owner.match_windows(&window),
-            Ok(vec![fit(6, true), fit(7, false)]),
+            scored(&harness.owner),
+            [(6, Some((true, true))), (7, Some((false, true)))],
             "neither shows, so the first listed"
         );
     }

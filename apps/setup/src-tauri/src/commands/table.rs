@@ -122,8 +122,6 @@ macro_rules! with_commands {
             commands::explain_watched(watch: U64AsNumber) -> Option<ReadingDetails>;
             /// Stops the watch, unless another capture replaced it already.
             commands::stop_watching(watch: U64AsNumber) -> ();
-            /// The running windows `window` takes, the one a new session would read first.
-            commands::match_windows(window: WindowDef) -> Vec<WindowFit>;
             /// How each open window compares with `window`: which fields match, and how the match takes it.
             commands::window_scores(window: WindowDef) -> Vec<WindowScore>;
             /// The window a new session would read for `window`, or null while none fits.

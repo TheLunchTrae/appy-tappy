@@ -92,7 +92,7 @@ use crate::selection::{SelectionSpec, SelectionView};
 use crate::settings::SettingsView;
 use crate::sharing::MAX_SHARED_BYTES;
 use crate::updates::UpdateOffer;
-use crate::window_list::{WindowFit, WindowList, WindowScore};
+use crate::window_list::{WindowList, WindowScore};
 use crate::{commands, updates};
 use appytappy_config::app_file::{ColorDef, RegionDef};
 

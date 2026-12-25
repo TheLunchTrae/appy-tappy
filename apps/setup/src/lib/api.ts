@@ -69,7 +69,6 @@ import type {
   UpdateOffer,
   WhenDef,
   WindowDef,
-  WindowFit,
   WindowList,
   WindowScore,
 } from './bindings.ts';
@@ -332,11 +331,6 @@ export async function explainWatched(watch: number): Promise<ReadingDetails | nu
 /** Stops the watch, unless another capture replaced it already. */
 export async function stopWatching(watch: number): Promise<void> {
   await invoke('stop_watching', { watch });
-}
-
-/** The running windows `window` takes, the one a new session would read first. */
-export async function matchWindows(window: WindowDef): Promise<ReadonlyArray<WindowFit>> {
-  return invoke<ReadonlyArray<WindowFit>>('match_windows', { window });
 }
 
 /** How each open window compares with `window`: which fields match, and how the match takes it. */

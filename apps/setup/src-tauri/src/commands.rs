@@ -51,7 +51,7 @@ use crate::recording::character::CharacterView;
 use crate::recording::looks::LookRecordingView;
 use crate::selection::{SelectionSpec, SelectionView};
 use crate::settings::{self, SettingsView};
-use crate::window_list::{WindowFit, WindowList, WindowScore};
+use crate::window_list::{WindowList, WindowScore};
 use appytappy_config::app_file::{ColorDef, RegionDef};
 
 /// The UI's way to the owner thread.
@@ -163,7 +163,6 @@ commands! {
     try explain_watched(watch: u64) -> Option<ReadingDetails> =
         |owner| owner.explain_watched(watch);
     ask stop_watching(watch: u64) -> () = |owner| owner.stop_watching(watch);
-    try match_windows(window: WindowDef) -> Vec<WindowFit> = |owner| owner.match_windows(&window);
     try window_scores(window: WindowDef) -> Vec<WindowScore> = |owner| owner.window_scores(&window);
     try read_window(window: WindowDef) -> Option<u64> = |owner| owner.read_window(&window);
     try add_click_picture(

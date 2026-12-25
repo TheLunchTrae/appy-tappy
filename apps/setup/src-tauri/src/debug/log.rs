@@ -24,7 +24,6 @@ pub(crate) const REPEATED: &[&str] = &[
     "live_values",
     "look_recording_state",
     "match_pixels",
-    "match_windows",
     "overlay_state",
     "preview",
     "read_log",
@@ -38,6 +37,7 @@ pub(crate) const REPEATED: &[&str] = &[
     "trace_metrics",
     "trace_rows",
     "watched_reading",
+    "window_scores",
     "window_size",
 ];
 

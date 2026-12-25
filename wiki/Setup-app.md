@@ -1280,9 +1280,9 @@ only while `showDebug` is true, so with it off they cost nothing:
   saved value with where it reads or why it does not. The page draws them over
   the screenshot and asks again when the window size or the saved file changes.
 - `window_scores` compares each window that the picker lists with the match
-  being edited, field by field, with the same matching the runtime uses. With
-  scores, the window list takes each window's label from its score, so the
-  label and the score come from the same read of the windows.
+  being edited, field by field, with the same matching the runtime uses. The
+  editor asks for it with debug details off too, since the window list's labels
+  come from it. The details add the score.
 
 Every command passes its own name to `ask` or `try_ask`, which a test in
 `bindings.rs` checks against the command table. `debug_bundle` passes its name
