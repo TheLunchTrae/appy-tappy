@@ -1,14 +1,7 @@
 //! The runtime trace: an opt-in record of what the runtime reads and does, with
-//! timings, for benchmarking.
-//!
-//! Each thread that records holds a [`Trace`]. Off, it holds nothing, and
-//! each place that could record checks that and does no more: no clock read,
-//! no record, no send. On, it holds a [`Tracer`] that knows which
-//! [`TraceCategory`]s to record and sends each [`Record`] to the trace writer
-//! thread, which owns the file. A record carries no text of its own, and a
-//! send never waits: when the writer's buffer is full, the record is dropped
-//! and counted, and the next record that gets through carries the count, so
-//! the file says how many were lost. See `wiki/Trace.md`.
+//! timings, for benchmarking. Each thread that records holds a [`Trace`], which
+//! costs one check while it is off and never waits while it is on.
+//! `wiki/Trace.md` describes both.
 
 mod rows;
 pub(crate) mod switch;
@@ -68,11 +61,9 @@ pub(crate) enum What {
     /// The owner handled an event; `took` is how long that took, and the
     /// detail says which kind of event.
     Handled,
-    /// A rule fired.
     Fired,
     /// A rule would have fired, but its cooldown held it back.
     Held,
-    /// A rule was released.
     Released,
     /// The owner queued an automation's actions, or their undo.
     Queued,
@@ -85,14 +76,12 @@ pub(crate) enum What {
     Snapshot,
     /// A reader started reading a session's values.
     Reading,
-    /// A reader stopped.
     Stopped,
     /// The owner read the saved files again; `took` is how long that took.
     Reloaded,
 }
 
 impl What {
-    /// The category whose rows this is.
     pub(crate) const fn category(self) -> TraceCategory {
         match self {
             Self::Read => TraceCategory::Readings,
@@ -110,7 +99,6 @@ impl What {
 /// of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Detail {
-    /// Nothing more.
     None,
     /// A word or two, such as the kind of event or `ok`.
     Note(&'static str),
@@ -123,23 +111,18 @@ pub(crate) enum Detail {
 /// item into names.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Record {
-    /// When it happened.
     pub(crate) at: Instant,
-    /// What happened.
     pub(crate) what: What,
     /// The session whose application it concerns.
     pub(crate) session: Option<SessionId>,
     /// The value's position in the session's plan, for readings and
     /// changes, or the rule's, for rules and actions.
     pub(crate) item: Option<usize>,
-    /// The value read.
     pub(crate) value: Option<Value>,
-    /// How long it took.
     pub(crate) took: Option<Duration>,
     /// When the frame arrived whose reading caused it, which ties together
     /// every row one reading causes.
     pub(crate) cause: Option<Instant>,
-    /// Extra words.
     pub(crate) detail: Detail,
     /// How many records the same thread dropped since its last one got
     /// through, because the writer's buffer was full.
@@ -168,7 +151,6 @@ impl Record {
 pub(crate) struct Tracer {
     /// The trace's number, which tells one trace from the next.
     id: u64,
-    /// What to record.
     categories: Categories,
     /// The writer's buffer.
     entries: SyncSender<writer::Entry>,
@@ -184,10 +166,8 @@ pub(crate) struct Tracer {
 pub(crate) struct Trace(Option<Tracer>);
 
 impl Trace {
-    /// No trace.
     pub(crate) const OFF: Self = Self(None);
 
-    /// Whether `category` is recorded.
     pub(crate) fn wants(&self, category: TraceCategory) -> bool {
         self.0
             .as_ref()

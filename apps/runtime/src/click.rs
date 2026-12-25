@@ -1,14 +1,4 @@
 //! Placing an automation's clicks on the screen.
-//!
-//! A click names the saved application it clicks in. The plan keeps what
-//! placing it needs, [`ClickTargets`]: that application's name and window
-//! match, and the search for each picture a click looks for. When a click
-//! runs, [`place`] finds them and has `appytappy_sources::screen::place`
-//! turn the click's spot, or where its picture is found in one frame of
-//! its area, into a place on the screen in the application's window. A
-//! click whose window is missing, minimized, or another size than its
-//! picture was taken at, or whose picture is not there, is not placed, and
-//! the log says why.
 
 use std::collections::BTreeMap;
 
@@ -21,10 +11,8 @@ use appytappy_sources::screen::click::ClickSearch;
 use appytappy_sources::screen::place as on_screen;
 use appytappy_sources::system::System;
 
-/// What placing an application's clicks needs.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct ClickTargets {
-    /// Each application clicked in, by ID.
     apps: BTreeMap<String, Target>,
     /// The search for each click picture, by the whole picture click, since
     /// two clicks may look for one picture with a different area, press, or
@@ -35,9 +23,7 @@ pub(crate) struct ClickTargets {
 /// An application a click clicks in.
 #[derive(Debug)]
 struct Target {
-    /// Its name, for the log.
     name: String,
-    /// How to find its window.
     window: WindowMatch,
 }
 
@@ -72,11 +58,6 @@ impl ClickTargets {
 
 /// Where `click` lands on the screen now, from `targets`, or why it does
 /// not land anywhere.
-///
-/// # Errors
-///
-/// Returns why, as a sentence for the log, such as a target window that
-/// is not open or a picture that is not found.
 pub(crate) fn place<S: System + Capture>(
     screen: &S,
     click: &Click,

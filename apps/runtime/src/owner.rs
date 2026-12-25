@@ -40,11 +40,9 @@ use reload::{Read, Reloads, Stale};
 /// What reaches the owner thread.
 #[derive(Debug)]
 enum Event {
-    /// Detection found a change.
     Detected(Change),
     /// The tray reported a pick, a request to close, or its own end.
     Tray(TrayEvent),
-    /// Detection stopped because its input ended.
     DetectionEnded,
     /// The setup app saved, so the settings and automations are read again.
     Reload,
@@ -62,7 +60,6 @@ enum Event {
 }
 
 impl Event {
-    /// The kind of event, for the trace.
     const fn kind(&self) -> &'static str {
         match self {
             Self::Detected(_) => "detected",
@@ -125,7 +122,6 @@ impl From<TraceReport> for Event {
 /// What the owner does after an event.
 #[derive(Debug, PartialEq)]
 enum Step {
-    /// Carry out these orders and wait for the next event.
     Carry(Vec<Order>),
     /// The user picked Enable or Disable from the tray: carry out these
     /// orders, and from now on in this run the settings no longer start
@@ -135,17 +131,12 @@ enum Step {
     /// which held rules that were due at the time give, then read the saved
     /// files again if that retry was due then too.
     Due(Instant, Vec<Order>),
-    /// Read the saved automations again.
     Reload,
     /// Trace `0` stopped, as its writer reported.
     TraceFailed(u64),
-    /// Stop the runtime.
     Stop,
 }
 
-/// Where the saved applications, automations, and settings are, where the
-/// runtime keeps whether automations are enabled, and where the setup app
-/// leaves its request to run an automation once.
 struct Stores {
     apps: AppStore,
     automations: AutomationStore,
@@ -154,15 +145,12 @@ struct Stores {
     run_once: RunOnceStore,
 }
 
-/// The action thread and the channel that brings it jobs.
 struct Actor {
     jobs: Sender<act::Control>,
     thread: JoinHandle<()>,
 }
 
 impl Actor {
-    /// Starts the action thread. It makes the controls on `system`, and
-    /// sends its notes, and whether actions can run, to `reports`.
     fn start(system: &Arc<HostSystem>, reports: Sender<Event>) -> io::Result<Self> {
         let (jobs, job_events) = mpsc::channel();
         let acting = Arc::clone(system);
@@ -174,10 +162,6 @@ impl Actor {
 
     /// Ends the action thread once it has run what is queued, and waits for
     /// it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the thread panicked.
     fn stop(self) -> io::Result<()> {
         drop(self.jobs);
         join(self.thread)
@@ -193,10 +177,8 @@ struct Crew {
     system: Arc<HostSystem>,
     events: Sender<Event>,
     actor: Actor,
-    /// Detection's input.
     inputs: Sender<Input>,
     readers: BTreeMap<SessionId, Reader>,
-    /// The trace, as the settings turn it on and off.
     tracing: Switch,
     /// The owner's own handle to the trace, which each reader it starts
     /// records to as well.
@@ -204,9 +186,6 @@ struct Crew {
 }
 
 impl Crew {
-    /// Has every thread that records record to `trace` from now on: the
-    /// owner, the action thread, detection, and each reader, which keeps its
-    /// capture and what it read.
     fn set_trace(&mut self, trace: Trace, log: &mut Option<Log>) {
         self.act(act::Control::Trace(trace.clone()), log);
         self.detect(Input::Trace(trace.clone()));
@@ -643,10 +622,7 @@ struct Saved {
     trace: Option<Trace>,
 }
 
-/// Reads the saved files that `read` names, at start, after a save, or for
-/// a retry, and returns what to put to use, as [`Reloads::reloaded`]
-/// decides. `tracing` starts or stops the trace as the settings say, and
-/// its writer reports a failure to `reports`. Last, the trace learns each
+/// Reads the saved files that `read` names. The trace then learns each
 /// running session's newest plan, since neither a rename nor a new trace
 /// starts a reader over, and a new trace reaches the threads only after
 /// this returns, so it names every row.
@@ -691,7 +667,6 @@ fn unix_ms() -> u64 {
         })
 }
 
-/// Records the new readings the owner received from a frame.
 fn receive(trace: &mut Trace, event: &Event) {
     if let Event::Reading(Reading::Frame {
         session,
@@ -715,11 +690,6 @@ fn receive(trace: &mut Trace, event: &Event) {
     }
 }
 
-/// Reads the settings and the read interval they ask for.
-///
-/// # Errors
-///
-/// Returns why the settings cannot be read, as a line for the log.
 fn read_settings(store: &SettingsStore) -> Result<(SettingsFile, ReadInterval), String> {
     let unreadable = |error: &dyn fmt::Display| format!("the settings cannot be read: {error}");
     let settings = store.load().map_err(|error| unreadable(&error))?;
@@ -911,7 +881,6 @@ const fn subject(order: &Order) -> (SessionId, Option<usize>, Option<Instant>) {
     }
 }
 
-/// Records `what` about the order whose `subject` it is.
 fn record(
     trace: &mut Trace,
     what: What,
@@ -925,8 +894,6 @@ fn record(
     });
 }
 
-/// Applies one event to the model and logs it. A pick of Enabled from the
-/// tray is also kept in `enabled`, for the settings that remember it.
 fn handle(model: &mut Model, log: &mut Option<Log>, enabled: &EnabledStore, event: Event) -> Step {
     match event {
         Event::Detected(change) => {

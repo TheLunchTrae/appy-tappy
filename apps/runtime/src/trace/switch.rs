@@ -20,7 +20,6 @@ use crate::model::SessionId;
 use crate::note;
 use crate::plan::AppPlan;
 
-/// How many bytes a megabyte of the file size limit is.
 const MEGABYTE: u64 = 1_048_576;
 
 /// The trace that runs, if any, and where traces go.
@@ -28,7 +27,6 @@ const MEGABYTE: u64 = 1_048_576;
 pub(crate) struct Switch {
     /// The folder each trace's files go in.
     folder: PathBuf,
-    /// The trace that runs.
     running: Option<Running>,
     /// Writers told to stop that may still be writing what their buffer
     /// held. The owner never waits for them, except when the runtime ends.
@@ -37,13 +35,10 @@ pub(crate) struct Switch {
     next: u64,
 }
 
-/// A trace that runs.
 #[derive(Debug)]
 struct Running {
-    /// Its number.
     id: u64,
     writer: Writer,
-    /// How it writes, from the settings.
     options: Options,
     /// When it stops by itself.
     until: Option<Instant>,
@@ -60,13 +55,11 @@ impl Switch {
         }
     }
 
-    /// The number of the trace that runs.
     #[cfg(test)]
     fn running(&self) -> Option<u64> {
         self.running.as_ref().map(|running| running.id)
     }
 
-    /// When the trace that runs stops by itself.
     pub(crate) fn until(&self) -> Option<Instant> {
         self.running.as_ref().and_then(|running| running.until)
     }
@@ -181,10 +174,6 @@ impl Switch {
 
     /// Stops the trace at the end of the runtime, and waits for every writer
     /// to finish.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when a writer thread panicked.
     pub(crate) fn finish(self) -> io::Result<()> {
         let last = self.running.map(|running| running.writer.retire());
         self.stopping
@@ -194,7 +183,6 @@ impl Switch {
             .fold(Ok(()), Result::and)
     }
 
-    /// How a trace with the `saved` settings writes.
     fn options(&self, saved: &TraceDef) -> Options {
         Options {
             folder: self.folder.clone(),
@@ -208,11 +196,8 @@ impl Switch {
 /// When a saved trace stops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum End {
-    /// It records until it is turned off.
     Never,
-    /// It stops by itself then.
     At(Instant),
-    /// Its end time passed, so it does not record.
     Passed,
 }
 

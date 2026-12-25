@@ -26,12 +26,10 @@ use appytappy_sources::screen::saved::SavedValue;
 
 use crate::click::ClickTargets;
 
-/// What the runtime runs.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Plan {
     /// The applications with at least one automation that can run, by ID.
     pub(crate) apps: BTreeMap<String, Arc<AppPlan>>,
-    /// Why saved automations cannot run, one sentence each.
     pub(crate) problems: Vec<String>,
 }
 
@@ -41,14 +39,10 @@ pub(crate) struct Plan {
 /// automation, or marking its values as checked, restarts nothing.
 #[derive(Debug, PartialEq)]
 pub(crate) struct AppPlan {
-    /// What the log and the tray call the application and its parts.
     pub(crate) labels: Labels,
-    /// What runs.
     pub(crate) runs: Runs,
 }
 
-/// What the log and the tray call an application and its values. A change
-/// to them alone restarts nothing.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Labels {
     /// The application's name, such as `Example App`.
@@ -61,17 +55,11 @@ pub(crate) struct Labels {
     pub(crate) checked: Option<BuildDef>,
 }
 
-/// What runs for an application. A change to it, other than to an
-/// automation's name, restarts the application's automations.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Runs {
-    /// How to find its window.
     pub(crate) window: WindowMatch,
-    /// The values its automations watch.
     pub(crate) values: Vec<ValuePlan>,
-    /// One rule for each automation that can run, with its name.
     pub(crate) rules: Vec<RulePlan>,
-    /// What placing the rules' clicks needs.
     pub(crate) clicks: Arc<ClickTargets>,
 }
 
@@ -84,9 +72,7 @@ pub(crate) struct Runs {
 pub(crate) struct RulePlan {
     /// The automation's ID, by which the setup app asks to run it once.
     pub(crate) id: String,
-    /// The automation's name.
     pub(crate) automation: String,
-    /// What it watches and does.
     pub(crate) rule: Rule,
 }
 
@@ -107,7 +93,6 @@ pub(crate) struct ValuePlan {
 }
 
 impl AppPlan {
-    /// The name of the value at `position`, for the log.
     pub(crate) fn value_name(&self, position: usize) -> &str {
         self.labels
             .values
@@ -117,7 +102,6 @@ impl AppPlan {
 }
 
 impl Plan {
-    /// The apps detection watches: each one's ID and its window match.
     pub(crate) fn windows(&self) -> impl Iterator<Item = (String, WindowMatch)> + '_ {
         self.apps
             .iter()
@@ -157,12 +141,6 @@ struct Draft<'apps> {
     clicks: ClickTargets,
 }
 
-/// Compiles `automations` against the saved applications `apps`, each
-/// enabled one through [`Runnable::new`]. An application whose file does not
-/// read is named in the problems. `picture` returns the bytes of a picture
-/// in an application's folder, given the application's ID and the picture's
-/// file name, and `click_picture` the bytes of a click picture, given its
-/// file name.
 pub(crate) fn compile(
     apps: &[StoredApp],
     automations: &AutomationsFile,
