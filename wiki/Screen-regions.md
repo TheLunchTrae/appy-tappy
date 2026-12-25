@@ -257,8 +257,7 @@ says what the user does about each.
 
 On the fixture screenshots, a number check takes a few hundred microseconds
 per read on one CPU core, since it reads its region once for each color,
-and each other check takes microseconds: a bar fill the most, a color check
-less, and a state check about a microsecond for each of its states. `mise run rust:bench`
+and each other check takes a few microseconds at most. `mise run rust:bench`
 prints the current numbers.
 
 Windows has its own OCR engine, and `ocrs` is a pure-Rust neural OCR crate.

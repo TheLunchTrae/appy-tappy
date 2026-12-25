@@ -163,10 +163,12 @@ before saving an automation use it too, so the preview lands where the
 runtime clicks.
 
 The search (`ClickSearch`) takes the closest place within the picture's
-tolerance. A 40×20 picture in a 180×120 area takes about 8 ms, so the setup
-app draws the area around where the picture shows rather than across the
-whole window. An area holds at most 160,000 pixels, such as 400 by 400,
-because other actions wait for the search.
+tolerance. A 40×20 picture in a 180×120 area takes about 0.1 ms. It takes
+longer the more places look like the picture: a 200×200 picture in a 400×400
+area full of near matches can take over half a second. So the setup app
+draws the area around where the picture shows rather than across the whole
+window, and an area holds at most 160,000 pixels, such as 400 by 400, because
+other actions wait for the search.
 
 `click` in `appytappy-actions` (`crates/actions/src/click.rs`) runs a placed
 click either way and makes every choice. It reaches Windows through the
