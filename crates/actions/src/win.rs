@@ -33,8 +33,8 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus,
 };
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_NOT_FOUND, ERROR_SUCCESS, ERROR_TIMEOUT, HWND, LPARAM, POINT, RECT,
-    SetLastError, WPARAM,
+    ERROR_ACCESS_DENIED, ERROR_NOT_FOUND, ERROR_SUCCESS, HWND, LPARAM, POINT, RECT, SetLastError,
+    WPARAM,
 };
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
@@ -74,7 +74,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{GUID, IUnknown, Interface, PCWSTR, PWSTR, RuntimeType};
 use windows_future::{AsyncStatus, IAsyncOperation};
 
-use crate::controls::{OneOpen, named_sessions, set_or_find_again};
+use crate::controls::{named_sessions, set_or_find_again, start_open};
 use crate::{
     Controls, Executables, Input, MediaSession, MouseButton, MouseMessage, Press, Retrying, Stroke,
     Volume, pack,
@@ -666,7 +666,7 @@ impl Input for WindowsInput {
 struct Opener {
     /// The thread of an open that timed out, which may still be waiting on
     /// the shell.
-    waiting: OneOpen<JoinHandle<()>>,
+    waiting: Option<JoinHandle<()>>,
 }
 
 impl Opener {
@@ -675,7 +675,7 @@ impl Opener {
     /// still running, so a target that never answers leaves one waiting
     /// thread.
     fn open(&mut self, target: &OpenTarget) -> io::Result<()> {
-        if let Some(last) = self.waiting.start(JoinHandle::is_finished)? {
+        if let Some(last) = start_open(&mut self.waiting, JoinHandle::is_finished)? {
             wait_out(last);
         }
         let file = wide(target.as_str().encode_utf16());
@@ -698,7 +698,7 @@ impl Opener {
             Err(RecvTimeoutError::Timeout) => {
                 // Not joined: it finishes on its own, and its answer goes
                 // nowhere.
-                self.waiting.timed_out(thread);
+                self.waiting = Some(thread);
                 Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     format!(
@@ -925,55 +925,18 @@ fn related(window: HWND, relation: GET_WINDOW_CMD) -> Option<u64> {
     found.ok().and_then(number)
 }
 
-/// A Windows call that failed: what it was for, and the system's error.
-#[derive(Debug)]
-struct Failed {
-    /// What the call was for, as a clause.
-    doing: &'static str,
-    /// The system's last error after the call.
-    cause: io::Error,
-}
-
-impl fmt::Display for Failed {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // A call that leaves no error code behind did not say why.
-        if self.cause.raw_os_error() == Some(0) {
-            write!(formatter, "{}, and Windows gave no reason", self.doing)
-        } else {
-            write!(formatter, "{}: {}", self.doing, self.cause)
-        }
-    }
-}
-
-impl std::error::Error for Failed {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.cause)
-    }
-}
-
 /// The error for a call that says only that it failed: `doing`, what the
-/// call was for, with the system's last error as its kind and its cause.
+/// call was for as a clause, and the system's last error with its kind.
 /// [`forget_last_error`] runs before such a call, so the error is its own.
-fn failed(doing: &'static str) -> io::Error {
+fn failed(doing: &str) -> io::Error {
     let cause = io::Error::last_os_error();
-    io::Error::new(kind(&cause), Failed { doing, cause })
-}
-
-/// The kind of the system error `cause`. The two kinds that a click tells
-/// apart, a wait that ran out and a refused message, are read from the
-/// system's own codes, so they do not depend on what the standard library
-/// makes of those codes.
-fn kind(cause: &io::Error) -> io::ErrorKind {
-    let code = cause
-        .raw_os_error()
-        .and_then(|code| u32::try_from(code).ok());
-    if code == Some(ERROR_TIMEOUT.0) {
-        io::ErrorKind::TimedOut
-    } else if code == Some(ERROR_ACCESS_DENIED.0) {
-        io::ErrorKind::PermissionDenied
+    // A call that leaves no error code behind did not say why.
+    let problem = if cause.raw_os_error() == Some(0) {
+        format!("{doing}, and Windows gave no reason")
     } else {
-        cause.kind()
-    }
+        format!("{doing}: {cause}")
+    };
+    io::Error::new(cause.kind(), problem)
 }
 
 /// Clears this thread's last error, before a call that does not always set
@@ -1154,7 +1117,7 @@ impl fmt::Debug for Lister {
 #[cfg(test)]
 mod tests {
     use std::env;
-    use std::io;
+
     use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
@@ -1162,10 +1125,7 @@ mod tests {
     use appytappy_config::action::OpenTarget;
     use appytappy_config::click::{ClickButton, ClickDelivery};
     use appytappy_config::process::ProcessId;
-    use windows::Win32::Foundation::{
-        ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, HINSTANCE, HWND, LPARAM,
-        LRESULT, POINT, WIN32_ERROR, WPARAM,
-    };
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON};
     use windows::Win32::UI::HiDpi::{
@@ -1182,7 +1142,7 @@ mod tests {
     };
     use windows::core::{PCWSTR, w};
 
-    use super::{Opener, WindowsInput, handle, kind, number, play_file};
+    use super::{Opener, WindowsInput, handle, number, play_file};
     use crate::click::hit_code;
     use crate::{ActionError, Input, MouseEvent, MouseMessage, PlacedClick, Watched, click};
 
@@ -1666,19 +1626,6 @@ mod tests {
         // No window at all would mean this thread's own queue.
         assert!(input.post(0, message).is_err());
         assert_eq!(thread_mouse_messages(), []);
-    }
-
-    #[test]
-    fn a_wait_that_ran_out_and_a_refused_message_keep_their_kinds() {
-        let of = |code: WIN32_ERROR| {
-            let code = i32::try_from(code.0).expect("a small code");
-            kind(&io::Error::from_raw_os_error(code))
-        };
-        assert_eq!(of(ERROR_TIMEOUT), io::ErrorKind::TimedOut);
-        assert_eq!(of(ERROR_ACCESS_DENIED), io::ErrorKind::PermissionDenied);
-        let other = of(ERROR_INVALID_WINDOW_HANDLE);
-        assert_ne!(other, io::ErrorKind::TimedOut);
-        assert_ne!(other, io::ErrorKind::PermissionDenied);
     }
 
     /// A window class whose windows take [`SLOW_ANSWER`] to say where a

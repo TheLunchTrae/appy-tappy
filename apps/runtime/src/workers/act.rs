@@ -427,7 +427,7 @@ fn click_now<C: Controls, S: System + Capture>(
     watched: &Watched,
 ) -> Result<Option<String>, String> {
     let placed = click::place(screen, wanted, clicks)?;
-    appytappy_actions::click(actions.input(), &placed, watched)
+    appytappy_actions::click(actions.controls().input(), &placed, watched)
         .map(|()| sent(&placed))
         .map_err(|error| error.to_string())
 }

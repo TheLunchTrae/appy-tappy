@@ -159,33 +159,22 @@ impl<M: PartialEq, V: PartialEq> Change<M, V> {
 #[derive(Debug)]
 struct Pending<M, V> {
     change: Change<M, V>,
-    retry: Retry,
+    /// When it is tried again: a media restore at this time, and a volume
+    /// restore by this time at the latest.
+    due: Instant,
 }
 
-/// When a pending restore is tried again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Retry {
-    /// Once more, at this time, and then given up: a media restore.
-    Once(Instant),
-    /// On every [`Actions::retry_restores`], and by this time at the latest,
-    /// until it works: a volume restore.
-    UntilItWorks(Instant),
-}
-
-impl Retry {
-    /// The first retry of `change`, whose restore failed at `failed_at`.
-    fn after<M, V>(change: &Change<M, V>, failed_at: Instant) -> Self {
-        if change.retried_once() {
-            Self::Once(failed_at.checked_add(MEDIA_RETRY).unwrap_or(failed_at))
+impl<M, V> Pending<M, V> {
+    /// `change`, whose restore failed at `failed_at`.
+    fn after(change: Change<M, V>, failed_at: Instant) -> Self {
+        let wait = if change.retried_once() {
+            MEDIA_RETRY
         } else {
-            Self::UntilItWorks(failed_at.checked_add(VOLUME_RETRY).unwrap_or(failed_at))
-        }
-    }
-
-    /// When it is due.
-    const fn due(self) -> Instant {
-        match self {
-            Self::Once(at) | Self::UntilItWorks(at) => at,
+            VOLUME_RETRY
+        };
+        Self {
+            change,
+            due: failed_at.checked_add(wait).unwrap_or(failed_at),
         }
     }
 }
@@ -241,11 +230,6 @@ impl<O: Copy + PartialEq, C: Controls> Actions<O, C> {
     /// through.
     pub const fn controls(&mut self) -> &mut C {
         &mut self.controls
-    }
-
-    /// The input a click goes through.
-    pub fn input(&mut self) -> &mut C::Input {
-        self.controls.input()
     }
 
     /// Runs `action` for `owner`.
@@ -401,8 +385,7 @@ impl<O: Copy + PartialEq, C: Controls> Actions<O, C> {
             };
             if let Err(error) = self.undo(&change) {
                 failure.get_or_insert(error);
-                let retry = Retry::after(&change, now());
-                self.pending.push(Pending { change, retry });
+                self.pending.push(Pending::after(change, now()));
             }
         }
         failure.map_or(Ok(()), Err)
@@ -420,20 +403,16 @@ impl<O: Copy + PartialEq, C: Controls> Actions<O, C> {
     /// due restore.
     pub fn retry_restores(&mut self, now: Instant) -> Result<(), ActionError> {
         let mut given_up = None;
-        for mut pending in std::mem::take(&mut self.pending) {
-            match pending.retry {
-                Retry::Once(at) if now < at => self.pending.push(pending),
-                Retry::Once(_) => {
-                    if let Err(error) = self.undo(&pending.change) {
-                        given_up.get_or_insert(error);
-                    }
-                },
-                Retry::UntilItWorks(_) => {
-                    if self.undo(&pending.change).is_err() {
-                        pending.retry = Retry::after(&pending.change, now);
-                        self.pending.push(pending);
-                    }
-                },
+        for pending in std::mem::take(&mut self.pending) {
+            let once = pending.change.retried_once();
+            if once && now < pending.due {
+                self.pending.push(pending);
+            } else if let Err(error) = self.undo(&pending.change) {
+                if once {
+                    given_up.get_or_insert(error);
+                } else {
+                    self.pending.push(Pending::after(pending.change, now));
+                }
             }
         }
         given_up.map_or(Ok(()), Err)
@@ -460,7 +439,7 @@ impl<O: Copy + PartialEq, C: Controls> Actions<O, C> {
     /// action, or `None` when no restore is pending.
     #[must_use]
     pub fn next_retry(&self) -> Option<Instant> {
-        self.pending.iter().map(|pending| pending.retry.due()).min()
+        self.pending.iter().map(|pending| pending.due).min()
     }
 
     fn record(&mut self, owner: O, mut change: Change<C::Media, C::Volume>, keeps: Keeps) {
