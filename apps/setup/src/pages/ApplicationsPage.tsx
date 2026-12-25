@@ -19,7 +19,7 @@ import {
   newDrafts,
   removalLoses,
 } from '../lib/drafts.ts';
-import { DraftActions, DraftNote, DraftPill } from '../components/Drafts.tsx';
+import { DraftActions, DraftChanges, DraftChangesAction, DraftNote, DraftPill } from '../components/Drafts.tsx';
 
 interface RemoveCellProps {
   readonly name: string;
@@ -291,16 +291,12 @@ export function ApplicationsPage({
               const file = app.file;
               const summary = matchSummary(file.window);
               const changes = draftOfSaved(drafts, 'application', app.id);
+              const changesProblem = changes === null ? null : draftProblem(changes.def, apps);
               return (
                 <tr key={app.id}>
                   <td>
                     {file.name}
-                    {changes === null ? null : (
-                      <>
-                        {' '}
-                        <DraftPill changes />
-                      </>
-                    )}
+                    {changes === null ? null : <DraftChanges problem={changesProblem} />}
                   </td>
                   <td className="recog">
                     <span>{summary.must}</span>
@@ -348,16 +344,14 @@ export function ApplicationsPage({
                   </td>
                   <td className="row-actions">
                     {removing === app.id || changes === null ? null : (
-                      // Its draft holds the changes, so editing goes on from there rather than from the saved one.
-                      <button
-                        type="button"
-                        className="btn small"
-                        onClick={() => {
+                      <DraftChangesAction
+                        name={file.name}
+                        problem={changesProblem}
+                        onFinish={() => {
                           onFinish(changes);
                         }}
-                      >
-                        Finish draft<span className="visually-hidden"> of {file.name}</span>
-                      </button>
+                        onDelete={() => removeDraft(changes.id)}
+                      />
                     )}
                     {removing === app.id || changes !== null ? null : (
                       <button

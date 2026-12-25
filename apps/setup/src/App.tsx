@@ -58,7 +58,7 @@ import { SettingsPage } from './pages/SettingsPage.tsx';
 import { ValuesPage } from './pages/ValuesPage.tsx';
 import { SettingsContext, type SettingsHandle, type SettingsUpdate, sameSettings } from './lib/settings.ts';
 import { type Held, onClose, onLeave } from './lib/unsaved.ts';
-import { type DraftSaver, type Resumed, draftsOf } from './lib/drafts.ts';
+import { type DraftSaver, type Resumed, draftProblem, draftsOf } from './lib/drafts.ts';
 
 type Page = 'automations' | 'applications' | 'values' | 'references' | 'settings' | 'debug';
 
@@ -452,9 +452,11 @@ export function App() {
       setLeaving('close');
     }
   }, [closeWaits, held, keeping]);
-  // The saved applications that have a draft of changes, which the picker opens in place of the saved one.
+  // The saved applications whose draft of changes can be finished, which the picker opens in place of the saved one.
   const draftedApps = new Set(
-    draftsOf(drafts, 'application').flatMap(({ def }) => (def.changes === null ? [] : [def.changes])),
+    draftsOf(drafts, 'application').flatMap(({ def }) =>
+      def.changes === null || draftProblem(def, []) !== null ? [] : [def.changes],
+    ),
   );
   // What lets the flow `opener` open the application flow from its picker, and show again when that ends as its
   // picker stood.

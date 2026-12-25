@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { userEvent } from '@testing-library/user-event';
 
 import { DeleteActions } from '../../src/components/DeleteActions.tsx';
-import type { AppSummary, AutomationSummary, DraftSummary } from '../../src/lib/bindings.ts';
+import type { AppSummary, AutomationSummary, DraftKind, DraftSummary } from '../../src/lib/bindings.ts';
+import { ApplicationsPage } from '../../src/pages/ApplicationsPage.tsx';
 import { AutomationsPage } from '../../src/pages/AutomationsPage.tsx';
 import { ReferencesPage } from '../../src/pages/ReferencesPage.tsx';
 import { ValuesPage } from '../../src/pages/ValuesPage.tsx';
@@ -449,5 +450,57 @@ test.each(PAGES)(
       expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
     });
     expect(document.activeElement).toBe(keep);
+  },
+);
+
+/** What a saved item's draft of changes keeps when another version of AppyTappy Setup saved it. */
+function changesFromAnotherVersion(kind: DraftKind, of: string): DraftSummary {
+  return {
+    id: 'changes',
+    draft: {
+      kind,
+      app: kind === 'reference' ? 'player' : null,
+      changes: of,
+      name: 'Changed',
+      missing: [],
+      pictures: [],
+      state: { format: 0, kind, state: {} },
+    },
+    problem: null,
+    screenshots: 0,
+  };
+}
+
+test.each([
+  ['application', 'player', 'Player', ApplicationsPage],
+  ['reference', 'font', 'Percent font', ReferencesPage],
+  ['automation', 'pause', 'Pause music', AutomationsPage],
+] as const)(
+  'a saved %s whose draft of changes another version saved offers only to delete the draft',
+  async (kind, id, name, SavedPage) => {
+    mockCommands();
+    const deleted: string[] = [];
+    const user = userEvent.setup();
+    render(
+      <SavedPage
+        {...shared}
+        automations={[automation]}
+        draftsError={null}
+        runtime
+        onAdd={() => undefined}
+        onEdit={() => undefined}
+        drafts={[changesFromAnotherVersion(kind, id)]}
+        onDeleteDraft={async (draftId: string) => {
+          deleted.push(draftId);
+        }}
+      />,
+    );
+
+    const row = within(screen.getByRole('row', { name: new RegExp(name, 'u') }));
+    expect(row.getByText(/saved by another version of AppyTappy Setup/u)).not.toBeNull();
+    expect(row.queryByRole('button', { name: /^(Finish|Edit)/u })).toBeNull();
+    await user.click(row.getByRole('button', { name: `Delete draft of ${name}` }));
+    await user.click(screen.getByRole('button', { name: 'Delete draft' }));
+    expect(deleted).toEqual(['changes']);
   },
 );

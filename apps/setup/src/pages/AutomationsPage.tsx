@@ -13,7 +13,7 @@ import { background } from '../lib/repeat.ts';
 import { useRowGone } from '../lib/focus.ts';
 import { type Resumed, draftOfSaved, draftProblem, newDrafts } from '../lib/drafts.ts';
 import { keptAutomation } from '../lib/flow.ts';
-import { DraftActions, DraftNote, DraftPill } from '../components/Drafts.tsx';
+import { DraftActions, DraftChanges, DraftChangesAction, DraftNote, DraftPill } from '../components/Drafts.tsx';
 
 interface RowProps {
   readonly summary: AutomationSummary;
@@ -30,8 +30,10 @@ interface RowProps {
   /** Saves a copy of it, turned off, after it and its copies. */
   readonly onDuplicate: () => void;
   readonly onDelete: () => Promise<void>;
-  /** Opens the draft of changes to it, in Edit's place, or null when it has none. */
-  readonly onFinishDraft: (() => void) | null;
+  /** The draft of changes to it, or null when it has none. */
+  readonly changes: Resumed | null;
+  readonly onFinishDraft: (resumed: Resumed) => void;
+  readonly onDeleteDraft: (id: string) => Promise<void>;
 }
 
 function Row({
@@ -46,13 +48,16 @@ function Row({
   copying,
   onDuplicate,
   onDelete,
+  changes,
   onFinishDraft,
+  onDeleteDraft,
 }: RowProps) {
   const { automation, problem } = summary;
   const { when } = automation;
   const choice = findValue(choices, when);
   const app = apps.find((candidate) => candidate.id === when.app);
   const running = (app?.windows.length ?? 0) > 0;
+  const changesProblem = changes === null ? null : draftProblem(changes.def, apps);
   const named = (id: string): string => apps.find((candidate) => candidate.id === id)?.file?.name ?? id;
   return (
     <tr>
@@ -71,12 +76,7 @@ function Row({
       <td>
         <div className="strong">
           {automation.name}
-          {onFinishDraft === null ? null : (
-            <>
-              {' '}
-              <DraftPill changes />
-            </>
-          )}
+          {changes === null ? null : <DraftChanges problem={changesProblem} />}
         </div>
         {problem === null ? (
           <small className="note">
@@ -116,15 +116,19 @@ function Row({
           onConfirm={onConfirm}
           onDelete={onDelete}
         >
-          {onFinishDraft === null ? (
+          {changes === null ? (
             <button type="button" className="btn small" onClick={onEdit}>
               Edit<span className="visually-hidden"> {automation.name}</span>
             </button>
           ) : (
-            // Its draft holds the changes, so editing goes on from there rather than from the saved one.
-            <button type="button" className="btn small" onClick={onFinishDraft}>
-              Finish draft<span className="visually-hidden"> of {automation.name}</span>
-            </button>
+            <DraftChangesAction
+              name={automation.name}
+              problem={changesProblem}
+              onFinish={() => {
+                onFinishDraft(changes);
+              }}
+              onDelete={() => onDeleteDraft(changes.id)}
+            />
           )}
           <DuplicateButton name={automation.name} busy={copying} onDuplicate={onDuplicate} />
         </DeleteActions>
@@ -372,14 +376,9 @@ export function AutomationsPage({
                   duplicate(id);
                 }}
                 onDelete={() => remove(id)}
-                onFinishDraft={(() => {
-                  const changes = draftOfSaved(drafts, 'automation', id);
-                  return changes === null
-                    ? null
-                    : () => {
-                        onFinish(changes);
-                      };
-                })()}
+                changes={draftOfSaved(drafts, 'automation', id)}
+                onFinishDraft={onFinish}
+                onDeleteDraft={removeDraft}
               />
             );
           })}

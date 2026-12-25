@@ -88,6 +88,8 @@ export function DraftActions({ name, problem, onFinish, onDelete }: ActionsProps
 }
 
 interface DeleteProps {
+  /** The saved item the draft changes, which the button names for screen readers in a list, or null in a flow. */
+  readonly of?: string | null;
   /** Whether the draft changes a saved item, which deleting it leaves as it was. */
   readonly changes: boolean;
   /** Whether the flow is saving, which holds the button. */
@@ -96,8 +98,8 @@ interface DeleteProps {
   readonly onDelete: () => Promise<void>;
 }
 
-/** A flow's Delete draft button, for the draft it finishes, which asks first in its place. */
-export function DeleteDraft({ changes, disabled, onDelete }: DeleteProps) {
+/** The Delete draft button of a flow that finishes a draft, or of a saved item's row, which asks first in its place. */
+export function DeleteDraft({ of = null, changes, disabled, onDelete }: DeleteProps) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const { control, refs } = useQuestion<HTMLButtonElement>(confirming);
@@ -132,14 +134,47 @@ export function DeleteDraft({ changes, disabled, onDelete }: DeleteProps) {
     <button
       ref={control}
       type="button"
-      className="btn"
+      className={of === null ? 'btn' : 'btn small'}
       disabled={disabled}
       onClick={() => {
         setConfirming(true);
       }}
     >
-      Delete draft
+      Delete draft{of === null ? null : <span className="visually-hidden"> of {of}</span>}
     </button>
+  );
+}
+
+/** The mark of a saved item's draft of changes beside its name, with `problem`, why it cannot be finished, if any. */
+export function DraftChanges({ problem }: { readonly problem: string | null }) {
+  return (
+    <>
+      {' '}
+      <DraftPill changes />
+      {problem === null ? null : <DraftNote missing={[]} problem={problem} />}
+    </>
+  );
+}
+
+interface ChangesActionProps {
+  /** The saved item's name. */
+  readonly name: string;
+  readonly problem: string | null;
+  readonly onFinish: () => void;
+  readonly onDelete: () => Promise<void>;
+}
+
+/**
+ * What takes Edit's place on a saved item that has a draft of changes, since the draft holds the changes: Finish
+ * draft, or Delete draft for one that cannot be finished.
+ */
+export function DraftChangesAction({ name, problem, onFinish, onDelete }: ChangesActionProps) {
+  return problem === null ? (
+    <button type="button" className="btn small" onClick={onFinish}>
+      Finish draft<span className="visually-hidden"> of {name}</span>
+    </button>
+  ) : (
+    <DeleteDraft of={name} changes disabled={false} onDelete={onDelete} />
   );
 }
 

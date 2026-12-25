@@ -13,7 +13,7 @@ import { RiskMark } from '../components/RiskMark.tsx';
 import type { SavedRef } from '../lib/flow.ts';
 import { type Resumed, draftOfSaved, draftProblem, draftsOf } from '../lib/drafts.ts';
 import { labeledCharacters } from '../lib/captureDraft.ts';
-import { CaptureDraftRow, DraftPill } from '../components/Drafts.tsx';
+import { CaptureDraftRow, DraftChanges, DraftChangesAction } from '../components/Drafts.tsx';
 
 interface Props {
   readonly apps: readonly AppSummary[] | null;
@@ -157,17 +157,13 @@ export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, draf
                   const key = `${app.id}/${reference.id}`;
                   const used = readers(file, reference.id);
                   const changes = draftOfSaved(drafts, 'reference', reference.id, app.id);
+                  const changesProblem = changes === null ? null : draftProblem(changes.def, apps ?? []);
                   return (
                     <tr key={key}>
                       <td>
                         {reference.name}
                         <RiskMark app={app.id} file={file} reference={reference} />
-                        {changes === null ? null : (
-                          <>
-                            {' '}
-                            <DraftPill changes />
-                          </>
-                        )}
+                        {changes === null ? null : <DraftChanges problem={changesProblem} />}
                         {reference.origin.kind === 'byHand' ? null : (
                           <span className="note origin">{originText(reference.origin)}</span>
                         )}
@@ -198,16 +194,14 @@ export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, draf
                               Edit<span className="visually-hidden"> {reference.name}</span>
                             </button>
                           ) : (
-                            // Its draft holds the changes, so editing goes on from there rather than from the saved one.
-                            <button
-                              type="button"
-                              className="btn small"
-                              onClick={() => {
+                            <DraftChangesAction
+                              name={reference.name}
+                              problem={changesProblem}
+                              onFinish={() => {
                                 onFinish(changes);
                               }}
-                            >
-                              Finish draft<span className="visually-hidden"> of {reference.name}</span>
-                            </button>
+                              onDelete={() => removeDraft(changes.id)}
+                            />
                           )}
                           <button
                             type="button"
