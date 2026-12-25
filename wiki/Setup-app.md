@@ -1281,9 +1281,10 @@ only while `showDebug` is true, so with it off they cost nothing:
   editor asks for it with debug details off too, since the window list's labels
   come from it. The details add the score.
 
-Every command passes its own name to `ask` or `try_ask`, which a test in
-`bindings.rs` checks against the command table. `debug_bundle` passes its name
-to `record_command` once the bundle is packed instead. The work then records
+Every command passes its own name to `ask` or `try_ask`: the `commands!` macro
+does it for each of its rows, and a test in `bindings.rs` checks the commands
+written out. `debug_bundle` passes its name to `record_command` once the bundle
+is packed instead. The work then records
 how long the command took from being sent, and why it failed, in `SetupLog`,
 which the owner thread holds and opens only while `showDebug` is true. Loading
 or saving the settings opens or closes it.
