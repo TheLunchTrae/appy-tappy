@@ -1,7 +1,5 @@
-import { useState } from 'react';
-
 import type { AppSummary, AutomationSummary, DraftSummary } from '../lib/bindings.ts';
-import { deleteAutomation, duplicateAutomation, errorText, setAutomationEnabled } from '../lib/api.ts';
+import { deleteAutomation, duplicateAutomation, setAutomationEnabled } from '../lib/api.ts';
 import { actionText, undoStepText } from '../lib/actions.ts';
 import { COMPARISON_NAMES, type ValueChoice, findValue, targetText, valueChoices } from '../lib/automation.ts';
 import { DeleteActions } from '../components/DeleteActions.tsx';
@@ -9,7 +7,7 @@ import { DuplicateButton } from '../components/DuplicateButton.tsx';
 import { Hint } from '../components/Hint.tsx';
 import { RuntimeWarning } from '../components/RuntimeWarning.tsx';
 import { NEEDS_RUNNING_HINT } from '../lib/hints.ts';
-import { useRowGone } from '../lib/focus.ts';
+import { usePageActions } from '../lib/usePageActions.ts';
 import { useInFlight } from '../lib/useInFlight.ts';
 import { type Resumed, draftOfSaved, draftProblem, newDrafts } from '../lib/drafts.ts';
 import { keptAutomation } from '../lib/flow.ts';
@@ -209,46 +207,15 @@ export function AutomationsPage({
   onFinish,
   onDeleteDraft,
 }: Props) {
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const { heading, rowGone } = useRowGone<HTMLHeadingElement>();
-
-  const run = async (change: () => Promise<unknown>): Promise<boolean> => {
-    try {
-      await change();
-      setActionError(null);
-      await onChanged();
-      return true;
-    } catch (error: unknown) {
-      setActionError(errorText(error));
-      return false;
-    }
-  };
+  const { heading, error, confirming, setConfirming, run, remove, removeDraft } = usePageActions(
+    onChanged,
+    onDeleteDraft,
+  );
 
   // A switch sends the state it shows, so it waits for the list to show the change before it takes another press.
   // It stays focusable meanwhile, because disabling a focused button drops keyboard focus.
   const switches = useInFlight();
   const copies = useInFlight();
-
-  // The row says why when this fails.
-  const remove = async (id: string): Promise<void> => {
-    await deleteAutomation(id);
-    setActionError(null);
-    // The question stays until the row is gone, so its buttons take no press meanwhile.
-    await onChanged();
-    setConfirming((current) => (current === id ? null : current));
-    rowGone();
-  };
-
-  const removeDraft = async (id: string): Promise<void> => {
-    try {
-      await onDeleteDraft(id);
-      setActionError(null);
-      rowGone();
-    } catch (error: unknown) {
-      setActionError(errorText(error));
-    }
-  };
 
   const choices = apps === null ? [] : valueChoices(apps);
   const fresh = newDrafts(
@@ -343,7 +310,7 @@ export function AutomationsPage({
                 onDuplicate={() => {
                   copies.run(id, () => run(() => duplicateAutomation(id)));
                 }}
-                onDelete={() => remove(id)}
+                onDelete={() => remove(id, () => deleteAutomation(id))}
                 changes={draftOfSaved(drafts, 'automation', id)}
                 onFinishDraft={onFinish}
                 onDeleteDraft={removeDraft}
@@ -383,9 +350,9 @@ export function AutomationsPage({
           {draftsError}
         </p>
       )}
-      {actionError === null ? null : (
+      {error === null ? null : (
         <p className="warn" role="alert">
-          {actionError}
+          {error}
         </p>
       )}
       {body}

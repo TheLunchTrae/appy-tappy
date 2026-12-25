@@ -1,10 +1,10 @@
 import { useState } from 'react';
 
 import type { AppSummary, DraftSummary } from '../lib/bindings.ts';
-import { deleteReference, errorText } from '../lib/api.ts';
+import { deleteReference } from '../lib/api.ts';
 import { andList, keptByReaders, readers, referenceCharacters } from '../lib/reference.ts';
 import { originText } from '../lib/sharing.ts';
-import { useRowGone } from '../lib/focus.ts';
+import { usePageActions } from '../lib/usePageActions.ts';
 import { CharacterChips } from '../components/CharacterChips.tsx';
 import { DeleteActions } from '../components/DeleteActions.tsx';
 import { ExportShared } from '../components/ExportShared.tsx';
@@ -28,30 +28,9 @@ interface Props {
 
 /** Each application's references: the characters its number values read with. Drafts follow each application's. */
 export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, drafts, onFinish, onDeleteDraft }: Props) {
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const { heading, error, confirming, setConfirming, remove, removeDraft } = usePageActions(onChanged, onDeleteDraft);
   const [exporting, setExporting] = useState<{ readonly ref: SavedRef; readonly app: string } | null>(null);
 
-  const { heading, rowGone } = useRowGone<HTMLHeadingElement>();
-  // The row says why when this fails.
-  const remove = async (app: string, reference: string): Promise<void> => {
-    await deleteReference(app, reference);
-    setDeleteError(null);
-    // The question stays until the row is gone, so its buttons take no press meanwhile.
-    await onChanged();
-    setConfirming((current) => (current === `${app}/${reference}` ? null : current));
-    rowGone();
-  };
-
-  const removeDraft = async (id: string): Promise<void> => {
-    try {
-      await onDeleteDraft(id);
-      setDeleteError(null);
-      rowGone();
-    } catch (error: unknown) {
-      setDeleteError(errorText(error));
-    }
-  };
   // Drafts of new references, and of changes to ones no longer saved, which then make a new reference.
   const fresh = draftsOf(drafts, 'reference').filter((resumed) => {
     const file = (apps ?? []).find((app) => app.id === resumed.def.app)?.file ?? null;
@@ -110,9 +89,9 @@ export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, draf
           {loadError}
         </p>
       )}
-      {deleteError === null ? null : (
+      {error === null ? null : (
         <p className="warn" role="alert">
-          {deleteError}
+          {error}
         </p>
       )}
       {apps !== null && withReferences.length === 0 && orphans.length === 0 ? (
@@ -180,7 +159,7 @@ export function ReferencesPage({ apps, loadError, onChanged, onNew, onEdit, draf
                           onConfirm={(asking) => {
                             setConfirming(asking ? key : null);
                           }}
-                          onDelete={() => remove(app.id, reference.id)}
+                          onDelete={() => remove(key, () => deleteReference(app.id, reference.id))}
                         >
                           {changes === null ? (
                             <button
