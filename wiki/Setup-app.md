@@ -823,7 +823,10 @@ turn it off or delete it, and the others keep working. Saving an automation,
 turning one on, and listing them all ask `Runnable::new` in
 `appytappy-sources`, which runs `AutomationDef::compile`, builds the value it
 watches with `saved::build`, and fits each click's picture, the same check the
-runtime runs. Setup and the runtime use each automation's ID for **Run once**.
+runtime runs. The page asks for the list every few seconds, so the owner keeps
+the last one (`automations/listing.rs`). Each time, it reads the files the list
+was made from again, and it runs the checks again only when one of them reads
+differently. Setup and the runtime use each automation's ID for **Run once**.
 When they read the file, both reserve every valid ID before assigning a unique
 ID from the automation's name to each invalid or duplicate ID, preserving the
 first valid occurrence of each ID. This happens before filtering disabled or

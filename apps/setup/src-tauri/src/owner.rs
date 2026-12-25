@@ -47,6 +47,7 @@ use std::time::Duration;
 use appytappy_config::app_file::{AppFile, BuildDef};
 use appytappy_config::process::ProcessId;
 
+use crate::automations::Listing;
 use crate::check_spec::{Pictures, ReferenceRef, SavedReference};
 use crate::debug::log::SetupLog;
 use crate::debug::trace_file::TraceTail;
@@ -117,6 +118,9 @@ pub(crate) struct Owner<H: Host> {
     /// The build each running process runs, read once per process, since
     /// the application list asks again every few seconds.
     builds: BTreeMap<ProcessId, BuildDef>,
+    /// The automations as last listed, since the page asks again every few
+    /// seconds.
+    listing: Listing,
     /// The newest trace file as the Debug page last read it, so the next
     /// read takes only the rows added since.
     trace_tail: Option<TraceTail>,
@@ -148,6 +152,7 @@ impl<H: Host> Owner<H> {
             live: Overlays::new(Purpose::ValuesPage),
             update: None,
             builds: BTreeMap::new(),
+            listing: Listing::default(),
             trace_tail: None,
             trace_view: None,
             setup_log: SetupLog::new(match &stores {

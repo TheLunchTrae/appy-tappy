@@ -1333,7 +1333,7 @@ mod tests {
         }
     }
 
-    fn automations_of(harness: &Harness) -> Vec<AutomationDef> {
+    fn automations_of(harness: &mut Harness) -> Vec<AutomationDef> {
         harness
             .owner
             .list_automations()
@@ -1539,14 +1539,14 @@ mod tests {
             [shared]
         );
 
-        let before = automations_of(&harness);
+        let before = automations_of(&mut harness);
         let ids = import(
             &mut harness.owner,
             &bytes,
             vec![as_new("Friend's app", AntiCheatClass::Unknown)],
         )
         .expect("imports");
-        let mut after = automations_of(&harness);
+        let mut after = automations_of(&mut harness);
         let added = after.pop().expect("one more");
         assert_eq!(after, before, "the saved automations stay as they were");
         let [new] = <[String; 1]>::try_from(ids).expect("one application");
@@ -1587,7 +1587,7 @@ mod tests {
             }],
         )
         .expect("imports");
-        let added = automations_of(&harness).pop().expect("one more");
+        let added = automations_of(&mut harness).pop().expect("one more");
         assert_eq!(added.name, "Press 3");
         assert_eq!(
             (added.when.app.as_str(), added.when.value),
