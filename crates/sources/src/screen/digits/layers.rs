@@ -34,6 +34,7 @@
 
 use std::ops::{BitOr, Range};
 
+use super::super::check::distance;
 use super::super::{Image, Rgb, Size};
 use super::ink::{Ink, index};
 use super::shade::{self, Darker};
@@ -493,7 +494,7 @@ impl Layers {
                     .and_then(|&place| self.colors.get(usize::from(place)));
                 return nearest.map_or_else(
                     || {
-                        let met = around().max_by_key(|&met| squared(met, background));
+                        let met = around().max_by_key(|&met| distance(met, background));
                         let kept = met.map_or(u8::MAX, |met| part(pixel, background, met));
                         u8::MAX.saturating_sub(kept)
                     },
@@ -824,12 +825,6 @@ fn dot(a: [i32; 3], b: [i32; 3]) -> i32 {
         .fold(0, i32::saturating_add)
 }
 
-/// How far apart two colors are, squared.
-fn squared(one: Rgb, other: Rgb) -> i32 {
-    let apart = less(one, other);
-    dot(apart, apart)
-}
-
 /// How much of `pixel` is `own`, from 0 to 255, when it is a blend of
 /// `own` and `met`: how far it lies from `met` toward `own`. Where `met`
 /// is as good as `own`, nothing else is there, and the pixel is all `own`.
@@ -870,7 +865,7 @@ where
         .and_then(|met| unmixed(pixel, own, met, background))
         .unwrap_or_else(|| {
             around()
-                .max_by_key(|&met| squared(met, own))
+                .max_by_key(|&met| distance(met, own))
                 .map_or(u8::MAX, |met| part(pixel, own, met))
         })
 }
@@ -979,20 +974,15 @@ fn outermost(size: Size) -> impl Iterator<Item = usize> {
 /// Whether each pixel of an image of `size` reaches its outermost pixels
 /// through pixels of its own `color`: up, down, left, or right.
 fn open(size: Size, color: &[u8]) -> Vec<bool> {
-    let mut open = vec![false; color.len()];
-    let mut reached: Vec<usize> = Vec::new();
+    let mut edge = vec![false; color.len()];
     for at in outermost(size) {
-        if let Some(open) = open.get_mut(at)
-            && !*open
-        {
-            *open = true;
-            reached.push(at);
+        if let Some(edge) = edge.get_mut(at) {
+            *edge = true;
         }
     }
-    spread(index(size.width).max(1), &mut open, reached, |from, to| {
+    reached(index(size.width).max(1), &edge, |from, to| {
         color.get(from) == color.get(to)
-    });
-    open
+    })
 }
 
 /// Which pixels of the `background` color are closed in by what reaches
@@ -1003,36 +993,12 @@ fn open(size: Size, color: &[u8]) -> Vec<bool> {
 /// long.
 fn closed_in(width: usize, color: &[u8], open: &[bool], background: u8) -> Vec<bool> {
     let other = |at: usize| color.get(at).is_some_and(|&color| color != background);
-    let mut outside = vec![false; color.len()];
-    let mut reached: Vec<usize> = Vec::new();
-    for (at, _) in open.iter().enumerate().filter(|&(_, &open)| open) {
-        visit(width, at, |next| {
-            if other(next)
-                && let Some(slot) = outside.get_mut(next)
-                && !*slot
-            {
-                *slot = true;
-                reached.push(next);
-            }
-        });
-    }
-    spread(width, &mut outside, reached, |_, to| other(to));
-    let mut closed = vec![false; color.len()];
-    let mut reached: Vec<usize> = Vec::new();
-    for (at, _) in outside.iter().enumerate().filter(|&(_, &outside)| outside) {
-        visit(width, at, |next| {
-            if !other(next)
-                && open.get(next) == Some(&false)
-                && let Some(slot) = closed.get_mut(next)
-                && !*slot
-            {
-                *slot = true;
-                reached.push(next);
-            }
-        });
-    }
-    spread(width, &mut closed, reached, |_, to| !other(to));
-    closed
+    let outside = reached(width, open, |_, to| other(to));
+    reached(width, &outside, |_, to| !other(to))
+        .into_iter()
+        .zip(outside)
+        .map(|(reached, outside)| reached && !outside)
+        .collect()
 }
 
 /// Calls `visit` with `at` and with the places above, below, left, and
@@ -1053,30 +1019,30 @@ fn visit(width: usize, at: usize, mut visit: impl FnMut(usize)) {
     visit(at.saturating_add(width));
 }
 
-/// Marks in `held` every pixel that the `reached` ones reach, step by step
-/// to a neighbor that `passes(from, to)`. The `reached` ones are held
-/// already.
+/// Which pixels those of `from` reach, themselves included, step by step to
+/// a neighbor that `passes(from, to)`.
 ///
-/// Only a pixel not held yet is reached again, so the loop ends. A pattern
+/// Only a pixel not reached yet is stepped from, so the loop ends. A pattern
 /// says so rather than a test of the slot, which mutation testing could
-/// invert into a loop that never ends and grows `reached` until the
-/// machine runs out of memory.
-fn spread(
-    width: usize,
-    held: &mut [bool],
-    mut reached: Vec<usize>,
-    passes: impl Fn(usize, usize) -> bool,
-) {
-    while let Some(at) = reached.pop() {
-        visit(width, at, |next| {
-            if let Some(slot @ &mut false) = held.get_mut(next)
-                && passes(at, next)
+/// invert into a loop that never ends and grows `next` until the machine
+/// runs out of memory.
+fn reached(width: usize, from: &[bool], passes: impl Fn(usize, usize) -> bool) -> Vec<bool> {
+    let mut reached = from.to_vec();
+    let mut next: Vec<usize> = (0..)
+        .zip(from)
+        .filter_map(|(at, &from)| from.then_some(at))
+        .collect();
+    while let Some(at) = next.pop() {
+        visit(width, at, |to| {
+            if let Some(slot @ &mut false) = reached.get_mut(to)
+                && passes(at, to)
             {
                 *slot = true;
-                reached.push(next);
+                next.push(to);
             }
         });
     }
+    reached
 }
 
 #[cfg(test)]
