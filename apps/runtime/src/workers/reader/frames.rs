@@ -1080,8 +1080,7 @@ mod tests {
             problems(&readings),
             [
                 "value 0 cannot be read: a character has a shape the reference has not \
-                 learned: it read `?`, and character 1 is unlike any, since it has learned \
-                 none"
+                 learned: it read `?`, and character 1 is unlike any it learned"
             ]
         );
         // Another way to fail is another problem, said once however the
