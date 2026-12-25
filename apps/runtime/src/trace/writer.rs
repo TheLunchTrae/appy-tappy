@@ -398,7 +398,7 @@ impl Files {
 
     /// Deletes the oldest trace files past the number to keep.
     fn prune(&self) {
-        prune(&self.folder, self.keep);
+        prune(&self.folder, &self.name(), self.keep);
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -411,11 +411,12 @@ fn create(path: &Path) -> io::Result<File> {
     OpenOptions::new().write(true).create_new(true).open(path)
 }
 
-/// Deletes the oldest trace files in `folder` past the newest `keep`. It
-/// does what it can: a file it cannot delete, as one another program has
-/// open, or cannot read the time of, stays, and the next part or trace
-/// tries again.
-fn prune(folder: &Path, keep: usize) {
+/// Deletes the oldest trace files in `folder` past the newest `keep`. The
+/// `open` one always counts among those kept, because the trace before it can
+/// write its last rows later and so look newer. It does what it can: a file
+/// it cannot delete, as one another program has open, or cannot read the time
+/// of, stays, and the next part or trace tries again.
+fn prune(folder: &Path, open: &str, keep: usize) {
     let Ok(entries) = fs::read_dir(folder) else {
         return;
     };
@@ -427,12 +428,13 @@ fn prune(folder: &Path, keep: usize) {
                 .extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("csv"));
             let modified = entry.metadata().and_then(|meta| meta.modified()).ok()?;
-            (name.starts_with("trace-") && csv).then(|| (modified, name, entry.path()))
+            (name.starts_with("trace-") && csv && name != open)
+                .then(|| (modified, name, entry.path()))
         })
         .collect();
     // The oldest is looked for once for each file to delete, which are
     // few.
-    for _ in keep..traces.len() {
+    for _ in keep.saturating_sub(1)..traces.len() {
         let oldest = traces
             .iter()
             .enumerate()
@@ -710,7 +712,7 @@ mod tests {
             fs::write(folder.join(name), "").expect("write");
         }
         fs::write(folder.join("trace-c.csv"), "").expect("write");
-        prune(&folder, 4);
+        prune(&folder, "trace-0.csv", 3);
         assert_eq!(
             files(&folder),
             [
@@ -722,8 +724,12 @@ mod tests {
             ],
             "no more than it keeps"
         );
-        prune(&folder, 1);
-        assert_eq!(files(&folder), ["notes.csv", "trace-a.txt", "trace-c.csv"]);
+        prune(&folder, "trace-0.csv", 2);
+        assert_eq!(
+            files(&folder),
+            ["notes.csv", "trace-0.csv", "trace-a.txt", "trace-c.csv"],
+            "the open file stays though another is newer"
+        );
         fs::remove_dir_all(folder).expect("clean up");
     }
 

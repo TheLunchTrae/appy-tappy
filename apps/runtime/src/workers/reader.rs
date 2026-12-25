@@ -191,18 +191,13 @@ enum Control {
     /// The capture ended, such as when the window closed, and this says
     /// why, for the log.
     Lost(String),
-    /// Frames show the window at `size`, which is not the size the
+    /// Frames show the window at this size, which is not the size the
     /// capture reads at, or back at that size. The reader acts on it once
     /// it settles.
-    Resizing {
-        /// The size frames show.
-        size: Size,
-        /// Each value's last problem, handed to the reader when frames first
-        /// leave the capture's size, so the reader says why values are not
-        /// read at a new size, and a capture started for it does not say
-        /// again what was said.
-        problems: Option<Problems>,
-    },
+    Resizing(Size),
+    /// The problems said for each value now, sent when they change, so the
+    /// reader and the captures after this one do not say them again.
+    Said(Problems),
     /// [`RESTART_AFTER`] frames in a row failed, the last with this error,
     /// so the capture starts again after a wait.
     Failing(String),
@@ -403,9 +398,8 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
     // Whether `placed` is at the size the last capture's frames settled at,
     // rather than a guess.
     let mut known_size = false;
-    // The problems said for each value, carried to the capture started for
-    // a new size.
-    let mut carried: Problems = Vec::new();
+    // The problems said for each value, which each capture starts with.
+    let mut said: Problems = vec![Vec::new(); job.plan.runs.values.len()];
     // The last problem sent, so each is sent once until it changes.
     let mut reported: Option<String> = None;
     let report = |reported: &mut Option<String>, problem: String| {
@@ -453,9 +447,9 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
         if !known_size {
             placed = framed_at(system, job, window, placed);
         }
-        // Gives the capture's handler back each value's last problem, as the
-        // reader said it while frames showed another size.
-        let (said, heard) = mpsc::channel();
+        // Gives the capture's handler what the reader said of the values
+        // while frames showed another size.
+        let (says, heard) = mpsc::channel();
         // Gives the capture's handler the trace, now and whenever it changes.
         let (retrace, traces) = mpsc::channel();
         #[expect(
@@ -477,7 +471,7 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
             traces,
             Box::new(guesses::text_thread),
         );
-        frames.carry(&recovery, std::mem::take(&mut carried));
+        frames.carry(&recovery, said.clone());
         let crop = Crop::Layout(layout);
         let throttle = job.interval.min();
         let handler = Box::new(move |frame: io::Result<Frame<'_>>| frames.handle(frame));
@@ -500,21 +494,22 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
                 window,
                 check,
                 reads_at: placed.size(),
-                said: &said,
+                says: &says,
                 retrace: &retrace,
                 events,
             },
             control,
+            &mut said,
             &mut recovery,
             &mut trace,
         );
         if let Err(error) = session.close() {
             report(&mut reported, format!("its capture ended badly: {error}"));
         }
-        if stopped_meanwhile(control, &mut recovery, &mut trace) {
+        if stopped_meanwhile(control, &mut said, &mut recovery, &mut trace) {
             return;
         }
-        known_size = matches!(next, Ok(Ended::Resized(..)));
+        known_size = matches!(next, Ok(Ended::Resized(_)));
         match next {
             Err(problem) => {
                 // The frame handler cannot see why, so it does not send
@@ -528,10 +523,7 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
                     return;
                 }
             },
-            Ok(Ended::Resized(resized, problems)) => {
-                placed = resized;
-                carried = problems;
-            },
+            Ok(Ended::Resized(resized)) => placed = resized,
             Ok(Ended::Lost(problem)) => {
                 let (pause_for, new) = recovery.failed(problem.clone(), None, Instant::now());
                 if (new && !report(&mut reported, problem))
@@ -560,10 +552,11 @@ fn read<S: System + Capture, E: From<Reading> + Send + 'static>(
 
 /// Empties `control` of what a closed capture sent after the control that
 /// ended it, which is moot now, and says whether a stop came meanwhile. A
-/// capture that read a frame meanwhile still counts as recovered, and a new
-/// trace becomes `trace`.
+/// capture that read a frame meanwhile still counts as recovered, what it
+/// said becomes `said`, and a new trace becomes `trace`.
 fn stopped_meanwhile(
     control: &Receiver<Control>,
+    said: &mut Problems,
     recovery: &mut Recovery,
     trace: &mut Trace,
 ) -> bool {
@@ -571,10 +564,11 @@ fn stopped_meanwhile(
     for left in control.try_iter() {
         match left {
             Control::Stop => stopped = true,
+            Control::Said(now) => *said = now,
             Control::Recovered => recovery.recovered(),
             Control::Trace(next) => *trace = next,
             Control::Lost(_)
-            | Control::Resizing { .. }
+            | Control::Resizing(_)
             | Control::Failing(_)
             | Control::Panicked(_) => {},
         }
@@ -608,9 +602,8 @@ enum Ended {
     /// See [`Control::Lost`], which [`Control::Panicked`] also ends in.
     Lost(String),
     /// The window settled at a size where some values read, placed here,
-    /// with each value's last problem, so the capture starts again for
-    /// them.
-    Resized(Placed, Problems),
+    /// so the capture starts again for them.
+    Resized(Placed),
     /// See [`Control::Failing`].
     Failing(String),
 }
@@ -647,8 +640,8 @@ struct Watching<'job, E> {
     check: Duration,
     /// The window size the capture reads at.
     reads_at: Size,
-    /// Where it gives the capture's handler back each value's last problem.
-    said: &'job Sender<Problems>,
+    /// Where it gives the capture's handler what it said of the values.
+    says: &'job Sender<Problems>,
     /// Where it gives the capture's handler a new trace.
     retrace: &'job Sender<Trace>,
     /// Where it says why values are not read at a settled size.
@@ -659,13 +652,14 @@ struct Watching<'job, E> {
 /// returns what ended the capture, or why the reader should look for the
 /// window again. A size that frames show is acted on once it settles: when
 /// no value reads there, it says why each does not, each reason once until
-/// the value is read again, even when the window draws no more frames. A
-/// new trace becomes `trace` and goes on to the capture's handler, so the
-/// capture goes on.
+/// the value is read again, even when the window draws no more frames. What
+/// it and the capture say becomes `said`. A new trace becomes `trace` and
+/// goes on to the capture's handler, so the capture goes on.
 fn watch<S: System, E: From<Reading>>(
     system: &S,
     watching: Watching<'_, E>,
     control: &Receiver<Control>,
+    said: &mut Problems,
     recovery: &mut Recovery,
     trace: &mut Trace,
 ) -> Result<Ended, String> {
@@ -674,14 +668,11 @@ fn watch<S: System, E: From<Reading>>(
         window,
         check,
         reads_at,
-        said,
+        says,
         retrace,
         events,
     } = watching;
     let mut settle = Settle::new(reads_at);
-    // Each value's last problem, as the handler handed it over when frames
-    // left the capture's size.
-    let mut problems = vec![Vec::new(); job.plan.runs.values.len()];
     let mut next_check = Instant::now().checked_add(check);
     loop {
         let now = Instant::now();
@@ -699,15 +690,8 @@ fn watch<S: System, E: From<Reading>>(
             },
             Ok(Control::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(Ended::Stop),
             Ok(Control::Lost(problem)) => return Ok(Ended::Lost(problem)),
-            Ok(Control::Resizing {
-                size,
-                problems: handed,
-            }) => {
-                settle.saw(size, Instant::now());
-                if let Some(handed) = handed {
-                    problems = handed;
-                }
-            },
+            Ok(Control::Resizing(size)) => settle.saw(size, Instant::now()),
+            Ok(Control::Said(now)) => *said = now,
             Ok(Control::Failing(error)) => return Ok(Ended::Failing(error)),
             Ok(Control::Panicked(reason)) => {
                 return Ok(Ended::Lost(format!(
@@ -718,14 +702,14 @@ fn watch<S: System, E: From<Reading>>(
                 let now = Instant::now();
                 if let Some(other) = settled_elsewhere(&mut settle, now, &job.plan, reads_at) {
                     if other.layout().is_some() {
-                        return Ok(Ended::Resized(other, problems));
+                        return Ok(Ended::Resized(other));
                     }
-                    say_unread(&other, &mut problems, job.session, events);
+                    say_unread(&other, said, job.session, events);
                     #[expect(
                         clippy::let_underscore_must_use,
                         reason = "a failed send means the capture already ended"
                     )]
-                    let _ = said.send(problems.clone());
+                    let _ = says.send(said.clone());
                 }
                 if next_check.is_none_or(|next| now >= next) {
                     next_check = now.checked_add(check);
@@ -1503,6 +1487,48 @@ mod tests {
     }
 
     #[test]
+    fn a_value_s_problem_is_said_once_however_often_the_capture_starts_again() {
+        let (system, desk) = FakeSystem::new();
+        let (events, readings) = mpsc::channel::<Reading>();
+        let values = vec![red_at("icon", 4, 6), drawn_at("small", 2, 2, SMALL)];
+        let reader = Reader::start(
+            Duration::from_secs(60),
+            system,
+            job(values),
+            Trace::OFF,
+            events,
+        )
+        .expect("start");
+        let red = frame_image(2, 2, |_, _| true);
+        desk.answer(Ok(desktop()));
+        let (_, _, mut first) = desk.capture();
+        first(Ok(frame(&red, WINDOW)));
+        first(Err(io::Error::new(io::ErrorKind::NotConnected, "closed")));
+        let told: Vec<Reading> = (0..4)
+            .filter_map(|_| readings.recv_timeout(PATIENCE).ok())
+            .collect();
+        assert_eq!(
+            told.get(1),
+            Some(&Reading::ValueProblem {
+                session: SessionId(3),
+                value: 1,
+                problem: NOT_DRAWN.to_owned()
+            }),
+            "{told:?}"
+        );
+        desk.answer(Ok(desktop()));
+        let (_, _, mut second) = desk.capture();
+        second(Ok(frame(&red, WINDOW)));
+        assert!(
+            matches!(readings.recv_timeout(PATIENCE), Ok(Reading::Frame { .. })),
+            "the new capture reads"
+        );
+        assert_eq!(readings.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout));
+        drop((first, second));
+        stopped(reader, desk, &readings);
+    }
+
+    #[test]
     fn a_reader_waits_while_the_window_belongs_to_another_process() {
         let (system, desk) = FakeSystem::new();
         let (events, readings) = mpsc::channel::<Reading>();
@@ -1814,34 +1840,57 @@ mod tests {
     fn what_a_closed_capture_sent_is_dropped_but_a_stop_counts() {
         let (control, received) = mpsc::channel();
         let lost = || Control::Lost("closed".to_owned());
+        let mut said = vec![Vec::new()];
         let mut recovery = Recovery::new();
         let mut trace = Trace::OFF;
         let now = Instant::now();
         recovery.failed("closed".to_owned(), None, now);
         for left in [
             lost(),
-            Control::Resizing {
-                size: SMALL,
-                problems: None,
-            },
+            Control::Resizing(SMALL),
             Control::Failing("x".to_owned()),
         ] {
             control.send(left).expect("send");
         }
-        assert!(!stopped_meanwhile(&received, &mut recovery, &mut trace));
+        assert!(!stopped_meanwhile(
+            &received,
+            &mut said,
+            &mut recovery,
+            &mut trace
+        ));
         assert_eq!(received.try_recv(), Err(TryRecvError::Empty));
         assert!(recovery.backoff.is_some(), "still failing");
+        let not_drawn = vec![vec![NOT_DRAWN.to_owned()]];
+        control
+            .send(Control::Said(not_drawn.clone()))
+            .expect("send");
         control.send(Control::Recovered).expect("send");
-        assert!(!stopped_meanwhile(&received, &mut recovery, &mut trace));
+        assert!(!stopped_meanwhile(
+            &received,
+            &mut said,
+            &mut recovery,
+            &mut trace
+        ));
         assert_eq!(recovery.backoff, None, "a frame was read meanwhile");
+        assert_eq!(said, not_drawn, "the next capture does not say it again");
         for left in [Control::Stop, lost(), Control::Stop] {
             control.send(left).expect("send");
         }
-        assert!(stopped_meanwhile(&received, &mut recovery, &mut trace));
+        assert!(stopped_meanwhile(
+            &received,
+            &mut said,
+            &mut recovery,
+            &mut trace
+        ));
         assert_eq!(received.try_recv(), Err(TryRecvError::Empty));
         let (next, _entries) = Trace::for_test(1, &[TraceCategory::Readings]);
         control.send(Control::Trace(next.clone())).expect("send");
-        assert!(!stopped_meanwhile(&received, &mut recovery, &mut trace));
+        assert!(!stopped_meanwhile(
+            &received,
+            &mut said,
+            &mut recovery,
+            &mut trace
+        ));
         assert_eq!(trace, next, "the next capture records to the new trace");
     }
 

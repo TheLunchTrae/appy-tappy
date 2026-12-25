@@ -107,12 +107,11 @@ pub(super) struct FrameReader<E> {
     told: Option<Size>,
     /// Each value's last reading.
     last: Vec<Option<Value>>,
-    /// The problems said for each value since it was last read. They are
-    /// handed to the reader when frames leave the size it reads at, since
-    /// the reader says why values are not read at another size, and taken
-    /// back when they show it again.
+    /// The problems said for each value since it was last read, by the
+    /// captures before this one too. The reader is told when they change.
     problems: Problems,
-    /// Where the reader gives `problems` back.
+    /// Where the reader gives them back after it said why values are not
+    /// read at another size.
     heard: Receiver<Problems>,
     /// The last problem with a frame as a whole.
     frame_problem: Option<String>,
@@ -137,7 +136,7 @@ pub(super) struct FrameReader<E> {
 
 impl<E: From<Reading>> FrameReader<E> {
     /// The handler for the values of `job` as `placed` places them. `heard`
-    /// gives back each value's last problem as the reader said it while
+    /// gives the problems said for each value once the reader said some while
     /// frames showed another size, and `traces` gives the trace to record
     /// to, before the first frame and whenever it changes. `text` starts
     /// the text reader's thread when a value's reference guesses at a
@@ -269,13 +268,11 @@ impl<E: From<Reading>> FrameReader<E> {
     fn resizing(&mut self, size: Size) {
         self.unseen();
         if self.told != Some(size) {
-            // Leaving its size, it hands the reader its problems.
-            let problems = self.told.is_none().then(|| {
+            if self.told.is_none() {
                 self.heard.try_iter().for_each(drop);
-                self.problems.clone()
-            });
+            }
             self.told = Some(size);
-            self.tell(Control::Resizing { size, problems });
+            self.tell(Control::Resizing(size));
         }
     }
 
@@ -284,18 +281,14 @@ impl<E: From<Reading>> FrameReader<E> {
     /// frame.
     fn read_all(&mut self, frame: &Frame<'_>) -> Duration {
         if self.told.take().is_some() {
-            if let Some(problems) = self.heard.try_iter().last()
-                && problems.len() == self.problems.len()
-            {
+            if let Some(problems) = self.heard.try_iter().last() {
                 self.problems = problems;
             }
-            self.tell(Control::Resizing {
-                size: self.placed.size(),
-                problems: None,
-            });
+            self.tell(Control::Resizing(self.placed.size()));
         }
         let mut changes = Vec::new();
         let mut problems = self.guessed(frame.received);
+        let mut news_again = false;
         // The clock is read only when each reading is traced.
         let timed = self.trace.wants(TraceCategory::Readings);
         let session = self.session;
@@ -304,6 +297,7 @@ impl<E: From<Reading>> FrameReader<E> {
             let reading = match self.read(position, frame) {
                 Some(Ok(value)) => {
                     if let Some(said) = self.problems.get_mut(position) {
+                        news_again |= !said.is_empty();
                         said.clear();
                     }
                     if let Some(started) = started {
@@ -343,6 +337,9 @@ impl<E: From<Reading>> FrameReader<E> {
                 changes.push((position, reading));
             }
         }
+        if news_again || !problems.is_empty() {
+            self.tell(Control::Said(self.problems.clone()));
+        }
         let activity = if changes.is_empty() {
             Activity::Steady
         } else {
@@ -374,8 +371,8 @@ impl<E: From<Reading>> FrameReader<E> {
     }
 
     /// Notes whether the reader started this capture again after the last
-    /// one failed, the frame error it logged already, and each value's last
-    /// problem, which a capture started for a new size carries.
+    /// one failed, the frame error it logged already, and the problems said
+    /// for each value.
     pub(super) fn carry(&mut self, recovery: &Recovery, problems: Problems) {
         self.restart = if recovery.problem.is_some() {
             Restart::Waiting
@@ -383,9 +380,7 @@ impl<E: From<Reading>> FrameReader<E> {
             Restart::Done
         };
         self.frame_problem = recovery.frame_error.as_deref().map(frame_problem);
-        if problems.len() == self.problems.len() {
-            self.problems = problems;
-        }
+        self.problems = problems;
     }
 
     /// Says once that frames cannot be read and why, until another problem
@@ -553,7 +548,7 @@ mod tests {
     }
 
     /// The frame handler for `job`'s values placed at `size`, and where the
-    /// reader gives it back each value's last problem.
+    /// reader gives it the problems said for each value.
     fn frames_with(
         job: &Job,
         size: Size,
@@ -728,11 +723,8 @@ mod tests {
         frames.handle(Ok(frame(&image, SMALL)));
         assert_eq!(
             told.try_iter().collect::<Vec<_>>(),
-            [Control::Resizing {
-                size: SMALL,
-                problems: Some(vec![Vec::new()])
-            }],
-            "the reader is told once, and gets the problems"
+            [Control::Resizing(SMALL)],
+            "the reader is told once"
         );
         assert_eq!(
             readings.try_iter().collect::<Vec<_>>(),
@@ -757,11 +749,8 @@ mod tests {
         frames.handle(Ok(frame(&image, WINDOW)));
         assert_eq!(
             told.try_iter().collect::<Vec<_>>(),
-            [Control::Resizing {
-                size: WINDOW,
-                problems: None
-            }],
-            "back at its own size, the reader is told"
+            [Control::Resizing(WINDOW), Control::Said(vec![Vec::new()])],
+            "back at its own size, the reader is told, and that the value was read"
         );
         assert_eq!(
             flags(&readings),
@@ -782,46 +771,32 @@ mod tests {
     }
 
     #[test]
-    fn the_handler_hands_its_problems_to_the_reader_and_takes_them_back() {
+    fn each_size_the_window_passes_is_told_and_back_at_its_own_nothing_is_said_again() {
         let (events, readings) = mpsc::channel::<Reading>();
         let (control, told) = mpsc::channel();
         let job = job(vec![red_at("large", 0, 0), drawn_at("small", 4, 6, SMALL)]);
-        let (mut frames, said) = frames_with(&job, WINDOW, events, control);
+        let mut frames = frames_at(&job, WINDOW, events, control);
         let red = frame_image(2, 2, |_, _| true);
         frames.handle(Ok(frame(&red, WINDOW)));
+        frames.handle(Ok(frame(&red, WINDOW)));
         assert_eq!(problems(&readings), [format!("value 1 {NOT_DRAWN}")]);
-        // A give-back left from an earlier size is dropped when it leaves.
-        said.send(vec![Vec::new(), Vec::new()])
-            .expect("the handler listens");
+        assert_eq!(
+            told.try_iter().collect::<Vec<_>>(),
+            [Control::Said(vec![Vec::new(), vec![NOT_DRAWN.to_owned()]])],
+            "the reader is told what was said, once"
+        );
         frames.handle(Ok(frame(&red, SMALL)));
         let other = Size {
             width: 320,
             height: 240,
         };
         frames.handle(Ok(frame(&red, other)));
+        frames.handle(Ok(frame(&red, WINDOW)));
         assert_eq!(
             told.try_iter().collect::<Vec<_>>(),
-            [
-                Control::Resizing {
-                    size: SMALL,
-                    problems: Some(vec![Vec::new(), vec![NOT_DRAWN.to_owned()]])
-                },
-                Control::Resizing {
-                    size: other,
-                    problems: None
-                }
-            ],
-            "handed once"
+            [SMALL, other, WINDOW].map(Control::Resizing)
         );
-        // The reader said something else about the value meanwhile. Back at
-        // its size the value keeps both as said, so its own reason is not
-        // said again.
-        let both = vec![NOT_DRAWN.to_owned(), OUTSIDE.to_owned()];
-        said.send(vec![Vec::new(), both.clone()])
-            .expect("the handler listens");
-        frames.handle(Ok(frame(&red, WINDOW)));
         assert_eq!(problems(&readings), Vec::<String>::new());
-        assert_eq!(frames.problems, [Vec::new(), both]);
     }
 
     #[test]
@@ -882,43 +857,20 @@ mod tests {
         let red = frame_image(2, 2, |_, _| true);
         frames.handle(Ok(frame(&red, WINDOW)));
         assert_eq!(flags(&readings), [(0, Value::Flag(true))]);
-        assert_eq!(told.try_recv(), Err(TryRecvError::Empty));
+        told.try_iter().for_each(drop);
         assert_eq!(
             frames.handle(outside(SMALL)),
             NextFrame::After(Duration::ZERO)
         );
-        assert_eq!(
-            told.try_recv(),
-            Ok(Control::Resizing {
-                size: SMALL,
-                problems: Some(vec![Vec::new(), vec![NOT_DRAWN.to_owned()]])
-            })
-        );
+        assert_eq!(told.try_recv(), Ok(Control::Resizing(SMALL)));
         readings.try_iter().for_each(drop);
-        // Once SMALL settles, the capture for it carries the problems, so
-        // the value drawn only at the old size says nothing new.
         let mut small = frames_at(&job, SMALL, events, control);
         assert_eq!(
             copied(&small),
             [Region::new(4, 6, 2, 2).expect("not empty")]
         );
-        small.carry(
-            &Recovery::new(),
-            vec![vec![NOT_DRAWN.to_owned()], Vec::new()],
-        );
         small.handle(Ok(frame(&red, SMALL)));
-        assert_eq!(problems(&readings), Vec::<String>::new());
-        let mut fresh = frames_at(&job, SMALL, mpsc::channel().0, mpsc::channel().0);
-        fresh.carry(&Recovery::new(), vec![Vec::new()]);
-        assert_eq!(
-            fresh.problems,
-            [Vec::<String>::new(), Vec::new()],
-            "a list for other values is left out"
-        );
-        let (said, heard) = mpsc::channel::<Reading>();
-        let mut uncarried = frames_at(&job, SMALL, said, mpsc::channel().0);
-        uncarried.handle(Ok(frame(&red, SMALL)));
-        assert_eq!(problems(&heard), [format!("value 0 {NOT_DRAWN}")]);
+        assert_eq!(problems(&readings), [format!("value 0 {NOT_DRAWN}")]);
     }
 
     #[test]
@@ -942,10 +894,7 @@ mod tests {
         frames.handle(Ok(frame(&red, SMALL)));
         let placed = place(&job.plan, SMALL);
         assert!(placed.layout().is_some());
-        assert!(matches!(
-            told.try_recv(),
-            Ok(Control::Resizing { size: SMALL, .. })
-        ));
+        assert!(matches!(told.try_recv(), Ok(Control::Resizing(SMALL))));
         // Its edges at 4 and 6 across scale to 3.2 and 4.8, so 3 to 5, and
         // at 6 and 8 down to 4.8 and 6.4, so 5 to 6: one row. The fix is
         // read exactly where it was drawn.
@@ -1003,7 +952,6 @@ mod tests {
             &events,
         );
         assert_eq!(problems(&readings), Vec::<String>::new(), "said once");
-        assert_eq!(problems_now, [vec![OUTSIDE.to_owned()]]);
         // A value that reads says nothing.
         say_unread(
             &place(&plan(vec![red_at("icon", 0, 0)]), WINDOW),
@@ -1367,7 +1315,7 @@ mod tests {
         );
         let mut recovery = Recovery::new();
         recovery.failed("reading a frame panicked".to_owned(), None, Instant::now());
-        frames.carry(&recovery, Vec::new());
+        frames.carry(&recovery, vec![Vec::new()]);
         let red = frame_image(2, 2, |_, _| true);
         frames.handle(Ok(frame(&red, WINDOW)));
         assert_eq!(
@@ -1388,7 +1336,7 @@ mod tests {
             Some("the copy failed".to_owned()),
             Instant::now(),
         );
-        frames.carry(&recovery, Vec::new());
+        frames.carry(&recovery, vec![Vec::new()]);
         frames.handle(Err(io::Error::other("the copy failed")));
         assert_eq!(problems(&readings), Vec::<String>::new(), "logged already");
         let red = frame_image(2, 2, |_, _| true);

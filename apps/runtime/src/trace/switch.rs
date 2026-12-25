@@ -81,7 +81,7 @@ impl Switch {
         saved: &TraceDef,
         (now, unix_ms): (Instant, u64),
         reports: &Sender<E>,
-        log: &mut Log,
+        log: &mut Option<Log>,
     ) -> Option<Trace>
     where
         E: From<TraceReport> + Send + 'static,
@@ -124,7 +124,7 @@ impl Switch {
 
     /// Stops the trace when its end time has passed at `now`. Returns
     /// [`Trace::OFF`] when it stopped.
-    pub(crate) fn expire(&mut self, now: Instant, log: &mut Log) -> Option<Trace> {
+    pub(crate) fn expire(&mut self, now: Instant, log: &mut Option<Log>) -> Option<Trace> {
         self.reap(log);
         if self.until().is_some_and(|until| until <= now) {
             self.stop(log, "the trace's time is up, so it stopped")
@@ -136,7 +136,7 @@ impl Switch {
     /// Forgets trace `id`, whose writer stopped because it could not write
     /// and told the owner why. Returns [`Trace::OFF`] when that was the
     /// trace that runs; a report from an earlier trace changes nothing.
-    pub(crate) fn failed(&mut self, id: u64, log: &mut Log) -> Option<Trace> {
+    pub(crate) fn failed(&mut self, id: u64, log: &mut Option<Log>) -> Option<Trace> {
         if self
             .running
             .as_ref()
@@ -158,7 +158,7 @@ impl Switch {
     /// Stops the trace that runs, if any, and logs `line`. Returns
     /// [`Trace::OFF`] when one ran. Its writer finishes what its buffer
     /// holds on its own time.
-    fn stop(&mut self, log: &mut Log, line: &str) -> Option<Trace> {
+    fn stop(&mut self, log: &mut Option<Log>, line: &str) -> Option<Trace> {
         let running = self.running.take()?;
         self.stopping.push(running.writer.retire());
         note(log, line);
@@ -167,7 +167,7 @@ impl Switch {
 
     /// Waits for the writers that are done stopping, which takes no time,
     /// and logs any that ended badly.
-    fn reap(&mut self, log: &mut Log) {
+    fn reap(&mut self, log: &mut Option<Log>) {
         let (done, writing) = std::mem::take(&mut self.stopping)
             .into_iter()
             .partition(Stopping::is_finished);
@@ -195,7 +195,7 @@ impl Switch {
     /// Waits for every writer told to stop, for the tests that read their
     /// files, failing the test when one does not stop within a few seconds.
     #[cfg(test)]
-    fn settle(&mut self, log: &mut Log) {
+    fn settle(&mut self, log: &mut Option<Log>) {
         for stopping in std::mem::take(&mut self.stopping) {
             ended(super::within(move || stopping.join()), log);
         }
@@ -213,7 +213,7 @@ impl Switch {
 }
 
 /// Logs how a writer that was told to stop ended, when it ended badly.
-fn ended(joined: io::Result<()>, log: &mut Log) {
+fn ended(joined: io::Result<()>, log: &mut Option<Log>) {
     if let Err(error) = joined {
         note(log, &format!("the trace stopped badly: {error}"));
     }
@@ -260,7 +260,7 @@ mod tests {
 
     struct Scratch {
         folder: PathBuf,
-        log: Log,
+        log: Option<Log>,
     }
 
     impl Scratch {
@@ -268,7 +268,7 @@ mod tests {
             let folder = env::temp_dir().join(format!("appytappy-switch-{name}-{}", process::id()));
             drop(fs::remove_dir_all(&folder));
             fs::create_dir_all(&folder).expect("make the folder");
-            let log = Log::open(&folder.join("logs"), "runtime", LOG_LIMIT).expect("open the log");
+            let log = Log::open(&folder.join("logs"), "runtime", LOG_LIMIT).ok();
             Self { folder, log }
         }
 

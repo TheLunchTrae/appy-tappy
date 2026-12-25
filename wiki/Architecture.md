@@ -341,7 +341,8 @@ the uninstaller cleans it up.
 
 The runtime's log is its only output, so when rotating or opening the file
 fails, such as while another program holds it open, it keeps writing to the
-file it has and tries again with the next line. Only the copy that holds the
+file it has and tries again with the next line. When the log cannot be opened
+as the runtime starts, the runtime works without one. Only the copy that holds the
 single-instance guard rotates it. `Log` in `appytappy-platform` writes and
 rotates both programs' logs; the setup app writes `setup.log` only while
 **Show debug details** is on.
