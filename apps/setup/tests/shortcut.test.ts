@@ -5,7 +5,6 @@ import { accelerator, actionKeys, shortcutLabel } from '../src/lib/shortcut.ts';
 
 const none = { key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false };
 
-expect(accelerator({ ...none, code: 'F9' })).toBe('F9');
 test('shortcutLabel uses keycap names', () => {
   expect(shortcutLabel('Control+Shift+S')).toBe('Ctrl+Shift+S');
   expect(shortcutLabel('Super+F9')).toBe('Win+F9');

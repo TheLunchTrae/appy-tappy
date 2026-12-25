@@ -52,10 +52,10 @@ export function useStateSelections(
   const shownRegion = useRef(draft.region);
   shownRegion.current = draft.region;
   useEffect(() => {
-    if (draft.kind !== 'state') {
-      return undefined;
-    }
-    const stale = states.filter((state) => state.steps.length > 0 && madeFor(selections, state, colorMatch) === null);
+    const stale =
+      draft.kind === 'state'
+        ? states.filter((state) => state.steps.length > 0 && madeFor(selections, state, colorMatch) === null)
+        : [];
     if (stale.length === 0) {
       setError(null);
       return undefined;
