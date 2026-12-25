@@ -64,7 +64,7 @@ export interface Taken {
 }
 
 /** A screenshot's pixels: small for its thumbnail, and at its own size. */
-export interface Pixels {
+interface Pixels {
   readonly thumb: Picture;
   readonly picture: Picture;
 }
@@ -78,7 +78,7 @@ async function fetchShot(index: number): Promise<readonly [Picture | null, Pictu
  * The pixels of the screenshot `index`, as `fetch` gets them. Rejects when either does not arrive, so a screenshot
  * is listed only once it has them.
  */
-export async function arrive(
+async function arrive(
   index: number,
   fetch: (index: number) => Promise<readonly [Picture | null, Picture | null]> = fetchShot,
 ): Promise<Pixels> {

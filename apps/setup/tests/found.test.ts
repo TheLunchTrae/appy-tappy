@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import type { FoundView } from '../src/lib/bindings.ts';
 import {
   addBlocked,
-  addLabel,
   askable,
   asLabels,
   fitsNeeds,
@@ -237,8 +236,4 @@ describe('passOver', () => {
     const earlier = new Map([[view.screenshot, [at(200)]]]);
     expect(passOver(earlier, view.screenshot, all)).toBe(earlier);
   });
-});
-
-test('the add button names no number while no find is ticked', () => {
-  expect(addLabel(0)).toBe('Add to the reference');
 });

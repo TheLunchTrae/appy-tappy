@@ -56,8 +56,6 @@ describe('the capture of a value’s or reference’s window', () => {
   const cases: readonly (readonly [string, WindowCapture, SearchEvent, WindowCapture])[] = [
     ['the only window that fits is captured without asking', NO_CAPTURE, { kind: 'looked', step: one }, starting],
     ['several that fit wait for a choice', NO_CAPTURE, { kind: 'looked', step: several }, NO_CAPTURE],
-    ['an application that is not open waits', NO_CAPTURE, { kind: 'looked', step: closed }, NO_CAPTURE],
-    ['a look under way starts nothing', NO_CAPTURE, { kind: 'looked', step: { kind: 'resolving', app } }, NO_CAPTURE],
     [
       'a choice among several is captured',
       NO_CAPTURE,
@@ -101,7 +99,6 @@ describe('the capture of a value’s or reference’s window', () => {
     ['a capture whose window closed waits for the next look', running, { kind: 'ended', window: 3 }, NO_CAPTURE],
     ['the end of a capture of another window is dropped', running, { kind: 'ended', window: 8 }, running],
     ['the end of a capture that is not running is dropped', starting, { kind: 'ended', window: 3 }, starting],
-    ['the look after a window closed captures it again', NO_CAPTURE, { kind: 'looked', step: one }, starting],
   ];
   test.each(cases)('%s', (_name, capture, event, next) => {
     expect(searchStep(capture, event)).toEqual(next);

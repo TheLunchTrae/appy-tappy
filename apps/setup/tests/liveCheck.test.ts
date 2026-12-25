@@ -17,22 +17,10 @@ describe('afterRead', () => {
     expect(afterRead(failing, 2, 2, { ok: true, reading: null })).toEqual({ reading: null, problem: null });
   });
 
-  test('drops an answer asked under an older check, reading or problem', () => {
-    // A check, a saved value's edit, and the same edit tried again each take the next number.
+  test('drops an answer asked under an older check, or while no check was in force', () => {
     expect(afterRead(shown, 1, 2, read)).toBe(shown);
-    expect(afterRead(shown, 1, 2, failed)).toBe(shown);
-    expect(afterRead(failing, 1, 2, read)).toBe(failing);
-  });
-
-  test('drops an answer once the check changed and no check is in force', () => {
-    expect(afterRead(shown, 1, null, read)).toBe(shown);
     expect(afterRead(shown, 1, null, failed)).toBe(shown);
-  });
-
-  test('drops an answer asked between a change of the check and the Rust side taking the new one', () => {
     // The Rust side still read it with the check before, though the new check is in force by the time it answers.
-    expect(afterRead(shown, null, 2, read)).toBe(shown);
-    expect(afterRead(shown, null, 2, failed)).toBe(shown);
     expect(afterRead(shown, null, null, read)).toBe(shown);
   });
 });

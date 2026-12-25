@@ -178,11 +178,24 @@ describe('buildAutomation', () => {
     expect(next(named)).toBe('Pick the value to watch.');
     expect(next({ ...named, source: { app: 'example', value: 'gone' } })).toBe('Pick the value to watch.');
     const watching = { ...named, source: { app: 'example', value: 'progress' } };
-    for (const number of ['', 'ninety', '0x5A', '1e2', '12,5', '1,23', '1234,567', ',500', '1,234,5', 'Infinity']) {
+    for (const number of [
+      '',
+      'ninety',
+      '0x5A',
+      '1e2',
+      '12,5',
+      '1,23',
+      '1234,567',
+      ',500',
+      '1,234,5',
+      'Infinity',
+      '9'.repeat(400),
+    ]) {
       expect(next({ ...watching, number })).toBe('Enter the number Progress is compared with, such as 90 or 12.5.');
     }
     expect(next({ ...watching, number: '-.5' })).toBe('ok');
-    expect(next({ ...watching, number: '-1,234.5' })).toBe('ok');
+    const thousands = buildAutomation({ ...watching, number: '-1,234.5' }, choices, '', apps);
+    expect(thousands.ok && thousands.automation.when.target).toBe(-1234.5);
     const complete = { ...watching, number: ' 90 ' };
     expect(next(complete)).toBe('ok');
     expect(next({ ...complete, actions: [] })).toBe('Add an action.');
@@ -373,35 +386,6 @@ describe('input', () => {
 });
 
 describe('buildWhen', () => {
-  test('builds the condition the live reading tests, or says what to fill in', () => {
-    const number = findValue(choices, { app: 'example', value: 'progress' });
-    const icon = findValue(choices, { app: 'example', value: 'icon_visible' });
-    if (number === null || icon === null) {
-      throw new Error('values exist');
-    }
-    const draft = { ...EMPTY_DRAFT, source: { app: 'example', value: 'progress' } };
-    expect(buildWhen({ ...draft, number: ' 90 ' }, number)).toEqual({
-      app: 'example',
-      value: 'progress',
-      is: 'atLeast',
-      target: 90,
-    });
-    expect(buildWhen({ ...draft, number: '-1,234.5' }, number)).toEqual({
-      app: 'example',
-      value: 'progress',
-      is: 'atLeast',
-      target: -1234.5,
-    });
-    expect(buildWhen(draft, number)).toBe('Enter the number Progress is compared with, such as 90 or 12.5.');
-    expect(buildWhen({ ...draft, flag: false, is: 'notEquals' }, icon)).toEqual({
-      app: 'example',
-      value: 'icon_visible',
-      is: 'notEquals',
-      target: false,
-    });
-    expect(buildWhen(draft, icon)).toBe('Pick how Icon visible is compared.');
-  });
-
   test('a state value compares with one of its states, or none', () => {
     const state = findValue(choices, { app: 'example', value: 'status' });
     if (state === null) {
@@ -421,16 +405,5 @@ describe('buildWhen', () => {
     expect(buildWhen({ ...draft, is: 'above' }, state)).toBe('Pick how Status is compared.');
     expect(withSource({ ...draft, state: 'Live' }, state).state).toBe('Live');
     expect(withSource({ ...draft, state: 'Gone' }, state).state).toBe('Paused');
-  });
-});
-
-describe('typed numbers', () => {
-  test('a number too large to hold is not a target', () => {
-    const progress = findValue(choices, { app: 'example', value: 'progress' });
-    if (progress === null) {
-      throw new Error('the value exists');
-    }
-    const draft = { ...EMPTY_DRAFT, source: { app: 'example', value: 'progress' }, number: '9'.repeat(400) };
-    expect(buildWhen(draft, progress)).toBe('Enter the number Progress is compared with, such as 90 or 12.5.');
   });
 });

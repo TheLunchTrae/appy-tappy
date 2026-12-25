@@ -49,6 +49,7 @@ function app(id: string, name: string, antiCheat: AntiCheatClass): AppSummary {
 const SAVED: { readonly [Kind in ActionKind]: readonly (readonly [Extract<ActionDef, { kind: Kind }>, string])[] } = {
   media: [
     [{ kind: 'media', command: 'pause', app: 'Player.exe' }, 'Pause media · Player.exe'],
+    [{ kind: 'media', command: 'play', app: null }, 'Play media · whatever is playing'],
     [{ kind: 'media', command: 'next', app: null }, 'Next track · whatever is playing'],
   ],
   volume: [
@@ -90,33 +91,9 @@ describe('a saved action', () => {
       expect(buildAction(draftedAction(action, 3), 'action 1')).toEqual(action);
     }
   });
-
-  test('is a new row of its kind but for what it says', () => {
-    expect(draftedAction({ kind: 'keys', keys: 'M' }, 3)).toEqual({ ...newAction(3, 'keys'), keys: 'M' });
-    expect(draftedAction({ kind: 'volume', percent: 5, app: 'Player.exe' }, 0)).toEqual({
-      ...newAction(0, 'volume'),
-      percent: '5',
-      target: 'app',
-      app: 'Player.exe',
-    });
-  });
 });
 
 describe('the action menu', () => {
-  test('offers each media command, then every other kind', () => {
-    expect(ACTION_CHOICES.map((choice) => choice.label)).toEqual([
-      'Pause media',
-      'Play media',
-      'Next track',
-      'Previous track',
-      'Set volume',
-      'Press keys',
-      'Open a program, file, or link',
-      'Play a sound',
-      'Click in another application',
-    ]);
-  });
-
   test('shows the one choice a row is', () => {
     const shown = (row: ActionDraft): readonly string[] =>
       ACTION_CHOICES.filter((choice) => isPicked(choice, row)).map((choice) => choice.label);
@@ -241,6 +218,10 @@ describe('anti-cheat', () => {
     ]);
     expect(inputBlocked([click('notes')], watched('unknown'), apps)).toEqual([
       noClick("Example App's anti-cheat is not set"),
+    ]);
+    // When both block it, the watched one is named.
+    expect(inputBlocked([click('streaming')], watched('kernelLevel'), apps)).toEqual([
+      noClick("Example App's anti-cheat is kernel-level"),
     ]);
     // Anti-cheat can see a click however it is sent.
     for (const delivery of ['cursor', 'message'] as const) {

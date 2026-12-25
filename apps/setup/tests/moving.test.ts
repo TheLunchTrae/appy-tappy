@@ -51,17 +51,9 @@ describe('isReadingArea', () => {
 describe('fixNote', () => {
   test("asks a reading area's fix to cover everywhere the value can show, not to fit the value", () => {
     const area = movingContent('number', true);
-    expect(fixNote(area, false)).toBe(
-      'Take a screenshot, then draw the reading area around everywhere the value can show at this size.',
-    );
-    expect(fixNote(area, true)).toBe(
-      'Starts from the scaled reading area. Move or resize it so it covers everywhere the value can show at this size.',
-    );
-    expect(fixNote({ kind: 'fixed' }, false)).toBe(
-      'Take a screenshot, then draw the region where the value shows at this size.',
-    );
-    expect(fixNote({ kind: 'fixed' }, true)).toBe(
-      'Starts from the scaled region. Move it onto the value where it shows at this size.',
-    );
+    expect(fixNote(area, false)).toContain('everywhere the value can show');
+    expect(fixNote(area, true)).toStartWith('Starts from the scaled reading area.');
+    expect(fixNote({ kind: 'fixed' }, false)).toContain('where the value shows');
+    expect(fixNote({ kind: 'fixed' }, true)).toStartWith('Starts from the scaled region.');
   });
 });

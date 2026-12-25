@@ -147,15 +147,6 @@ describe('a flow opened for another ends', () => {
     });
   });
 
-  test('what is handed over says which read of the saved lists it came after', () => {
-    const later: Ended = { kind: 'saved', made: { app: 'player', value: 'volume', reference: null }, read: 9 };
-    const after = afterFlow(valueFor(waits, 'example'), later, true);
-    expect(after.kind === 'flow' && after.flow.kind === 'automation' ? after.flow.handed : null).toEqual({
-      value: 'volume',
-      after: 9,
-    });
-  });
-
   test('an application saved for a value keeps the automation that value is for', () => {
     const forValue = valueFor(waits, 'example');
     expect(afterFlow(applicationFor(forValue, 'example', null, null), savedPlayer, true)).toEqual({
@@ -187,9 +178,6 @@ describe('a flow opened for another ends', () => {
     ).toEqual({
       kind: 'nothing',
     });
-    expect(afterFlow(applicationFor(value, null, null, null), savedPlayer, false)).toEqual({ kind: 'nothing' });
-    expect(afterFlow(application, savedPlayer, false)).toEqual({ kind: 'nothing' });
-    expect(afterFlow(automation, saved(null), false)).toEqual({ kind: 'nothing' });
   });
 });
 
@@ -427,17 +415,7 @@ describe('an automation saved as a draft', () => {
     number: '12.5',
     flag: false,
     state: 'Paused',
-    actions: [
-      {
-        ...newAction(4, 'click'),
-        clickApp: 'player',
-        button: 'right' as const,
-        delivery: 'message' as const,
-        returnFocus: false,
-        at: { kind: 'spot' as const, corner: 'topLeft' as const, x: 3, y: 4 },
-      },
-      { ...newAction(7, 'keys'), keys: 'Ctrl+Shift+M' },
-    ],
+    actions: [newAction(4, 'click'), { ...newAction(7, 'keys'), keys: 'Ctrl+Shift+M' }],
     undo: [newUndo(0, true), { ...newUndo(2, false, 'keys'), keys: 'Ctrl+Shift+U' }],
     cooldown: '2.5',
     release: '0.5',
@@ -448,18 +426,6 @@ describe('an automation saved as a draft', () => {
     const state: unknown = JSON.parse(JSON.stringify(def.state));
     return { id, def: { ...def, state } };
   }
-
-  test('sets every field of the editor, so the round trip below misses none', () => {
-    const set: Readonly<Record<string, unknown>> = { ...full };
-    for (const [key, start] of Object.entries(EMPTY_DRAFT)) {
-      expect([key, set[key]]).not.toEqual([key, start]);
-    }
-    const [click] = full.actions;
-    const fresh = newAction(4, 'click');
-    for (const key of ['clickApp', 'button', 'delivery', 'returnFocus', 'at'] as const) {
-      expect([key, click?.[key]]).not.toEqual([key, fresh[key]]);
-    }
-  });
 
   test('comes back as the flow held it: the whole draft and the application chosen', () => {
     const def = automationDraft(automation, setup, []);

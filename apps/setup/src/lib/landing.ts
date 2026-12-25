@@ -6,7 +6,7 @@ import type { ChooserStep } from './picker.ts';
 import type { WatchStep } from './watch.ts';
 
 /** A control of the automation editor's When card that can take the focus. */
-export type WatchControl = 'application' | 'add-application' | 'new-value' | 'value' | 'comparison';
+type WatchControl = 'application' | 'add-application' | 'new-value' | 'value' | 'comparison';
 
 /**
  * The control of the automation editor that takes the focus at `step`. Null while what was saved is still read,
@@ -31,7 +31,7 @@ export function editorLanding(step: WatchStep): WatchControl | null {
 }
 
 /** A control of the picker that can take the focus. */
-export type PickerControl = 'add-application' | 'refresh';
+type PickerControl = 'add-application' | 'refresh';
 
 /**
  * The control of the picker that takes the focus at `step`. Null while the look is under way, and when the only

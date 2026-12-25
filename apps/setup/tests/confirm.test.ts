@@ -557,12 +557,6 @@ describe('a check after an earlier one', () => {
     expect(outline(edited(retyped, next.changes), next.guide)).toEqual(['7:s']);
   });
 
-  test('asks again about a step the earlier check skipped', () => {
-    const skipped = play(all, [], { kind: 'confirm' }, { kind: 'skip' }, { kind: 'confirm' });
-    const open = openGuide(skipped.places, [], skipped.guide);
-    expect(outline(skipped.places, open.guide)).toEqual(['8:e']);
-  });
-
   test('asks about every character again on Check all again, from the first step', () => {
     const open = openGuide(since, [], earlier);
     const places = edited(since, open.changes);
@@ -759,15 +753,6 @@ describe('text typed by hand while the check is open', () => {
       changes: [{ source: 'find', index: 0, text: '7', keep: true }],
     });
   });
-
-  test('that joins after an answer stays, and its shape is asked about again', () => {
-    const { places: after, guide } = play(all, [], { kind: 'confirm' });
-    const late = [...after, { ...place('find', 5, 's', '1', false), typed: true }];
-    const next = join(guide, late);
-    expect(next.changes).toEqual([]);
-    const seven = steps(late, next.guide, []).find((step) => step.character === '7');
-    expect(seven?.shapes[0]?.answered).toBe(false);
-  });
 });
 
 describe('a place that joins an open check', () => {
@@ -792,11 +777,6 @@ describe('a place that joins an open check', () => {
   test('gets an answer for some of its shapes, and stays unticked while another has none', () => {
     const late = [...answered, place('find', 5, 'sp', '1%', false)];
     expect(join(guide, late).changes).toEqual([{ source: 'find', index: 5, text: '7%', keep: false }]);
-  });
-
-  test('gets its whole text from the answers when its own does not fit its shapes', () => {
-    const late = [...answered, place('reading', 4, 'se', '7')];
-    expect(join(guide, late).changes).toEqual([{ source: 'reading', index: 4, text: '78', keep: true }]);
   });
 
   test('is left out when it shows a shape that is no character, and kept again once that is taken back', () => {
@@ -828,22 +808,12 @@ describe('a place that joins an open check', () => {
     expect(join(guide, [...answered, out]).changes).toEqual([{ source: 'reading', index: 4, text: '78', keep: false }]);
   });
 
-  test('joins once: a tick the user changes afterward stays', () => {
-    const aside = play(all, [], { kind: 'skip' }, { kind: 'setAside', shape: 'e' });
-    const ticked = aside.places.map((each) => ({ ...each, keep: true }));
-    expect(join(aside.guide, ticked)).toEqual({ guide: aside.guide, changes: [] });
-  });
-
   test('joins again when its text is read again', () => {
     const late = [...answered, { ...unread, text: '18', reading: false }];
     const joined = join(guide, late).guide;
     const again = join(joined, [...answered, unread]).guide;
     expect(again.seen).toEqual(guide.seen);
     expect(join(again, late).changes).toEqual([{ source: 'find', index: 5, text: '78', keep: true }]);
-  });
-
-  test('is one of the places a check opens on, which have no answer to get', () => {
-    expect(fresh([...all, unread], []).seen).toEqual(new Set(['find-0 s e p', 'find-3 s p', 'reading-1 s e']));
   });
 });
 

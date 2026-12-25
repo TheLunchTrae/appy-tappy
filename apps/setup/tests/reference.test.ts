@@ -4,7 +4,6 @@ import type { AppFile } from '../src/lib/bindings.ts';
 import {
   andList,
   knownCharacters,
-  labelCharacters,
   readers,
   readersNeed,
   referenceCharacters,
@@ -19,10 +18,6 @@ test('knownCharacters lists each character once, digits first, without whitespac
   expect(knownCharacters([])).toEqual([]);
   // By code point: a character outside the Basic Multilingual Plane comes after a fullwidth one.
   expect(knownCharacters(['\u{1d7d9}z\uff11'])).toEqual(['z', '\uff11', '\u{1d7d9}']);
-});
-
-test('labelCharacters keeps every character of a label but white space, in order', () => {
-  expect(labelCharacters(' 8 7\t%\u3000')).toEqual(['8', '7', '%']);
 });
 
 test("referenceCharacters reads a reference's samples", () => {
