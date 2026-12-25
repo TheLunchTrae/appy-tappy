@@ -43,11 +43,10 @@
 //! fail, and when reading a frame panics, which the capture's frame handler
 //! catches so it does not end the capture's thread without a word. After a
 //! capture ends this way, the reader waits before it captures again, with a
-//! [`Backoff`] that starts at a second and doubles up to [`RESTART_WAIT_MAX`]
-//! while each new capture ends before it reads a frame, which a frame whose
-//! reading panicked is not, and logs why once
-//! until the reason changes. While capturing, the reader
-//! checks every [`CHECK_AGAIN`] that the window still shows and still fits
+//! [`Backoff`] that starts at a second and doubles up to half a minute while
+//! each new capture ends before it reads a frame, which a frame whose reading
+//! panicked is not, and logs why once until the reason changes. While
+//! capturing, the reader checks every [`CHECK_AGAIN`] that the window still shows and still fits
 //! the application best, because a hidden window sends no frames and no
 //! close, and the application may open a better window, such as its main
 //! window after a launcher. While no window fits, the window it would read
@@ -98,9 +97,6 @@ pub(crate) const CHECK_AGAIN: Duration = Duration::from_secs(2);
 
 /// How many frames in a row may fail before the capture starts again.
 const RESTART_AFTER: u32 = 5;
-
-/// The longest wait before a capture whose frames keep failing starts again.
-const RESTART_WAIT_MAX: Duration = Duration::from_secs(30);
 
 /// What a reader reads.
 #[derive(Debug, Clone, PartialEq)]
@@ -249,7 +245,7 @@ impl Recovery {
                 backoff.failed_again(now);
                 *backoff
             },
-            None => *self.backoff.insert(Backoff::up_to(now, RESTART_WAIT_MAX)),
+            None => *self.backoff.insert(Backoff::new(now)),
         };
         self.problem = Some(problem);
         self.frame_error = frame_error;
@@ -895,7 +891,10 @@ mod tests {
         for _ in 0..10 {
             failed(&mut recovery, "gone");
         }
-        assert_eq!(failed(&mut recovery, "gone"), (RESTART_WAIT_MAX, false));
+        assert_eq!(
+            failed(&mut recovery, "gone"),
+            (Duration::from_secs(30), false)
+        );
         recovery.recovered();
         assert_eq!(
             failed(&mut recovery, "gone"),
