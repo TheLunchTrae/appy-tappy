@@ -73,6 +73,8 @@ describe('cropPicture', () => {
     expect(crop?.width).toBe(2);
     expect(crop?.height).toBe(2);
     expect([...(crop?.data ?? [])].filter((_, index) => index % 4 === 0)).toEqual([1, 2, 4, 5]);
+    // A box can start at the picture's own corner.
+    expect([...(cropPicture(picture, { x: 0, y: 0, width: 1, height: 1 })?.data ?? [])]).toEqual([0, 0, 0, 0]);
   });
 
   test('refuses a box that reaches outside the picture or holds no pixel', () => {

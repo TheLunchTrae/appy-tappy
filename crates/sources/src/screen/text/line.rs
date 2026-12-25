@@ -132,13 +132,16 @@ mod tests {
 
     #[test]
     fn the_line_is_the_text_s_rows_in_black_on_white_with_a_margin() {
-        // Text two by two with a gap in its second row, and a stray pixel
-        // above it, further left.
-        let line = Line::of(&ink(&["#...", "....", "....", "..##", "...#"])).expect("ink");
+        // Text two by two with a gap in its second row, a mark one blank row
+        // under it, and a stray pixel above it, further left.
+        let line = Line::of(&ink(&[
+            "#...", "....", "....", "..##", "...#", "....", "..#.",
+        ]))
+        .expect("ink");
         assert_eq!(
             (line.width, line.height),
-            (6, 6),
-            "two by two and a margin of two"
+            (6, 8),
+            "two by four with the mark, and a margin of two"
         );
         let black: Vec<usize> = line
             .pixels
@@ -146,7 +149,7 @@ mod tests {
             .enumerate()
             .filter_map(|(index, &pixel)| (pixel == 0).then_some(index))
             .collect();
-        assert_eq!(black, [14, 15, 21], "the stray pixel is no part of it");
+        assert_eq!(black, [14, 15, 21, 32], "the stray pixel is no part of it");
         assert!(line.pixels.iter().all(|&pixel| pixel == 0 || pixel == 255));
     }
 

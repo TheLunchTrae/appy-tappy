@@ -416,15 +416,35 @@ impl<'ast> Visit<'ast> for ModuleWalk<'_> {
     fn visit_expr_const(&mut self, _: &'ast syn::ExprConst) {}
 
     fn visit_macro(&mut self, call: &'ast syn::Macro) {
-        if let Some(segment) = call.path.segments.last()
-            && ASSERTION_MACROS.contains(&plain_name(&segment.ident).as_str())
-            && !self.test
-        {
+        let asserts = call
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| is_assertion_macro(&segment.ident))
+            || calls_assertion(&call.tokens);
+        if asserts && !self.test {
             self.report(
                 "calls assert!, assert_eq!, or assert_ne! outside test code; return a typed error instead",
             );
         }
     }
+}
+
+fn is_assertion_macro(identifier: &proc_macro2::Ident) -> bool {
+    ASSERTION_MACROS.contains(&plain_name(identifier).as_str())
+}
+
+/// Whether the arguments of a macro call, or the rules of a macro definition,
+/// call an assertion macro at any depth.
+fn calls_assertion(tokens: &TokenStream) -> bool {
+    let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
+    trees.iter().enumerate().any(|(index, tree)| match tree {
+        TokenTree::Ident(name) => {
+            is_assertion_macro(name) && is_punct(trees.get(index.saturating_add(1)), '!')
+        },
+        TokenTree::Group(group) => calls_assertion(&group.stream()),
+        TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+    })
 }
 
 fn is_punct(token: Option<&TokenTree>, character: char) -> bool {
@@ -864,11 +884,13 @@ fn lint_group_names(help: &str) -> Vec<String> {
 
 /// Files of a fixture package, each with the problem its source has, which is
 /// empty for one that keeps the policy.
-const MODULE_FIXTURES: [(&str, &str, &str); 23] = [
+const MODULE_FIXTURES: [(&str, &str, &str); 25] = [
     (
         "src/lib.rs",
         "#![cfg_attr(true, expect(dead_code, reason = \"\"))]
         mod asserts;
+        mod asserts_in_call;
+        mod asserts_in_macro;
         mod exempt;
         mod inline { mod deeper; }
         mod lost;
@@ -892,6 +914,16 @@ const MODULE_FIXTURES: [(&str, &str, &str); 23] = [
         "calls assert!",
     ),
     (
+        "src/asserts_in_call.rs",
+        "commands! { first = |owner| { assert!(owner.ready()); owner.run() }; }",
+        "calls assert!",
+    ),
+    (
+        "src/asserts_in_macro.rs",
+        "macro_rules! check { ($a:expr) => { assert_eq!($a, 1) }; }",
+        "calls assert!",
+    ),
+    (
         "src/exempt.rs",
         "#![expect(dead_code, reason = \"no panic lint\")]
         const _: () = assert!(true);
@@ -901,7 +933,7 @@ const MODULE_FIXTURES: [(&str, &str, &str); 23] = [
             #[expect(clippy::unwrap_used, reason = \"\")]
             fn f() { const { assert!(true) }; debug_assert!(true); }
             #[cfg(test)]
-            fn t() { assert!(true); }
+            fn t() { proptest! { assert!(true); } }
         }
         #[tokio::test]
         async fn t() { assert_eq!(1, 1); }

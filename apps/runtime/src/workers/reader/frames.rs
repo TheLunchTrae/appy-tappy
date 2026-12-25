@@ -746,7 +746,7 @@ mod tests {
         let (events, readings) = mpsc::channel::<Reading>();
         let (control, told) = mpsc::channel();
         let job = job(vec![red_at("large", 0, 0), drawn_at("small", 4, 6, SMALL)]);
-        let mut frames = frames_at(&job, WINDOW, events, control);
+        let (mut frames, said) = frames_with(&job, WINDOW, events, control);
         let red = frame_image(2, 2, |_, _| true);
         frames.handle(Ok(frame(&red, WINDOW)));
         frames.handle(Ok(frame(&red, WINDOW)));
@@ -756,6 +756,9 @@ mod tests {
             [Control::Said(vec![Vec::new(), vec![NOT_DRAWN.to_owned()]])],
             "the reader is told what was said, once"
         );
+        // What the reader said at an earlier size came too late to count.
+        said.send(vec![Vec::new(), Vec::new()])
+            .expect("the handler listens");
         frames.handle(Ok(frame(&red, SMALL)));
         let other = Size::new(320, 240);
         frames.handle(Ok(frame(&red, other)));

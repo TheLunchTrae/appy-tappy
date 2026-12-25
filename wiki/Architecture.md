@@ -180,8 +180,9 @@ Each thread below is a plain `std::thread`, and each channel is a
   [Actions](Actions.md#clicks)).
 - **Reload watch.** Waits on the named event `Local\AppyTappy.Reload`, which
   the setup app sets after each save that changes what the runtime runs, and
-  sends `Reload`. The owner reads the settings, then the saved applications
-  and automations, again. An application starts over, undoing what its
+  sends `Reload`. Nothing stops this worker: it ends with the program.
+  The owner reads the settings, then the saved applications and automations,
+  again. An application starts over, undoing what its
   automations changed first, only when what it runs changed: its window
   match, its values' checks or its automations' rules. Renaming the
   application, a value or an automation, or marking its values as checked,

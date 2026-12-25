@@ -11,22 +11,31 @@ const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
 /// When to try again something that failed: a second after the first
-/// failure, and twice as long after each later one, up to half a minute.
+/// failure, and twice as long after each later one, up to half a minute or
+/// the longest wait [`Backoff::up_to`] gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Backoff {
     /// The earliest time to try again.
     retry_at: Instant,
     /// How long the next failure waits.
     wait: Duration,
+    longest: Duration,
 }
 
 impl Backoff {
     /// Starts waiting after the first failure, at `now`.
     #[must_use]
     pub fn new(now: Instant) -> Self {
+        Self::up_to(now, LONGEST_WAIT)
+    }
+
+    /// As [`Backoff::new`], but later waits grow up to `longest`.
+    #[must_use]
+    pub fn up_to(now: Instant, longest: Duration) -> Self {
         Self {
             retry_at: now.checked_add(FIRST_WAIT).unwrap_or(now),
             wait: FIRST_WAIT.saturating_mul(2),
+            longest,
         }
     }
 
@@ -45,7 +54,7 @@ impl Backoff {
     /// Waits longer after another failure, at `now`.
     pub fn failed_again(&mut self, now: Instant) {
         self.retry_at = now.checked_add(self.wait).unwrap_or(now);
-        self.wait = self.wait.saturating_mul(2).min(LONGEST_WAIT);
+        self.wait = self.wait.saturating_mul(2).min(self.longest);
     }
 }
 
