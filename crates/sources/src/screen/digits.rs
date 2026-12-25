@@ -26,6 +26,7 @@ use super::{Image, Region, Rgb, Size};
 pub(crate) mod drawn;
 mod ink;
 mod layers;
+mod pieces;
 mod shade;
 mod shape;
 
@@ -121,8 +122,8 @@ struct Sight {
 
 impl Sight {
     fn sample(&self, layers: &Layers, mark: &Mark) -> Sample {
-        let share = |x, y| layers.share(self.layer, &self.ink, x, y);
-        Sample::of(share, &mark.bounds, mark.place)
+        let shares = layers.shares(self.layer, &self.ink, &mark.bounds.grown());
+        Sample::of(&shares, &mark.bounds, mark.place)
     }
 
     fn samples<'a>(&'a self, layers: &'a Layers) -> impl Iterator<Item = Sample> + 'a {
@@ -1111,12 +1112,18 @@ impl Ranked {
         // are kept: `best` and `next`.
         let mut next: Option<GlyphScore> = None;
         for glyph in glyphs {
-            let score = GlyphScore::of(look, glyph);
+            // A glyph no closer than `next` is neither.
+            let limit = next.map_or(u16::MAX, |next| next.distance);
+            let Some(distance) = look.distance_below(&glyph.look, limit) else {
+                continue;
+            };
+            let score = GlyphScore {
+                character: glyph.character,
+                distance,
+            };
             match best {
                 Some(closest) if score.distance >= closest.distance => {
-                    if score.character != closest.character
-                        && next.is_none_or(|next| score.distance < next.distance)
-                    {
+                    if score.character != closest.character {
                         next = Some(score);
                     }
                 },

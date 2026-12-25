@@ -4,7 +4,7 @@
 //! setup app's search for text of a size. So they agree about which rows
 //! are the line.
 
-use std::ops::Range;
+use std::ops::{BitOrAssign, Range};
 
 use super::super::Size;
 
@@ -44,13 +44,12 @@ impl Ink {
 
     /// How many pixels of row `y` in `columns` are ink. The columns and
     /// rows outside the image hold none.
-    pub(super) fn count(&self, columns: Range<u32>, y: u32) -> usize {
+    pub(super) fn count(&self, columns: Range<u32>, y: u32) -> u32 {
         self.row(y)
             .get(index(columns.start)..index(columns.end.min(self.size.width)))
             .unwrap_or_default()
             .iter()
-            .filter(|&&inked| inked)
-            .count()
+            .fold(0, |count: u32, &inked| count.wrapping_add(u32::from(inked)))
     }
 
     /// Row `y`, or no pixels outside the image.
@@ -62,12 +61,23 @@ impl Ink {
             .unwrap_or_default()
     }
 
+    /// Whether each pixel of row `y` is ink or has ink beside it, corners
+    /// included.
+    pub(super) fn beside(&self, y: u32) -> Vec<bool> {
+        let mut beside = vec![false; index(self.size.width)];
+        for y in y.saturating_sub(1)..=y.saturating_add(1) {
+            let row = self.row(y);
+            merge(&mut beside, row);
+            merge(&mut beside, row.get(1..).unwrap_or_default());
+            merge(beside.get_mut(1..).unwrap_or_default(), row);
+        }
+        beside
+    }
+
     pub(super) fn columns(&self, rows: Range<u32>) -> Vec<bool> {
         let mut columns = vec![false; index(self.size.width)];
         for y in rows {
-            for (column, &inked) in columns.iter_mut().zip(self.row(y)) {
-                *column |= inked;
-            }
+            merge(&mut columns, self.row(y));
         }
         columns
     }
@@ -78,8 +88,8 @@ impl Ink {
     /// line. `None` without ink there.
     #[must_use]
     pub fn line(&self, columns: Range<u32>, rows: Range<u32>) -> Option<Range<u32>> {
-        let mut best: Option<(Range<u32>, usize)> = None;
-        let mut run: Option<(Range<u32>, usize)> = None;
+        let mut best: Option<(Range<u32>, u32)> = None;
+        let mut run: Option<(Range<u32>, u32)> = None;
         let end = rows.end;
         // The row past the last ends a run that reaches the bottom edge.
         for y in rows.chain([end]) {
@@ -99,6 +109,14 @@ impl Ink {
             }
         }
         best.map(|(line, _)| line)
+    }
+}
+
+/// Merges each of `more` into the one of `held` in its place: a mark into a
+/// mark, and bits into bits.
+pub(super) fn merge<Bits: Copy + BitOrAssign>(held: &mut [Bits], more: &[Bits]) {
+    for (held, &more) in held.iter_mut().zip(more) {
+        *held |= more;
     }
 }
 
@@ -142,6 +160,28 @@ mod tests {
         assert_eq!(ink.count(0..u32::MAX, 1), 2, "cut at the right edge");
         assert_eq!(ink.count(4..9, 1), 0, "past the right edge");
         assert_eq!(ink.count(0..3, 2), 0);
+    }
+
+    #[test]
+    fn a_pixel_with_ink_at_any_side_or_corner_is_beside_ink() {
+        let ink = ink(&[
+            "......", //
+            ".....#", //
+            "......", //
+            "#.....", //
+        ]);
+        let beside = |y| {
+            let beside = ink.beside(y);
+            beside
+                .into_iter()
+                .map(|beside| if beside { '#' } else { '.' })
+        };
+        let rows: Vec<String> = (0..6).map(|y| beside(y).collect()).collect();
+        assert_eq!(
+            rows,
+            ["....##", "....##", "##..##", "##....", "##....", "......"],
+            "the last two rows are below the image"
+        );
     }
 
     #[test]
