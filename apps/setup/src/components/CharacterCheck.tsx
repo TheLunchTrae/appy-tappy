@@ -533,11 +533,8 @@ export function CharacterCheckSheet(props: Props) {
       sheet.current?.querySelector<HTMLElement>('[data-check-head]')?.focus();
     }
   });
-  const step =
-    cursor.at === 'character'
-      ? steps(places, guide, needs).find((each) => each.character === cursor.character)
-      : undefined;
   const all = steps(places, guide, needs);
+  const step = cursor.at === 'character' ? all.find((each) => each.character === cursor.character) : undefined;
   const left = unfitted(places, guide).length;
   const unread = beingRead(places);
   const skipped = all.filter((each) => each.shapes.some((use) => !use.answered)).map((each) => each.character);
