@@ -2,7 +2,7 @@
 //! box is on, and having the text reader guess what each find says, so the
 //! user only confirms them.
 
-use appytappy_sources::screen::digits::{self, DigitReader};
+use appytappy_sources::screen::digits;
 use appytappy_sources::screen::{Image, Region};
 use serde::Serialize;
 
@@ -22,31 +22,11 @@ use super::host::Host;
 /// The text a search found, kept until the user adds it or moves on.
 #[derive(Debug)]
 pub(super) struct Found {
-    /// Its number in the session; the text reader's guesses for an earlier
-    /// search are dropped.
+    /// The text reader's guesses for an earlier search are dropped.
     pub(super) id: Ticket,
-    /// The screenshot it searched.
-    screenshot: usize,
-    /// Each find's region, pixels, and text.
-    items: Vec<Item>,
-    /// Finds past the most a search keeps.
-    more: usize,
-    /// Finds left out for being at a region the user passed over.
-    passed: usize,
-}
-
-/// One find.
-#[derive(Debug)]
-struct Item {
-    region: Region,
-    /// Its region's pixels.
-    image: Image,
-    text: Text,
-    /// How tall its characters are, in pixels, when that is another size
-    /// than the sample's.
-    other_size: Option<u32>,
-    /// Where each of its characters is in its region.
-    characters: Vec<CharacterView>,
+    view: FoundView,
+    /// Each find's pixels, in the view's order.
+    images: Vec<Image>,
 }
 
 /// A search as the UI shows it.
@@ -55,7 +35,6 @@ struct Item {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FoundView {
     /// Its number in the session.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) id: u64,
     /// The screenshot it searched.
     pub(crate) screenshot: usize,
@@ -89,20 +68,16 @@ pub(crate) struct FindView {
     pub(crate) characters: Vec<CharacterView>,
 }
 
-/// The characters `region` of `image` shows, as `reader` splits them in
+/// The characters `region` of `image` shows, as a reference splits them in
 /// the pixels it is given of the region ([`digits::cut`]), each where
 /// it is in the region; `None` when the region reaches outside `image`. A
 /// box's characters and a find's are both these, so a find shows the
 /// characters the box it becomes does.
-fn characters_in(
-    image: &Image,
-    region: Region,
-    reader: &DigitReader,
-) -> Option<Vec<CharacterView>> {
+fn characters_in(image: &Image, region: Region) -> Option<Vec<CharacterView>> {
     let read = digits::reads(region, image.size());
     // The page marks each character on the region itself.
     let around = region.x().saturating_sub(read.x());
-    let characters = character::of(&image.crop(read)?, reader);
+    let characters = character::of(&image.crop(read)?);
     Some(
         characters
             .into_iter()
@@ -113,27 +88,6 @@ fn characters_in(
             })
             .collect(),
     )
-}
-
-impl Found {
-    fn view(&self) -> FoundView {
-        FoundView {
-            id: self.id.number(),
-            screenshot: self.screenshot,
-            finds: self
-                .items
-                .iter()
-                .map(|item| FindView {
-                    region: RegionDef::from(item.region),
-                    text: item.text.clone(),
-                    other_size: item.other_size,
-                    characters: item.characters.clone(),
-                })
-                .collect(),
-            more: self.more,
-            passed: self.passed,
-        }
-    }
 }
 
 impl<H: Host> Owner<H> {
@@ -163,43 +117,46 @@ impl<H: Host> Owner<H> {
                     .to_owned(),
             );
         }
-        let reader = DigitReader::new();
         let regions = |specs: &[RegionDef]| -> Vec<Region> {
             specs
                 .iter()
                 .filter_map(|&spec| Region::try_from(spec).ok())
                 .collect()
         };
-        let search = find::like(image, region, &regions(added), &regions(passed), &reader)
-            .ok_or_else(|| {
+        let search =
+            find::like(image, region, &regions(added), &regions(passed)).ok_or_else(|| {
                 "The box shows no characters. Draw it around some characters first.".to_owned()
             })?;
         let id = self.tickets.next();
-        let mut items = Vec::with_capacity(search.finds.len());
+        let mut finds = Vec::with_capacity(search.finds.len());
+        let mut images = Vec::with_capacity(search.finds.len());
         for found in search.finds {
             let Some(crop) = image.crop(found.region) else {
                 continue;
             };
             // Its place among the finds kept, which the reader's guess names.
-            let text = self.read(id, items.len(), found.line);
-            items.push(Item {
-                region: found.region,
-                characters: characters_in(image, found.region, &reader).unwrap_or_default(),
-                image: crop,
+            let text = self.read(id, finds.len(), found.line);
+            finds.push(FindView {
+                region: found.region.into(),
                 text,
                 other_size: found.other_size,
+                characters: characters_in(image, found.region).unwrap_or_default(),
             });
+            images.push(crop);
         }
-        let found = Found {
-            id,
+        let view = FoundView {
+            id: id.number(),
             screenshot,
-            items,
+            finds,
             more: search.more,
             passed: search.passed,
         };
-        let view = found.view();
         if let Some(picked) = self.capture.picked_mut() {
-            picked.found = Some(found);
+            picked.found = Some(Found {
+                id,
+                view: view.clone(),
+                images,
+            });
         }
         Ok(view)
     }
@@ -224,37 +181,25 @@ impl<H: Host> Owner<H> {
 
     /// Keeps the text reader's guess for find `index` of the search.
     pub(super) fn found_text(&mut self, index: usize, text: Text) {
-        if let Some(item) = self
-            .found_mut()
-            .and_then(|found| found.items.get_mut(index))
+        if let Some(find) = self
+            .capture
+            .picked_mut()
+            .and_then(|picked| picked.found.as_mut())
+            .and_then(|found| found.view.finds.get_mut(index))
         {
-            item.text = text;
+            find.text = text;
         }
     }
 
-    /// The search, if there is one.
     pub(super) fn found(&self) -> Option<&Found> {
         self.capture
             .picked()
             .and_then(|picked| picked.found.as_ref())
     }
 
-    /// The search, to change it.
-    fn found_mut(&mut self) -> Option<&mut Found> {
-        self.capture
-            .picked_mut()
-            .and_then(|picked| picked.found.as_mut())
-    }
-
-    /// The search the UI knows by the number `search`; `None` when that
-    /// search was replaced or forgotten.
-    fn search(&self, search: u64) -> Option<&Found> {
-        self.found().filter(|found| found.id.number() == search)
-    }
-
     /// The search as the UI shows it, or `None` without one.
     pub(crate) fn found_state(&self) -> Option<FoundView> {
-        self.found().map(Found::view)
+        self.found().map(|found| found.view.clone())
     }
 
     /// Find `index`'s pixels of search `search`, at most `max_width` wide;
@@ -265,12 +210,12 @@ impl<H: Host> Owner<H> {
         index: usize,
         max_width: u32,
     ) -> Option<Vec<u8>> {
-        self.search(search)
-            .and_then(|found| found.items.get(index))
-            .map(|item| pixels::rgba(&item.image, max_width))
+        self.found()
+            .filter(|found| found.id.number() == search)
+            .and_then(|found| found.images.get(index))
+            .map(|image| pixels::rgba(image, max_width))
     }
 
-    /// Forgets the search.
     pub(crate) fn forget_found(&mut self) {
         if let Some(picked) = self.capture.picked_mut() {
             picked.found = None;
@@ -286,12 +231,11 @@ impl<H: Host> Owner<H> {
         screenshot: usize,
         region: RegionDef,
     ) -> Vec<CharacterView> {
-        let reader = DigitReader::new();
         self.capture
             .screenshots()
             .get(screenshot)
             .zip(Region::try_from(region).ok())
-            .and_then(|(image, region)| characters_in(image, region, &reader))
+            .and_then(|(image, region)| characters_in(image, region))
             .unwrap_or_default()
     }
 
@@ -313,7 +257,7 @@ impl<H: Host> Owner<H> {
 mod tests {
     use appytappy_sources::screen::{FrameHandler, Size};
 
-    use crate::owner::test_support::{FakeHost, Harness, found_text, harness};
+    use crate::owner::test_support::{FakeHost, Harness, found_text, harness, region};
 
     use super::*;
 
@@ -332,24 +276,9 @@ mod tests {
                 })
             })
             .collect();
-        Image::new(
-            Size {
-                width: 20,
-                height: 12,
-            },
-            pixels,
-        )
-        .expect("matching length")
+        Image::new(Size::new(20, 12), pixels).expect("matching length")
     }
 
-    fn region(x: u32, y: u32, width: u32, height: u32) -> RegionDef {
-        serde_json::from_str(&format!(
-            r#"{{"x":{x},"y":{y},"width":{width},"height":{height}}}"#
-        ))
-        .expect("valid JSON")
-    }
-
-    /// A harness with screenshot 0 of [`marks`].
     /// The numbers of the first and second searches of a [`searchable`]
     /// harness, whose capture took the ticket before them.
     const FIRST: u64 = 2;
@@ -368,7 +297,7 @@ mod tests {
         let mut harness = harness(false);
         let mut handler = harness.pick();
         harness.deliver(&mut handler, Ok(frame));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
+        assert_eq!(harness.owner.screenshot(), Ok(0));
         (harness, handler)
     }
 
@@ -400,36 +329,32 @@ mod tests {
                 }
             })
             .collect();
-        Image::new(
-            Size {
-                width: 60,
-                height: 60,
-            },
-            pixels,
-        )
-        .expect("matching length")
+        Image::new(Size::new(60, 60), pixels).expect("matching length")
     }
 
-    fn find_like(
-        region: RegionDef,
-    ) -> impl FnOnce(&mut Owner<FakeHost>) -> Result<FoundView, String> {
-        move |owner: &mut Owner<FakeHost>| owner.find_like(0, region, &[], &[])
+    fn find_like(owner: &mut Owner<FakeHost>, region: RegionDef) -> Result<FoundView, String> {
+        owner.find_like(0, region, &[], &[])
     }
 
     #[test]
-    fn a_search_leaves_out_the_finds_passed_over() {
-        let (mut harness, _handler) = searchable();
-        let found = harness
-            .ask(|owner| owner.find_like(0, region(0, 0, 4, 5), &[], &[region(7, 0, 4, 5)]))
-            .expect("found");
-        let regions: Vec<RegionDef> = found.finds.iter().map(|find| find.region).collect();
-        assert_eq!(regions, [region(0, 6, 4, 5)]);
+    fn a_search_leaves_out_the_finds_added_or_passed_over_and_counts_the_passed() {
+        let other = region(7, 0, 4, 5);
+        for (added, passed, count) in [(&[other][..], &[][..], 0), (&[], &[other], 1)] {
+            let (mut harness, _handler) = searchable();
+            let found = harness
+                .owner
+                .find_like(0, region(0, 0, 4, 5), added, passed)
+                .expect("found");
+            let regions: Vec<RegionDef> = found.finds.iter().map(|find| find.region).collect();
+            assert_eq!(regions, [region(0, 6, 4, 5)]);
+            assert_eq!(found.passed, count);
+        }
     }
 
     #[test]
     fn a_search_finds_the_other_marks_and_has_each_read() {
         let (mut harness, _handler) = searchable();
-        let found = harness.ask(find_like(region(0, 0, 4, 5))).expect("found");
+        let found = find_like(&mut harness.owner, region(0, 0, 4, 5)).expect("found");
         assert_eq!(found.id, FIRST);
         assert_eq!(found.screenshot, 0);
         let regions: Vec<RegionDef> = found.finds.iter().map(|find| find.region).collect();
@@ -470,46 +395,31 @@ mod tests {
                     .is_continue()
             );
         }
-        let state = harness.ask(|owner| owner.found_state()).expect("kept");
+        let state = harness.owner.found_state().expect("kept");
         assert_eq!(state.finds[0].text, Text::Pending);
         assert_eq!(state.finds[1].text, Text::Read("7".to_owned()));
-        let pixels_of = |search, index| {
-            move |owner: &mut Owner<FakeHost>| owner.found_pixels(search, index, 20)
-        };
+        let pixels_of =
+            |owner: &mut Owner<FakeHost>, search, index| owner.found_pixels(search, index, 20);
         let crop = marks()
             .crop(Region::new(0, 6, 4, 5).expect("not empty"))
             .expect("inside");
         assert_eq!(
-            harness.ask(pixels_of(FIRST, 1)),
+            pixels_of(&mut harness.owner, FIRST, 1),
             Some(pixels::rgba(&crop, 20))
         );
-        assert_eq!(harness.ask(pixels_of(FIRST, 2)), None);
+        assert_eq!(pixels_of(&mut harness.owner, FIRST, 2), None);
         assert_eq!(
-            harness.ask(pixels_of(FIRST - 1, 1)),
+            pixels_of(&mut harness.owner, FIRST - 1, 1),
             None,
             "an earlier search's"
         );
     }
 
     #[test]
-    fn a_search_leaves_out_the_finds_added_already() {
-        let (mut harness, _handler) = searchable();
-        let found = harness
-            .ask(move |owner: &mut Owner<FakeHost>| {
-                owner.find_like(0, region(0, 0, 4, 5), &[region(7, 0, 4, 5)], &[])
-            })
-            .expect("found");
-        let regions: Vec<RegionDef> = found.finds.iter().map(|find| find.region).collect();
-        assert_eq!(regions, [region(0, 6, 4, 5)]);
-        let indexes: Vec<usize> = harness.jobs.try_iter().map(|job| job.index).collect();
-        assert_eq!(indexes, [0]);
-    }
-
-    #[test]
     fn a_new_search_replaces_the_old_and_moving_on_forgets_it() {
         let (mut harness, _handler) = searchable();
-        harness.ask(find_like(region(0, 0, 4, 5))).expect("found");
-        let again = harness.ask(find_like(region(0, 0, 4, 5))).expect("found");
+        find_like(&mut harness.owner, region(0, 0, 4, 5)).expect("found");
+        let again = find_like(&mut harness.owner, region(0, 0, 4, 5)).expect("found");
         assert_eq!(again.id, SECOND);
         assert!(
             harness
@@ -518,35 +428,27 @@ mod tests {
                 .is_continue()
         );
         assert_eq!(
-            harness
-                .ask(|owner| owner.found_state())
-                .expect("kept")
-                .finds[0]
-                .text,
+            harness.owner.found_state().expect("kept").finds[0].text,
             Text::Pending,
             "the old search's text is dropped"
         );
-        harness.ask(Owner::forget_found);
-        assert_eq!(harness.ask(|owner| owner.found_state()), None);
-        harness.ask(find_like(region(0, 0, 4, 5))).expect("found");
+        harness.owner.forget_found();
+        assert_eq!(harness.owner.found_state(), None);
+        find_like(&mut harness.owner, region(0, 0, 4, 5)).expect("found");
         let next = harness.pick();
-        assert_eq!(
-            harness.ask(|owner| owner.found_state()),
-            None,
-            "another window drops it"
-        );
+        assert_eq!(harness.owner.found_state(), None, "another window drops it");
         let mut handler = next;
         harness.deliver(&mut handler, Ok(&marks()));
-        assert_eq!(harness.ask(Owner::screenshot), Ok(0));
-        let found = harness.ask(find_like(region(0, 0, 4, 5))).expect("found");
-        harness.ask(Owner::stop);
+        assert_eq!(harness.owner.screenshot(), Ok(0));
+        let found = find_like(&mut harness.owner, region(0, 0, 4, 5)).expect("found");
+        harness.owner.stop();
         assert_eq!(
-            harness.ask(|owner| owner.found_state()),
+            harness.owner.found_state(),
             None,
             "stopping the capture, as Change window does, drops it"
         );
         assert_eq!(
-            harness.ask(move |owner: &mut Owner<FakeHost>| owner.found_pixels(found.id, 0, 20)),
+            harness.owner.found_pixels(found.id, 0, 20),
             None,
             "and the finds' pixels with it"
         );
@@ -557,32 +459,32 @@ mod tests {
         let mut harness = harness(false);
         let _handler = harness.pick();
         assert_eq!(
-            harness.ask(find_like(region(0, 0, 4, 5))),
+            find_like(&mut harness.owner, region(0, 0, 4, 5)),
             Err("Take a screenshot first.".to_owned())
         );
         let (mut harness, _handler) = searchable();
         assert_eq!(
-            harness.ask(find_like(region(0, 0, 0, 5))),
+            find_like(&mut harness.owner, region(0, 0, 0, 5)),
             Err("Draw the box around some characters first.".to_owned())
         );
         assert_eq!(
-            harness.ask(find_like(region(18, 0, 4, 5))),
+            find_like(&mut harness.owner, region(18, 0, 4, 5)),
             Err(
                 "The box reaches past the edge of the window. Draw it inside the window."
                     .to_owned()
             )
         );
         assert_eq!(
-            harness.ask(find_like(region(14, 0, 4, 5))),
+            find_like(&mut harness.owner, region(14, 0, 4, 5)),
             Err("The box shows no characters. Draw it around some characters first.".to_owned())
         );
-        harness.ask(find_like(region(0, 0, 4, 5))).expect("found");
+        find_like(&mut harness.owner, region(0, 0, 4, 5)).expect("found");
         assert!(
-            harness.ask(find_like(region(14, 0, 4, 5))).is_err(),
+            find_like(&mut harness.owner, region(14, 0, 4, 5)).is_err(),
             "a failed search"
         );
         assert_eq!(
-            harness.ask(|owner| owner.found_state()),
+            harness.owner.found_state(),
             None,
             "a failed search leaves no earlier one behind"
         );
@@ -593,7 +495,7 @@ mod tests {
         let (mut harness, _handler) = searchable();
         let (closed, _) = std::sync::mpsc::channel();
         harness.owner.ocr = closed;
-        let found = harness.ask(find_like(region(0, 0, 4, 5))).expect("found");
+        let found = find_like(&mut harness.owner, region(0, 0, 4, 5)).expect("found");
         assert_eq!(
             found.finds[0].text,
             Text::Failed("The text reader stopped. Type what this shows.".to_owned())
@@ -603,19 +505,19 @@ mod tests {
     #[test]
     fn a_box_shows_the_characters_a_find_of_the_same_text_does() {
         let (mut harness, _handler) = searchable();
-        let found = harness.ask(find_like(region(0, 0, 4, 5))).expect("found");
-        let characters = |screenshot: usize, region: RegionDef| {
-            move |owner: &mut Owner<FakeHost>| owner.box_characters(screenshot, region)
+        let found = find_like(&mut harness.owner, region(0, 0, 4, 5)).expect("found");
+        let characters = |owner: &mut Owner<FakeHost>, screenshot: usize, region: RegionDef| {
+            owner.box_characters(screenshot, region)
         };
-        let drawn = harness.ask(characters(0, region(0, 0, 4, 5)));
+        let drawn = characters(&mut harness.owner, 0, region(0, 0, 4, 5));
         assert_eq!(drawn.len(), 1);
         assert_eq!(drawn, found.finds[0].characters);
-        assert_eq!(harness.ask(characters(1, region(0, 0, 4, 5))), []);
-        assert_eq!(harness.ask(characters(0, region(18, 0, 4, 5))), []);
-        assert_eq!(harness.ask(characters(0, region(0, 0, 0, 5))), []);
+        assert_eq!(characters(&mut harness.owner, 1, region(0, 0, 4, 5)), []);
+        assert_eq!(characters(&mut harness.owner, 0, region(18, 0, 4, 5)), []);
+        assert_eq!(characters(&mut harness.owner, 0, region(0, 0, 0, 5)), []);
         // A reference is given the pixels around a box as tight as its
         // mark, and the mark is still where it is in the box.
-        let tight = harness.ask(characters(0, region(8, 1, 2, 3)));
+        let tight = characters(&mut harness.owner, 0, region(8, 1, 2, 3));
         assert_eq!(
             tight
                 .iter()
@@ -629,20 +531,21 @@ mod tests {
     fn a_find_shows_the_characters_and_ink_its_region_does_as_a_box() {
         let (mut harness, _handler) = searchable_on(&panels());
         let found = harness
-            .ask(|owner| owner.find_like(0, region(6, 4, 13, 14), &[], &[]))
+            .owner
+            .find_like(0, region(6, 4, 13, 14), &[], &[])
             .expect("found");
         let regions: Vec<RegionDef> = found.finds.iter().map(|find| find.region).collect();
         let [place] = regions[..] else {
             panic!("one find, the other panel's strokes: {regions:?}");
         };
-        let drawn = harness.ask(move |owner: &mut Owner<FakeHost>| owner.box_characters(0, place));
+        let drawn = harness.owner.box_characters(0, place);
         assert_eq!(drawn.len(), 2, "its two strokes");
         assert_eq!(found.finds[0].characters, drawn);
         let crop = panels()
             .crop(Region::try_from(place).expect("not empty"))
             .expect("inside");
         assert_eq!(
-            harness.ask(|owner| owner.found_pixels(FIRST, 0, 60)),
+            harness.owner.found_pixels(FIRST, 0, 60),
             Some(pixels::rgba(&crop, 60)),
             "the picture is the find's region alone"
         );
@@ -668,7 +571,8 @@ mod tests {
             label(0, 6, "1"),
         ];
         let problems = harness
-            .ask(move |owner| owner.found_problems(&spec, &found))
+            .owner
+            .found_problems(&spec, &found)
             .expect("the label is learned");
         assert_eq!(
             problems[0].as_deref(),

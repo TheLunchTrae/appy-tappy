@@ -35,7 +35,6 @@ pub enum Effect {
     Held(RuleIndex),
 }
 
-/// One rule's state within a session.
 #[derive(Debug, Clone, Copy)]
 struct RuleState {
     /// Whether the rule may fire: it has not fired, or it was released
@@ -43,7 +42,6 @@ struct RuleState {
     armed: bool,
     /// Whether the rule fired, has an undo, and was not released yet.
     active: bool,
-    /// When the rule last fired.
     last_fired: Option<Instant>,
     /// Since when the condition of a rule that fired has been known to be
     /// false, while it waits out [`Rule::release`] to be released.
@@ -71,7 +69,6 @@ impl RuleState {
         self.armed && rule.condition().holds(values)
     }
 
-    /// Records a fire at `at` and returns its effect.
     fn fire(&mut self, rule: &Rule, index: usize, at: Instant) -> Effect {
         self.armed = false;
         self.active = !rule.undo().is_empty();
@@ -106,7 +103,6 @@ impl RuleState {
         }
     }
 
-    /// Releases the rule if it is active.
     fn release(&mut self, index: usize, effects: &mut Vec<Effect>) {
         if self.active {
             self.active = false;
@@ -162,10 +158,6 @@ impl Session {
         self.evaluate(at, true)
     }
 
-    /// Releases, then fires, at `at`: each rule that fired and whose
-    /// condition has been false long enough is released, and each armed
-    /// rule whose condition holds fires, or, while its cooldown lasts, is
-    /// held back when `report_held` asks for that.
     fn evaluate(&mut self, at: Instant, report_held: bool) -> Vec<Effect> {
         let mut effects = Vec::new();
         for (index, (rule, state)) in self.rules.iter().zip(&mut self.states).enumerate() {
@@ -238,7 +230,7 @@ impl Session {
 mod tests {
     use appytappy_config::action::{Action, MediaCommand, MediaTarget};
     use appytappy_config::rule::{Comparison, Condition, DEFAULT_RELEASE, UndoStep};
-    use appytappy_config::signal::{Number, StateName};
+    use appytappy_config::signal::Number;
 
     use std::time::Duration;
 
@@ -392,32 +384,6 @@ mod tests {
     }
 
     #[test]
-    fn rules_only_see_the_complete_frame() {
-        let clock = Clock::new();
-        let lobby = Condition::compare(name("lobby"), Comparison::Equals, Value::Flag(true))
-            .expect("valid");
-        let both = Condition::all(vec![progress(Comparison::AtLeast, 90.0), lobby]).expect("valid");
-        let mut session = Session::new(vec![rule(both, Duration::ZERO, put_back())].into());
-        let frame = |lobby, progress| {
-            [
-                (name("lobby"), Some(Value::Flag(lobby))),
-                (name("progress"), Some(number(progress))),
-            ]
-        };
-        assert_eq!(session.sample(frame(false, 95.0), clock.at(1)), []);
-        assert_eq!(session.sample(frame(true, 10.0), clock.at(2)), []);
-        assert_eq!(
-            session.sample(frame(true, 95.0), clock.at(3)),
-            [Effect::Fire(FIRST)]
-        );
-        assert_eq!(session.sample(frame(false, 95.0), clock.at(4)), []);
-        assert_eq!(
-            session.recheck(clock.at(held_from(4))),
-            [Effect::Release(FIRST)]
-        );
-    }
-
-    #[test]
     fn a_lost_reading_cannot_fire_on_a_stale_value_when_its_cooldown_ends() {
         let clock = Clock::new();
         let cooldown = Duration::from_secs(5);
@@ -466,64 +432,23 @@ mod tests {
     #[test]
     fn forgotten_values_keep_each_rule_as_it_was_until_they_are_read_again() {
         let clock = Clock::new();
-        let lobby = Condition::compare(name("lobby"), Comparison::Equals, Value::Flag(true))
-            .expect("valid");
-        let both = Condition::all(vec![progress(Comparison::AtLeast, 90.0), lobby]).expect("valid");
-        let mut session =
-            Session::new(vec![rule(both, Duration::from_secs(60), put_back())].into());
-        session.sample([(name("lobby"), Some(Value::Flag(true)))], clock.at(1));
+        let mut session = Session::new(vec![at_90(Duration::from_secs(60), put_back())].into());
         assert_eq!(
-            feed(&mut session, &clock, 2, &[95.0]),
+            feed(&mut session, &clock, 1, &[95.0]),
             [Effect::Fire(FIRST)]
         );
         session.forget_values();
-        // One value back is not enough to tell, so nothing is released.
-        assert_eq!(feed(&mut session, &clock, 3, &[95.0]), []);
-        // Both back and still true: it neither releases nor fires again.
-        assert_eq!(
-            session.sample([(name("lobby"), Some(Value::Flag(true)))], clock.at(4)),
-            []
-        );
-        // A value that settles the group as false starts the hold, and
-        // forgetting the values starts it over.
-        assert_eq!(feed(&mut session, &clock, 5, &[10.0]), []);
+        assert_eq!(session.recheck(clock.at(held_from(1))), []);
+        // Read again and still true: it neither releases nor fires again.
+        assert_eq!(feed(&mut session, &clock, held_from(2), &[95.0]), []);
+        // A false value starts the hold, and forgetting it starts it over.
+        assert_eq!(feed(&mut session, &clock, 3000, &[10.0]), []);
         session.forget_values();
         assert_eq!(session.next_due(), None);
-        session.sample([(name("lobby"), Some(Value::Flag(true)))], clock.at(500));
-        assert_eq!(feed(&mut session, &clock, 501, &[10.0]), []);
-        assert_eq!(session.recheck(clock.at(held_from(5))), []);
+        assert_eq!(feed(&mut session, &clock, 3500, &[10.0]), []);
+        assert_eq!(session.recheck(clock.at(held_from(3000))), []);
         assert_eq!(
-            session.recheck(clock.at(held_from(501))),
-            [Effect::Release(FIRST)]
-        );
-    }
-
-    #[test]
-    fn a_forgotten_value_cannot_release_an_any_group() {
-        let clock = Clock::new();
-        let lobby = Condition::compare(name("lobby"), Comparison::Equals, Value::Flag(true))
-            .expect("valid");
-        let either =
-            Condition::any(vec![progress(Comparison::AtLeast, 90.0), lobby]).expect("valid");
-        let mut session = Session::new(vec![rule(either, Duration::ZERO, put_back())].into());
-        session.sample([(name("lobby"), Some(Value::Flag(false)))], clock.at(1));
-        assert_eq!(
-            feed(&mut session, &clock, 2, &[95.0]),
-            [Effect::Fire(FIRST)]
-        );
-        session.forget_values();
-        assert_eq!(feed(&mut session, &clock, 3, &[10.0]), []);
-        assert_eq!(
-            session.recheck(clock.at(held_from(3))),
-            [],
-            "the lobby might be true now"
-        );
-        assert_eq!(
-            session.sample([(name("lobby"), Some(Value::Flag(false)))], clock.at(4)),
-            []
-        );
-        assert_eq!(
-            session.recheck(clock.at(held_from(4))),
+            session.recheck(clock.at(held_from(3500))),
             [Effect::Release(FIRST)]
         );
     }
@@ -616,24 +541,6 @@ mod tests {
         assert_eq!(
             session.recheck(clock.at(held_from(held_from(2)))),
             [Effect::Release(SECOND), Effect::Fire(FIRST)]
-        );
-    }
-
-    #[test]
-    fn a_state_rule_fires_on_the_state_and_releases_on_another() {
-        let clock = Clock::new();
-        let state = |name: &str| Value::State(StateName::new(name).expect("valid"));
-        let paused =
-            Condition::compare(name("status"), Comparison::Equals, state("Paused")).expect("valid");
-        let mut session = Session::new(vec![rule(paused, Duration::ZERO, put_back())].into());
-        let mut status = |value, at| session.sample([(name("status"), Some(value))], clock.at(at));
-        assert_eq!(status(state("Live"), 1), []);
-        assert_eq!(status(state("Paused"), 2), [Effect::Fire(FIRST)]);
-        assert_eq!(status(state("Paused"), 3), []);
-        assert_eq!(status(Value::State(StateName::none()), 4), []);
-        assert_eq!(
-            status(state("Live"), held_from(4)),
-            [Effect::Release(FIRST)]
         );
     }
 

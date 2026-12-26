@@ -1,10 +1,8 @@
-import { afterEach, expect, test } from 'bun:test';
-import { cleanup, render, screen } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import { CheckOffer } from '../../src/components/CheckOffer.tsx';
-
-afterEach(cleanup);
 
 test('Check characters is there with nothing unconfirmed, once the reference has a box to check', async () => {
   let opened = 0;

@@ -23,13 +23,11 @@ const DESKTOP_CLASSES: [&str; 3] = ["Progman", "WorkerW", "Shell_TrayWnd"];
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WindowChoice {
     /// The window's handle, which the capture takes.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) handle: u64,
     /// The process that owns it, whose executable's build the setup app
     /// reads. The UI does not need it.
     #[serde(skip)]
     pub(crate) process: ProcessId,
-    /// The window's title.
     pub(crate) title: String,
     /// The window's class name, which a window match can use.
     pub(crate) class: String,
@@ -92,7 +90,6 @@ pub(crate) fn list(
     let mut anti_cheat: Vec<&'static str> = processes
         .iter()
         .filter_map(|process| known_anti_cheat(&process.executable))
-        .map(|known| known.product)
         .collect();
     anti_cheat.sort_unstable();
     anti_cheat.dedup();
@@ -107,8 +104,6 @@ pub(crate) fn list(
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WindowFit {
-    /// The window's handle.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) handle: u64,
     /// Whether it is taken only because no window qualifies.
     pub(crate) fallback: bool,
@@ -163,14 +158,9 @@ pub(crate) fn matching(
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WindowScore {
-    /// The window's handle.
-    #[cfg_attr(test, ts(type = "number"))]
     pub(crate) handle: u64,
-    /// Whether its title matches the title's pattern.
     pub(crate) title: bool,
-    /// Whether its class matches the class's pattern.
     pub(crate) class: bool,
-    /// Whether its executable matches the executable's pattern.
     pub(crate) executable: bool,
     /// How the match takes it, or `None` when it does not.
     pub(crate) fit: Option<WindowFit>,
@@ -208,9 +198,7 @@ mod tests {
     fn process(id: u32, executable: &str) -> ProcessEntry {
         ProcessEntry {
             id: ProcessId::new(id),
-            parent: ProcessId::new(0),
             executable: executable.to_owned(),
-            threads: 1,
         }
     }
 

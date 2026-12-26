@@ -66,7 +66,6 @@ The repository is one Cargo workspace. `apps/` holds the two programs and
 ```text
 Cargo.toml       workspace root; hosts the standards policy tests
 apps/
-  mcp/           appytappy-mcp: the local MCP investigation server
   runtime/       appytappy-runtime: the always-on binary
   setup/         the Tauri setup app; its Rust side is in src-tauri/
 crates/
@@ -89,9 +88,7 @@ itself lives in the setup app, such as selecting the thing a state check
 looks for (`apps/setup/src-tauri/src/selection/select.rs`). A setup-only
 item stays in `sources` when it is the other half of something the runtime
 uses: writing the PNG files the runtime decodes, and the shapes and ink a
-number read decides with. Its crate documentation lists them. Reading a
-pixel of the screen serves only the MCP server, so it is the `ScreenPixels`
-trait, apart from the `System` trait that every fake implements.
+number read decides with.
 
 The design uses the [`windows`](https://github.com/microsoft/windows-rs) crate
 rather than `windows-sys`. Media sessions and Core Audio are WinRT and COM
@@ -156,6 +153,12 @@ Each thread below is a plain `std::thread`, and each channel is a
   ([Window sizes](Screen-regions.md#window-sizes)). A reader sends only changed
   readings, and reads less often while nothing changes.
 
+  A reader also keeps the pixels each value last showed, so on a frame that
+  shows the same ones it keeps the reading and runs no check. One changing
+  value then costs one check a frame, not a check of every value. It keeps at
+  most 1 MB a value (`LARGEST_KEPT`), checks a larger region on every frame,
+  and frees the pixels when its capture ends.
+
   When the window closes or changes size, the reader sends `Unseen`, and the
   owner forgets the application's values, so no rule acts on a value nobody can
   see. Each rule stays as it was, run or not, until the values read next
@@ -163,8 +166,13 @@ Each thread below is a plain `std::thread`, and each channel is a
   device was lost or the capture's own code panicked, also ends in `Unseen` and
   a new search for the window, with a growing wait so a capture that keeps
   failing does not spin; the reader logs why once until the reason changes.
+  A window that the system refuses to capture is asked for again with the same
+  growing wait, at most half a minute, while another window is asked for at
+  once.
   A reader also checks on a timer that its window still shows and that no
   other window fits better, such as the main window opening after a launcher's.
+  It looks only at visible windows and asks for the executable name of each
+  one's process, so a look does not list every process.
   It reads only a window of the process the session follows, picked as
   [Lifecycle](#lifecycle) describes. The timers are constants in
   `apps/runtime/src/workers/reader.rs`.
@@ -183,8 +191,9 @@ Each thread below is a plain `std::thread`, and each channel is a
   [Actions](Actions.md#clicks)).
 - **Reload watch.** Waits on the named event `Local\AppyTappy.Reload`, which
   the setup app sets after each save that changes what the runtime runs, and
-  sends `Reload`. The owner reads the settings, then the saved applications
-  and automations, again. An application starts over, undoing what its
+  sends `Reload`. Nothing stops this worker: it ends with the program.
+  The owner reads the settings, then the saved applications and automations,
+  again. An application starts over, undoing what its
   automations changed first, only when what it runs changed: its window
   match, its values' checks or its automations' rules. Renaming the
   application, a value or an automation, or marking its values as checked,
@@ -231,26 +240,39 @@ thread that receives them must never show UI.
 ### Lifecycle
 
 The runtime is idle, attached, or degraded. Attached means a watched application
-runs, and idle means none does. Idle still watches: the window
-event hook runs, and a new top-level window anywhere on the desktop, a tooltip
-or a menu included, leads to a snapshot. [Footprint](#footprint) measures idle
-CPU on a CI desktop, where few windows open; a busy desktop's snapshots are not
-measured. Degraded means process snapshots fail; it overrides the other two
-states until a snapshot works again. A value that cannot be read is logged
-instead, because the other applications still run.
+runs, and idle means none does. Idle still watches: the window event hook
+runs, and a new top-level window of a process whose executable a watched
+application matches leads to a snapshot. [Footprint](#footprint) measures idle
+CPU on a CI desktop, where few windows open. Degraded means process snapshots
+fail; it overrides the other two states until a snapshot works again. A value
+that cannot be read is logged instead, because the other applications still run.
 
 Detection runs on two threads. The window events thread, in
-`appytappy-platform`, holds an out-of-context `SetWinEventHook` for window
-creation and destruction across the desktop. Its callback keeps a created
-window only when it is top-level; Windows cannot say whether a destroyed
-window was, so it keeps every destroyed window. The lifecycle thread, in the
-runtime, turns those events into snapshots:
+`appytappy-platform`, holds an out-of-context `SetWinEventHook` for windows
+created anywhere on the desktop, and one for windows destroyed in each process
+that a session follows. Its callback keeps a created window only when it is
+top-level; Windows cannot say whether a destroyed window was. Every control in
+a new window is an event of its own, and waking up costs more than an event does.
+So once an event wakes the thread, it sleeps for a fifth of a second and then
+takes all that came at once. That delays no snapshot, because each waits a
+little longer than that for a burst of events to settle, counted from when the
+first of them happened. But a window that opens and closes within that time is
+never asked about. The lifecycle thread, in the runtime, turns those events into
+snapshots:
 
+- A snapshot takes milliseconds, so a new window leads to one only when its
+  process runs an executable that a watched application matches, or cannot be
+  named. A new window of any other process leads to one only half a minute or
+  more after the last, which finds an application that opens no window.
+- A destroyed window leads to one only once the process the session follows owns
+  no window any more, or while several processes fit one application.
 - Bursts of events become one snapshot, so a busy desktop does not cost one
   snapshot per window.
 - While an application runs or snapshots fail, a backstop snapshot finds an
   application that exits without an event, such as a process that never made a
-  window, so an exit can take a few seconds to notice.
+  window, so an exit can take a few seconds to notice. A process can take a
+  while to exit after its last window closed, so the first ones after that come
+  sooner.
 - The first snapshot runs at startup, so an application that already runs is
   found.
 
@@ -330,14 +352,19 @@ which starts the runtime at sign-in without elevation. A scheduled task can
 also do that, but it takes more setup for no gain here.
 The runtime's `--autostart on` and `--autostart off` options write and remove
 the value, then exit without starting the runtime. The [installer](Installer.md)
-runs `--autostart on`, and its uninstaller removes the value itself; the
-runtime never turns autostart on by itself. The setup app's Settings page turns
-the same value on and off. Autostart is not in the settings file, because
-Windows reads the registry and the uninstaller cleans it up.
+runs `--autostart on` at a first install, and its uninstaller removes the value
+itself; the runtime never turns autostart on by itself. The setup app's
+Settings page turns the same value on and off. Turning AppyTappy off in Task
+Manager or Windows Settings leaves that value alone and records the choice
+under `Explorer\StartupApproved\Run` beside it. The Settings page reads that
+record to show the switch off, and never writes it, because it is Windows' own.
+Autostart is not in the settings file, because Windows reads the registry and
+the uninstaller cleans it up.
 
 The runtime's log is its only output, so when rotating or opening the file
 fails, such as while another program holds it open, it keeps writing to the
-file it has and tries again with the next line. Only the copy that holds the
+file it has and tries again with the next line. When the log cannot be opened
+as the runtime starts, the runtime works without one. Only the copy that holds the
 single-instance guard rotates it. `Log` in `appytappy-platform` writes and
 rotates both programs' logs; the setup app writes `setup.log` only while
 **Show debug details** is on.
@@ -380,9 +407,9 @@ session's end off, so a later end that something else holds does not name the
 runtime. A critical shutdown, or a user who ends the session anyway, can still
 end the runtime before the wait is over. The restore journal lives only in memory: a forced
 end, a crash, or a wait that runs out loses what it had not undone.
-Without the tray window, such as when it cannot be made or someone destroys
-it, nothing hears the end of the session, and Windows ends the runtime
-without an undo.
+Without the tray window, such as when it cannot be made or another program
+ends its message loop, nothing hears the end of the session, and Windows ends
+the runtime without an undo.
 
 The Enabled item names what a pick does, enable or disable, rather than
 flipping the current setting, so a pick from a menu that was out of date
@@ -484,6 +511,14 @@ changing.
   `apps/runtime/src/plan.rs` turns what passes into the plan the runtime runs,
   in memory. An automation or a value that fails a check is logged and left
   out, and the rest run.
+
+  Each reload reads every file again, but learns only from the pictures that
+  changed. `LearnedPictures` in `crates/sources/src/screen/saved.rs` keeps what
+  the last reload learned from each application's pictures, under a digest of
+  their bytes and labels, so a file rewritten with the same name and date is
+  still noticed. What a reload does not use is dropped, so this does not grow
+  however many saves follow each other.
+
 - **Format.** Each saved file carries a `format` number, and neither program
   converts another version. An `app.json` with another version counts as
   unreadable, so its application's automations do not run. An
@@ -600,8 +635,9 @@ setup app's owner checks the classes of the application it clicks in and of
 the watched one before it sends it ([Actions](Actions.md#trying-a-click)).
 
 Nothing in AppyTappy opens another application's process. [Build
-detection](#build-detection) reads only the executable file, and process and
-window discovery read system-wide snapshots.
+detection](#build-detection) reads only the executable file. Detection reads a
+snapshot of all processes, and it and the readers ask the system for the
+executable names of processes that open or show windows.
 
 ## The setup app
 
@@ -677,5 +713,5 @@ first `unsafe` Windows call, in `sources`. `unsafe` may appear only in the
 `win.rs` modules of `sources`, `actions`, and `platform`, and widening that
 scope needs the owner's approval. Each block carries a reasoned expectation and
 a `SAFETY` comment. The library and binary roots of every other package,
-including `config`, `engine`, the runtime, the MCP server, and the setup app,
-keep `#![forbid(unsafe_code)]`.
+including `config`, `engine`, the runtime, and the setup app, keep
+`#![forbid(unsafe_code)]`.

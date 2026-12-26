@@ -1,15 +1,13 @@
 import type { useScreenshots } from '../../lib/useScreenshots.ts';
+import { shotNumber } from '../../lib/words.ts';
 import { PictureCanvas } from '../canvas.tsx';
 
 interface Props {
-  /** The screenshots listed. */
   readonly shots: ReturnType<typeof useScreenshots>['shots'];
   /** The screenshot shown, or null while the live window shows. */
   readonly selected: number | null;
   /** Whether a window is captured, which the first tile shows live; without one the tile shows why there is none. */
   readonly live: boolean;
-  /** The screenshot's number as the strip shows it. */
-  readonly position: (index: number) => number;
   readonly hidden: boolean;
   /**
    * The way to remove the screenshot shown, and why it cannot be removed now, or null when it can; null on a screen
@@ -21,8 +19,7 @@ interface Props {
   readonly onSelect: (index: number | null) => void;
 }
 
-/** The live window and the screenshots, to pick what the stage shows, and the way to remove the one shown. */
-export function ScreenshotStrip({ shots, selected, live, position, hidden, removal, note, onSelect }: Props) {
+export function ScreenshotStrip({ shots, selected, live, hidden, removal, note, onSelect }: Props) {
   const unremovable = removal?.unremovable ?? null;
   return (
     <div className="strip" hidden={hidden}>
@@ -56,7 +53,7 @@ export function ScreenshotStrip({ shots, selected, live, position, hidden, remov
           </span>
           <span className="when">
             {shot.recorded ? <span className="dot" role="img" aria-label="Recorded" /> : null}
-            {position(shot.index)} · {shot.time}
+            {shotNumber(shot.index)} · {shot.time}
           </span>
         </button>
       ))}
@@ -73,7 +70,7 @@ export function ScreenshotStrip({ shots, selected, live, position, hidden, remov
             }
           }}
         >
-          Remove screenshot {position(selected)}
+          Remove screenshot {shotNumber(selected)}
         </button>
       )}
       <span className="note">

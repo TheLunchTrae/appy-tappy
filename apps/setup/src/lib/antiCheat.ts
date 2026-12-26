@@ -3,7 +3,6 @@
 
 import type { AntiCheatClass, AntiCheatPick } from './bindings.ts';
 
-/** What each anti-cheat class is called in the anti-cheat menu. */
 export const ANTI_CHEAT_NAMES: Readonly<Record<AntiCheatClass, string>> = {
   none: 'None',
   userMode: 'User-mode anti-cheat',
@@ -17,7 +16,6 @@ export const ANTI_CHEAT_NAMES: Readonly<Record<AntiCheatClass, string>> = {
  */
 export const ANTI_CHEAT_CHOICES: readonly AntiCheatClass[] = ['unknown', 'userMode', 'kernelLevel', 'none'];
 
-/** A saved application, as the setting bears on it. */
 export interface Guarded {
   readonly name: string;
   readonly antiCheat: AntiCheatClass;
@@ -61,7 +59,6 @@ function savedClass(saved: AntiCheatClass | null): AntiCheatClass {
   return saved ?? 'unknown';
 }
 
-/** The class the application editor shows: the one picked there, or else the saved one `saved`. */
 export function shownAntiCheat(pick: AntiCheatPick | null, saved: AntiCheatClass | null): AntiCheatClass {
   return pick?.to ?? savedClass(saved);
 }

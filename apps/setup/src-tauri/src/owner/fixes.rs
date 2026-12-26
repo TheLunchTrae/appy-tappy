@@ -2,7 +2,7 @@
 //! there exactly instead of scaled from its first drawing, and where the
 //! fix flow's region starts.
 
-use appytappy_config::app_file::{CheckDef, FixDef, ScreenDef, SizeDef, ValueDef};
+use appytappy_config::app_file::{CheckDef, FixDef, ScreenDef, SizeDef};
 use appytappy_sources::screen::Region;
 use appytappy_sources::screen::saved::Readers;
 use appytappy_sources::screen::scale::scaled;
@@ -13,7 +13,7 @@ use appytappy_config::app_file::RegionDef;
 use crate::check_spec::{self, CheckSpec};
 
 use super::host::Host;
-use super::values::{SavedValue, read_back};
+use super::values::{SavedValue, read_back, value_at};
 use super::{Changed, Edit, Owner};
 
 /// A saved value drawn again at another window size, as the UI describes
@@ -44,7 +44,7 @@ impl<H: Host> Owner<H> {
         size: SizeDef,
     ) -> Result<Option<RegionDef>, String> {
         let file = self.stores()?.app(app)?.file;
-        let saved = find(&file.values, value, &file.name)?;
+        let (_, saved) = value_at(&file, value)?;
         Ok(start_region(&saved.screen, size))
     }
 
@@ -52,24 +52,11 @@ impl<H: Host> Owner<H> {
     /// replacing any fix it had at that size, and answers where it was
     /// saved, or what to fix. The pictures of the fix it replaced go.
     pub(crate) fn save_fix(&mut self, spec: &FixSpec) -> Result<SavedValue, String> {
-        // Without the stores, nothing else the user could fix matters.
-        self.stores()?;
-        if self.capture.screenshots().get(spec.screenshot).is_none() {
-            return Err("Take a screenshot first.".to_owned());
-        }
         let size = check_spec::drawn_size(&spec.check, self.capture.screenshots(), spec.screenshot)
             .map_err(|error| error.to_string())?;
         self.update_app(&spec.app, Changed::Values, |owner, found| {
             let file = &found.file;
-            let position = file
-                .values
-                .iter()
-                .position(|saved| saved.id == spec.value)
-                .ok_or_else(|| format!("{} no longer has that value.", file.name))?;
-            let value = file
-                .values
-                .get(position)
-                .ok_or_else(|| format!("{} no longer has that value.", file.name))?;
+            let (position, value) = value_at(file, &spec.value)?;
             let window_size = SizeDef::from(size);
             if window_size == value.screen.window_size {
                 return Err(format!(
@@ -79,10 +66,9 @@ impl<H: Host> Owner<H> {
             }
             same_kind(&value.screen.check, &spec.check)?;
             let number = free_picture_number(&value.id, file.images().into_iter());
-            let saved = check_spec::to_saved_fix(
+            let saved = check_spec::to_saved(
                 &spec.check,
                 owner.capture.screenshots(),
-                &spec.app,
                 &value.id,
                 Some(number),
             )
@@ -165,15 +151,6 @@ impl<H: Host> Owner<H> {
         })
         .map(|saved| saved.answer)
     }
-}
-
-/// The saved value `id` of `values`, or what to say when the application
-/// `name` no longer has it.
-fn find<'file>(values: &'file [ValueDef], id: &str, name: &str) -> Result<&'file ValueDef, String> {
-    values
-        .iter()
-        .find(|saved| saved.id == id)
-        .ok_or_else(|| format!("{name} no longer has that value."))
 }
 
 /// Where `screen` starts on a window of `size`: its fix at that size, or

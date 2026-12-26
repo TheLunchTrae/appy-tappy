@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { TraceSummary } from '../lib/bindings.ts';
 import { debugBundle, errorText } from '../lib/api.ts';
 import { Dialog } from './Dialog.tsx';
+import { Problem } from './Problem.tsx';
 import { bundleName, sizeText } from '../lib/debug.ts';
 import { background } from '../lib/repeat.ts';
 import { saveZip } from '../lib/zipFile.ts';
@@ -79,12 +80,8 @@ export function ExportBundle({ trace, onClose }: Props) {
         </span>
       </div>
       <p className="warn">The bundle holds your applications&apos; window titles and names.</p>
-      {error === null ? null : (
-        <p className="warn" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="dialog-actions">
+      <Problem text={error} />
+      <div className="actions">
         <button type="button" className="btn" disabled={busy} onClick={onClose}>
           Cancel
         </button>

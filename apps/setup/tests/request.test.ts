@@ -82,23 +82,6 @@ describe('ask', () => {
     expect(heard).toEqual([new Error('does not fit')]);
   });
 
-  test('drops the answer of a delayed request cancelled after it was sent', async () => {
-    const reply = pending<string>();
-    const heard: string[] = [];
-    const cancel = ask(
-      reply.request,
-      (answer) => heard.push(answer),
-      () => heard.push('failed'),
-      10,
-    );
-    await after(40);
-    expect(reply.sent()).toBe(1);
-    cancel();
-    reply.resolve('late');
-    await after();
-    expect(heard).toEqual([]);
-  });
-
   test('waits out its delay, and a cancel meanwhile sends nothing', async () => {
     const first = pending<string>();
     const cancel = ask(

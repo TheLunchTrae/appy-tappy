@@ -9,6 +9,12 @@
 //! fail them, so the loop checks for both every [`HEALTH_CHECK`], whatever
 //! arrives meanwhile.
 //!
+//! The system keeps a few frames in textures and copies the window into one
+//! for each frame, so both cost what the textures hold, not what is read. It
+//! clips a window larger than the textures to them, from the window's corner,
+//! so a capture of a layout makes them only as large as reaching its regions
+//! takes ([`first_frames`]).
+//!
 //! The loop holds every decision, and a [`FrameSource`] makes the system
 //! calls, so the loop reads the same on every platform and tests drive it
 //! with a scripted source.
@@ -31,6 +37,10 @@ const LONGEST_WAIT: Duration = Duration::from_hours(24);
 /// capture keeps its throttle, so a value that changes on every other read
 /// does not change the capture's setting on every read.
 const SHORTEST_PACED_WAIT: Duration = Duration::from_millis(64);
+
+/// How far past a layout's regions its frames reach, so a title bar that
+/// appears moves the regions down without new textures.
+const MARGIN: u32 = 96;
 
 /// A system time span's ticks in a second: each is 100 nanoseconds.
 const TICKS_PER_SECOND: i128 = 10_000_000;
@@ -101,7 +111,9 @@ pub trait FrameSource {
     /// Returns the operating system's error.
     fn frame_size(&self, frame: &Self::Frame) -> io::Result<Size>;
 
-    /// Makes the system's later frames `size`.
+    /// Makes the textures of the system's later frames `size`. A window
+    /// larger than that is clipped to them, while
+    /// [`FrameSource::frame_size`] still gives its whole size.
     ///
     /// # Errors
     ///
@@ -115,7 +127,7 @@ pub trait FrameSource {
     /// Copies each of `copies` out of `frame` into a picture of `size`, at
     /// the left edge of the row the copy names, and fills `buffer` with
     /// that picture. The loop makes sure every copy lies inside the frame's
-    /// picture and lands inside `size`.
+    /// picture and its texture, and lands inside `size`.
     ///
     /// # Errors
     ///
@@ -141,7 +153,7 @@ struct Held<F> {
 
 /// What one capture's loop keeps between frames.
 struct FrameLoop {
-    /// The size the system makes its frames at.
+    /// The size of the textures the system keeps its frames in.
     frames: Size,
     /// The least time between two frames that the capture may ask for.
     throttle: Duration,
@@ -165,8 +177,9 @@ struct FrameLoop {
 /// wait has ended, until the session stops or the capture ends.
 ///
 /// An ending reaches the handler as a [`io::ErrorKind::NotConnected`] error
-/// that says why. The system makes frames of `frames` size and was asked for at most one
-/// every `throttle` when the capture started.
+/// that says why. The system keeps its frames in textures of `frames` size,
+/// which [`first_frames`] gives, and was asked for at most one frame every
+/// `throttle` when the capture started.
 pub fn run_frames<S: FrameSource>(
     source: &mut S,
     frames: Size,
@@ -206,7 +219,7 @@ pub fn run_frames<S: FrameSource>(
         let next = if let Some(frame) = held.take_if(|_| now >= state.next_read) {
             state.read(source, frame, crop, handler)
         } else if state.again.is_some_and(|at| now >= at) {
-            state.reread(now, handler)
+            state.lend(now, Duration::ZERO, handler)
         } else {
             continue;
         };
@@ -283,16 +296,17 @@ impl FrameLoop {
         })
     }
 
-    /// Hands `handler` the frame in the buffer once more, as received at
-    /// `now`, and returns what the handler asks for next. Without a whole
-    /// frame in the buffer, nothing is handed over.
-    fn reread(&self, now: Instant, handler: &mut Handler<'_>) -> NextFrame {
+    /// Hands `handler` the frame in the buffer, as received at `received`,
+    /// `delay` after the system composed it, and returns what the handler
+    /// asks for next. Without a whole frame in the buffer, nothing is handed
+    /// over.
+    fn lend(&self, received: Instant, delay: Duration, handler: &mut Handler<'_>) -> NextFrame {
         match (self.shown, self.buffer.image()) {
             (Some(window_size), Some(image)) => handler(Ok(Frame {
                 window_size,
                 image,
-                received: now,
-                delay: Duration::ZERO,
+                received,
+                delay,
             })),
             (_, _) => NextFrame::After(Duration::ZERO),
         }
@@ -322,18 +336,10 @@ impl FrameLoop {
         source.release(held.frame);
         self.shown = copied.as_ref().ok().copied().flatten();
         match copied {
-            Ok(Some(window_size)) => match self.buffer.image() {
-                Some(image) => handler(Ok(Frame {
-                    window_size,
-                    image,
-                    received: held.received,
-                    delay: held.delay,
-                })),
-                None => NextFrame::After(Duration::ZERO),
-            },
-            // The system makes its frames at the window's new size from
-            // here on; the next frame has it.
-            Ok(None) => NextFrame::After(Duration::ZERO),
+            // Of a window that changed size there is nothing to lend yet. The
+            // system makes its frames at the new size from here on, and the
+            // next one has it.
+            Ok(_) => self.lend(held.received, held.delay, handler),
             Err(error) => match lost_device(source) {
                 Some(lost) => {
                     end(handler, lost);
@@ -349,8 +355,8 @@ impl FrameLoop {
     }
 
     /// Copies `crop` of `frame`'s content into the buffer and returns the
-    /// content's size, or `None` when the frame was dropped because the
-    /// window changed size.
+    /// content's size, or `None` when the frame was dropped because its
+    /// texture does not hold all of `crop`.
     fn copy<S: FrameSource>(
         &mut self,
         source: &mut S,
@@ -358,24 +364,12 @@ impl FrameLoop {
         crop: &Crop,
     ) -> io::Result<Option<Size>> {
         let captured = source.frame_size(frame)?;
-        if captured != self.frames {
-            source.resize_frames(captured).map_err(|error| {
-                ended(&format!(
-                    "the capture cannot follow the window's new size: {error}"
-                ))
-            })?;
-            self.frames = captured;
-            return Ok(None);
+        if matches!(crop, Crop::Whole) && captured != self.frames {
+            return self.remake_frames(source, captured);
         }
-        // Without a client area that covers some of the frame, the whole
-        // frame is the content.
-        let area = source
-            .window_bounds()
-            .and_then(|(frame, client)| content(frame, client, captured))
-            .or_else(|| Region::whole(captured))
-            .ok_or(OutsideWindow {
-                window_size: captured,
-            })?;
+        let area = content_or_whole(source.window_bounds(), captured).ok_or(OutsideWindow {
+            window_size: captured,
+        })?;
         let window_size = area.size();
         let outside = OutsideWindow { window_size };
         let whole = [Placement {
@@ -387,14 +381,30 @@ impl FrameLoop {
             Crop::Layout(layout) => (layout.size(), layout.copies()),
         };
         self.copies.clear();
-        for placement in placements {
-            self.copies.push(Placement {
-                from: in_frame(placement.from, area).ok_or(outside)?,
-                y: placement.y,
-            });
+        for placement in placed_in_frame(placements, area) {
+            self.copies.push(placement.ok_or(outside)?);
+        }
+        if !hold(self.frames, &self.copies) {
+            return self.remake_frames(source, reach(&self.copies, (0, 0), captured));
         }
         source.copy(frame, size, &self.copies, &mut self.buffer)?;
         Ok(Some(window_size))
+    }
+
+    /// Has the system keep its later frames in textures of `size`, which
+    /// drops this one.
+    fn remake_frames<S: FrameSource>(
+        &mut self,
+        source: &mut S,
+        size: Size,
+    ) -> io::Result<Option<Size>> {
+        source.resize_frames(size).map_err(|error| {
+            ended(&format!(
+                "the capture cannot follow the window's new size: {error}"
+            ))
+        })?;
+        self.frames = size;
+        Ok(None)
     }
 
     /// Records a read whose handler asked to wait `wait`, and asks the
@@ -415,11 +425,74 @@ impl FrameLoop {
     }
 }
 
-/// The least time between frames a capture asks the system for.
+/// The size of the textures that a capture of `crop` starts with.
 ///
-/// After a read that asked to wait `wait`, it is the wait itself, cut to
-/// [`LONGEST_WAIT`] and never below `throttle`, or just `throttle` for a wait
-/// under [`SHORTEST_PACED_WAIT`].
+/// The window's picture has `captured` size, and its frame and client area
+/// lie at `bounds` on the screen. For the whole window it is the whole
+/// picture, and for a layout what its regions reach now and a margin more,
+/// even where the window is still too small for them. So a window that grows
+/// rarely needs new textures. Making those loses the newest frame, and the
+/// system sends no other until the window draws again.
+#[must_use]
+pub fn first_frames(crop: &Crop, captured: Size, bounds: Option<(Bounds, Bounds)>) -> Size {
+    let Crop::Layout(layout) = crop else {
+        return captured;
+    };
+    let corner = content_or_whole(bounds, captured).map_or((0, 0), |area| (area.x(), area.y()));
+    reach(layout.copies(), corner, captured)
+}
+
+/// Where the window's content lies in its picture of `captured` size, as
+/// [`content`] finds it, or the whole picture without a client area that
+/// covers some of it. It is `None` for an empty picture.
+fn content_or_whole(bounds: Option<(Bounds, Bounds)>, captured: Size) -> Option<Region> {
+    bounds
+        .and_then(|(frame, client)| content(frame, client, captured))
+        .or_else(|| Region::whole(captured))
+}
+
+/// Each of `placements`, measured from the content at `area`, in the frame's
+/// own coordinates, or `None` for one that reaches past the content.
+fn placed_in_frame(
+    placements: &[Placement],
+    area: Region,
+) -> impl Iterator<Item = Option<Placement>> {
+    placements.iter().map(move |placement| {
+        in_frame(placement.from, area).map(|from| Placement {
+            from,
+            y: placement.y,
+        })
+    })
+}
+
+/// Whether a texture of `size` holds all of `copies`.
+fn hold(size: Size, copies: &[Placement]) -> bool {
+    copies
+        .iter()
+        .all(|copy| copy.from.right() <= size.width && copy.from.bottom() <= size.height)
+}
+
+/// The size of the texture that holds `copies`, measured from `corner`, and
+/// [`MARGIN`] more. A window's picture of `captured` size that holds them
+/// already needs nothing past its own edges.
+fn reach(copies: &[Placement], corner: (u32, u32), captured: Size) -> Size {
+    let side = |edges: fn(&Region) -> u32, corner: u32, captured: u32| {
+        let furthest = copies.iter().map(|copy| edges(&copy.from)).max();
+        let needed = furthest.unwrap_or_default().saturating_add(corner);
+        let with_margin = needed.saturating_add(MARGIN);
+        if captured < needed {
+            with_margin
+        } else {
+            with_margin.min(captured)
+        }
+    };
+    Size {
+        width: side(|from| from.right(), corner.0, captured.width),
+        height: side(|from| from.bottom(), corner.1, captured.height),
+    }
+}
+
+/// The least time between frames a capture asks the system for.
 fn frame_interval(wait: Duration, throttle: Duration) -> Duration {
     if wait < SHORTEST_PACED_WAIT {
         return throttle;
@@ -453,17 +526,12 @@ mod tests {
         Duration::from_millis(value)
     }
 
-    /// The next frame once `ms` milliseconds have passed.
     const fn after(ms: u64) -> NextFrame {
         NextFrame::After(millis(ms))
     }
 
-    const fn size(width: u32, height: u32) -> Size {
-        Size { width, height }
-    }
-
     /// The size the scripted system makes its frames at.
-    const FRAMES: Size = size(800, 600);
+    const FRAMES: Size = Size::new(800, 600);
 
     /// The least time between frames the scripted capture started with.
     const THROTTLE: Duration = millis(16);
@@ -527,7 +595,6 @@ mod tests {
             }
         }
 
-        /// Lets `time` pass.
         fn pass(&mut self, time: Duration) {
             self.now = self
                 .now
@@ -545,7 +612,6 @@ mod tests {
                 .collect()
         }
 
-        /// The calls other than waits.
         fn did(&self) -> Vec<&Call> {
             self.calls
                 .iter()
@@ -676,7 +742,7 @@ mod tests {
         let mut handler = |frame: io::Result<Frame<'_>>| {
             seen.push(match frame {
                 Ok(frame) => Ok(Seen {
-                    frame: frame.image.as_bgra()[0],
+                    frame: frame.image.pixels()[0][0],
                     window_size: frame.window_size,
                     image: frame.image.size(),
                     delay: frame.delay,
@@ -853,7 +919,7 @@ mod tests {
 
     #[test]
     fn a_frame_of_a_new_size_resizes_the_frames_and_is_dropped() {
-        let larger = size(1_024, 768);
+        let larger = Size::new(1_024, 768);
         let mut script = Script::new([
             (0, Happens::Frames(vec![(1, larger)])),
             (16, Happens::Frames(vec![(2, larger)])),
@@ -895,7 +961,7 @@ mod tests {
 
     #[test]
     fn frames_that_cannot_follow_the_window_s_size_end_the_capture() {
-        let mut script = Script::new([(0, Happens::Frames(vec![(1, size(1_024, 768))]))]);
+        let mut script = Script::new([(0, Happens::Frames(vec![(1, Size::new(1_024, 768))]))]);
         script.resizes = false;
         let saw = run(&mut script, &Crop::Whole, &[after(0)]);
         assert_eq!(
@@ -958,8 +1024,8 @@ mod tests {
 
     #[test]
     fn regions_are_copied_from_the_window_s_content_in_the_frame() {
-        let captured = size(800, 631);
-        let content = size(798, 599);
+        let captured = Size::new(800, 631);
+        let content = Size::new(798, 599);
         let region = Region::new(10, 20, 30, 40).unwrap();
         let in_frame = Region::new(11, 51, 30, 40).unwrap();
         for (crop, copied, from) in [
@@ -990,8 +1056,90 @@ mod tests {
     }
 
     #[test]
+    fn a_layout_s_frames_reach_its_regions_and_little_further() {
+        let layout = |regions: &[(u32, u32, u32, u32)]| {
+            let regions = regions
+                .iter()
+                .map(|&(x, y, width, height)| Region::new(x, y, width, height));
+            Crop::Layout(Layout::new(regions).unwrap())
+        };
+        let window = Size::new(1_600, 1_200);
+        let corners = layout(&[(400, 0, 10, 10), (0, 300, 10, 10)]);
+        assert_eq!(first_frames(&Crop::Whole, window, None), window);
+        assert_eq!(
+            first_frames(&corners, window, None),
+            Size::new(410 + MARGIN, 310 + MARGIN)
+        );
+        let (titled_window, bounds) = (Size::new(800, 631), Some(titled()));
+        assert_eq!(
+            first_frames(&corners, titled_window, bounds),
+            Size::new(411 + MARGIN, 341 + MARGIN),
+            "below the title bar"
+        );
+        let near = Size::new(420, 320);
+        assert_eq!(first_frames(&corners, near, None), near);
+        let exact = Size::new(410, 310);
+        assert_eq!(first_frames(&corners, exact, None), exact);
+        for small in [Size::new(160, 28), Size::new(0, 0)] {
+            assert_eq!(
+                first_frames(&corners, small, None),
+                Size::new(410 + MARGIN, 310 + MARGIN),
+                "the window has yet to grow to hold the regions"
+            );
+        }
+    }
+
+    #[test]
+    fn a_window_s_new_size_keeps_the_frames_while_they_hold_the_layout() {
+        let crop = Crop::Layout(Layout::one(Region::new(10, 20, 30, 40).unwrap()));
+        let sizes = [
+            Size::new(800, 600),
+            Size::new(3_840, 2_160),
+            Size::new(40, 60),
+        ];
+        let arrivals = (1..)
+            .zip(sizes)
+            .map(|frame| (0, Happens::Frames(vec![frame])));
+        let mut script = Script::new(arrivals.chain([(0, Happens::Stop)]));
+        let saw = run_at(&mut script, Size::new(40, 60), &crop, &[after(0)]);
+        assert_eq!(
+            saw.into_iter()
+                .map(|frame| frame.unwrap().window_size)
+                .collect::<Vec<_>>(),
+            sizes
+        );
+        assert!(
+            !script
+                .calls
+                .iter()
+                .any(|call| matches!(call, Call::Resized(_)))
+        );
+    }
+
+    #[test]
+    fn frames_that_do_not_hold_the_layout_are_remade_and_the_next_one_is_read() {
+        let crop = Crop::Layout(Layout::one(Region::new(10, 20, 30, 40).unwrap()));
+        for too_small in [Size::new(39, 60), Size::new(40, 59)] {
+            let mut script = Script::new([(0, frames([1])), (16, frames([2])), (0, Happens::Stop)]);
+            let saw = run_at(&mut script, too_small, &crop, &[after(500)]);
+            assert_eq!(saw.len(), 1);
+            assert_eq!(saw[0].as_ref().unwrap().frame, 2);
+            assert_eq!(
+                script.did().get(..2),
+                Some(
+                    [
+                        &Call::Resized(Size::new(40 + MARGIN, 60 + MARGIN)),
+                        &Call::Released(1)
+                    ]
+                    .as_slice()
+                )
+            );
+        }
+    }
+
+    #[test]
     fn a_layout_that_reaches_past_the_content_fails_with_the_content_s_size() {
-        let captured = size(800, 631);
+        let captured = Size::new(800, 631);
         // Inside the frame, but past the content's right edge.
         let crop = Crop::Layout(Layout::one(Region::new(790, 0, 10, 10).unwrap()));
         let mut script = Script::new([
@@ -1010,7 +1158,7 @@ mod tests {
                 .iter()
                 .map(OutsideWindow::in_error)
                 .collect::<Vec<_>>(),
-            [Some(size(798, 599))]
+            [Some(Size::new(798, 599))]
         );
         assert_eq!(script.did(), [&Call::Released(1)], "nothing was copied");
     }
@@ -1118,36 +1266,21 @@ mod tests {
     }
 
     #[test]
-    fn a_capture_asks_for_frames_as_often_as_it_reads_them() {
-        let throttle = millis(16);
-        assert_eq!(frame_interval(millis(500), throttle), millis(500));
-        assert_eq!(
-            frame_interval(SHORTEST_PACED_WAIT, throttle),
-            SHORTEST_PACED_WAIT
-        );
-        assert_eq!(frame_interval(Duration::MAX, throttle), LONGEST_WAIT);
-    }
-
-    #[test]
-    fn a_short_wait_keeps_the_throttle() {
-        let throttle = millis(16);
-        assert_eq!(frame_interval(Duration::ZERO, throttle), throttle);
-        assert_eq!(frame_interval(millis(32), throttle), throttle);
-        assert_eq!(
-            frame_interval(
-                SHORTEST_PACED_WAIT.checked_sub(millis(1)).unwrap(),
-                throttle
-            ),
-            throttle
-        );
-        assert_eq!(frame_interval(millis(32), Duration::ZERO), Duration::ZERO);
-    }
-
-    #[test]
-    fn a_capture_never_asks_for_frames_faster_than_its_throttle() {
-        assert_eq!(frame_interval(millis(100), millis(200)), millis(200));
-        let slow = LONGEST_WAIT.checked_mul(2).unwrap();
-        assert_eq!(frame_interval(Duration::MAX, slow), slow);
+    fn a_capture_asks_for_frames_as_often_as_it_reads_but_no_faster_than_its_throttle() {
+        let slowest = LONGEST_WAIT.checked_mul(2).unwrap();
+        for (wait, throttle, interval) in [
+            (SHORTEST_PACED_WAIT, millis(16), SHORTEST_PACED_WAIT),
+            // A wait just shorter keeps the throttle.
+            (millis(63), millis(16), millis(16)),
+            (millis(100), millis(200), millis(200)),
+            (Duration::MAX, slowest, slowest),
+        ] {
+            assert_eq!(
+                frame_interval(wait, throttle),
+                interval,
+                "{wait:?} at {throttle:?}"
+            );
+        }
     }
 
     #[test]

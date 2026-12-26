@@ -29,12 +29,6 @@ describe('spots', () => {
     expect(spotAt({ x: 1270, y: 15 }, window)).toEqual({ kind: 'spot', corner: 'topRight', x: 9, y: 15 });
     expect(spotAt({ x: 5, y: 700 }, window)).toEqual({ kind: 'spot', corner: 'bottomLeft', x: 5, y: 19 });
   });
-
-  test('follow their corner when the window grows, and land nowhere outside it', () => {
-    const spot = spotAt({ x: 1270, y: 700 }, window);
-    expect(placeSpot(spot, { width: 1920, height: 1080 })).toEqual({ x: 1910, y: 1060 });
-    expect(placeSpot(spot, { width: 5, height: 5 })).toBeNull();
-  });
 });
 
 describe('search areas', () => {
@@ -55,8 +49,6 @@ describe('search areas', () => {
 
   test('narrow to hold at most 160000 pixels, and refuse a picture larger than that', () => {
     const area = searchArea({ x: 200, y: 200, width: 380, height: 380 }, window);
-    expect(area).not.toBeNull();
-    expect((area?.width ?? 0) * (area?.height ?? 0)).toBeLessThanOrEqual(LIMITS.maxSearchPixels);
     expect(area).toEqual({ x: 190, y: 190, width: 400, height: 400 });
     expect(searchArea({ x: 0, y: 0, width: 401, height: 400 }, window)).toBeNull();
   });

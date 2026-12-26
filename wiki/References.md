@@ -649,9 +649,7 @@ record more, open the window again and **Edit** the reference.
 A recording is full once its region has shown more than 256 different shapes,
 more than a reference learns, and says so. It keeps nothing more. That many
 shapes mean the region shows more than the value, such as a picture behind
-it: draw the region around the value alone and record again. A recording is
-also full once it has shown more than a million different readings, which
-takes hours of a timer that changes many times a second.
+it: draw the region around the value alone and record again.
 
 If AppyTappy cannot read a reading's text, review leaves its text empty for
 you to type.

@@ -1,10 +1,6 @@
 import type { AntiCheatClass } from '../lib/bindings.ts';
 import { runningToWarn } from '../lib/antiCheat.ts';
 
-/**
- * Warns that anti-cheat `products` run now, which matters for the actions an application may be given, while the
- * application's anti-cheat `setting` is not set. `setting` is null before an application is chosen.
- */
 export function AntiCheatRunning({
   products,
   setting,

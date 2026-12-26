@@ -1,8 +1,6 @@
-// What the capture screen's two recordings share: the recording's state kept current, its errors, and its commands.
+import { useEffect, useReducer, useRef, useState } from 'react';
 
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-
-import { errorText, stopRecording } from './api.ts';
+import { discardRecording, errorText, stopRecording } from './api.ts';
 import { background, useRepeat } from './repeat.ts';
 import { useNewest } from './request.ts';
 import { ownTicket } from './ticket.ts';
@@ -18,28 +16,15 @@ export interface Recorder<View> {
   /** Why the recording's state could not be read, until it next is. */
   readonly pollError: string | null;
   readonly clearCommandError: () => void;
-  /** Shows `view` as the recording's state, as a command does with what it read after it. */
-  readonly show: (view: View | null) => void;
   /**
-   * Reads the recording's state now, as a start does after it answered. A failure is a failed read, as a poll's is,
-   * and never the command's.
+   * Starts a recording with `begin`, which answers its number; `onStarted` runs once it has started. It is a callback,
+   * not an answer like `stop`'s, so it runs before the recording's state is read and still runs when that read fails.
    */
-  readonly readState: () => Promise<void>;
-  /** Shows no recording and no failed read, once a discard forgot it. */
-  readonly forget: () => void;
-  /**
-   * Runs a start, stop, or discard, and answers whether it worked and still belongs to the editor. Only one runs
-   * at a time, since resuming a recording reuses its ticket. It makes state reads stale when it starts and ends,
-   * and its failure is the command error, which its success clears. Work checks `current` after awaits before showing its answer.
-   */
-  readonly command: (work: (current: () => boolean) => Promise<void>) => Promise<boolean>;
-  /**
-   * Hears that a start answered `recording`, the recording's number, which the component then stops by. Its state
-   * is read until a read answers.
-   */
-  readonly started: (recording: number) => void;
-  /** Stops the recording the component started, if it started one. */
-  readonly stop: () => Promise<void>;
+  readonly start: (begin: () => Promise<number>, onStarted: () => void) => Promise<void>;
+  /** Stops the recording it started and answers the stopped recording, or null when it could not stop. */
+  readonly stop: () => Promise<View | null>;
+  /** Forgets the recording; true once it is gone. */
+  readonly discard: () => Promise<boolean>;
 }
 
 /**
@@ -53,21 +38,14 @@ interface Known<View> {
   readonly readError: string | null;
 }
 
-/** What changes what the page knows of its recording. */
 type Learned<View> =
   | { readonly kind: 'started' }
   | { readonly kind: 'read'; readonly view: View | null }
   | { readonly kind: 'readFailed'; readonly error: string }
   | { readonly kind: 'forgot' };
 
-/** Nothing known of a recording. */
 const NOTHING_KNOWN: Known<never> = { view: null, unread: false, readError: null };
 
-/**
- * What the page knows of its recording after `learned`. A read that fails keeps the view and the wait for a read: a
- * start that answered worked, and the read after it is a read like any poll, whose failure the next read that
- * answers clears.
- */
 export function learn<View>(known: Known<View>, learned: Learned<View>): Known<View> {
   switch (learned.kind) {
     case 'started':
@@ -92,14 +70,9 @@ export function keepsReading<View>(known: Known<View>, live: (view: View) => boo
 /**
  * A recording whose state `read` answers, kept current while `live` says its view still changes. Leaving the
  * component that uses it stops the recording it started, since it samples the window until it stops, by the number
- * its start answered (`ownTicket`), so the stop never stops a recording that took its place. Both must stay the same
- * functions.
+ * its start answered (`ownTicket`), so the stop never stops a recording that took its place.
  */
-export function useRecorder<View>(
-  read: () => Promise<View | null>,
-  live: (view: View) => boolean,
-  active = true,
-): Recorder<View> {
+export function useRecorder<View>(read: () => Promise<View | null>, live: (view: View) => boolean): Recorder<View> {
   const [known, tell] = useReducer(learn<View>, NOTHING_KNOWN);
   const { view } = known;
   // Each error clears only when what set it next succeeds: a start, stop or discard, or reading the recording's
@@ -116,20 +89,15 @@ export function useRecorder<View>(
   );
 
   useEffect(() => {
-    if (active) {
-      own.enter();
-    } else {
-      tell({ kind: 'forgot' });
-      setCommandError(null);
-    }
+    own.enter();
     return () => {
       commands.drop();
       turn.drop();
       own.leave();
     };
-  }, [active, own, commands, turn]);
+  }, [own, commands, turn]);
 
-  const readState = useCallback(async (): Promise<void> => {
+  const readState = async (): Promise<void> => {
     if (!own.shows()) {
       return;
     }
@@ -144,69 +112,86 @@ export function useRecorder<View>(
         tell({ kind: 'readFailed', error: errorText(error) });
       }
     }
-  }, [turn, read, own]);
+  };
   useRepeat(readState, RECORDING_PAUSE_MS, keepsReading(known, live));
 
-  const command = useCallback(
-    async (work: (current: () => boolean) => Promise<void>): Promise<boolean> => {
-      if (pending.current || !own.shows()) {
-        return false;
-      }
-      pending.current = true;
-      turn.drop();
-      const current = commands.begin();
-      try {
-        await work(current);
-        if (current()) {
-          setCommandError(null);
-        }
-        return current();
-      } catch (error: unknown) {
-        if (current()) {
-          setCommandError(errorText(error));
-        }
-        return false;
-      } finally {
-        // A poll begun while the command ran must not overwrite its final state.
-        turn.drop();
-        pending.current = false;
-      }
-    },
-    [turn, commands, own],
-  );
-  const clearCommandError = useCallback(() => {
-    setCommandError(null);
-  }, []);
-  const show = useCallback((shown: View | null) => {
-    tell({ kind: 'read', view: shown });
-  }, []);
-  const forget = useCallback(() => {
+  // Runs a start, stop, or discard, and answers whether it worked and still belongs to the editor. Only one runs at a
+  // time, since resuming a recording reuses its ticket. It makes state reads stale when it starts and ends, and its
+  // failure is the command error, which its success clears. Work checks `current` after awaits before showing its answer.
+  const command = async (work: (current: () => boolean) => Promise<void>): Promise<boolean> => {
+    if (pending.current || !own.shows()) {
+      return false;
+    }
+    pending.current = true;
     turn.drop();
-    tell({ kind: 'forgot' });
-  }, [turn]);
-  const started = useCallback(
-    (recording: number) => {
+    const current = commands.begin();
+    try {
+      await work(current);
+      if (current()) {
+        setCommandError(null);
+      }
+      return current();
+    } catch (error: unknown) {
+      if (current()) {
+        setCommandError(errorText(error));
+      }
+      return false;
+    } finally {
+      // A poll begun while the command ran must not overwrite its final state.
+      turn.drop();
+      pending.current = false;
+    }
+  };
+
+  const start = async (begin: () => Promise<number>, onStarted: () => void): Promise<void> => {
+    await command(async (current) => {
+      const recording = await begin();
+      if (!current()) {
+        await stopRecording(recording);
+        return;
+      }
       own.started(recording);
       tell({ kind: 'started' });
-    },
-    [own],
-  );
-  const stop = useCallback(async (): Promise<void> => {
-    const recording = own.held();
-    if (recording !== null) {
-      await stopRecording(recording);
-    }
-  }, [own]);
+      onStarted();
+      await readState();
+    });
+  };
+
+  const stop = async (): Promise<View | null> => {
+    let stopped: View | null = null;
+    const worked = await command(async (current) => {
+      const recording = own.held();
+      if (recording !== null) {
+        await stopRecording(recording);
+      }
+      if (current()) {
+        stopped = await read();
+        if (current()) {
+          tell({ kind: 'read', view: stopped });
+        }
+      }
+    });
+    return worked ? stopped : null;
+  };
+
+  const discard = async (): Promise<boolean> =>
+    command(async (current) => {
+      await discardRecording();
+      if (current()) {
+        turn.drop();
+        tell({ kind: 'forgot' });
+      }
+    });
+
   return {
     view,
     commandError,
     pollError: known.readError,
-    clearCommandError,
-    show,
-    readState,
-    forget,
-    command,
-    started,
+    clearCommandError: () => {
+      setCommandError(null);
+    },
+    start,
     stop,
+    discard,
   };
 }

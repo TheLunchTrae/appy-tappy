@@ -20,7 +20,7 @@ use appytappy_config::app_file::{
 };
 use appytappy_config::names::state_image_name;
 use appytappy_sources::screen::{EmptyRegion, Image, Region, Size};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::screenshots::Shots;
 use crate::selection::{self, SelectionSpec};
@@ -35,19 +35,13 @@ pub(crate) use characters::{
 pub(crate) use error::{Cut, SpecError};
 
 /// A saved reference of a saved application.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct ReferenceRef {
     /// The application's ID.
     pub(crate) app: String,
-    /// The reference's ID in the application's file.
     pub(crate) id: String,
 }
-
-/// The most characters a number value is saved as needing: room for the
-/// digits, both cases of the English letters, and every other printable
-/// ASCII character, with some to spare.
-pub(crate) const MAX_EXPECTED_CHARACTERS: usize = 128;
 
 /// The characters of `expected`, the ones a number value needs, as the value
 /// saves them, or `None` when it names none and so reads every character
@@ -69,33 +63,6 @@ pub(crate) fn expected_characters(expected: &str) -> Option<String> {
     (!list.is_empty()).then_some(list)
 }
 
-/// Whether `check`, a value's as a save leaves it, may need the characters
-/// it lists. A list is held to [`MAX_EXPECTED_CHARACTERS`] where it is set
-/// or changed: `was` is the check the value is saved with, if it is, whose
-/// own list stays as long as it is.
-///
-/// # Errors
-///
-/// Returns [`SpecError::TooManyExpected`] for a new or changed list of more
-/// characters than that.
-pub(crate) fn expected_within_limit(
-    check: &CheckDef,
-    was: Option<&CheckDef>,
-) -> Result<(), SpecError> {
-    let list = |check: &CheckDef| match check {
-        CheckDef::Number { characters, .. } => {
-            expected_characters(characters.as_deref().unwrap_or_default())
-        },
-        CheckDef::BarFill { .. } | CheckDef::Color { .. } | CheckDef::State { .. } => None,
-    };
-    let needs = list(check);
-    let count = needs.as_deref().map_or(0, |needs| needs.chars().count());
-    if count > MAX_EXPECTED_CHARACTERS && was.map(list) != Some(needs) {
-        return Err(SpecError::TooManyExpected);
-    }
-    Ok(())
-}
-
 /// A value's check as the UI describes it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -104,7 +71,8 @@ pub(crate) enum CheckSpec {
     /// Reads a number with the characters of a saved reference.
     Number {
         region: RegionDef,
-        reference: ReferenceRef,
+        /// The reference's ID in the value's application.
+        reference: String,
         /// Whether digits after the decimal point are ignored.
         whole: bool,
         /// The characters the value needs, or `None` for every character
@@ -131,10 +99,6 @@ pub(crate) enum CheckSpec {
     /// screenshot.
     State {
         region: RegionDef,
-        /// The screenshot the region was drawn on; every state's screenshot
-        /// must have its window size.
-        #[serde(rename = "drawnOn")]
-        drawn_on: usize,
         states: Vec<StateSpec>,
         tolerance: u8,
     },
@@ -163,11 +127,8 @@ pub(crate) type Pictures = Vec<(String, Vec<u8>)>;
 /// and the pictures it names, each as a file name and PNG bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SavedCheck {
-    /// The region the check reads.
     pub(crate) region: RegionDef,
-    /// The check.
     pub(crate) check: CheckDef,
-    /// The pictures `check` names.
     pub(crate) pictures: Pictures,
 }
 
@@ -183,9 +144,9 @@ impl CheckSpec {
     }
 }
 
-/// Turns `spec` into the saved form for the value `id` of the application
-/// `app`, cutting a state check's pictures, `{id}-1.png` onward in the
-/// order of its states, from their `screenshots`.
+/// Turns `spec` into the saved form for the value `id`, cutting a state
+/// check's pictures from their `screenshots`, in the order of its states.
+/// They are `{id}-{number}-1.png` onward, or `{id}-1.png` with no `number`.
 ///
 /// The saved form is not known to work: `saved::build` says whether it
 /// does.
@@ -193,33 +154,14 @@ impl CheckSpec {
 /// # Errors
 ///
 /// Returns the [`SpecError`] for what the saved form cannot be made from:
-/// an empty region, a state's screenshot that is gone, has another window
-/// size than the one the region was drawn on, or does not hold the region,
-/// a selection that selects nothing, a reference of another application,
-/// or a picture that cannot be encoded.
+/// an empty region, a state's screenshot that is gone or does not hold the
+/// region, a selection that selects nothing, or a picture that cannot be
+/// encoded.
 pub(crate) fn to_saved(
     spec: &CheckSpec,
     screenshots: &dyn Shots,
-    app: &str,
     id: &str,
-) -> Result<SavedCheck, SpecError> {
-    to_saved_fix(spec, screenshots, app, id, None)
-}
-
-/// Turns `spec` into the saved form of the value `id` drawn again at
-/// another size, as the fix numbered `fix` names its pictures:
-/// `{id}-{fix}-1.png` onward. With `None` it is the value's first drawing,
-/// as [`to_saved`] saves it.
-///
-/// # Errors
-///
-/// Returns what [`to_saved`] does.
-pub(crate) fn to_saved_fix(
-    spec: &CheckSpec,
-    screenshots: &dyn Shots,
-    app: &str,
-    id: &str,
-    fix: Option<usize>,
+    number: Option<usize>,
 ) -> Result<SavedCheck, SpecError> {
     let region = to_region(spec.region())?;
     let mut pictures = Vec::new();
@@ -229,15 +171,10 @@ pub(crate) fn to_saved_fix(
             whole,
             characters,
             ..
-        } => {
-            if app != reference.app {
-                return Err(SpecError::OtherApplication);
-            }
-            CheckDef::Number {
-                reference: reference.id.clone(),
-                whole: *whole,
-                characters: expected_characters(characters.as_deref().unwrap_or_default()),
-            }
+        } => CheckDef::Number {
+            reference: reference.clone(),
+            whole: *whole,
+            characters: expected_characters(characters.as_deref().unwrap_or_default()),
         },
         CheckSpec::BarFill { filled, empty, .. } => CheckDef::BarFill {
             filled: *filled,
@@ -250,15 +187,11 @@ pub(crate) fn to_saved_fix(
             tolerance: *tolerance,
         },
         CheckSpec::State {
-            drawn_on,
-            states,
-            tolerance,
-            ..
+            states, tolerance, ..
         } => {
-            drawn_size(spec, screenshots, *drawn_on)?;
             let mut saved = Vec::with_capacity(states.len());
-            for (state, number) in states.iter().zip(1_usize..) {
-                let image = state_image_name(id, fix, number);
+            for (state, place) in states.iter().zip(1_usize..) {
+                let image = state_image_name(id, number, place);
                 pictures.push((image.clone(), state_picture(screenshots, region, state)?));
                 saved.push(StateDef {
                     name: state.name.clone(),
@@ -281,11 +214,6 @@ pub(crate) fn to_saved_fix(
 /// The window size of screenshot `drawn_on`, the one the region of `spec`
 /// was drawn on, once every screenshot that a state of `spec` is taken from
 /// has that size too.
-///
-/// # Errors
-///
-/// Returns [`SpecError::NoScreenshot`] for a screenshot that does not exist,
-/// or [`SpecError::OtherSize`] naming the first screenshot of another size.
 pub(crate) fn drawn_size(
     spec: &CheckSpec,
     screenshots: &dyn Shots,
@@ -379,11 +307,6 @@ fn to_region(region: RegionDef) -> Result<Region, SpecError> {
 
 /// The region `region` describes and the window size of the screenshot it
 /// was drawn on, `screenshot`, which must hold it.
-///
-/// # Errors
-///
-/// Returns [`SpecError::EmptyRegion`], [`SpecError::NoScreenshot`], or
-/// [`SpecError::Outside`].
 pub(crate) fn drawn(
     screenshots: &dyn Shots,
     region: RegionDef,

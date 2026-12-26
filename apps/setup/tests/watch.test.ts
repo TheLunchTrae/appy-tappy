@@ -2,18 +2,10 @@ import { describe, expect, test } from 'bun:test';
 
 import type { AppSummary, CheckDef, ValueDef } from '../src/lib/bindings.ts';
 import { EMPTY_DRAFT, buildAutomation, valueChoices, withSource } from '../src/lib/automation.ts';
+import { savedApps } from '../src/lib/click.ts';
 import type { Handed } from '../src/lib/flow.ts';
-import {
-  type WatchStep,
-  type Watching,
-  arrived,
-  readiness,
-  returned,
-  watchApps,
-  watchGuide,
-  watchStep,
-  watching,
-} from '../src/lib/watch.ts';
+import { type WatchStep, type Watching, arrived, returned, watchGuide, watchStep } from '../src/lib/watch.ts';
+import { appFile, savedApp } from './fixtures.ts';
 
 function value(id: string, name: string, check: CheckDef): ValueDef {
   return {
@@ -30,27 +22,7 @@ function value(id: string, name: string, check: CheckDef): ValueDef {
 }
 
 function app(id: string, name: string, values: readonly ValueDef[]): AppSummary {
-  return {
-    id,
-    file: {
-      format: 1,
-      name,
-      window: {
-        title: name,
-        class: 'Window',
-        executable: `${name}.exe`,
-        mustMatch: { title: false, class: false },
-        fallback: 'none',
-      },
-      sizeChanges: 'often',
-      antiCheat: 'none',
-      values,
-      references: [],
-    },
-    error: null,
-    windows: [],
-    running: null,
-  };
+  return savedApp(id, appFile(name, { values: [...values] }));
 }
 
 const white = { red: 255, green: 255, blue: 255 };
@@ -71,7 +43,7 @@ const example = app('example', 'Example App', [progress, status]);
 const withHull = app('example', 'Example App', [progress, status, hull]);
 const player = app('player', 'Player', [icon]);
 const fresh = app('fresh', 'Fresh', []);
-const broken: AppSummary = { id: 'broken', file: null, error: 'the file is not valid', windows: [], running: null };
+const broken: AppSummary = { id: 'broken', file: null, error: 'the file is not valid', fits: [], running: null };
 
 /** What the editor knows with `apps` as read number 5 answered them, and what `more` says besides. */
 function knows(apps: readonly AppSummary[], more: Partial<Watching> = {}): Watching {
@@ -103,7 +75,7 @@ function handedBefore(value: string | null): Handed {
 const watchesProgress = { ...EMPTY_DRAFT, name: 'Quiet', number: '90', source: { app: 'example', value: 'progress' } };
 
 test('only the saved applications whose files read can be watched', () => {
-  expect(watchApps([example, broken, fresh])).toEqual([
+  expect(savedApps([example, broken, fresh]).map(({ id, name }) => ({ id, name }))).toEqual([
     { id: 'example', name: 'Example App' },
     { id: 'fresh', name: 'Fresh' },
   ]);
@@ -156,13 +128,6 @@ describe('choosing what to watch', () => {
   test("says so when the watched value's application cannot be read", () => {
     const draft = { ...EMPTY_DRAFT, source: { app: 'broken', value: 'progress' } };
     expect(step([example, broken], { draft })).toEqual({ kind: 'missing', id: 'broken', added: false });
-    // Also once the editor showed again with that application chosen, and for one chosen by hand that broke since.
-    expect(step([example, broken], { draft, chosen: 'broken' })).toEqual({
-      kind: 'missing',
-      id: 'broken',
-      added: false,
-    });
-    expect(step([example, broken], { chosen: 'broken' })).toEqual({ kind: 'missing', id: 'broken', added: false });
   });
 });
 
@@ -171,8 +136,6 @@ describe('what a flow just saved', () => {
     const arriving: WatchStep = { kind: 'arriving', id: 'player', error: null };
     expect(step([example], { chosen: 'player', handed: handedOver(null) })).toEqual(arriving);
     expect(step([], { chosen: 'player', handed: handedOver(null) })).toEqual(arriving);
-    // A read numbered like the last one started before the save is not newer than it.
-    expect(step([example], { chosen: 'player', handed: handedOver(null), listed: 5 })).toEqual(arriving);
     expect(step([example], { chosen: 'example', handed: handedOver('hull') })).toEqual({ ...arriving, id: 'example' });
   });
 
@@ -183,11 +146,6 @@ describe('what a flow just saved', () => {
 
   test('is missing once a newer read answers without the application', () => {
     expect(step([example], { chosen: 'player', handed: handedBefore(null) })).toEqual({
-      kind: 'missing',
-      id: 'player',
-      added: true,
-    });
-    expect(step([example], { chosen: 'player', handed: handedOver(null), listed: 6 })).toEqual({
       kind: 'missing',
       id: 'player',
       added: true,
@@ -246,18 +204,8 @@ describe('saving while a value a flow saved is awaited', () => {
   test('has no value to save, so the old one cannot be saved in its place', () => {
     expect(back.source).toBeNull();
     const built = buildAutomation(back, valueChoices([example]), '', [example]);
-    expect(built).toEqual({ ok: false, next: 'Pick the value to watch.' });
-    const at = step([example], { draft: back, chosen: 'example', handed: handedOver('hull') });
-    expect(readiness(built, at)).toEqual({ text: 'Reading what you saved…', ready: false });
+    expect(built).toEqual({ ok: false, missing: ['Pick the value to watch.'] });
   });
-
-  test('saves nothing while it waits, whatever the draft would build', () => {
-    const built = buildAutomation(watchesProgress, valueChoices([example]), '', [example]);
-    expect(built.ok).toBe(true);
-    const at = step([example], { draft: watchesProgress, chosen: 'example', handed: handedOver('hull') });
-    expect(readiness(built, at)).toEqual({ text: 'Reading what you saved…', ready: false });
-  });
-
   test('builds with the new value once the saved values list it', () => {
     const choices = valueChoices([withHull]);
     const landed = arrived({ choices, chosen: 'example', handed: handedOver('hull') });
@@ -267,13 +215,6 @@ describe('saving while a value a flow saved is awaited', () => {
     const picked = withSource(back, landed);
     const built = buildAutomation(picked, choices, '', [withHull]);
     expect(built.ok && built.automation.when).toEqual({ app: 'example', value: 'hull', is: 'atLeast', target: 90 });
-    const at = step([withHull], { draft: picked, chosen: 'example' });
-    expect(readiness(built, at)).toEqual({ text: 'Ready to save.', ready: true });
-  });
-
-  test('says what the automation still needs otherwise', () => {
-    const built = buildAutomation(EMPTY_DRAFT, valueChoices([example]), '', [example]);
-    expect(readiness(built, step([example]))).toEqual({ text: 'Name the automation.', ready: false });
   });
 });
 
@@ -282,6 +223,7 @@ describe('the draft when the editor shows again', () => {
     expect(returned(watchesProgress, 'example', null)).toBe(watchesProgress);
     expect(returned(watchesProgress, 'example', handedOver(null))).toBe(watchesProgress);
     expect(returned(watchesProgress, null, null)).toBe(watchesProgress);
+    expect(returned(EMPTY_DRAFT, 'player', null)).toBe(EMPTY_DRAFT);
   });
 
   test('drops a value of another application than the one that came back', () => {
@@ -294,72 +236,33 @@ describe('the guide to the next step', () => {
   const guide = (apps: readonly AppSummary[], more: Partial<Watching> = {}, picked: string | null = null) =>
     watchGuide(step(apps, more), picked);
 
-  test('leads to the flow that makes what is missing', () => {
-    expect(guide([])?.opens).toBe('application');
-    expect(guide([])?.text).toStartWith('First, choose what to watch.');
-    expect(guide([fresh])?.opens).toBe('value');
-    expect(guide([fresh])?.text).toStartWith('Next, make a value for Fresh:');
-  });
-
-  test('says that the saved applications cannot be read rather than that none is saved', () => {
-    expect(guide([broken])).toEqual({
-      text: 'None of the saved applications can be read, so there is nothing to watch yet. Check the Applications page, or add the application again; you come back here with it chosen.',
-      opens: 'application',
-      warn: true,
-    });
-    expect(guide([])?.text).toContain('no application is saved yet');
-  });
-
-  test('asks for a choice in the editor when what is saved is enough', () => {
-    expect(guide([example, player])).toEqual({
-      text: 'First, choose the application to watch, or add it if it is not in the list.',
-      opens: null,
-      warn: false,
-    });
-    expect(guide([example, player], { chosen: 'player' })).toEqual({
-      text: 'Pick the value of Player to watch, or make a new one.',
-      opens: null,
-      warn: false,
-    });
-  });
-
-  test('says what it waits for, and why when the lists cannot be read', () => {
+  test('says what to do at each step, and opens a flow only when nothing in the editor is next', () => {
     const waits = { chosen: 'player', handed: handedOver(null) };
-    expect(guide([example], waits)).toEqual({ text: 'Reading what you saved…', opens: null, warn: false });
-    expect(guide([example], { ...waits, readError: 'access is denied' })).toEqual({
-      text: "Couldn't read what you saved: access is denied. AppyTappy tries again every few seconds.",
-      opens: null,
-      warn: true,
-    });
-  });
-
-  test('says what is gone, and a way forward that keeps the automation', () => {
-    expect(guide([example], { chosen: 'player', handed: handedBefore(null) })).toEqual({
-      text: "The application you saved isn't among the saved applications: it was removed, or its file can't be read. Choose another, or add it again.",
-      opens: null,
-      warn: true,
-    });
-    expect(guide([example], { chosen: 'example', handed: handedBefore('hull') })).toEqual({
-      text: "The value you saved isn't among Example App's values: it was deleted, or Example App's file changed. Pick another, or make it again.",
-      opens: null,
-      warn: true,
-    });
-    expect(guide([fresh], { chosen: 'fresh', handed: handedBefore('hull') })).toEqual({
-      text: "The value you saved isn't among Fresh's values: it was deleted, or Fresh's file changed. Make it again.",
-      opens: 'value',
-      warn: true,
-    });
-  });
-
-  test('warns about a watched application that cannot be read', () => {
-    const draft = { ...EMPTY_DRAFT, source: { app: 'broken', value: 'progress' } };
-    expect(guide([example, broken], { draft })).toEqual({
-      text: "The application this automation watches can't be read any more. Choose another, add it again, or check the Applications page.",
-      opens: null,
-      warn: true,
-    });
-    expect(guide([])?.warn).toBe(false);
-    expect(guide([fresh])?.warn).toBe(false);
+    const unreadable = { ...EMPTY_DRAFT, source: { app: 'broken', value: 'progress' } };
+    const steps: readonly (readonly [
+      readonly AppSummary[],
+      Partial<Watching>,
+      'application' | 'value' | null,
+      boolean,
+      string,
+    ])[] = [
+      [[], {}, 'application', false, 'no application is saved yet'],
+      [[broken], {}, 'application', true, 'None of the saved applications can be read'],
+      [[example, player], {}, null, false, 'choose the application'],
+      [[example, player], { chosen: 'player' }, null, false, 'the value of Player'],
+      [[fresh], {}, 'value', false, 'make a value for Fresh'],
+      [[example], waits, null, false, 'Reading what you saved'],
+      [[example], { ...waits, readError: 'access is denied' }, null, true, 'access is denied.'],
+      [[example], { chosen: 'player', handed: handedBefore(null) }, null, true, 'The application you saved'],
+      [[example], { chosen: 'example', handed: handedBefore('hull') }, null, true, "among Example App's values"],
+      [[fresh], { chosen: 'fresh', handed: handedBefore('hull') }, 'value', true, "among Fresh's values"],
+      [[example, broken], { draft: unreadable }, null, true, 'The application this automation watches'],
+    ];
+    for (const [apps, more, opens, warn, words] of steps) {
+      const at = guide(apps, more);
+      expect({ words, opens: at?.opens, warn: at?.warn }).toEqual({ words, opens, warn });
+      expect(at?.text).toContain(words);
+    }
   });
 
   test('names the value a flow just saved once it is picked, and is silent for any other', () => {
@@ -371,20 +274,5 @@ describe('the guide to the next step', () => {
     });
     expect(guide([example], ready, 'status')).toBeNull();
     expect(guide([example], ready)).toBeNull();
-  });
-});
-
-describe('the draft once an application is chosen', () => {
-  test('drops a value of another application', () => {
-    expect(watching(watchesProgress, 'player')).toEqual({ ...watchesProgress, source: null });
-  });
-
-  test("keeps the application's own value", () => {
-    expect(watching(watchesProgress, 'example')).toBe(watchesProgress);
-  });
-
-  test('is unchanged with no application, or with no value yet', () => {
-    expect(watching(watchesProgress, null)).toBe(watchesProgress);
-    expect(watching(EMPTY_DRAFT, 'player')).toBe(EMPTY_DRAFT);
   });
 });

@@ -9,11 +9,9 @@
 //! argument and answer types, and the test the argument names. The doc
 //! comments are the page's; they become the page functions' docs.
 //!
-//! An argument or answer is its Rust type, except for five the page reads
+//! An argument or answer is its Rust type, except for three the page reads
 //! or sends differently from their ts-rs type: `Pixels`, the raw bytes of a
-//! picture that the page decodes, `Bytes`, the raw bytes of a file,
-//! `U64AsNumber`, a `u64` the page takes as a number because it stays far
-//! below 2^53, `OptionalU64AsNumber`, one that can be missing, and
+//! picture that the page decodes, `Bytes`, the raw bytes of a file, and
 //! `Upload<T>`, a command's only argument: a file the page sends as the
 //! request's raw body, with a `T` about it, as `commands/upload.rs` reads
 //! them. The page's function takes the two as `file` and `about`.
@@ -22,15 +20,16 @@
 macro_rules! with_commands {
     ($then:ident) => {
         $then! {
+            /// The windows the user can pick, with the anti-cheat products running now.
             commands::list_windows() -> WindowList;
             /// Starts capturing `window` for the preview, and answers the capture's number. The session of capture
             /// `continues` goes on with its screenshots when the owner still holds it; any other pick starts a session.
-            commands::pick_window(window: U64AsNumber, continues: OptionalU64AsNumber) -> U64AsNumber;
+            commands::pick_window(window: u64, continues: Option<u64>) -> u64;
             /// Whether the picked window closed, which ended its capture for good.
             commands::capture_ended() -> bool;
             /// Stops capture `capture` and forgets the session's screenshots and check, unless another capture took
             /// its place.
-            commands::stop_capture(capture: U64AsNumber) -> ();
+            commands::stop_capture(capture: u64) -> ();
             /// The newest frame at most `maxWidth` wide, or null before one arrives.
             commands::preview(max_width: u32) -> Pixels;
             /// Keeps the newest frame as a screenshot and returns its index.
@@ -64,10 +63,10 @@ macro_rules! with_commands {
             /// Records the region of the picked window that `spec` names. With
             /// `more`, goes on with the stopped recording, which needs the same region and window size;
             /// otherwise starts a new one. Answers the recording's number, which going on keeps.
-            commands::start_recording(spec: RecordSpec, more: bool) -> U64AsNumber;
+            commands::start_recording(spec: RecordSpec, more: bool) -> u64;
             /// Stops recording `recording`, of readings or of looks, keeping what it recorded, unless another recording
             /// took its place.
-            commands::stop_recording(recording: U64AsNumber) -> ();
+            commands::stop_recording(recording: u64) -> ();
             /// Forgets the recording, of readings or of looks. The screenshots a recording of looks kept stay.
             commands::discard_recording() -> ();
             /// The recording of readings and its readings so far, or null without one.
@@ -76,12 +75,12 @@ macro_rules! with_commands {
             /// screenshot is kept each time the region shows a look that no screenshot of that window size shows yet.
             /// Two looks are the same when they differ by at most `tolerance` on average, as a state check compares.
             /// Answers the recording's number.
-            commands::start_look_recording(region: RegionDef, tolerance: u8, screenshot: usize) -> U64AsNumber;
+            commands::start_look_recording(region: RegionDef, tolerance: u8, screenshot: usize) -> u64;
             /// The recording of looks and the screenshots it kept so far, or null without one.
             commands::look_recording_state() -> Option<LookRecordingView>;
             /// A reading of recording `recording` at most `maxWidth` wide, or null for an unknown index or a replaced
             /// recording.
-            commands::recorded_reading(recording: U64AsNumber, index: usize, max_width: u32) -> Pixels;
+            commands::recorded_reading(recording: u64, index: usize, max_width: u32) -> Pixels;
             /// Why the reference `spec` teaches cannot learn each of its recorded readings, in order, or null for one it
             /// can.
             commands::review_problems(spec: CharactersSpec) -> Vec<Option<String>>;
@@ -91,10 +90,10 @@ macro_rules! with_commands {
             /// What may keep the reference `spec` teaches from reading as its samples do: the pairs of characters whose
             /// learned shapes match each other. Null for a reference that can't learn one of its lessons, which its live
             /// check says.
-            commands::reading_risks(spec: CharactersSpec) -> Option<ReadingRisks>;
+            commands::reading_risks(spec: CharactersSpec) -> Option<Vec<(char, char)>>;
             /// What may keep the saved reference `reference` from reading as its samples do, as `readingRisks` answers
             /// for one being taught. Rejects with why when the reference cannot learn its saved pictures.
-            commands::saved_reading_risks(reference: ReferenceRef) -> ReadingRisks;
+            commands::saved_reading_risks(reference: ReferenceRef) -> Vec<(char, char)>;
             /// Finds text like what `region` of screenshot `screenshot` shows, as a reference tells it from the
             /// region's background, at any size, elsewhere on that screenshot and away from the finds `added` already and those an earlier search offered
             /// that the user left out, `passed`, in place of any earlier search.
@@ -102,8 +101,7 @@ macro_rules! with_commands {
             /// The search and the text read for each find so far, or null without one.
             commands::found_state() -> Option<FoundView>;
             /// A find of search `search` at most `maxWidth` wide, or null for an unknown index or a replaced search.
-            commands::found_picture(search: U64AsNumber, index: usize, max_width: u32) -> Pixels;
-            /// Forgets the search.
+            commands::found_picture(search: u64, index: usize, max_width: u32) -> Pixels;
             commands::forget_found() -> ();
             /// The characters the box `region` of screenshot `screenshot` shows, as a reference splits them,
             /// each with the name a find's or a recorded reading's character of the same shape has. None for an unknown
@@ -113,21 +111,19 @@ macro_rules! with_commands {
             commands::found_problems(spec: CharactersSpec, found: Vec<Label>) -> Vec<Option<String>>;
             /// Captures a saved value's region on its application's window, replacing any capture, and returns the
             /// watch's number.
-            commands::watch_value(application: String, value: String) -> U64AsNumber;
+            commands::watch_value(application: String, value: String) -> u64;
             /// What the watch's value reads now, and whether `when` holds for it. Fails once the watch was stopped or
             /// replaced.
-            commands::watched_reading(watch: U64AsNumber, when: Option<WhenDef>) -> Live;
+            commands::watched_reading(watch: u64, when: Option<WhenDef>) -> Live;
             /// How the watch's value reads now, for the debug details, or null while it does not read. Fails once the
             /// watch was stopped or replaced.
-            commands::explain_watched(watch: U64AsNumber) -> Option<ReadingDetails>;
+            commands::explain_watched(watch: u64) -> Option<ReadingDetails>;
             /// Stops the watch, unless another capture replaced it already.
-            commands::stop_watching(watch: U64AsNumber) -> ();
-            /// The running windows `window` takes, the one a new session would read first.
-            commands::match_windows(window: WindowDef) -> Vec<WindowFit>;
+            commands::stop_watching(watch: u64) -> ();
             /// How each open window compares with `window`: which fields match, and how the match takes it.
             commands::window_scores(window: WindowDef) -> Vec<WindowScore>;
             /// The window a new session would read for `window`, or null while none fits.
-            commands::read_window(window: WindowDef) -> OptionalU64AsNumber;
+            commands::read_window(window: WindowDef) -> Option<u64>;
             /// Keeps `region` of screenshot `screenshot` as a new click picture, comparing only what `selection` picks
             /// when it is given. One that no saved automation names goes the next time automations are saved, or with
             /// {@link forgetUnsavedClickPictures}.
@@ -138,7 +134,6 @@ macro_rules! with_commands {
             ) -> ClickPictureView;
             /// Removes the click pictures no saved automation names, for when no automation is being made or changed.
             commands::forget_unsaved_click_pictures() -> ();
-            /// The click picture `image`, at most `maxWidth` wide.
             commands::click_picture(image: String, max_width: u32) -> Pixels;
             /// Where a click at `at` lands on the picked window's newest frame; rejects with why it lands nowhere.
             commands::find_click(at: ClickAtDef) -> FoundClick;
@@ -149,9 +144,6 @@ macro_rules! with_commands {
             /// another one than the picked window.
             commands::click_now(click: ClickSpec) -> ClickSent;
             commands::list_apps() -> Vec<AppSummary>;
-            /// The file of the saved application `application`, read without the other applications or the open
-            /// windows, or null when it is no longer saved. Rejects with why when its file cannot be read.
-            commands::app_file(application: String) -> Option<AppFile>;
             /// The saved applications and the open windows, with the windows each application's match takes, from
             /// one listing of the desktop, so the three agree. Rejects when the windows cannot be listed.
             commands::list_app_windows() -> AppWindows;
@@ -197,9 +189,8 @@ macro_rules! with_commands {
                 width: u32,
                 height: u32
             ) -> Option<RegionDef>;
-            /// Saves a fix of a saved value at the size of the screenshot `spec` names.
+            /// Saves a fix of a saved value at the size of the screenshot `spec` names, in place of its fix at that size.
             commands::save_fix(spec: FixSpec) -> SavedValue;
-            /// Removes the saved value's fix at `width` by `height`.
             commands::remove_fix(application: String, value: String, width: u32, height: u32) -> ();
             /// What the applications' values read now for the Values page. Stops reading any application not in
             /// `applications`.
@@ -208,11 +199,11 @@ macro_rules! with_commands {
             /// same reference.
             commands::duplicate_value(application: String, value: String) -> SavedValue;
             commands::delete_value(application: String, value: String) -> ();
-            /// Saves a reference, over the one `spec.check.reference` names when it names one.
-            commands::save_reference(spec: ReferenceSaveSpec) -> SavedReferenceId;
+            /// Saves a reference, over the one `spec.characters.reference` names when it names one.
+            commands::save_reference(spec: ReferenceSaveSpec) -> ReferenceRef;
             /// Saves a saved reference's name, with its samples as they are but for those it leaves
             /// out, so it needs no screenshot.
-            commands::save_reference_settings(spec: ReferenceSettingsSpec) -> SavedReferenceId;
+            commands::save_reference_settings(spec: ReferenceSettingsSpec) -> ReferenceRef;
             /// The saved pictures the saved reference `reference` can't learn, saved without the pictures
             /// `dropped` names.
             commands::unlearned_samples(reference: ReferenceRef, dropped: Vec<String>) -> Vec<UnlearnedSample>;
@@ -221,10 +212,10 @@ macro_rules! with_commands {
             commands::sample_picture(reference: ReferenceRef, image: String, max_width: u32) -> Pixels;
             /// Removes a saved reference and its pictures; refused while a value reads with it.
             commands::delete_reference(application: String, reference: String) -> ();
-            /// Sets how the application `application` protects itself from other programs.
             commands::set_anti_cheat(application: String, anti_cheat: AntiCheatClass) -> ();
             /// Records the build of `application` that runs now as the one its values were checked against.
             commands::mark_checked(application: String) -> ();
+            /// The saved automations, each with what stops it.
             commands::list_automations() -> Vec<AutomationSummary>;
             /// Whether AppyTappy's background part runs, or null when that cannot be told.
             commands::runtime_runs() -> Option<bool>;
@@ -255,18 +246,15 @@ macro_rules! with_commands {
             /// Turns an application's picture-in-picture panel on or off. The setting is saved when this resolves; the
             /// answer is why a panel could not open or close, or null.
             commands::set_overlay(application: String, enabled: bool) -> Option<String>;
-            /// What an application's picture-in-picture panel shows now.
             commands::overlay_state(application: String) -> OverlayView;
             /// The saved settings, or the defaults and why the file cannot be read.
             commands::load_settings() -> SettingsView;
             /// Saves every setting; rejects with what to fix.
             commands::save_settings(settings: SettingsFile) -> ();
-            /// Whether the runtime starts when the user signs in to Windows.
-            commands::starts_with_windows() -> bool;
-            commands::set_starts_with_windows(on: bool) -> ();
-            /// The folder the runtime writes its trace files to.
+            commands::starts_with_windows() -> StartsWithWindows;
+            /// Answers whether the runtime starts now.
+            commands::set_starts_with_windows(on: bool) -> StartsWithWindows;
             commands::trace_folder() -> String;
-            /// Opens the trace folder in File Explorer.
             commands::open_trace_folder() -> ();
             /// Whether the runtime runs, and the newest trace file read so far, for the Debug page.
             commands::debug_overview() -> DebugOverview;
@@ -278,11 +266,9 @@ macro_rules! with_commands {
             commands::trace_metrics(file: String, range: TraceRange) -> TraceMetrics;
             /// The rows of the trace file `file` that `filter` picks, read on like {@link traceMetrics}.
             commands::trace_rows(file: String, filter: RowFilter) -> TraceRows;
-            /// Lets go of the trace file the metrics and rows read.
             commands::close_trace() -> ();
             /// The end of `log`, whole lines only, or an empty string before anything was logged.
             commands::read_log(log: LogName) -> String;
-            /// Opens the logs folder in File Explorer.
             commands::open_logs_folder() -> ();
             /// The debug bundle, as the bytes of a zip file, with the pictures and the newest trace if `contents`
             /// asks for them.

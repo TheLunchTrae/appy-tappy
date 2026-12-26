@@ -12,7 +12,6 @@ import {
   type ImportEvent,
   type ImportState,
   NO_IMPORT,
-  classToConfirm,
   exportName,
   importBusy,
   importSpec,
@@ -21,6 +20,7 @@ import {
   originsText,
   sizeProblem,
 } from '../src/lib/sharing.ts';
+import { appFile } from './fixtures.ts';
 
 /** A shared file of one application whose file says `antiCheat`, which the saved applications `matches` can take. */
 function view(antiCheat: AntiCheatClass, matches: SharedAppView['matches'] = []): SharedView {
@@ -30,21 +30,7 @@ function view(antiCheat: AntiCheatClass, matches: SharedAppView['matches'] = [])
       {
         name: 'Example App 2',
         matches,
-        file: {
-          format: 1,
-          name: 'Example App',
-          window: {
-            title: 'Example App',
-            class: 'ExampleWindow',
-            executable: 'Example.exe',
-            mustMatch: { title: false, class: false },
-            fallback: 'none',
-          },
-          sizeChanges: 'often',
-          antiCheat,
-          values: [],
-          references: [],
-        },
+        file: appFile('Example App', { antiCheat }),
       },
     ],
   };
@@ -148,8 +134,6 @@ describe('nextImport', () => {
     ['a late failure leaves a closed dialog closed', NO_IMPORT, { kind: 'failed', problem: 'x' }, NO_IMPORT],
     ['a failure with nothing under way does nothing', asking, { kind: 'failed', problem: 'x' }, asking],
     ['the target is locked while it saves', importing, { kind: 'target', index: 0, into: 'example' }, importing],
-    ['the name is locked while it saves', importing, { kind: 'named', index: 0, name: 'Mine' }, importing],
-    ['the class is locked while it saves', importing, { kind: 'classed', index: 0, antiCheat: 'none' }, importing],
     ['import without the question does nothing', reading, { kind: 'import' }, reading],
     ['an import that was not asked for does nothing', asking, { kind: 'imported' }, asking],
   ];
@@ -180,17 +164,6 @@ describe('importSpec', () => {
         { kind: 'into', app: 'example' },
       ],
     });
-  });
-});
-
-describe('classToConfirm', () => {
-  test('starts on what the file says, except None', () => {
-    expect((['unknown', 'userMode', 'kernelLevel', 'none'] as const).map(classToConfirm)).toEqual([
-      'unknown',
-      'userMode',
-      'kernelLevel',
-      'unknown',
-    ]);
   });
 });
 

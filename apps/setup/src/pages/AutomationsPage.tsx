@@ -1,37 +1,36 @@
-import { useRef, useState } from 'react';
-
 import type { AppSummary, AutomationSummary, DraftSummary } from '../lib/bindings.ts';
-import { deleteAutomation, duplicateAutomation, errorText, setAutomationEnabled } from '../lib/api.ts';
+import { deleteAutomation, duplicateAutomation, setAutomationEnabled } from '../lib/api.ts';
 import { actionText, undoStepText } from '../lib/actions.ts';
 import { COMPARISON_NAMES, type ValueChoice, findValue, targetText, valueChoices } from '../lib/automation.ts';
 import { DeleteActions } from '../components/DeleteActions.tsx';
-import { DuplicateButton, useCopies } from '../components/DuplicateButton.tsx';
+import { DuplicateButton } from '../components/DuplicateButton.tsx';
 import { Hint } from '../components/Hint.tsx';
+import { Problem } from '../components/Problem.tsx';
 import { RuntimeWarning } from '../components/RuntimeWarning.tsx';
 import { NEEDS_RUNNING_HINT } from '../lib/hints.ts';
-import { background } from '../lib/repeat.ts';
-import { useRowGone } from '../lib/focus.ts';
+import { usePageActions } from '../lib/usePageActions.ts';
+import { useInFlight } from '../lib/useInFlight.ts';
 import { type Resumed, draftOfSaved, draftProblem, newDrafts } from '../lib/drafts.ts';
 import { keptAutomation } from '../lib/flow.ts';
-import { DraftActions, DraftNote, DraftPill } from '../components/Drafts.tsx';
+import { DraftActions, DraftChanges, DraftChangesAction, DraftNote, DraftPill } from '../components/Drafts.tsx';
 
 interface RowProps {
   readonly summary: AutomationSummary;
   readonly apps: readonly AppSummary[];
   readonly choices: readonly ValueChoice[];
-  /** Whether a change to its switch is still on its way. */
   readonly toggling: boolean;
   readonly confirming: boolean;
   readonly onConfirm: (confirming: boolean) => void;
   readonly onToggle: () => void;
   readonly onEdit: () => void;
-  /** Whether its copy is on its way. */
   readonly copying: boolean;
   /** Saves a copy of it, turned off, after it and its copies. */
   readonly onDuplicate: () => void;
   readonly onDelete: () => Promise<void>;
-  /** Opens the draft of changes to it, in Edit's place, or null when it has none. */
-  readonly onFinishDraft: (() => void) | null;
+  /** The draft of changes to it, or null when it has none. */
+  readonly changes: Resumed | null;
+  readonly onFinishDraft: (resumed: Resumed) => void;
+  readonly onDeleteDraft: (id: string) => Promise<void>;
 }
 
 function Row({
@@ -46,13 +45,16 @@ function Row({
   copying,
   onDuplicate,
   onDelete,
+  changes,
   onFinishDraft,
+  onDeleteDraft,
 }: RowProps) {
   const { automation, problem } = summary;
   const { when } = automation;
   const choice = findValue(choices, when);
   const app = apps.find((candidate) => candidate.id === when.app);
-  const running = (app?.windows.length ?? 0) > 0;
+  const running = (app?.fits.length ?? 0) > 0;
+  const changesProblem = changes === null ? null : draftProblem(changes.def, apps);
   const named = (id: string): string => apps.find((candidate) => candidate.id === id)?.file?.name ?? id;
   return (
     <tr>
@@ -71,12 +73,7 @@ function Row({
       <td>
         <div className="strong">
           {automation.name}
-          {onFinishDraft === null ? null : (
-            <>
-              {' '}
-              <DraftPill changes />
-            </>
-          )}
+          {changes === null ? null : <DraftChanges problem={changesProblem} />}
         </div>
         {problem === null ? (
           <small className="note">
@@ -116,15 +113,19 @@ function Row({
           onConfirm={onConfirm}
           onDelete={onDelete}
         >
-          {onFinishDraft === null ? (
+          {changes === null ? (
             <button type="button" className="btn small" onClick={onEdit}>
               Edit<span className="visually-hidden"> {automation.name}</span>
             </button>
           ) : (
-            // Its draft holds the changes, so editing goes on from there rather than from the saved one.
-            <button type="button" className="btn small" onClick={onFinishDraft}>
-              Finish draft<span className="visually-hidden"> of {automation.name}</span>
-            </button>
+            <DraftChangesAction
+              name={automation.name}
+              problem={changesProblem}
+              onFinish={() => {
+                onFinishDraft(changes);
+              }}
+              onDelete={() => onDeleteDraft(changes.id)}
+            />
           )}
           <DuplicateButton name={automation.name} busy={copying} onDuplicate={onDuplicate} />
         </DeleteActions>
@@ -141,7 +142,6 @@ interface DraftRowProps {
   readonly onDelete: () => Promise<void>;
 }
 
-/** A new automation saved as a draft: what it has so far, and that it doesn't run. */
 function DraftRow({ resumed, choices, problem, onFinish, onDelete }: DraftRowProps) {
   const { def } = resumed;
   const kept = keptAutomation(def)?.draft ?? null;
@@ -173,7 +173,7 @@ function DraftRow({ resumed, choices, problem, onFinish, onDelete }: DraftRowPro
         <span className="note">Doesn&apos;t run</span>
       </td>
       <td className="end">
-        <DraftActions name={def.name} problem={problem} onFinish={onFinish} onDelete={onDelete} />
+        <DraftActions name={def.name} onFinish={problem === null ? onFinish : null} onDelete={onDelete} />
       </td>
     </tr>
   );
@@ -183,23 +183,23 @@ interface Props {
   readonly apps: readonly AppSummary[] | null;
   readonly automations: readonly AutomationSummary[] | null;
   readonly loadError: string | null;
+  /** Why the drafts cannot be listed, which unlike `loadError` leaves New automation working, or null. */
+  readonly draftsError: string | null;
   /** Whether the background part runs, or null while that is not known. */
   readonly runtime: boolean | null;
   readonly onChanged: () => Promise<void>;
   readonly onNew: () => void;
   readonly onEdit: (summary: AutomationSummary) => void;
-  /** Every saved draft, or null before they are read. */
   readonly drafts: readonly DraftSummary[] | null;
   readonly onFinish: (resumed: Resumed) => void;
-  /** Deletes a draft; the page shows why when it fails. */
   readonly onDeleteDraft: (id: string) => Promise<void>;
 }
 
-/** The saved automations: what each watches, what it does, and whether it is on. Drafts of new ones follow them. */
 export function AutomationsPage({
   apps,
   automations,
   loadError,
+  draftsError,
   runtime,
   onChanged,
   onNew,
@@ -208,72 +208,15 @@ export function AutomationsPage({
   onFinish,
   onDeleteDraft,
 }: Props) {
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const [toggling, setToggling] = useState<ReadonlySet<string>>(new Set());
-  // The same set, read when a press arrives: a second press can come before the first one's render.
-  const inFlight = useRef(new Set<string>());
-  const [actionError, setActionError] = useState<string | null>(null);
-  const { heading, rowGone } = useRowGone<HTMLHeadingElement>();
-
-  const run = async (change: () => Promise<void>): Promise<boolean> => {
-    try {
-      await change();
-      setActionError(null);
-      await onChanged();
-      return true;
-    } catch (error: unknown) {
-      setActionError(errorText(error));
-      return false;
-    }
-  };
+  const { heading, error, confirming, setConfirming, run, remove, removeDraft } = usePageActions(
+    onChanged,
+    onDeleteDraft,
+  );
 
   // A switch sends the state it shows, so it waits for the list to show the change before it takes another press.
   // It stays focusable meanwhile, because disabling a focused button drops keyboard focus.
-  const toggle = async (id: string, enabled: boolean): Promise<void> => {
-    if (inFlight.current.has(id)) {
-      return;
-    }
-    inFlight.current.add(id);
-    setToggling((current) => new Set(current).add(id));
-    await run(async () => {
-      await setAutomationEnabled(id, enabled);
-    });
-    inFlight.current.delete(id);
-    setToggling((current) => {
-      const next = new Set(current);
-      next.delete(id);
-      return next;
-    });
-  };
-
-  const copies = useCopies();
-  const duplicate = (id: string): void => {
-    copies.duplicate(id, async () => {
-      await run(async () => {
-        await duplicateAutomation(id);
-      });
-    });
-  };
-
-  // The row says why when this fails.
-  const remove = async (id: string): Promise<void> => {
-    await deleteAutomation(id);
-    setActionError(null);
-    // The question stays until the row is gone, so its buttons take no press meanwhile.
-    await onChanged();
-    setConfirming((current) => (current === id ? null : current));
-    rowGone();
-  };
-
-  const removeDraft = async (id: string): Promise<void> => {
-    try {
-      await onDeleteDraft(id);
-      setActionError(null);
-      rowGone();
-    } catch (error: unknown) {
-      setActionError(errorText(error));
-    }
-  };
+  const switches = useInFlight();
+  const copies = useInFlight();
 
   const choices = apps === null ? [] : valueChoices(apps);
   const fresh = newDrafts(
@@ -353,30 +296,25 @@ export function AutomationsPage({
                 summary={summary}
                 apps={apps}
                 choices={choices}
-                toggling={toggling.has(id)}
+                toggling={switches.busy(id)}
                 confirming={confirming === id}
                 onConfirm={(confirm) => {
                   setConfirming(confirm ? id : null);
                 }}
                 onToggle={() => {
-                  background(toggle(id, !enabled));
+                  switches.run(id, () => run(() => setAutomationEnabled(id, !enabled)));
                 }}
                 onEdit={() => {
                   onEdit(summary);
                 }}
-                copying={copies.copying(id)}
+                copying={copies.busy(id)}
                 onDuplicate={() => {
-                  duplicate(id);
+                  copies.run(id, () => run(() => duplicateAutomation(id)));
                 }}
-                onDelete={() => remove(id)}
-                onFinishDraft={(() => {
-                  const changes = draftOfSaved(drafts, 'automation', id);
-                  return changes === null
-                    ? null
-                    : () => {
-                        onFinish(changes);
-                      };
-                })()}
+                onDelete={() => remove(id, () => deleteAutomation(id))}
+                changes={draftOfSaved(drafts, 'automation', id)}
+                onFinishDraft={onFinish}
+                onDeleteDraft={removeDraft}
               />
             );
           })}
@@ -403,16 +341,9 @@ export function AutomationsPage({
     <main className="page">
       {head}
       <RuntimeWarning runs={runtime} />
-      {loadError === null ? null : (
-        <p className="warn" role="alert">
-          {loadError}
-        </p>
-      )}
-      {actionError === null ? null : (
-        <p className="warn" role="alert">
-          {actionError}
-        </p>
-      )}
+      <Problem text={loadError} />
+      <Problem text={draftsError} />
+      <Problem text={error} />
       {body}
       {unreadable.length === 0 ? null : (
         <ul className="draft-list" aria-label="Drafts that cannot be read">
@@ -421,17 +352,11 @@ export function AutomationsPage({
               <DraftPill />
               <span>
                 <span className="strong">A draft that cannot be read</span>
-                <DraftNote
-                  missing={[]}
-                  problem={`${summary.problem ?? 'Its file is not valid.'} It can only be deleted.`}
-                />
+                <DraftNote missing={[]} problem={`${summary.problem} It can only be deleted.`} />
               </span>
               <DraftActions
                 name={unreadable.length === 1 ? 'that cannot be read' : `that cannot be read, number ${index + 1}`}
-                problem={summary.problem ?? 'Its file is not valid.'}
-                onFinish={() => {
-                  // A draft that cannot be read cannot be finished.
-                }}
+                onFinish={null}
                 onDelete={async () => {
                   await removeDraft(summary.id);
                 }}

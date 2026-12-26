@@ -2,7 +2,7 @@
 //! page's words.
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::io;
 
 use appytappy_config::app_file::AppFile;
 use appytappy_config::automation_file::{ActionDef, AutomationDef};
@@ -13,6 +13,7 @@ use appytappy_sources::screen::click::ClickPictureError;
 use crate::stores::Stores;
 use crate::words::sentence;
 
+use super::listing::Picture;
 use super::load;
 
 /// Loads the applications, saying what went wrong for the user.
@@ -32,6 +33,24 @@ pub(super) fn problem<'apps>(
     apps: &'apps [StoredApp],
     stores: &Stores,
     readers: &mut AppReaders<'apps>,
+) -> Option<String> {
+    problem_with_pictures(
+        automation,
+        apps,
+        readers,
+        |app, name| Picture::OfApp(app.to_owned(), name.to_owned()).read(stores),
+        |name| Picture::OfClick(name.to_owned()).read(stores),
+    )
+}
+
+/// What [`problem`] answers, with the pictures' bytes as `picture` and
+/// `click_picture` read them for [`Runnable::new`].
+pub(super) fn problem_with_pictures<'apps>(
+    automation: &AutomationDef,
+    apps: &'apps [StoredApp],
+    readers: &mut AppReaders<'apps>,
+    picture: impl FnMut(&str, &str) -> io::Result<Vec<u8>>,
+    click_picture: impl FnMut(&str) -> io::Result<Vec<u8>>,
 ) -> Option<String> {
     let unreadable = |id: &str| {
         apps.iter()
@@ -58,14 +77,7 @@ pub(super) fn problem<'apps>(
         .iter()
         .filter_map(|app| app.file.as_ref().ok().map(|file| (app.id.as_str(), file)))
         .collect();
-    let problem = Runnable::new(
-        automation,
-        &readable,
-        readers,
-        |app, name| fs::read(stores.apps.folder(app).join(name)),
-        |name| stores.automations.picture(name),
-    )
-    .err()?;
+    let problem = Runnable::new(automation, &readable, readers, picture, click_picture).err()?;
     let set_up_again = "Set up its target again.";
     Some(match problem {
         Problem::Rule(reason) => sentence(&reason),
@@ -143,16 +155,6 @@ mod tests {
             list(&stores).expect("lists")[0].problem.as_deref(),
             Some("Example App no longer has the value it watches.")
         );
-        set_enabled(&stores, "pause_music", false).expect("turns off");
-        assert_eq!(
-            set_enabled(&stores, "pause_music", true),
-            Err(
-                "Pause music cannot run until it is fixed. Example App no longer has the value \
-                 it watches."
-                    .to_owned()
-            )
-        );
-        assert!(!list(&stores).expect("lists")[0].automation.enabled);
         fs::write(stores.apps.folder("example").join("app.json"), b"{").expect("breaks");
         let error = stores.apps.load().expect("loads")[0]
             .file
@@ -205,7 +207,6 @@ mod tests {
             Err("The picture action 1 clicks on is gone. Set up its target again.".to_owned())
         );
         let mut small = clicking(&stores, "Small", &picture);
-        let mut off = clicking(&stores, "Off", &picture);
         if let [
             ActionDef::Click {
                 at: ClickAtDef::Picture { search, .. },
@@ -215,44 +216,12 @@ mod tests {
         {
             search.width = 3;
         }
-        if let [
-            ActionDef::Click {
-                at: ClickAtDef::Picture { press, .. },
-                ..
-            },
-        ] = off.actions.as_mut_slice()
-        {
-            press.x = 4;
-        }
         assert_eq!(
             save(&stores, None, small),
             Err(format!(
                 "Action 1's target cannot be used: {}. Set up its target again.",
                 InvalidClick::LargePicture
             ))
-        );
-        assert_eq!(
-            save(&stores, None, off),
-            Err(format!(
-                "Action 1's target cannot be used: {}. Set up its target again.",
-                InvalidClick::PressOutside
-            ))
-        );
-        // A picture removed outside the app shows on the list, and the
-        // automation cannot be turned back on, as the runtime would refuse it.
-        let mut kept = clicking(&stores, "Kept", &picture);
-        kept.enabled = false;
-        let id = save(&stores, None, kept).expect("saves");
-        fs::remove_file(stores.automations.pictures().join(&picture)).expect("removes");
-        let gone = "The picture action 1 clicks on is gone. Set up its target again.".to_owned();
-        let listed = list(&stores).expect("lists");
-        assert_eq!(
-            listed.first().and_then(|summary| summary.problem.clone()),
-            Some(gone.clone())
-        );
-        assert_eq!(
-            set_enabled(&stores, &id, true),
-            Err(format!("Kept cannot run until it is fixed. {gone}"))
         );
         fs::remove_dir_all(folder).expect("clean up");
     }

@@ -2,7 +2,8 @@
 //! value or an error and makes no decisions of its own.
 //!
 //! Each host service has its own module here. The services that run a thread
-//! of their own start it with [`wait_for_start`] and end it with [`join`].
+//! of their own start it with [`wait_for_start`]. The tray and the window watch
+//! end theirs with [`join`]; the reload thread runs until the program ends.
 
 use std::io;
 use std::sync::mpsc::Receiver;
@@ -19,11 +20,13 @@ mod reload;
 mod tray;
 mod window_watch;
 
-pub(crate) use autostart::{autostart_enabled, disable_autostart, enable_autostart};
+pub(crate) use autostart::{
+    autostart_registered, disable_autostart, enable_autostart, startup_approval,
+};
 pub use instance::{InstanceGuard, process_runs_in_session};
-pub use reload::{ReloadWatch, request_reload};
+pub use reload::{request_reload, watch_reload_requests};
 pub use tray::Tray;
-pub use window_watch::WindowWatch;
+pub use window_watch::{WindowFollower, WindowWatch};
 
 /// Waits for a new thread to report that it started and returns what it
 /// sent. When it could not start, waits for it to end and returns why.
@@ -35,7 +38,6 @@ fn wait_for_start<T>(
     match started.recv() {
         Ok(Ok(value)) => Ok((value, thread)),
         Ok(Err(error)) => {
-            // The thread reported the failure and returns right after.
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the thread's own result is Ok once it reported the start error, which is returned instead"

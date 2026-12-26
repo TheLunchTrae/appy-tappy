@@ -20,7 +20,7 @@ use crate::recording::Recording;
 use crate::screenshots::Shots;
 use crate::words::sentence;
 
-use super::error::{Lesson, cant_learn};
+use super::error::Lesson;
 use super::{
     Cut, Pictures, ReferenceRef, SpecError, drawn, expected_characters, same_size, size_of,
     to_region,
@@ -50,7 +50,6 @@ pub(crate) struct Label {
 pub(crate) struct RecordedLabel {
     /// The reading's index in the recording.
     pub(crate) reading: usize,
-    /// What it shows.
     pub(crate) text: String,
 }
 
@@ -98,7 +97,6 @@ pub(crate) struct CharactersSpec {
 pub(crate) struct UnlearnedSample {
     /// The sample's picture file name, which names it in `dropped`.
     pub(crate) image: String,
-    /// The text the sample shows.
     pub(crate) text: String,
     /// Why the reference cannot learn it, as a sentence.
     pub(crate) problem: String,
@@ -110,9 +108,7 @@ pub(crate) struct UnlearnedSample {
 /// each as a file name and PNG bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SavedReference {
-    /// The reference as its application's file has it.
     pub(crate) reference: ReferenceDef,
-    /// Its samples' pictures.
     pub(crate) pictures: Pictures,
 }
 
@@ -121,11 +117,6 @@ impl SavedReference {
     /// `characters`, or every character it learns for `None`, and
     /// guessing at the rest when `guesses`. Its samples stay as they are
     /// saved, so no screenshot is needed.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SpecError::NoLabels`] for a reference with no sample, or
-    /// why a sample cannot be learned.
     pub(crate) fn with_settings(
         self,
         name: &str,
@@ -168,15 +159,9 @@ impl SavedReference {
             .filter_map(|sample| {
                 let picture = self.picture(sample);
                 let problem = match &picture {
-                    Some(picture) => {
-                        let mut trial = reader.clone();
-                        match trial.learn(picture, &sample.text) {
-                            Ok(()) => {
-                                reader = trial;
-                                return None;
-                            },
-                            Err(error) => sentence(&cant_learn(&error)),
-                        }
+                    Some(picture) => match reader.learn(picture, &sample.text) {
+                        Ok(()) => return None,
+                        Err(error) => sentence(&error.to_string()),
                     },
                     None => "Its picture is missing or can't be opened.".to_owned(),
                 };
@@ -193,11 +178,6 @@ impl SavedReference {
     /// The pairs of characters whose learned shapes match each other,
     /// which may keep the reference from reading as its saved samples do:
     /// its editor warns about them while it is taught.
-    ///
-    /// # Errors
-    ///
-    /// Returns why the reference cannot learn its samples: a picture that
-    /// is missing or cannot be decoded, or one it cannot learn from.
     pub(crate) fn lookalikes(&self) -> Result<Vec<(char, char)>, SpecError> {
         let reader = learned(&self.reference, &[], 0, &self.pictures)?;
         Ok(reader.lookalikes())
@@ -300,17 +280,6 @@ pub(crate) struct Taught {
 }
 
 impl CharactersSpec {
-    /// The region and the window size of the screenshot it was drawn on,
-    /// which must hold it.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SpecError::EmptyRegion`], [`SpecError::NoScreenshot`], or
-    /// [`SpecError::Outside`].
-    pub(crate) fn drawn(&self, screenshots: &dyn Shots) -> Result<(Region, Size), SpecError> {
-        drawn(screenshots, self.region, self.screenshot)
-    }
-
     /// The reference these characters teach, saved with the ID `id` and the
     /// name `name`, and what it learned. A saved reference keeps its samples
     /// and their pictures, and the new ones take unused file names:
@@ -319,13 +288,6 @@ impl CharactersSpec {
     /// its own ID, or a new one under a stand-in. `reserved` names every
     /// picture still used by the application's saved file; no new sample
     /// takes one of those names.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SpecError::NoLabels`] when there is nothing to learn from:
-    /// a new reference with no label, or a saved one that leaves every
-    /// sample out and adds none. Otherwise returns what [`Self::learn`]
-    /// does.
     pub(crate) fn teach(
         &self,
         session: Session<'_>,
@@ -333,9 +295,6 @@ impl CharactersSpec {
         name: &str,
         reserved: &[&str],
     ) -> Result<Taught, SpecError> {
-        if self.reference.is_none() && self.labels.is_empty() && self.recorded.is_empty() {
-            return Err(SpecError::NoLabels);
-        }
         let taught = self.learn(session, id, name, &self.recorded, reserved)?;
         if taught.reference.samples.is_empty() {
             return Err(SpecError::NoLabels);
@@ -358,14 +317,6 @@ impl CharactersSpec {
 
     /// The reference the saved samples, the labeled screenshots and, of the
     /// recorded readings, `recorded` teach, as [`Self::teach`] saves it.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`SpecError`] that tells the user what to fix: an empty
-    /// region, a region, screenshot, recorded reading, or saved reference
-    /// that does not exist, a labeled screenshot or a recording of another
-    /// window size, a picture that cannot be encoded, or a label the
-    /// reference cannot learn from.
     fn learn(
         &self,
         session: Session<'_>,
@@ -374,7 +325,7 @@ impl CharactersSpec {
         recorded: &[RecordedLabel],
         reserved: &[&str],
     ) -> Result<Taught, SpecError> {
-        let (region, window_size) = self.drawn(session.screenshots)?;
+        let (region, window_size) = drawn(session.screenshots, self.region, self.screenshot)?;
         self.same_sizes(session, window_size)?;
         let saved = self.saved(session)?;
         let id = id
@@ -498,18 +449,16 @@ impl CharactersSpec {
     /// picture, or on a reference that is full, which [`Self::teach`] may
     /// blame on a box instead since it learns the boxes last. Review flags the readings this finds, so the reference saved
     /// from the kept ones learns them all.
-    ///
-    /// # Errors
-    ///
-    /// Returns what [`Self::learn`] does for the saved samples and the
-    /// labeled screenshots.
     pub(crate) fn recorded_problems(
         &self,
         session: Session<'_>,
     ) -> Result<Vec<Option<String>>, SpecError> {
-        self.problems(session, &self.recorded, |region, label| {
-            recorded_image(session.recording, region, label.reading).cloned()
-        })
+        self.problems(
+            session,
+            &self.recorded,
+            |label| &label.text,
+            |region, label| recorded_image(session.recording, region, label.reading).cloned(),
+        )
     }
 
     /// For each of `found`, labels the user has not added yet, why the
@@ -517,27 +466,27 @@ impl CharactersSpec {
     /// learns. Like [`Self::recorded_problems`], it learns the reference
     /// first and then each label in order, leaving out the ones it cannot
     /// learn.
-    ///
-    /// # Errors
-    ///
-    /// Returns what [`Self::recorded_problems`] does.
     pub(crate) fn label_problems(
         &self,
         session: Session<'_>,
         found: &[Label],
     ) -> Result<Vec<Option<String>>, SpecError> {
-        self.problems(session, found, |region, label| {
-            label_image(session.screenshots, region, label)
-        })
+        self.problems(
+            session,
+            found,
+            |label| &label.text,
+            |region, label| label_image(session.screenshots, region, label),
+        )
     }
 
     /// Why the reference, taught without its recorded readings, cannot
-    /// learn each of `more` in order, whose text [`AsRef`] gives and whose
+    /// learn each of `more` in order, whose text `text` gives and whose
     /// pixels `image` cuts at the region.
-    fn problems<L: AsRef<str>>(
+    fn problems<L>(
         &self,
         session: Session<'_>,
         more: &[L],
+        text: impl Fn(&L) -> &str,
         image: impl Fn(Region, &L) -> Result<Image, SpecError>,
     ) -> Result<Vec<Option<String>>, SpecError> {
         let taught = self.learn(session, None, "", &[], &[])?;
@@ -549,28 +498,10 @@ impl CharactersSpec {
                     Ok(image) => image,
                     Err(error) => return Some(error.to_string()),
                 };
-                let mut trial = reader.clone();
-                match trial.learn(&image, label.as_ref()) {
-                    Ok(()) => {
-                        reader = trial;
-                        None
-                    },
-                    Err(error) => Some(sentence(&cant_learn(&error))),
-                }
+                let lesson = reader.learn(&image, text(label));
+                lesson.err().map(|error| sentence(&error.to_string()))
             })
             .collect())
-    }
-}
-
-impl AsRef<str> for Label {
-    fn as_ref(&self) -> &str {
-        &self.text
-    }
-}
-
-impl AsRef<str> for RecordedLabel {
-    fn as_ref(&self) -> &str {
-        &self.text
     }
 }
 

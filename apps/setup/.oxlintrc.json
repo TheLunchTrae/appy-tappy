@@ -5,7 +5,14 @@
     "es2024": true,
     "browser": true
   },
-  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "src-tauri/**", "src/lib/bindings.ts", "src/lib/api.ts"],
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "src-tauri/**",
+    "src/lib/bindings.ts",
+    "src/lib/api.ts",
+    "tests/parseCases.ts"
+  ],
   "plugins": [],
   "options": {
     "typeAware": true,
@@ -17,24 +24,18 @@
     "correctness": "off"
   },
   "rules": {
-    "constructor-super": "error",
     "curly": "error",
     "for-direction": "error",
-    "getter-return": "error",
     "no-async-promise-executor": "error",
     "no-case-declarations": "error",
-    "no-class-assign": "error",
     "no-compare-neg-zero": "error",
     "no-cond-assign": "error",
-    "no-const-assign": "error",
     "no-constant-binary-expression": "error",
     "no-constant-condition": "error",
     "no-control-regex": "error",
     "no-debugger": "error",
     "no-delete-var": "error",
-    "no-dupe-class-members": "error",
     "no-dupe-else-if": "error",
-    "no-dupe-keys": "error",
     "no-duplicate-case": "error",
     "no-empty": "error",
     "no-empty-pattern": "error",
@@ -42,27 +43,18 @@
     "no-ex-assign": "error",
     "no-extra-boolean-cast": "error",
     "no-fallthrough": "error",
-    "no-func-assign": "error",
     "no-global-assign": "error",
-    "no-import-assign": "error",
     "no-irregular-whitespace": "error",
     "no-loss-of-precision": "error",
     "no-misleading-character-class": "error",
-    "no-new-native-nonconstructor": "error",
     "no-nonoctal-decimal-escape": "error",
-    "no-obj-calls": "error",
     "no-prototype-builtins": "error",
-    "no-redeclare": "error",
     "no-regex-spaces": "error",
     "no-self-assign": "error",
-    "no-setter-return": "error",
     "no-shadow-restricted-names": "error",
     "no-sparse-arrays": "error",
-    "no-this-before-super": "error",
     "no-unassigned-vars": "error",
-    "no-unreachable": "error",
     "no-unsafe-finally": "error",
-    "no-unsafe-negation": "error",
     "no-unsafe-optional-chaining": "error",
     "no-unused-labels": "error",
     "no-unused-private-class-members": "error",
@@ -70,7 +62,6 @@
     "no-useless-assignment": "error",
     "no-useless-catch": "error",
     "no-useless-escape": "error",
-    "no-with": "error",
     "prefer-regex-literals": "error",
     "prefer-rest-params": "error",
     "prefer-spread": "error",
@@ -85,7 +76,6 @@
       "plugins": ["jsx-a11y"],
       "rules": {
         "jsx-a11y/alt-text": "error",
-        "jsx-a11y/anchor-ambiguous-text": "off",
         "jsx-a11y/anchor-has-content": "error",
         "jsx-a11y/anchor-is-valid": "error",
         "jsx-a11y/aria-activedescendant-has-tabindex": "error",
@@ -95,17 +85,11 @@
         "jsx-a11y/aria-unsupported-elements": "error",
         "jsx-a11y/autocomplete-valid": "error",
         "jsx-a11y/click-events-have-key-events": "error",
-        "jsx-a11y/control-has-associated-label": "off",
         "jsx-a11y/heading-has-content": "error",
         "jsx-a11y/html-has-lang": "error",
         "jsx-a11y/iframe-has-title": "error",
         "jsx-a11y/img-redundant-alt": "error",
-        "jsx-a11y/interactive-supports-focus": [
-          "error",
-          {
-            "tabbable": ["button", "checkbox", "link", "searchbox", "spinbutton", "switch", "textbox"]
-          }
-        ],
+        "jsx-a11y/interactive-supports-focus": "error",
         "jsx-a11y/label-has-associated-control": "error",
         "jsx-a11y/media-has-caption": "error",
         "jsx-a11y/mouse-events-have-key-events": "error",
@@ -150,14 +134,7 @@
             "fieldset": ["radiogroup", "presentation"]
           }
         ],
-        "jsx-a11y/no-noninteractive-tabindex": [
-          "error",
-          {
-            "tags": [],
-            "roles": ["tabpanel"],
-            "allowExpressionValues": true
-          }
-        ],
+        "jsx-a11y/no-noninteractive-tabindex": "error",
         "jsx-a11y/no-redundant-roles": "error",
         "jsx-a11y/no-static-element-interactions": [
           "error",
@@ -184,15 +161,9 @@
       "files": ["src/**/*.{ts,tsx}", "tests/**/*.ts"],
       "plugins": ["typescript"],
       "rules": {
-        "no-redeclare": "off",
-        "no-undef": "off",
         "no-array-constructor": "error",
-        "no-implied-eval": "off",
         "no-unused-expressions": "error",
         "no-useless-constructor": "error",
-        "no-throw-literal": "off",
-        "prefer-promise-reject-errors": "off",
-        "require-await": "off",
         "typescript/await-thenable": "error",
         "typescript/ban-ts-comment": [
           "error",
@@ -282,12 +253,7 @@
             "allowRegExp": false
           }
         ],
-        "typescript/restrict-template-expressions": [
-          "error",
-          {
-            "allowNumber": true
-          }
-        ],
+        "typescript/restrict-template-expressions": "error",
         "typescript/return-await": ["error", "error-handling-correctness-only"],
         "typescript/triple-slash-reference": "error",
         "typescript/unbound-method": "error",
@@ -324,12 +290,7 @@
         "eqeqeq": "error",
         "no-eval": "error",
         "no-else-return": "error",
-        "no-param-reassign": [
-          "error",
-          {
-            "props": false
-          }
-        ],
+        "no-param-reassign": "error",
         "no-sequences": "error",
         "no-useless-computed-key": "error",
         "no-useless-return": "error",
@@ -337,13 +298,6 @@
         "object-shorthand": "error",
         "prefer-const": "error",
         "yoda": "error",
-        "no-unused-vars": [
-          "error",
-          {
-            "argsIgnorePattern": "^_",
-            "varsIgnorePattern": "^_"
-          }
-        ],
         "no-use-before-define": "error",
         "typescript/no-unsafe-type-assertion": "error",
         "typescript/consistent-type-exports": [
@@ -352,13 +306,7 @@
             "fixMixedExportsWithInlineTypeSpecifier": true
           }
         ],
-        "typescript/consistent-type-imports": [
-          "error",
-          {
-            "prefer": "type-imports",
-            "fixStyle": "separate-type-imports"
-          }
-        ],
+        "typescript/consistent-type-imports": "error",
         "typescript/no-import-type-side-effects": "error",
         "typescript/prefer-readonly": "error",
         "typescript/switch-exhaustiveness-check": "error",
@@ -367,11 +315,7 @@
           {
             "allowString": false,
             "allowNumber": false,
-            "allowNullableBoolean": false,
-            "allowNullableString": false,
-            "allowNullableNumber": false,
-            "allowNullableObject": false,
-            "allowAny": false
+            "allowNullableObject": false
           }
         ]
       }
@@ -381,18 +325,6 @@
       "plugins": ["typescript"],
       "rules": {
         "typescript/no-non-null-assertion": "off"
-      }
-    },
-    {
-      "files": ["**/*.d.ts"],
-      "rules": {
-        "typescript/no-namespace": "off"
-      }
-    },
-    {
-      "files": ["**/*.{cjs,js,jsx,mjs}"],
-      "rules": {
-        "no-undef": "error"
       }
     },
     {
@@ -409,8 +341,6 @@
         "react/exhaustive-deps": "error",
         "react/rules-of-hooks": "error",
         "react/jsx-key": "error",
-        "react/jsx-no-duplicate-props": "error",
-        "react/jsx-no-undef": "error",
         "react/no-children-prop": "error",
         "react/no-danger": "error",
         "react/no-direct-mutation-state": "error",

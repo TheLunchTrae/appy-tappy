@@ -1,9 +1,7 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 
 interface Props {
-  /** The id of the heading that names the dialog. */
   readonly titleId: string;
-  /** The id of the text that says what the dialog does. */
   readonly describedBy: string;
   /** Whether the dialog waits for an answer to what it started, so it stays open until that ends. */
   readonly busy: boolean;
@@ -38,11 +36,16 @@ export function Dialog({ titleId, describedBy, busy, onClose, children }: Props)
           onClose();
         }
       }}
-      onClose={() => {
+      onClose={(event) => {
+        // The event comes after the dialog closed. In a development build React mounts it twice, so by then it is
+        // open again and stays.
+        if (event.currentTarget.open) {
+          return;
+        }
         // The window can close a dialog without asking, such as on a second Escape. While it is busy it opens again,
         // so the outcome still shows; otherwise the page follows.
         if (busy) {
-          dialog.current?.showModal();
+          event.currentTarget.showModal();
         } else {
           onClose();
         }

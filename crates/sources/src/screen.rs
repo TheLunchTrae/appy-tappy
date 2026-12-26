@@ -19,7 +19,6 @@ pub mod saved;
 pub mod scale;
 pub mod settle;
 pub mod text;
-pub mod workings;
 
 mod capture;
 mod frames;
@@ -33,7 +32,7 @@ pub use capture::{
     Capture, CaptureSession, Crop, Frame, FrameHandler, NoSession, content, content_on_screen,
     grab, in_frame, run_capture,
 };
-pub use frames::{FrameSource, Handler, NextFrame, Wake, composed_ago, run_frames};
+pub use frames::{FrameSource, Handler, NextFrame, Wake, composed_ago, first_frames, run_frames};
 pub use image::{
     EmptyRegion, FrameBuffer, Image, ImageError, LARGEST_PICTURE, OutsideWindow, Region, Rgb, Size,
 };

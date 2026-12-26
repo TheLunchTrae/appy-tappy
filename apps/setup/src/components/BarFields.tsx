@@ -1,5 +1,3 @@
-// The bar fill check's own fields: finding the bar's colors, and showing what two colors measure.
-
 import { type PickedColors, detectingText, readingLine } from '../lib/detect.ts';
 import { hex } from '../lib/pixels.ts';
 import type { BarSetup } from '../lib/useBarSetup.ts';
@@ -7,8 +5,6 @@ import { Question, useQuestion } from './Question.tsx';
 
 interface Props {
   readonly bar: BarSetup;
-  /** A screenshot's number in the strip. */
-  readonly position: (index: number) => number;
 }
 
 /**
@@ -18,7 +14,6 @@ interface Props {
 export function BarDetect({
   bar,
   picked,
-  position,
   blocked,
 }: Props & { readonly picked: PickedColors; readonly blocked: string | null }) {
   const { detecting } = bar;
@@ -52,16 +47,14 @@ export function BarDetect({
           Detect the bar
         </button>
       )}
-      {/* A paragraph, since a field colors its own spans as labels. */}
       <p className={detecting.kind === 'declined' ? 'warn' : 'note'} role="status">
-        {!bar.canDetect && blocked !== null ? blocked : detectingText(detecting, picked, position)}
+        {!bar.canDetect && blocked !== null ? blocked : detectingText(detecting, picked)}
       </p>
     </div>
   );
 }
 
-/** What the bar's two colors read on each screenshot the detection looks at, and a way to swap them. */
-export function BarReadings({ bar, position }: Props) {
+export function BarReadings({ bar }: Props) {
   if (bar.colors === null) {
     return null;
   }
@@ -71,7 +64,6 @@ export function BarReadings({ bar, position }: Props) {
       Swap colors
     </button>
   );
-  // No screenshot holds the region yet, so there is nothing to read.
   if (!bar.canDetect) {
     return swap === null ? null : <div className="field">{swap}</div>;
   }
@@ -94,7 +86,7 @@ export function BarReadings({ bar, position }: Props) {
       ) : (
         <ul className="bar-readings">
           {bar.readings.map((reading) => (
-            <li key={reading.screenshot}>{readingLine(reading, position)}</li>
+            <li key={reading.screenshot}>{readingLine(reading)}</li>
           ))}
         </ul>
       )}

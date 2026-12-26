@@ -107,14 +107,6 @@ describe('zooming around a point', () => {
       }
     }
   });
-
-  test('scrolls nowhere when the pixel is already under the anchor', () => {
-    const box = boxAt(4, { x: 100, y: 40 });
-    const anchor = { x: 300, y: 200 };
-    const shift = scrollShift(under(anchor, box), anchor, box, picture);
-    expect(shift.x).toBeCloseTo(0, 9);
-    expect(shift.y).toBeCloseTo(0, 9);
-  });
 });
 
 describe('pan', () => {

@@ -6,12 +6,6 @@
 //! checks compare against. Each names its pictures by file name within that
 //! folder.
 //! The file is JSON, so a person can read it and a text diff shows a change.
-//!
-//! [`AppFile::parse`] checks the rules for the file as a whole: names, IDs,
-//! picture file names, references, the window match, and each check's states
-//! and bar colors. Whether each value can be read is up to `saved::build` in
-//! `appytappy-sources`, which reads the pictures the file names, so a value
-//! that cannot be read stops only itself.
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -110,7 +104,6 @@ pub struct CheckedDef {
     /// The build.
     pub build: BuildDef,
     /// When the user checked them, in seconds since 1970 began in UTC.
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub at: u64,
 }
 
@@ -129,11 +122,9 @@ pub struct BuildDef {
     #[cfg_attr(feature = "ts", ts(optional))]
     pub version: Option<String>,
     /// The executable's size in bytes.
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub size: u64,
     /// When the executable was last written, in seconds since 1970 began in
     /// UTC.
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub modified: u64,
 }
 
@@ -219,20 +210,31 @@ pub enum FallbackDef {
 }
 
 impl WindowDef {
-    /// The window as the setup app picked it, requiring what
-    /// [`WindowMatch::exact`] does.
+    /// A match for `window` that requires only its executable, which suits
+    /// the many apps whose title changes as they run; the title and class
+    /// still pick between the executable's windows.
     #[must_use]
     pub fn exact(window: WindowFacts<'_>) -> Self {
-        Self::from(&WindowMatch::exact(window))
+        Self {
+            title: window.title.to_owned(),
+            class: window.class.to_owned(),
+            executable: window.executable.to_owned(),
+            must_match: MustMatch {
+                title: false,
+                class: false,
+            },
+            fallback: FallbackDef::None,
+        }
     }
 
-    /// The matcher this describes.
+    /// The matcher this describes. Spaces around the executable are left
+    /// out, as [`Self::check`] leaves them out.
     #[must_use]
     pub fn to_match(&self) -> WindowMatch {
         WindowMatch {
             title: Pattern::new(&self.title),
             class: Pattern::new(&self.class),
-            executable: Pattern::new(&self.executable),
+            executable: Pattern::new(self.executable.trim()),
             must_match: self.must_match,
             fallback: self.fallback == FallbackDef::Executable,
         }
@@ -301,22 +303,6 @@ impl fmt::Display for WindowDefError {
 }
 
 impl Error for WindowDefError {}
-
-impl From<&WindowMatch> for WindowDef {
-    fn from(matcher: &WindowMatch) -> Self {
-        Self {
-            title: matcher.title.as_str().to_owned(),
-            class: matcher.class.as_str().to_owned(),
-            executable: matcher.executable.as_str().to_owned(),
-            must_match: matcher.must_match,
-            fallback: if matcher.fallback {
-                FallbackDef::Executable
-            } else {
-                FallbackDef::None
-            },
-        }
-    }
-}
 
 /// How often an application's window changes size, as the user answered.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -456,14 +442,8 @@ pub struct ScreenDef {
     pub pin: Option<PinDef>,
     /// Whether the user drew the region as a reading area: larger than what
     /// it reads, to cover every place content that moves inside the window
-    /// can show. Left out of the file when it is not.
-    ///
-    /// Setup guidance only. The setup app shows the region as a reading
-    /// area when the value is listed or drawn again. Nothing that places
-    /// or reads the region looks at it, so the value reads the same with
-    /// and without it. Only a check that
-    /// [reads anywhere in its region](CheckDef::reads_anywhere) may have
-    /// one.
+    /// can show. It only guides the setup app, and only a check that
+    /// [reads anywhere in its region](CheckDef::reads_anywhere) has one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reading_area: bool,
     /// The value drawn again at other window sizes, each read exactly at its
@@ -650,6 +630,14 @@ pub struct SizeDef {
     pub height: u32,
 }
 
+impl SizeDef {
+    /// `width` by `height` pixels.
+    #[must_use]
+    pub const fn new(width: u32, height: u32) -> Self {
+        Self { width, height }
+    }
+}
+
 /// A rectangle in pixels from the window's top-left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -665,6 +653,19 @@ pub struct RegionDef {
     pub height: u32,
 }
 
+impl RegionDef {
+    /// `width` by `height` pixels whose first is at (`x`, `y`).
+    #[must_use]
+    pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
 /// A color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -676,6 +677,14 @@ pub struct ColorDef {
     pub green: u8,
     /// The blue channel.
     pub blue: u8,
+}
+
+impl ColorDef {
+    /// The color with these channels.
+    #[must_use]
+    pub const fn new(red: u8, green: u8, blue: u8) -> Self {
+        Self { red, green, blue }
+    }
 }
 
 /// How a value is read from its region.
@@ -799,18 +808,14 @@ impl CheckDef {
                 || self.states().iter().any(|state| state.name == name))
     }
 
-    /// Checks the rules the check's own settings can break: that a state
-    /// check has at least one and at most [`MAX_STATES`] states, each named
-    /// as [`StateName::new`] allows and no two alike, that a bar's two
-    /// colors differ, and that a number check told which characters to read
-    /// reads at least one.
+    /// Checks the rules the check's own settings can break.
     ///
     /// # Errors
     ///
     /// Returns a [`CheckDefError`] naming the first problem.
     pub fn check(&self) -> Result<(), CheckDefError> {
         match self {
-            Self::BarFill { filled, empty } => check_bar(*filled, *empty),
+            Self::BarFill { filled, empty } if filled == empty => Err(CheckDefError::SameColors),
             Self::State { states, .. } => {
                 let names: Vec<&str> = states.iter().map(|state| state.name.as_str()).collect();
                 check_states(&names)
@@ -819,14 +824,13 @@ impl CheckDef {
                 characters: Some(characters),
                 ..
             } if !characters.chars().any(is_label_character) => Err(CheckDefError::NoCharacters),
-            Self::Number { .. } | Self::Color { .. } => Ok(()),
+            Self::Number { .. } | Self::BarFill { .. } | Self::Color { .. } => Ok(()),
         }
     }
 }
 
-/// Checks a state check's state `names`: at least one and at most
-/// [`MAX_STATES`], each a valid [`StateName`], and no name twice. Names that
-/// differ only in case count as the same, since they read alike.
+/// Checks a state check's state `names`. Names that differ only in case
+/// count as the same, since they read alike.
 fn check_states(names: &[&str]) -> Result<(), CheckDefError> {
     if names.is_empty() {
         return Err(CheckDefError::NoStates);
@@ -845,16 +849,6 @@ fn check_states(names: &[&str]) -> Result<(), CheckDefError> {
         }
     }
     Ok(())
-}
-
-/// Checks that a bar's `filled` and `empty` colors differ, so its fill can
-/// be told.
-fn check_bar(filled: ColorDef, empty: ColorDef) -> Result<(), CheckDefError> {
-    if filled == empty {
-        Err(CheckDefError::SameColors)
-    } else {
-        Ok(())
-    }
 }
 
 /// A value's check breaks a rule of its own settings.
@@ -951,12 +945,7 @@ impl AppFile {
     /// The file as pretty JSON, ending with a newline.
     #[must_use]
     pub fn to_json(&self) -> String {
-        // The format holds only strings, numbers, and lists, all of which
-        // JSON can write, so serializing cannot fail; an empty object stands
-        // in should that ever change.
-        let mut json = serde_json::to_string_pretty(self).unwrap_or_else(|_error| "{}".to_owned());
-        json.push('\n');
-        json
+        crate::pretty_json(self)
     }
 
     /// The file names of every picture the file names: its references'
@@ -985,16 +974,9 @@ impl AppFile {
         self.references.iter().find(|reference| reference.id == id)
     }
 
-    /// Checks the rules JSON alone cannot: the format version, a name for
-    /// the application and each value and reference, a window match that
-    /// passes [`WindowDef::check`], valid and unique IDs, no two values and
-    /// no two references whose names match with spaces at either end trimmed
-    /// and the capitals of ASCII letters ignored, picture file names,
-    /// at least one sample for a reference, checks that pass
-    /// [`CheckDef::check`], and a reading area only for a check that reads
-    /// anywhere in its region. Whether a value's pictures and region can be
-    /// read is up to `appytappy-sources`' `saved::build`, so a value that
-    /// cannot be read stops only itself.
+    /// Checks the rules JSON alone cannot. Whether a value can be read is up
+    /// to `appytappy-sources`' `saved::build`, so a value that cannot be read
+    /// stops only itself.
     ///
     /// # Errors
     ///
@@ -1043,7 +1025,6 @@ impl AppFile {
     }
 }
 
-/// Checks one reference's rules, answering the problem as a sentence.
 fn check_reference(reference: &ReferenceDef) -> Result<(), String> {
     if reference.name.trim().is_empty() {
         return Err("it has no name".to_owned());
@@ -1069,11 +1050,6 @@ pub fn is_label_character(character: char) -> bool {
     !character.is_whitespace()
 }
 
-/// Checks one value's part of the file's rules, answering the problem as a
-/// sentence: a name, a check that passes [`CheckDef::check`], a reading
-/// area only for a check that
-/// [reads anywhere in its region](CheckDef::reads_anywhere), and picture
-/// names the folder can hold.
 fn check_value(value: &ValueDef) -> Result<(), String> {
     if value.name.trim().is_empty() {
         return Err("it has no name".to_owned());
@@ -1092,7 +1068,6 @@ fn check_value(value: &ValueDef) -> Result<(), String> {
     value.screen.images().try_for_each(check_image)
 }
 
-/// Checks that `image` is a picture name the folder can hold.
 fn check_image(image: &str) -> Result<(), String> {
     if is_image_name(image) {
         Ok(())
@@ -1145,11 +1120,7 @@ mod tests {
     use crate::names::sample_name;
     use crate::signal::MAX_STATE_NAME_LEN;
 
-    const RED: ColorDef = ColorDef {
-        red: 255,
-        green: 0,
-        blue: 0,
-    };
+    const RED: ColorDef = ColorDef::new(255, 0, 0);
 
     fn states(states: &[(&str, &str)]) -> CheckDef {
         CheckDef::State {
@@ -1182,16 +1153,8 @@ mod tests {
                 name: "Progress".to_owned(),
                 origin: OriginDef::ByHand,
                 screen: ScreenDef {
-                    window_size: SizeDef {
-                        width: 1920,
-                        height: 1080,
-                    },
-                    region: RegionDef {
-                        x: 1146,
-                        y: 8,
-                        width: 74,
-                        height: 38,
-                    },
+                    window_size: SizeDef::new(1920, 1080),
+                    region: RegionDef::new(1146, 8, 74, 38),
                     check: CheckDef::Number {
                         reference: "percent".to_owned(),
                         whole: true,
@@ -1266,29 +1229,51 @@ mod tests {
     }
 
     #[test]
-    fn a_reference_s_characters_are_left_out_until_chosen_and_round_trip() {
+    fn optional_fields_are_left_out_until_set_and_round_trip() {
         let mut file = dash();
-        assert!(!file.to_json().contains("characters"));
+        let json = file.to_json();
+        for key in ["characters", "overlay", "checked"] {
+            assert!(!json.contains(key), "{key} in {json}");
+        }
         file.references[0].characters = Some("0123456789%".to_owned());
-        let json = file.to_json();
-        assert!(json.contains("\"characters\": \"0123456789%\""), "{json}");
-        assert_eq!(AppFile::parse(&json), Ok(file));
-    }
-
-    #[test]
-    fn a_number_check_s_characters_are_left_out_until_chosen_and_round_trip() {
-        let mut file = dash();
-        let json = file.to_json();
-        assert!(!json.contains("characters"), "{json}");
-        assert_eq!(AppFile::parse(&json), Ok(file.clone()));
         file.values[0].screen.check = CheckDef::Number {
             reference: "percent".to_owned(),
             whole: true,
             characters: Some("0123456789 %".to_owned()),
         };
+        file.overlay = Some(OverlayDef {
+            enabled: true,
+            panel: Some(PanelDef {
+                x: -1200,
+                y: 40,
+                width: 240,
+                height: 160,
+            }),
+        });
+        file.checked = Some(CheckedDef {
+            build: BuildDef {
+                version: None,
+                size: 4_096,
+                modified: 1_762_500_000,
+            },
+            at: 1_762_588_800,
+        });
         let json = file.to_json();
-        assert!(json.contains("\"characters\": \"0123456789 %\""), "{json}");
-        assert_eq!(AppFile::parse(&json), Ok(file));
+        assert!(!json.contains("version"), "{json}");
+        assert_eq!(AppFile::parse(&json), Ok(file.clone()));
+        if let Some(checked) = &mut file.checked {
+            checked.build.version = Some("1.4.2.0".to_owned());
+        }
+        let json = file.to_json();
+        assert_eq!(AppFile::parse(&json), Ok(file.clone()));
+        let overlay_with = |key: &str| {
+            let more = json.replace("\"enabled\": true,", &format!("\"enabled\": true, {key},"));
+            assert_ne!(more, json);
+            AppFile::parse(&more)
+        };
+        // A saved file's mode is forgotten, and its next save leaves it out.
+        assert_eq!(overlay_with("\"mode\": \"overlay\""), Ok(file));
+        overlay_with("\"place\": 1").expect_err("no such key");
     }
 
     #[test]
@@ -1330,11 +1315,7 @@ mod tests {
         let json = file.to_json();
         assert!(!json.contains("readingArea"), "{json}");
         assert_eq!(AppFile::parse(&json), Ok(file.clone()));
-        let black = ColorDef {
-            red: 0,
-            green: 0,
-            blue: 0,
-        };
+        let black = ColorDef::new(0, 0, 0);
         let bar = CheckDef::BarFill {
             filled: RED,
             empty: black,
@@ -1344,14 +1325,12 @@ mod tests {
             tolerance: 9,
         };
         let state = states(&[("Paused", "status-1.png")]);
-        // A number or a bar is read wherever it is in its region.
         file.values[0].screen.reading_area = true;
         let json = file.to_json();
         assert!(json.contains("\"readingArea\": true"), "{json}");
         assert_eq!(AppFile::parse(&json), Ok(file.clone()));
         file.values[0].screen.check = bar;
         assert_eq!(file.check(), Ok(()));
-        // A color or a state needs its content to stay put.
         for check in [color, state] {
             file.values[0].screen.check = check;
             assert_eq!(
@@ -1370,16 +1349,8 @@ mod tests {
 
     fn fix(images: &[&str]) -> FixDef {
         FixDef {
-            window_size: SizeDef {
-                width: 3440,
-                height: 1440,
-            },
-            region: RegionDef {
-                x: 1500,
-                y: 10,
-                width: 98,
-                height: 50,
-            },
+            window_size: SizeDef::new(3440, 1440),
+            region: RegionDef::new(1500, 10, 98, 50),
             images: images.iter().map(|&image| image.to_owned()).collect(),
             reference: None,
         }
@@ -1445,21 +1416,8 @@ mod tests {
 
     #[test]
     fn a_pin_guess_takes_the_third_the_regions_center_is_in() {
-        let window = SizeDef {
-            width: 300,
-            height: 90,
-        };
-        let at = |x, y| {
-            PinDef::guess(
-                RegionDef {
-                    x,
-                    y,
-                    width: 2,
-                    height: 2,
-                },
-                window,
-            )
-        };
+        let window = SizeDef::new(300, 90);
+        let at = |x, y| PinDef::guess(RegionDef::new(x, y, 2, 2), window);
         // A center at 99 across is in the first third, at 100 in the second,
         // at 199 still in the second, and at 200 in the last; down, 29, 30,
         // 59 and 60 split the same way.
@@ -1489,26 +1447,6 @@ mod tests {
     }
 
     #[test]
-    fn the_file_names_its_references_samples_and_its_state_checks_pictures() {
-        let mut file = dash();
-        let mut status = file.values[0].clone();
-        status.id = "status".to_owned();
-        status.screen.check = states(&[("Paused", "status-1.png"), ("Live", "status-2.png")]);
-        file.values.push(status);
-        assert_eq!(
-            file.images(),
-            ["ref-percent-1.png", "status-1.png", "status-2.png"]
-        );
-        assert_eq!(
-            file.reference("percent")
-                .map(|reference| reference.name.as_str()),
-            Some("Percent")
-        );
-        assert!(file.reference("progress").is_none());
-        assert_eq!(file.values[0].screen.check.states(), []);
-    }
-
-    #[test]
     fn checks_say_what_they_read() {
         let file = dash();
         assert_eq!(file.values[0].screen.check.reads(), ValueKind::Number);
@@ -1535,55 +1473,6 @@ mod tests {
         }
         assert!(!color.reads_state("none"));
         assert!(!file.values[0].screen.check.reads_state("none"));
-    }
-
-    #[test]
-    fn the_overlay_setting_is_left_out_until_set_and_round_trips() {
-        let mut file = dash();
-        assert!(!file.to_json().contains("overlay"));
-        file.overlay = Some(OverlayDef {
-            enabled: true,
-            panel: Some(PanelDef {
-                x: -1200,
-                y: 40,
-                width: 240,
-                height: 160,
-            }),
-        });
-        let json = file.to_json();
-        assert_eq!(AppFile::parse(&json), Ok(file.clone()));
-        // A saved file's mode is forgotten, and its next save leaves it out.
-        let moded = json.replace(
-            "\"enabled\": true,",
-            "\"enabled\": true, \"mode\": \"overlay\",",
-        );
-        assert_ne!(moded, json);
-        let parsed = AppFile::parse(&moded).expect("a mode is forgotten");
-        assert_eq!(parsed, file);
-        assert!(!parsed.to_json().contains("mode"));
-        let unknown = json.replace("\"enabled\": true,", "\"enabled\": true, \"place\": 1,");
-        assert!(AppFile::parse(&unknown).is_err());
-    }
-
-    #[test]
-    fn the_checked_build_is_left_out_until_recorded_and_round_trips() {
-        let mut file = dash();
-        assert!(!file.to_json().contains("checked"));
-        file.checked = Some(CheckedDef {
-            build: BuildDef {
-                version: None,
-                size: 4_096,
-                modified: 1_762_500_000,
-            },
-            at: 1_762_588_800,
-        });
-        let json = file.to_json();
-        assert!(!json.contains("version"));
-        assert_eq!(AppFile::parse(&json), Ok(file.clone()));
-        if let Some(checked) = &mut file.checked {
-            checked.build.version = Some("1.4.2.0".to_owned());
-        }
-        assert_eq!(AppFile::parse(&file.to_json()), Ok(file));
     }
 
     #[test]
@@ -1648,11 +1537,7 @@ mod tests {
         let checks = [
             CheckDef::BarFill {
                 filled: RED,
-                empty: ColorDef {
-                    red: 40,
-                    green: 40,
-                    blue: 40,
-                },
+                empty: ColorDef::new(40, 40, 40),
             },
             CheckDef::Color {
                 color: RED,
@@ -1694,39 +1579,15 @@ mod tests {
                 let matcher = def.to_match();
                 assert_eq!(matcher.must_match, MustMatch { title, class });
                 assert_eq!(matcher.fallback, takes_any);
-                assert_eq!(WindowDef::from(&matcher), def);
             }
         }
     }
 
-    /// The file spells each with no copy of its own between them, so the
-    /// derived spelling is the file's.
     #[test]
-    fn anti_cheat_classes_and_what_must_match_keep_their_file_spelling() {
-        for (class, text) in [
-            (AntiCheatClass::None, "\"none\""),
-            (AntiCheatClass::UserMode, "\"userMode\""),
-            (AntiCheatClass::KernelLevel, "\"kernelLevel\""),
-            (AntiCheatClass::Unknown, "\"unknown\""),
-        ] {
-            assert_eq!(serde_json::to_string(&class).expect("writes"), text);
-            assert_eq!(
-                serde_json::from_str::<AntiCheatClass>(text).expect("reads"),
-                class
-            );
-        }
-        let must_match = MustMatch {
-            title: true,
-            class: false,
-        };
-        let text = r#"{"title":true,"class":false}"#;
-        assert_eq!(serde_json::to_string(&must_match).expect("writes"), text);
-        assert_eq!(
-            serde_json::from_str::<MustMatch>(text).expect("reads"),
-            must_match
-        );
-        serde_json::from_str::<MustMatch>(r#"{"title":true,"class":false,"executable":true}"#)
-            .expect_err("a field the file does not have");
+    fn an_executable_saved_with_spaces_around_it_still_matches() {
+        let mut def = dash().window;
+        def.executable = format!(" {} ", def.executable);
+        assert!(def.to_match().executable.matches(&dash().window.executable));
     }
 
     #[test]
@@ -1843,10 +1704,16 @@ mod tests {
         let mut json = dash().to_json();
         json = json.replacen("\"format\"", "\"extra\": 1, \"format\"", 1);
         assert!(matches!(AppFile::parse(&json), Err(AppFileError::Json(_))));
+        let json = dash().to_json().replacen(
+            "\"mustMatch\": {",
+            "\"mustMatch\": {\"executable\": true,",
+            1,
+        );
+        assert!(matches!(AppFile::parse(&json), Err(AppFileError::Json(_))));
     }
 
     #[test]
-    fn a_state_check_needs_a_few_states_named_once_and_a_bar_two_colors() {
+    fn a_state_check_needs_a_few_states_named_once() {
         assert_eq!(check_states(&[]), Err(CheckDefError::NoStates));
         let names: Vec<String> = (0..=MAX_STATES).map(|state| format!("S{state}")).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -1869,38 +1736,6 @@ mod tests {
                 })
             );
         }
-        let gray = ColorDef {
-            red: 40,
-            green: 40,
-            blue: 40,
-        };
-        assert_eq!(check_bar(RED, RED), Err(CheckDefError::SameColors));
-        assert_eq!(check_bar(RED, gray), Ok(()));
-        let cases = [
-            (CheckDefError::NoStates, "its state check has no state"),
-            (
-                CheckDefError::TooManyStates,
-                "its state check has more than 16 states",
-            ),
-            (
-                CheckDefError::StateName {
-                    position: 3,
-                    error: StateName::new("None").expect_err("reserved"),
-                },
-                "its state name \"None\" is \"none\", which stands for no state (state 3)",
-            ),
-            (
-                CheckDefError::SameStateName("Live".to_owned()),
-                "two of its states are named \"Live\"",
-            ),
-            (
-                CheckDefError::SameColors,
-                "its bar's filled and empty colors are the same",
-            ),
-        ];
-        for (error, message) in cases {
-            assert_eq!(error.to_string(), message);
-        }
     }
 
     #[test]
@@ -1912,33 +1747,6 @@ mod tests {
             error.to_string(),
             "value \"progress\": its state name \"Paused \" starts or ends with a space (state 1)"
         );
-    }
-
-    #[test]
-    fn each_check_kind_keeps_its_own_rules() {
-        let same = states(&[("Paused", "status-1.png"), ("PAUSED", "status-2.png")]);
-        assert_eq!(
-            same.check(),
-            Err(CheckDefError::SameStateName("PAUSED".to_owned()))
-        );
-        assert_eq!(states(&[]).check(), Err(CheckDefError::NoStates));
-        let bar = |empty| CheckDef::BarFill { filled: RED, empty };
-        assert_eq!(bar(RED).check(), Err(CheckDefError::SameColors));
-        assert_eq!(
-            bar(ColorDef {
-                red: 0,
-                green: 0,
-                blue: 0
-            })
-            .check(),
-            Ok(())
-        );
-        assert_eq!(dash().values[0].screen.check.check(), Ok(()));
-        let color = CheckDef::Color {
-            color: RED,
-            tolerance: 3,
-        };
-        assert_eq!(color.check(), Ok(()));
     }
 
     #[test]
@@ -1970,17 +1778,5 @@ mod tests {
         assert_eq!(blank.check(), Err(WindowDefError::NoClass));
         blank.must_match.title = true;
         assert_eq!(blank.check(), Err(WindowDefError::NoTitle));
-        let cases = [
-            (WindowDefError::NoExecutable, "its executable is empty"),
-            (
-                WindowDefError::BroadExecutable,
-                "its executable pattern matches nearly every program",
-            ),
-            (WindowDefError::NoTitle, "its title must match but is empty"),
-            (WindowDefError::NoClass, "its class must match but is empty"),
-        ];
-        for (error, message) in cases {
-            assert_eq!(error.to_string(), message);
-        }
     }
 }

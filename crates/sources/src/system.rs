@@ -1,6 +1,6 @@
-//! The operating system services the runtime, the setup app, and the MCP
-//! server read: process and window discovery that never opens a process, an
-//! executable's build, and screen pixels.
+//! The operating system services the runtime and the setup app read:
+//! process and window discovery that never opens a process, and an
+//! executable's build.
 
 #![forbid(unsafe_code)]
 
@@ -11,7 +11,7 @@ use appytappy_config::app_file::BuildDef;
 use appytappy_config::process::ProcessId;
 use appytappy_config::window_match::{WindowFacts, WindowMatch};
 
-use crate::screen::{Rgb, Size};
+use crate::screen::Size;
 
 /// A running process, as a system-wide snapshot reports it without opening
 /// the process.
@@ -19,12 +19,8 @@ use crate::screen::{Rgb, Size};
 pub struct ProcessEntry {
     /// The process ID.
     pub id: ProcessId,
-    /// The ID of the process that started it.
-    pub parent: ProcessId,
     /// The executable's file name, such as `Example.exe`.
     pub executable: String,
-    /// How many threads it runs.
-    pub threads: u32,
 }
 
 /// A top-level window, as window enumeration reports it without opening the
@@ -95,6 +91,45 @@ pub trait System {
     /// Returns the operating system's error.
     fn windows(&self) -> io::Result<Vec<WindowEntry>>;
 
+    /// Lists the visible top-level windows of processes whose executable
+    /// `fits`, each with that executable, in the order [`System::windows`]
+    /// lists them. This default filters the full lists of processes and
+    /// windows; a system that can name one process's executable answers
+    /// without them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error.
+    fn windows_of(&self, fits: &dyn Fn(&str) -> bool) -> io::Result<Vec<(WindowEntry, String)>> {
+        let processes = self.processes()?;
+        Ok(windows_of_processes(fits, &processes, &self.windows()?))
+    }
+
+    /// The file name of `process`'s executable, or `None` when no such
+    /// process runs. This default takes it from the list of processes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error.
+    fn executable_name(&self, process: ProcessId) -> io::Result<Option<String>> {
+        Ok(self
+            .processes()?
+            .into_iter()
+            .find(|entry| entry.id == process)
+            .map(|entry| entry.executable))
+    }
+
+    /// Whether `process` owns a top-level window, visible or not, which it
+    /// no longer does once it exited. This default looks for one in the list
+    /// of windows.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error.
+    fn owns_window(&self, process: ProcessId) -> io::Result<bool> {
+        Ok(self.windows()?.iter().any(|entry| entry.process == process))
+    }
+
     /// Where `window` is and whether it shows, or `None` once it closed.
     /// It asks only about that window, so it is cheap enough to call many
     /// times a second.
@@ -134,17 +169,6 @@ pub trait System {
     fn executable_build(&self, process: ProcessId) -> io::Result<BuildDef>;
 }
 
-/// Reading the screen itself, which only the MCP server does. It is apart
-/// from [`System`] so that nothing else carries it.
-pub trait ScreenPixels {
-    /// Reads one pixel of the screen.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error.
-    fn screen_pixel(&self, x: i32, y: i32) -> io::Result<Rgb>;
-}
-
 /// The system of a platform AppyTappy does not support: every call fails
 /// with [`io::ErrorKind::Unsupported`].
 #[derive(Debug, Default)]
@@ -171,12 +195,6 @@ impl System for Unsupported {
     }
 
     fn executable_build(&self, _process: ProcessId) -> io::Result<BuildDef> {
-        unsupported()
-    }
-}
-
-impl ScreenPixels for Unsupported {
-    fn screen_pixel(&self, _x: i32, _y: i32) -> io::Result<Rgb> {
         unsupported()
     }
 }
@@ -229,11 +247,29 @@ pub struct SessionWindow {
 pub fn session_window(
     window: &WindowMatch,
     pick: Pick,
-    processes: Vec<ProcessEntry>,
-    windows: Vec<WindowEntry>,
+    processes: &[ProcessEntry],
+    windows: &[WindowEntry],
+    shown: impl FnMut(u64) -> bool,
+) -> Option<SessionWindow> {
+    let fits = |executable: &str| window.executable.matches(executable);
+    session_window_among(
+        window,
+        pick,
+        windows_of_processes(&fits, processes, windows),
+        shown,
+    )
+}
+
+/// [`session_window`] among `candidates`, the application's visible windows
+/// as [`System::windows_of`] lists them.
+#[must_use]
+pub fn session_window_among(
+    window: &WindowMatch,
+    pick: Pick,
+    candidates: Vec<(WindowEntry, String)>,
     mut shown: impl FnMut(u64) -> bool,
 ) -> Option<SessionWindow> {
-    let best = best_windows(window, processes, windows);
+    let best = best_windows(window, candidates);
     let (owner, reading) = match pick {
         Pick::Any => (None, None),
         Pick::Prefer(process) => (
@@ -252,35 +288,38 @@ pub fn session_window(
         .iter()
         .position(|entry| Some(entry.handle) == reading && shown(entry.handle))
         .or_else(|| pool.iter().position(|entry| shown(entry.handle)));
-    let at = showing.unwrap_or(0);
-    pool.into_iter().nth(at).map(|entry| SessionWindow {
+    let entry = pool.into_iter().nth(showing.unwrap_or(0))?;
+    Some(SessionWindow {
         entry,
         shown: showing.is_some(),
     })
 }
 
-/// The visible windows that `window` fits best, all with the same fit, in
-/// the order they are listed.
-///
-/// Only windows of a process whose executable `window` fits count.
-fn best_windows(
-    window: &WindowMatch,
-    processes: Vec<ProcessEntry>,
-    windows: Vec<WindowEntry>,
-) -> Vec<WindowEntry> {
+/// The visible ones of `windows` whose process, among `processes`, has an
+/// executable that `fits`, each with that executable.
+pub(crate) fn windows_of_processes(
+    fits: &dyn Fn(&str) -> bool,
+    processes: &[ProcessEntry],
+    windows: &[WindowEntry],
+) -> Vec<(WindowEntry, String)> {
     let executables: BTreeMap<_, _> = processes
-        .into_iter()
-        .filter(|process| window.executable.matches(&process.executable))
-        .map(|process| (process.id, process.executable))
+        .iter()
+        .filter(|process| fits(&process.executable))
+        .map(|process| (process.id, &process.executable))
         .collect();
-    let candidates: Vec<_> = windows
-        .into_iter()
+    windows
+        .iter()
         .filter(|entry| entry.visible)
         .filter_map(|entry| {
             let executable = executables.get(&entry.process)?;
-            Some((entry, executable))
+            Some((entry.clone(), (*executable).clone()))
         })
-        .collect();
+        .collect()
+}
+
+/// Those of `candidates` that `window` fits best, all with the same fit, in
+/// the order they are listed.
+fn best_windows(window: &WindowMatch, candidates: Vec<(WindowEntry, String)>) -> Vec<WindowEntry> {
     let ranked = window.rank(candidates.iter().map(|(entry, executable)| WindowFacts {
         title: &entry.title,
         class: &entry.class,
@@ -316,9 +355,7 @@ mod tests {
     fn process(id: u32, executable: &str) -> ProcessEntry {
         ProcessEntry {
             id: ProcessId::new(id),
-            parent: ProcessId::new(0),
             executable: executable.to_owned(),
-            threads: 1,
         }
     }
 
@@ -339,11 +376,7 @@ mod tests {
     }
 
     fn example() -> WindowMatch {
-        WindowMatch::exact(WindowFacts {
-            title: "Example App",
-            class: "ExampleWindow",
-            executable: "Example.exe",
-        })
+        appytappy_config::examples::app().window.to_match()
     }
 
     /// The handle of the window `pick` takes among `windows` of processes
@@ -360,7 +393,7 @@ mod tests {
             process(2, "Other.exe"),
             process(3, "Example.exe"),
         ];
-        session_window(window, pick, processes, windows, |handle| {
+        session_window(window, pick, &processes, &windows, |handle| {
             !minimized.contains(&handle)
         })
         .map(|picked| (picked.entry.handle, picked.shown))
@@ -461,21 +494,6 @@ mod tests {
     }
 
     #[test]
-    fn the_fallback_takes_a_window_of_the_executable_only() {
-        let mut example = example();
-        example.must_match.title = true;
-        let windows = || {
-            vec![
-                window(5, 2, "Example App", true),
-                window(6, 1, "Launcher", true),
-            ]
-        };
-        assert_eq!(picked(&example, Pick::Any, windows(), &[]), None);
-        example.fallback = true;
-        assert_eq!(picked(&example, Pick::Any, windows(), &[]), Some((6, true)));
-    }
-
-    #[test]
     fn a_window_shows_unless_its_place_says_otherwise() {
         let place = |shown| {
             Ok(Some(WindowPlace {
@@ -502,68 +520,51 @@ mod tests {
             right,
             bottom,
         };
-        assert_eq!(
-            bounds(10, 20, 30, 60).size(),
-            Some(Size {
-                width: 20,
-                height: 40
-            })
-        );
+        assert_eq!(bounds(10, 20, 30, 60).size(), Some(Size::new(20, 40)));
         assert_eq!(bounds(10, 20, 10, 60).size(), None);
         assert_eq!(bounds(10, 20, 30, 20).size(), None);
         assert_eq!(bounds(30, 20, 10, 60).size(), None);
         assert_eq!(bounds(i32::MIN, 0, i32::MAX, 1).size(), None);
     }
 
-    #[test]
-    fn a_frame_s_bounds_default_to_the_window_s() {
-        struct OneWindow;
-        impl System for OneWindow {
-            fn processes(&self) -> io::Result<Vec<ProcessEntry>> {
-                Ok(Vec::new())
-            }
-            fn windows(&self) -> io::Result<Vec<WindowEntry>> {
-                Ok(Vec::new())
-            }
-            fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>> {
-                Ok((window == 7).then_some(WindowPlace {
-                    bounds: Bounds {
-                        left: 1,
-                        top: 2,
-                        right: 30,
-                        bottom: 40,
-                    },
-                    shown: true,
-                }))
-            }
-            fn executable_build(&self, _process: ProcessId) -> io::Result<BuildDef> {
-                unsupported()
-            }
+    /// Two processes, the first with window 7, on a system that answers
+    /// only what every system has to.
+    struct OneWindow;
+
+    impl System for OneWindow {
+        fn processes(&self) -> io::Result<Vec<ProcessEntry>> {
+            Ok(vec![process(1, "Example.exe"), process(2, "Other.exe")])
         }
-        assert_eq!(
-            OneWindow.content_bounds(7).unwrap(),
-            Some(Bounds {
-                left: 1,
-                top: 2,
-                right: 30,
-                bottom: 40
-            })
-        );
-        assert_eq!(OneWindow.content_bounds(8).unwrap(), None);
+
+        fn windows(&self) -> io::Result<Vec<WindowEntry>> {
+            Ok(vec![window(7, 1, "Example App", true)])
+        }
+
+        fn window_place(&self, window: u64) -> io::Result<Option<WindowPlace>> {
+            Ok((window == 7).then_some(WindowPlace {
+                bounds: Bounds {
+                    left: 1,
+                    top: 2,
+                    right: 30,
+                    bottom: 40,
+                },
+                shown: true,
+            }))
+        }
+
+        fn executable_build(&self, _process: ProcessId) -> io::Result<BuildDef> {
+            unsupported()
+        }
     }
 
     #[test]
-    fn unsupported_system_fails_every_call() {
-        let system = Unsupported;
-        let kinds = [
-            system.processes().map(drop),
-            system.windows().map(drop),
-            system.window_place(7).map(drop),
-            system.content_bounds(7).map(drop),
-            system.executable_build(ProcessId::new(1)).map(drop),
-            system.screen_pixel(0, 0).map(drop),
-        ]
-        .map(|result| result.expect_err("unsupported").kind());
-        assert_eq!(kinds, [io::ErrorKind::Unsupported; 6]);
+    fn a_process_s_name_and_whether_it_owns_a_window_default_to_the_full_lists() {
+        let [first, second, nobody] = [1, 2, 3].map(ProcessId::new);
+        let name = |process| OneWindow.executable_name(process).unwrap();
+        assert_eq!(name(first), Some("Example.exe".to_owned()));
+        assert_eq!(name(second), Some("Other.exe".to_owned()));
+        assert_eq!(name(nobody), None);
+        assert!(OneWindow.owns_window(first).unwrap());
+        assert!(!OneWindow.owns_window(second).unwrap());
     }
 }

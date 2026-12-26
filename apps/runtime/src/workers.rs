@@ -4,13 +4,13 @@
 pub(crate) mod act;
 pub(crate) mod reader;
 
-use std::any::Any;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::Sender;
 use std::thread::{self, JoinHandle};
 
-/// Starts a named thread.
+use appytappy_platform::panic_reason;
+
 pub(crate) fn spawn(
     name: &str,
     work: impl FnOnce() + Send + 'static,
@@ -35,7 +35,6 @@ pub(crate) fn tell_end<E>(work: impl FnOnce(), events: &Sender<E>, ended: E) {
     }
 }
 
-/// Waits for a thread and turns its panic into an error.
 pub(crate) fn join(thread: JoinHandle<()>) -> io::Result<()> {
     let name = thread.thread().name().unwrap_or("a").to_owned();
     thread.join().map_err(|payload| {
@@ -46,36 +45,9 @@ pub(crate) fn join(thread: JoinHandle<()>) -> io::Result<()> {
     })
 }
 
-/// The message a panicking thread left, for the error that reports it.
-pub(crate) fn panic_reason(payload: &(dyn Any + Send)) -> &str {
-    payload
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("an unknown reason")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_panic_reason_is_its_message() {
-        let fixed: Box<dyn Any + Send> = Box::new("fixed");
-        let formatted: Box<dyn Any + Send> = Box::new(format!("formatted {}", 1));
-        let other: Box<dyn Any + Send> = Box::new(1_u8);
-        let reasons =
-            [fixed, formatted, other].map(|payload| panic_reason(payload.as_ref()).to_owned());
-        assert_eq!(reasons, ["fixed", "formatted 1", "an unknown reason"]);
-    }
-
-    #[test]
-    fn a_thread_that_panics_is_an_error_that_names_it() {
-        join(spawn("calm", || {}).expect("spawn")).expect("no panic");
-        let panicked = spawn("example", || panic!("broke")).expect("spawn");
-        let error = join(panicked).expect_err("it panicked");
-        assert_eq!(error.to_string(), "the example thread panicked: broke");
-    }
 
     #[test]
     fn a_thread_that_panics_still_tells_the_owner_it_ended() {
